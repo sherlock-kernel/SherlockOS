@@ -111,6 +111,14 @@ pub struct Line {
     pub born: Option<Duration>,
     /// When its call started waiting, live.
     pub since: Option<Duration>,
+    /// The tool of its call (lot SH-05: calls of the same tool are one card).
+    pub tool: String,
+    /// When its call started and ended, in seconds since 1970, from the events' times: its
+    /// duration on its card.
+    pub started: Option<i64>,
+    pub ended: Option<i64>,
+    /// The start of what the call gave back, bounded and masked by `sherlockd` (lot SH-05).
+    pub output: Option<String>,
 }
 
 impl Line {
@@ -199,6 +207,10 @@ impl Steps {
                         read: false,
                         born: now,
                         since: None,
+                        tool: String::new(),
+                        started: None,
+                        ended: None,
+                        output: None,
                     })
                     .collect();
                 self.planned = lines.len();
@@ -208,6 +220,7 @@ impl Steps {
             "step" => {
                 let state = State::from_key(field("state"));
                 let id = Some(field("id").to_owned());
+                let at = event.get("at").and_then(Value::as_i64);
                 // The step of the plan it takes, if that step is still free.
                 let place = event
                     .get("plan")
@@ -220,6 +233,8 @@ impl Steps {
                         line.id = id;
                         line.state = state;
                         line.since = now;
+                        line.tool = field("tool").to_owned();
+                        line.started = at;
                     }
                     None if self.lines.len() < MAX_LINES => self.lines.push(Line {
                         id,
@@ -228,6 +243,10 @@ impl Steps {
                         read: false,
                         born: now,
                         since: now,
+                        tool: field("tool").to_owned(),
+                        started: at,
+                        ended: None,
+                        output: None,
                     }),
                     None => {}
                 }
@@ -243,6 +262,13 @@ impl Steps {
                     line.state = State::from_key(field("state"));
                     if let Some(level) = event.get("level").and_then(Value::as_str) {
                         line.read = level == "lecture";
+                    }
+                    // Its end, and what it gave back (lot SH-05).
+                    if matches!(line.state, State::Done | State::Failed | State::Refused) {
+                        line.ended = event.get("at").and_then(Value::as_i64).or(line.ended);
+                        if let Some(output) = event.get("output").and_then(Value::as_str) {
+                            line.output = Some(output.to_owned());
+                        }
                     }
                 }
             }

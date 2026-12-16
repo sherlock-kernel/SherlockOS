@@ -47,6 +47,28 @@ Sherlock in the dock opens the application, whose windows give his icon its dot
 The consent window stays the compositor's: the application only shows what the broker decided,
 it never answers a consent.
 
+## Tool calls as cards (lot SH-05)
+
+`docs/design/sherlock-v2.md`, gaps 4 and 5.
+
+- **Cards.** `sherlock_ui::sherlock::cards` turns the calls of a request into cards: the calls of
+  one tool that follow each other are one card (« Je lis ~/a.txt et 2 autres »), with the state's
+  mark, its word (« Refusé », « Échec »…), its duration once every call ended (« 3 s »,
+  « 2 min 5 s », from the events' times) and a chevron. A click opens it: each call's sentence,
+  and the start of what it gave back in the code font, 12 lines at most.
+- **What came back.** `sherlockd` adds to a call's end (`state` done or failed) an `output`: the
+  first 2 Kio of the tool's result, each line with what looks like a secret masked
+  (`own_server::masked`). It is for the user's eyes: the model already had the whole result, and
+  it is stored with the conversation like the rest of its events.
+- **The consent.** A call that waits for the consent is a card of its own, amber, that says the
+  question is in the system's window. It has no button: the consent window stays the
+  compositor's (ADR 0031).
+- **The plan** shows above the cards on one line, « Plan · 1 sur 3 », which opens the context
+  panel and its checklist (lot SH-02).
+- The launcher keeps its stream of lines (lot A-31).
+- Tests: the cards' tests in `sherlock-ui`, the output's test in `sherlockd`,
+  `the_calls_are_cards_opened_by_a_click`; capture `sherlock-app-cards`.
+
 ## Messages (lot SH-04)
 
 `docs/design/sherlock-v2.md`, gap 3.

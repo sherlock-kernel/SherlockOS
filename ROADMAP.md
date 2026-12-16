@@ -445,7 +445,7 @@ what he does. The audit and the target are `docs/design/sherlock-v2.md`.
 | SH-02 | The application in three zones: the list the whole height, folded by Ctrl + B; the header as the title bar; the column and the composer at 720; the context panel (project, plan as a checklist, files, journal), beside or over the conversation | Done |
 | SH-03 | The composer: its row (« + » through the portal's file chooser, the model, send and stop), two lines at rest, the keys; the welcome around it with suggestions from the machine | Done |
 | SH-04 | Messages: no header per answer, code cards with colours, « Copier » and « Insérer », the writing caret, tables | Done |
-| SH-05 | Tool calls as cards, grouped, with their durations and an excerpt of what came back (bounded and masked by `sherlockd`); the consent's state as an amber card without a control | Planned |
+| SH-05 | Tool calls as cards, grouped, with their durations and an excerpt of what came back (bounded and masked by `sherlockd`); the consent's state as an amber card without a control | Done |
 | SH-06 | Mentions with « @ » (files, folders, windows, applications) and the mode « Agir » or « Expliquer » (read tools only, in `sherlockd`) | Planned |
 | SH-07 | Diffs of the files Sherlock writes, computed by `sherlockd`, unified or side by side, in the thread and the panel | Planned |
 | SH-08 | Settings (model, MCP servers, permissions), projects as cards, the setup when Claude Code is not logged in | Planned |

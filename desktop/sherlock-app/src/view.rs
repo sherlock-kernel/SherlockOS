@@ -744,12 +744,14 @@ pub fn thread_with(
                 let open = thread.unfolded.contains(&place);
                 let line = folded_steps(steps, open, place);
                 match open {
-                    true => column![line, stream::view(steps, now)]
+                    true => column![line, work(thread, steps, place, now)]
                         .spacing(metrics::GAP_TIGHT)
                         .into(),
                     false => line,
                 }
             }
+            // Live, the plan's progress and the cards of the calls (lot SH-05).
+            Part::Steps(steps) if actions => work(thread, steps, place, now),
             Part::Steps(steps) => stream::view(steps, now),
             Part::Failed(failure) => failure_card(*failure, actions),
         };
@@ -874,6 +876,57 @@ impl App {
             false => t::SEND.get(),
         }
     }
+}
+
+/// The work of a request in the application (lot SH-05): how far its plan is, on one line
+/// that opens the context panel, then its calls as cards, each opened by a click.
+fn work<'a>(
+    thread: &'a Thread,
+    steps: &'a stream::Steps,
+    place: usize,
+    now: std::time::Duration,
+) -> Element<'a, Message> {
+    let p = color::palette();
+    let mut work = Column::new()
+        .spacing(metrics::GAP_TIGHT)
+        .width(Length::Fill);
+    let plan = steps.plan();
+    if !plan.is_empty() {
+        let done = plan
+            .iter()
+            .filter(|l| l.state == stream::State::Done)
+            .count();
+        let line = row![
+            ui::icon(sherlock_ui::icon::Icon::Rows, stream::MARK, p.text_tertiary),
+            text(format!(
+                "{} · {}",
+                t::PANEL_PLAN.get(),
+                t::plan_progress(done, plan.len())
+            ))
+            .size(stream::TEXT_SIZE)
+            .color(p.text_secondary),
+            ui::icon(
+                sherlock_ui::icon::Icon::Chevron,
+                stream::MARK,
+                p.text_tertiary
+            ),
+        ]
+        .spacing(metrics::GAP_ICON)
+        .align_y(Alignment::Center);
+        work = work.push(
+            button(line)
+                .padding([2.0, stream::LINE_PADDING])
+                .on_press(Message::Panel)
+                .style(theme::icon_button),
+        );
+    }
+    work.push(sherlock_ui::sherlock::cards::view(
+        steps,
+        now,
+        |index| thread.cards_open.contains(&(place, index)),
+        move |index| Message::Card(place, index),
+    ))
+    .into()
 }
 
 /// Whether a stream of steps folds into one line (lot A-51): it ended (none runs nor waits

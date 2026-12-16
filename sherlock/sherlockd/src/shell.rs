@@ -28,6 +28,8 @@ pub const MAX_INPUT_BYTES: usize = 64 * 1024;
 pub const MAX_HISTORY: usize = 20;
 /// Bytes of the arguments of a step shown.
 pub const MAX_SUMMARY: usize = 160;
+/// The most of a tool's result its card shows (lot SH-05): the start, masked.
+pub const MAX_OUTPUT: usize = 2 * 1024;
 /// Steps of an announced plan taken, at most, and the length of their title and description.
 pub const MAX_PLAN_STEPS: usize = 12;
 const MAX_TITLE: usize = 120;
@@ -305,7 +307,9 @@ impl Events {
                 })
                 .collect(),
             Message::ToolResult {
-                call_id, is_error, ..
+                call_id,
+                is_error,
+                content,
             } => {
                 let Some(step) = self.steps.iter_mut().find(|s| s.id == *call_id) else {
                     return Vec::new();
@@ -319,7 +323,14 @@ impl Events {
                 } else {
                     State::Done
                 };
-                vec![state(step, None)]
+                let mut event = state(step, None);
+                // The start of what it gave back, for its card (lot SH-05): bounded, each line
+                // with what looks like a secret masked. Data for the user's eyes; the model
+                // already has the whole result.
+                if !content.trim().is_empty() {
+                    event["output"] = json!(output(content));
+                }
+                vec![event]
             }
         }
     }
@@ -376,6 +387,17 @@ fn state(step: &Step, level: Option<&str>) -> Value {
         event["level"] = json!(level);
     }
     event
+}
+
+/// The start of a tool's result as its card shows it: `MAX_OUTPUT` bytes at most, each line
+/// masked (`own_server::masked`).
+fn output(content: &str) -> String {
+    let start = cut(content.trim_end(), MAX_OUTPUT);
+    start
+        .lines()
+        .map(crate::own_server::masked)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// `text` cut to `max` bytes on a character boundary, « … » after.
@@ -561,7 +583,23 @@ b"}"#,
             content: String::new(),
             is_error,
         };
+        let mut shown = Events::default();
+        let _ = shown.message(&call("9", "restart"));
+        let said = shown.message(&Message::ToolResult {
+            call_id: "9".into(),
+            content: format!("ok\nTOKEN=abc123\n{}", "x".repeat(4000)),
+            is_error: false,
+        });
+        let output = said[0]["output"].as_str().unwrap();
+        assert!(output.starts_with("ok\nTOKEN=•••\n"), "{output}");
+        assert!(output.len() <= MAX_OUTPUT + 8 && output.ends_with('…'));
         assert_eq!(events.message(&result("1", false))[0]["state"], "done");
+        assert!(
+            events
+                .message(&result("1", false))
+                .first()
+                .is_none_or(|e| e.get("output").is_none())
+        );
         assert!(
             events.message(&result("2", true)).is_empty(),
             "refused stays"

@@ -97,6 +97,8 @@ pub enum Message {
     Theme(sherlock_ui::color::Theme),
     /// An ended stream of steps opened or folded again, by its place (lot A-51).
     Fold(usize),
+    /// A card of calls opened or closed (lot SH-05): the place of its stream, its index.
+    Card(usize, usize),
     /// A row of the list under the pointer, or left (lot A-52): its actions show on it.
     Hover(String),
     Unhover(String),
@@ -539,6 +541,11 @@ impl App {
             Message::Row(id, action) => {
                 self.menu = None;
                 return self.row(&id, action);
+            }
+            Message::Card(place, index) => {
+                if !self.thread.cards_open.remove(&(place, index)) {
+                    self.thread.cards_open.insert((place, index));
+                }
             }
             Message::Fold(place) => {
                 if !self.thread.unfolded.remove(&place) {
