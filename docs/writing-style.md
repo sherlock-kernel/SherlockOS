@@ -41,10 +41,13 @@ friend chatting, not a marketing page.
     « oops », « successfully ».
 12. **Typography**: French quotes « … »; ellipsis `…`; the straight apostrophe `'` everywhere,
     as in the rest of the project. Never touch an id, a `{ $placeable }` or a Fluent selector.
-13. **Non-breaking spaces in French** (U+00A0): before `:`, `;`, `?`, `!` and `%`, and inside
-    the quotes, after `«` and before `»`. A plain space there lets a line end on a word and the
+13. **Non-breaking spaces in French** (U+00A0): before `:`, `;`, `?` and `!`, and inside
+    the quotes, after `«` and before `»`; before `%`, the narrow one (U+202F), as
+    `strings::percent` and the thousands of a number write it, so that « 80 % » is the same
+    in every window (lot UX-15c). A plain space there lets a line end on a word and the
     next one start with « ? ». A test reads every file of `locales/fr` and refuses a plain one
-    (`sherlock-ui/tests/i18n.rs`, lot UX-15). A test that quotes such a text writes `\u{a0}`.
+    (`sherlock-ui/tests/i18n.rs`, lot UX-15), and one before `%` that is not the narrow one.
+    A test that quotes such a text writes `\u{a0}`, or `\u{202F}` before `%`.
     A percent is never built by hand (`format!("{value} %")`): `strings::percent`, or a text
     of the catalogue such as `games-percent`, writes « 55 % » with its space in French and
     « 55% » in English; `check-ui-strings.py` refuses the hand-built one.

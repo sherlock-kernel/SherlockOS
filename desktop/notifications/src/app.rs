@@ -631,7 +631,11 @@ impl Notifications {
             let id = b.serial;
             let dx = at(&b.slide, now) + b.swipe;
             // The float draws it moved; the blur behind its glass follows it (lot D-42).
-            let placed = sherlock_ui::animated::reveal(bubble(b, now)).drawn_at(dx, 0.0);
+            // It fades as it slides (lot UX-18b), as macOS's banners do: half way out, half
+            // seen; a swipe to dismiss fades it too.
+            let placed = sherlock_ui::animated::reveal(bubble(b, now))
+                .opacity(layout::slid_opacity(dx))
+                .drawn_at(dx, 0.0);
             let slid = float(placed).translate(move |_, _| Vector::new(dx, 0.0));
             // Keyed by the serial: a bubble that takes the place of another is measured anew.
             let measured = sensor(slid)

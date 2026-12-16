@@ -59,14 +59,23 @@ pull request (`ROADMAP.md` keeps the state of every lot):
 | UX-11a | Evidence's dialogs no longer appear at once: each grows into place with its veil in 250 ms, as every sheet of the desktop (`docs/evidence.md`, « Animations »). They still close at once. Left of UX-11: Inquiry, the game mode, the Lab |
 | UX-08a | The installer says its failures in our words: a closed password question (it was « exit status: 126 ») and a refused authorization, with « Réessayer » since nothing started; a step's failure by its cause (no room, a disk that answers with an error, busy, gone, read-only, the network), which the engine's `failed` event now carries. The program's line is under « Détails » (`component::failure`, for every program). Evidence and the Lab are the rest of UX-08 |
 | UX-08b | Evidence and the Lab no longer show a tool's line as their sentence: a server that is not reached, an archive that is not read, a refusal of the system and a refusal of Docker are each said by what the line means (`sherlock_ui::said`), with a plain sentence for the rest. The Lab folds Docker's words under « Détails »; Evidence's status bar has no room for it, its line goes to the journal |
+| UX-32c | Every click gives feedback, wherever it lands: the lock and login screens, the bar's entries and menus, the dock's icons, the launcher's rows, the applications' grid, Evidence's tags, the authorization sheet, the installer, « Ouvrir avec », the share sheet (`docs/sherlock-ui.md`, « Pressed ») |
+| UX-32d | The game mode shows a press: its buttons sink as the kit's do, and A or Enter shows the same press as the mouse for 180 ms (`docs/games.md`) |
+| UX-33b | What is worth copying has its button that says « Copié »: Control Room's IP, router and MAC addresses, a Bluetooth device's address, each card of « À propos », the Lab's container identifier, the bar's Wi-Fi IP address. No screen reader can hear it yet: iced 0.14 has no live region (`docs/sherlock-ui.md`). Left of UX-33: what is saved, sent or applied without a word |
+| UX-14a | The scales are guarded: `just check-tokens` refuses a new bare size, spacing, radius or sidebar width beside the kit's scales, with ceilings that only go down (`docs/sherlock-ui.md`, « Tokens »). Left of UX-14: the scales closed and the constants moved to them |
+| UX-12b | More lists arrive and leave: the bar's notification centre (a notification cleared folds, its card with it when it was the last), the clipboard's panel, Control Room's other accounts |
+| UX-16a | Only the window with the keyboard draws its title and its buttons at full strength; the others' are a step quieter, as on macOS and Windows (`docs/compositor.md`) |
+| UX-17a | The veils and hovers of the compositor's own panels follow the palette: Sherlock's consent window and the projection chooser read in the light theme (`docs/compositor.md`) |
+| UX-18a | A notification that carries a progress (the `value` hint) shows the kit's progress bar and its percent (`docs/notifications.md`) |
 
 Still as the audit says: the keyring that does not follow a password that changes (UX-04c),
 a saved Wi-Fi network that fails alone and a list of the VPNs (UX-05b), the
 screenshot portal and a share that is remembered (UX-07), a destructive tool of Sherlock
 granted from the keyboard (UX-09d, which waits for the owner), the skeletons and the other
 blanks of UX-13, the glossary and the English sentence case of UX-15, the lists of UX-12
-that are not on `sherlock_ui::rows` yet, and the lots not started: UX-14 and everything from
-UX-16 on.
+that are not on `sherlock_ui::rows` yet (the conversations), the scales of UX-14 themselves,
+the window switcher of UX-16, the rest of UX-17 and UX-18, and the lots not started:
+UX-19 to UX-29.
 
 Open after UX-03: the login screen reads no appearance file (nobody is logged in), so it
 stays dark and moving; a machine-wide copy of the Accessibility settings, written with the

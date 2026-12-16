@@ -727,7 +727,7 @@ fn the_controller_used_last_names_the_buttons() {
     // Lot J-52: the card says how it is joined, its charge, and that it was pressed last.
     assert_eq!(
         app.controller_line(&app.controllers[0]),
-        Some("Batterie 80\u{a0}%".into())
+        Some("Batterie 80\u{202F}%".into())
     );
     let details = crate::pad::Details {
         link: Some(crate::pad::Link::Bluetooth),
@@ -743,7 +743,7 @@ fn the_controller_used_last_names_the_buttons() {
     assert_eq!(app.shown_controller(), Some(pad));
     assert_eq!(
         app.controller_line(pad),
-        Some("Bluetooth · Batterie 80\u{a0}%".into())
+        Some("Bluetooth · Batterie 80\u{202F}%".into())
     );
     assert_eq!(app.hints()[0].words, t::RUMBLE_TEST);
     let _ = app.update(Message::Pad(crate::pad::Event::Gone("event7".into())));

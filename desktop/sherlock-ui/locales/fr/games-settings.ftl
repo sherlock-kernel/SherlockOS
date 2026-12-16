@@ -61,8 +61,8 @@ games-settings-failed = Ce réglage n'a pas pu être changé.
 games-settings-password-for = Mot de passe de « { $network } »
 games-settings-enterprise-line = « { $network } » demande un identifiant d'entreprise. Rejoins-le une fois depuis le bureau, dans Control Room ; il sera ensuite rejoint d'ici.
 games-settings-portal-line = { $network } demande de se connecter sur sa page.
-games-settings-percent = { $percent } %
-games-settings-battery-charging = { $percent } %, en charge
+games-settings-percent = { $percent } %
+games-settings-battery-charging = { $percent } %, en charge
 games-settings-free = { $free } libres sur { $total }
 games-settings-joined = Connecté à { $network }.
 
