@@ -686,6 +686,14 @@ pub mod texts {
     pub const X11_KEYS_NEVER_HELP: Tr = Tr("cr-x11-keys-never-help");
     pub const X11_KEYS_SAFE_HELP: Tr = Tr("cr-x11-keys-safe-help");
     pub const X11_KEYS_ALL_HELP: Tr = Tr("cr-x11-keys-all-help");
+    /// « Verr. Num au démarrage » (lot D-80c).
+    pub const NUM_LOCK: Tr = Tr("cr-num-lock");
+    pub const NUM_LOCK_AUTO: Tr = Tr("cr-num-lock-auto");
+    pub const NUM_LOCK_ON: Tr = Tr("cr-num-lock-on");
+    pub const NUM_LOCK_OFF: Tr = Tr("cr-num-lock-off");
+    pub const NUM_LOCK_AUTO_HELP: Tr = Tr("cr-num-lock-auto-help");
+    pub const NUM_LOCK_ON_HELP: Tr = Tr("cr-num-lock-on-help");
+    pub const NUM_LOCK_OFF_HELP: Tr = Tr("cr-num-lock-off-help");
 
     /// The shortcuts of the desktop, as the compositor takes them: the keys, what they do.
     pub const SHORTCUT_LIST: [(Tr, Tr); 16] = [
@@ -1185,6 +1193,7 @@ pub mod texts {
     pub const REPEAT_WORDS: Tr = Tr("cr-repeat-words");
     pub const SHORTCUT_WORDS: Tr = Tr("cr-shortcut-words");
     pub const X11_KEYS_WORDS: Tr = Tr("cr-x11-keys-words");
+    pub const NUM_LOCK_WORDS: Tr = Tr("cr-num-lock-words");
     pub const GESTURE_WORDS: Tr = Tr("cr-gesture-words");
     pub const CLIPBOARD_WORDS: Tr = Tr("cr-clipboard-words");
     pub const MOTION_WORDS: Tr = Tr("cr-motion-words");

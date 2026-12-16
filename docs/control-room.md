@@ -141,7 +141,7 @@ parcel for « SherlockOS », « Arch Linux » and « Applications », the chip f
 | « Dock » | Size, magnification and its strength, hiding, edge (on « Apparence » until D-26l); Sherlock in the dock; the downloads stack in the dock, how it opens (fan, grid, list, automatic), shows (its files stacked or the folder) and sorts | `$XDG_CONFIG_HOME/dock/dock.conf` (`IconSize`… `ShowSherlock`, `Stack`, `StackView`, `StackDisplay`, `StackSort`) | « Dock », « live » |
 | « Barre » | The date before the time, the seconds, the battery's percentage (D-26s) | `$XDG_CONFIG_HOME/bar/bar.conf` (`[Bar]`: `ShowDate`, `ShowSeconds`, `BatteryPercent`) | « Bar », « live (500 ms) » |
 | « Jeu et carte graphique » | The card that draws the desktop (on « Écrans » until D-26s) | `$XDG_CONFIG_HOME/sherlockos/graphics.conf` (`main-card`) | « Compositor », « at the next session (D-40) » |
-| « Clavier » | Layout (a menu of common xkb layouts, or « Celle du système »), delay before repetition (150 to 1000 ms) and repeats per second (2 to 50), a field to try them, « Touches en arrière-plan » (below), the desktop's shortcuts listed | `$XDG_CONFIG_HOME/sherlockos/keyboard.conf` | « Compositor » |
+| « Clavier » | Layout (a menu of common xkb layouts, or « Celle du système »), delay before repetition (150 to 1000 ms) and repeats per second (2 to 50), a field to try them, « Touches en arrière-plan » and « Verr. Num au démarrage » (below), the desktop's shortcuts listed | `$XDG_CONFIG_HOME/sherlockos/keyboard.conf` | « Compositor » |
 | « Pavé tactile et souris » | Right click: « Appuyer à deux doigts » (default) or « Coin en bas à droite »; tap to click; natural scrolling; speed; off while typing | `$XDG_CONFIG_HOME/sherlockos/touchpad.conf` | « Compositor » |
 | « Pavé tactile et souris » | Gestures: three fingers down (« Rien » or « Réduire la fenêtre »), tap and drag, drag lock; the gestures that do not change are listed | `$XDG_CONFIG_HOME/sherlockos/touchpad.conf` | « Compositor » |
 | « Pavé tactile et souris » | « Montrer les clics » | `$XDG_CONFIG_HOME/sherlockos/pointer.conf` | « Compositor » |
@@ -1012,6 +1012,9 @@ configuration:
 - « Touches en arrière-plan » (lot J-16b): « Toutes » clicked writes `x11-keys = all` beside
   the user's lines and says that a password is heard too, « Aucune » writes `never`, the search
   finds it by « discord » and « appuyer pour parler », a file that cannot be written disables it;
+- « Verr. Num au démarrage » (lot D-80c): « Désactivé » clicked writes `numlock = off` beside the
+  user's lines and says what it does, « Activé » writes `on`, the search finds it by « verr num »,
+  « pavé numérique » and « num lock », a file that cannot be written disables it;
 - captures of every page, dark and light, at 1920 by 1032 (a window maximized on a 1080p
   screen, under the bar) and 520 by 760, in `target/tmp/control-room-*.png`.
 
@@ -1025,6 +1028,13 @@ through; with « Toutes », that what is typed goes too, a password included, as
 The compositor reads the file again within 2 seconds, nothing else to reload. Search words:
 « discord », « appuyer pour parler », « push to talk », « micro », « raccourcis globaux », « jeu »,
 « arrière-plan », « x11 ».
+
+**Num Lock at the start (lot D-80c).** « Verr. Num au démarrage », under « Touches en
+arrière-plan », sets `numlock` of `keyboard.conf`: « Automatique » (`auto`, the default: as it
+was left last time; the first time, on with a keypad on a computer that is not a laptop),
+« Activé » (`on`) or « Désactivé » (`off`). The compositor reads it at its start and hands it to
+the login screen (« Num Lock at the start » in `docs/media-keys.md`), so that the password can be
+typed on the keypad there too. The help under the name says what the chosen one does.
 
 **Accessibility (lot D-26p).** « Réduire les animations », « Réduire la transparence » and
 « Augmenter le contraste » (switches), and « Effets visuels » (« Complets », « Réduits », « Aucun »), in the
