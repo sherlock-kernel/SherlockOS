@@ -223,6 +223,7 @@ fn create(engine: &Engine, rest: &[String]) -> Result<(), Said> {
                 spec.folder = Some(Folder {
                     host: PathBuf::from(path),
                     writable,
+                    git_read_only: false,
                 });
             }
             "--port" => spec.ports.push(number(&value(&mut options)?)?),

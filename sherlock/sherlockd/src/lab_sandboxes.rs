@@ -342,6 +342,7 @@ mod tests {
         spec.folder = Some(Folder {
             host: "/home/ana/Projets/site".into(),
             writable: true,
+            git_read_only: false,
         });
         let answer = json!([{
             "Id": "abc",
