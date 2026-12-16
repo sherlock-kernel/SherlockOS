@@ -612,7 +612,7 @@ mod tests {
         let alerts = battery_alerts(&dir, 70);
         assert_eq!(alerts.len(), 1);
         assert_eq!(alerts[0].key, "battery:BAT0");
-        assert!(alerts[0].body.contains("60\u{a0}%"), "{}", alerts[0].body);
+        assert!(alerts[0].body.contains("60\u{202F}%"), "{}", alerts[0].body);
         assert!(battery_alerts(&dir.join("absent"), 70).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
