@@ -44,6 +44,9 @@ pub const CHIP_TEXT: f32 = 0.94;
 pub const CHIP_GAP: f32 = 4.0;
 /// Between the level of a step and its « Détails ».
 pub const META_GAP: f32 = 12.0;
+/// The chevron after « Détails » (lot UX-24a): the kit's `Chevron`, `ChevronDown` once open,
+/// drawn in a square of this side, `metrics::GAP_TIGHT` after the word.
+pub const DETAILS_CHEVRON: f32 = 13.0;
 /// The icon in its disc, as a share of the disc.
 pub const ICON_SHARE: f32 = 0.6;
 

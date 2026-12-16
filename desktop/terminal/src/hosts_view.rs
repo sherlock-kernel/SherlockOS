@@ -364,7 +364,11 @@ impl App {
             .align_y(Alignment::Center);
             if rule.kind != ForwardKind::Dynamic {
                 line = line
-                    .push(text("→").color(color::palette().text_tertiary))
+                    .push(ui::icon(
+                        sherlock_ui::icon::Icon::ArrowRight,
+                        metrics::ICON_SIZE_SMALL,
+                        color::palette().text_tertiary,
+                    ))
                     .push(
                         ui::text_field(f::TO_HINT.get(), &rule.to, None)
                             .width(Length::Fill)

@@ -1813,7 +1813,7 @@ impl Bar {
     /// every share. It grows in and fades in, and out.
     fn view_sharing(&self) -> Element<'static, Message> {
         let p = color::palette();
-        let dot = ui::body(screen_share::text::DOT).color(p.salmon);
+        let dot = ui::dot(p.salmon);
         let label = ui::body(screen_share::text::STOP).color(p.text_primary);
         let line = row![dot, label]
             .spacing(metrics::GAP_ICON)
@@ -1833,7 +1833,7 @@ impl Bar {
     fn view_apple(&self) -> Element<'static, Message> {
         use sherlock_ui::share::text as share;
         let p = color::palette();
-        let dot = ui::body(screen_share::text::DOT).color(p.accent);
+        let dot = ui::dot(p.accent);
         let label = match self.apple.phase {
             crate::apple::Phase::Open => {
                 let left = self
