@@ -21,6 +21,78 @@ expected_errors=''
 # The session's own programs (their names cut to 15 characters, as the kernel keeps them), never
 # stopped between two applications.
 session_programs='^(compositor|bar|dock|notifications|launcher|sherlockos-apps|sherlockos-comp|sherlockd|Xwayland|systemd|dbus-daemon|dbus-broker|dbus-broker-lau)$'
+# Lines that say a program of the desktop stopped or crashed (lot Q-305), as extended regular
+# expressions, read in session.log, the journal of this boot and the output of the applications
+# the journey started. The bar's watchdog of Q-300 stopped the bar every 30 s on every machine,
+# and the journey passed: its windows came all the same.
+stop_lines=(
+    # The session (sherlockos-session's `keep`) started one of the programs it keeps again: the
+    # bar, the dock, the notifications, the launcher, the applications view, Sherlock's services,
+    # the polkit agent, the toolkits' theme...
+    'session: .* stopped \(status [0-9]+\), started again'
+    # ... or gave it up, after 5 stops within 60 s.
+    'session: .* given up'
+    # The compositor's watchdog stopped the bar (Q-300).
+    'bar watchdog: .*stopped'
+    # The compositor started the lock program again: it died, gave up its lock or did not lock in
+    # time; or none could lock and the compositor shows its rescue.
+    'next lock program'
+    'lock: every lock program failed'
+    # A Rust program panicked, a process was killed by a segfault, a core was dumped.
+    'panicked at'
+    'segfault at'
+    'dumped core'
+)
+# Those of them that are expected in the virtual machine, as extended regular expressions, each
+# with why (none yet).
+expected_stops=()
+# stops: the lines of its input that say a program stopped, but those expected.
+stops() {
+    local found
+    found=$(sed 's/\x1b\[[0-9;]*m//g' | grep -E -f <(printf '%s\n' "${stop_lines[@]}"))
+    if ((${#expected_stops[@]} > 0)); then
+        found=$(grep -vE -f <(printf '%s\n' "${expected_stops[@]}") <<<"$found")
+    fi
+    [[ -z "$found" ]] || printf '%s\n' "$found"
+}
+# The check of `stops` on lines of the bench's logs (journey.sh runs it before the boot, and
+# `just test-update`): the lines of run 49710700211 (the bar stopped every 30 s, Q-300) and others
+# found, none of an ordinary journey.
+if [[ "${1:-}" == --self-test ]]; then
+    caught=$(stops <<'EOF'
+journey: session.log: 2026-12-16T06:23:16.993198Z  WARN compositor::bar_watchdog: bar watchdog: the bar has shown nothing on a lit screen: stopped, the session starts it again pid=7391 seconds=16 surfaces=0
+journey: session.log: session: /usr/lib/sherlockos/bar stopped (status 143), started again in 16 s
+session: /usr/lib/sherlockos/dock stopped (status 0), started again in 1 s
+session: /usr/lib/sherlockos/notifications stopped 5 times within 60 s (last status 101): given up
+2026-12-16T06:23:16.993198Z  INFO compositor::lock: next lock program delay=1s attempts=1
+2026-12-16T06:23:16.993198Z  WARN compositor::lock: lock: every lock program failed, the compositor shows the rescue
+thread 'main' panicked at desktop/bar/src/main.rs:12:5:
+[  612.345678] sherlockos kernel: dock[812]: segfault at 0 ip 000055d0 sp 00007ffd error 4 in dock[55d0+1000]
+[  613.001234] sherlockos systemd-coredump[901]: Process 812 (dock) of user 1000 dumped core.
+EOF
+    )
+    missed=$(stops <<'EOF'
+journey: session.log: 2026-12-16T06:22:59.925361Z  INFO compositor::bar_watchdog: bar watchdog: the bar is watched pid=7391
+journey: session.log: 2026-12-16T06:23:00.992746Z  INFO compositor::bar_watchdog: bar watchdog: the bar shows nothing on a lit screen, waiting pid=7391
+2026-12-16T06:23:00.992746Z  INFO compositor::lock: lock program started program="/usr/lib/sherlockos/lock" pid=901
+session: D-Bus session bus of its own
+journey: the session's bar is not running
+EOF
+    )
+    if (($(grep -c . <<<"$caught") != 9)) || [[ -n "$missed" ]]; then
+        printf 'guest-journey: stops caught %s line(s) of 9:\n%s\nand wrongly:\n%s\n' \
+            "$(grep -c . <<<"$caught")" "$caught" "$missed" >&2
+        exit 1
+    fi
+    printf 'guest-journey: stops catches its 9 lines and none of the 5 ordinary ones\n'
+    exit 0
+fi
+# --scan FILE...: the lines of these files (serial logs of the bench) that `stops` keeps.
+if [[ "${1:-}" == --scan ]]; then
+    shift
+    cat -- "$@" | stops
+    exit 0
+fi
 
 failures=()
 say() {
@@ -361,6 +433,37 @@ if [[ -n "$documents" && -f /usr/share/applications/evidence.desktop ]]; then
         waiting evidence-documents
     fi
     stop evidence-documents
+fi
+
+# No program of the desktop stopped or crashed during the journey (lot Q-305): session.log (and
+# what it moved aside beyond 5 MiB), the journal of this boot, the output of the applications
+# started above, and the cores systemd-coredump kept since the boot.
+stopped=0
+report_stops() {
+    local found
+    found=$(stops)
+    [[ -n "$found" ]] || return 0
+    printf '%s\n' "$found" | sed "s/^/journey: stopped: $1: /"
+    stopped=$((stopped + $(grep -c . <<<"$found")))
+}
+report_stops session.log < <(cat "$log.old" "$log" 2>/dev/null)
+report_stops journal < <(journalctl -b --no-pager -o short-monotonic 2>/dev/null)
+for output in /run/journey/*.log; do
+    [[ -f "$output" ]] && report_stops "${output##*/}" <"$output"
+done
+if command -v coredumpctl >/dev/null; then
+    cores=$(coredumpctl list --no-pager --no-legend --since="$(uptime -s)" 2>/dev/null)
+    if [[ -n "$cores" ]]; then
+        printf '%s\n' "$cores" | sed 's/^/journey: stopped: coredumpctl: /'
+        stopped=$((stopped + $(grep -c . <<<"$cores")))
+    fi
+else
+    say "no coredumpctl: the cores are looked for in the journal only"
+fi
+if ((stopped > 0)); then
+    fail "$stopped line(s) say a program of the desktop stopped or crashed (journey: stopped: above)"
+else
+    say "no program of the desktop stopped or crashed"
 fi
 
 # The session's log: no error but those expected in a virtual machine.

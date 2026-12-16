@@ -385,6 +385,7 @@ test-update:
     distro/update/tests/test-migration-kitty.sh
     distro/update/tests/test-migration-polkit-agent.sh
     distro/tests/upgrade/test-previous.sh
+    distro/tests/journey/guest-journey.sh --self-test
 
 # Checks the scripts of the publication, of the updates and of the CI's machines with shellcheck (docs/publishing.md, docs/ci.md)
 check-scripts:
