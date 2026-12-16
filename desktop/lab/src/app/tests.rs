@@ -331,6 +331,22 @@ fn captures_of_the_lab() {
             &format!("sandboxes-{theme}-1080p"),
             (1920.0, 1080.0),
         );
+        // A sandbox's page (lot L-23): its overview on a large screen, its settings in a small
+        // window.
+        let mut page = with_sandboxes();
+        page.now = 1_765_790_180;
+        let _ = page.update(bac(Bac::Open("agent-site".into())));
+        capture(
+            &page,
+            &format!("sandbox-page-{theme}-1080p"),
+            (1920.0, 1080.0),
+        );
+        let _ = page.update(bac(Bac::Tab(Tab::Settings)));
+        capture(
+            &page,
+            &format!("sandbox-settings-{theme}-small"),
+            (760.0, 520.0),
+        );
         // The project made and a form on a large screen; the catalog alone in a small window.
         capture(
             &with_made_and_form(),
@@ -1066,11 +1082,13 @@ fn the_sandboxes_show_their_state_isolation_network_and_usage() {
         "Réseau limité à 10 domaines",
         "~/Projets/site partagé en écriture",
         "5800 → 127.0.0.1:41234",
-        "Installer Claude Code",
-        "Installer Codex",
     ] {
         assert!(shows(&app, line), "{line} missing");
     }
+    assert!(
+        simulator(&app).find("Installer Codex").is_err(),
+        "the installs are on the sandbox's page"
+    );
     assert!(
         simulator(&app).find("7070 → 127.0.0.1:40002").is_err(),
         "the guest's port is not offered"
@@ -1080,7 +1098,7 @@ fn the_sandboxes_show_their_state_isolation_network_and_usage() {
         "Ouvrir dans le navigateur",
         "Reprendre",
         "Démarrer",
-        "Installer Codex",
+        "Détails",
     ] {
         ui.click(button).unwrap();
     }
@@ -1092,7 +1110,7 @@ fn the_sandboxes_show_their_state_isolation_network_and_usage() {
                 Message::Sandbox(Bac::Browse(41_234)),
                 Message::Sandbox(Bac::Do(a, Act::Thaw)),
                 Message::Sandbox(Bac::Do(b, Act::Start)),
-                Message::Sandbox(Bac::Install(c, "codex")),
+                Message::Sandbox(Bac::Open(c)),
             ] if a == "essai" && b == "facture-pdf" && c == "agent-site"
         ),
         "{messages:?}"
@@ -1217,6 +1235,112 @@ fn a_new_sandbox_takes_its_preset_then_what_is_changed() {
     assert!(shows(&app, "Podman a refusé. no space left on device"));
     let _ = app.update(bac(Bac::Created("agent-2".into(), Ok(()))));
     assert!(app.sandboxes.form.is_none());
+}
+
+#[test]
+fn a_sandbox_s_page_shows_what_it_is_and_uses_in_its_tabs() {
+    let mut app = with_sandboxes();
+    let _ = app.update(bac(Bac::Open("agent-site".into())));
+    for line in [
+        "agent-site",
+        "Agent IA · docker.io/library/node:22",
+        "Retour",
+        "Vue d'ensemble",
+        "Instantanés",
+        "Réglages",
+        "Terminal",
+        "Redémarrer",
+        "Installer Claude Code",
+        "Supprimer",
+        "Machine virtuelle (krun), son propre noyau",
+        "12\u{a0}% d'un processeur",
+        "340 Mio sur 4 Gio",
+        "~/Projets/site partagé en écriture",
+        "Aucun port publié.",
+    ] {
+        assert!(shows(&app, line), "{line} missing");
+    }
+    // The snapshots are a tab: read as it opens.
+    let _ = app.update(bac(Bac::Tab(Tab::Snapshots)));
+    assert_eq!(app.sandboxes.timeline.as_deref(), Some("agent-site"));
+    assert!(shows(&app, "Prendre un instantané"));
+    // A stopped one: « Terminal » starts it, then opens its shell.
+    let _ = app.update(bac(Bac::Open("facture-pdf".into())));
+    assert!(app.sandboxes.timeline.is_none());
+    assert!(shows(&app, "Arrêté\u{a0}: il n'utilise rien."));
+    let _ = app.update(bac(Bac::Shell("facture-pdf".into())));
+    assert_eq!(app.sandboxes.busy, Some(("facture-pdf".into(), Act::Start)));
+    assert_eq!(app.sandboxes.shell_after.as_deref(), Some("facture-pdf"));
+    assert!(shows(&app, "Démarrage…"));
+    let dir = folder("bac-page-shell");
+    app.terminal = fake_program(&dir, "terminal");
+    let _ = app.update(bac(Bac::Done("facture-pdf".into(), Ok(()))));
+    assert_eq!(ran(&dir, "terminal")[1..3], ["--sandbox", "facture-pdf"]);
+    assert_eq!(app.sandboxes.shell_after, None);
+    let _ = std::fs::remove_dir_all(&dir);
+    // Escape goes back to the list.
+    assert!(matches!(app.back(), Some(Message::Sandbox(Bac::Close))));
+    let _ = app.update(Message::Back);
+    assert_eq!(app.sandboxes.page, None);
+    assert!(shows(&app, "Nouveau bac à sable"));
+}
+
+#[test]
+fn a_sandbox_s_settings_are_applied_by_making_it_again() {
+    let mut app = with_sandboxes();
+    let _ = app.update(bac(Bac::Open("agent-site".into())));
+    let _ = app.update(bac(Bac::Tab(Tab::Settings)));
+    let settings = app
+        .sandboxes
+        .page
+        .as_ref()
+        .unwrap()
+        .settings
+        .clone()
+        .unwrap();
+    assert_eq!(settings.memory, 4096);
+    assert_eq!(settings.network, sandboxes::NetworkChoice::Allow);
+    assert!(settings.writable);
+    // Nothing changed: nothing to apply.
+    let _ = app.update(bac(Bac::Apply));
+    assert_eq!(app.sandboxes.busy, None);
+    assert!(shows(&app, "Rien n'a changé."));
+    // A wrong port is said; the form's fields are the page's while it is open.
+    let _ = app.update(bac(Bac::Ports("80, abc".into())));
+    let _ = app.update(bac(Bac::Apply));
+    assert_eq!(app.sandboxes.busy, None);
+    assert!(app.sandboxes.form.is_none(), "the list's form is untouched");
+    let _ = app.update(bac(Bac::Revert));
+    let _ = app.update(bac(Bac::Cpus(8)));
+    let _ = app.update(bac(Bac::Memory(sandboxes::Mib(8192))));
+    let mut ui = simulator(&app);
+    ui.click("Appliquer").unwrap();
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    assert_eq!(app.sandboxes.busy, Some(("agent-site".into(), Act::Change)));
+    assert!(shows(&app, "Application des réglages…"));
+    // Refused: said under the settings, kept as typed.
+    let _ = app.update(bac(Bac::Done(
+        "agent-site".into(),
+        Err(sandbox_engine::Failure::Refused(
+            "no space left on device".into(),
+        )),
+    )));
+    let settings = app
+        .sandboxes
+        .page
+        .as_ref()
+        .unwrap()
+        .settings
+        .as_ref()
+        .unwrap();
+    assert_eq!((settings.cpus, settings.memory), (8, 8192));
+    assert!(shows(&app, "Podman a refusé. no space left on device"));
+    // Applied: read again from the sandbox at the next read.
+    app.sandboxes.busy = Some(("agent-site".into(), Act::Change));
+    let _ = app.update(bac(Bac::Done("agent-site".into(), Ok(()))));
+    assert_eq!(app.sandboxes.page.as_ref().unwrap().settings, None);
 }
 
 #[test]
@@ -1485,7 +1609,7 @@ fn the_sandboxes_speak_english_too() {
         "AI agent",
         "throwaway",
         "Open in the browser",
-        "Snapshots",
+        "Details",
         "Delete",
     ] {
         assert!(shows(&app, line), "{line} missing");
