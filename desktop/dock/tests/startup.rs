@@ -6,8 +6,8 @@
 //! socket: the runtime reads it, and the thread takes from its queue what the runtime read for it.
 //!
 //! The compositor is a `wayland-server` with a `wl_compositor` alone, for the surface the thread
-//! is started on, on its own thread, answering at once. The thread lives until the end of the
-//! process: one test in this file.
+//! is started on, on its own thread, answering at once. The runtime's `wl_display` stays open
+//! until the end of the process, as in the dock: one test in this file.
 
 // In a test module: the helpers may unwrap like the tests (clippy.toml).
 #[cfg(test)]
@@ -234,7 +234,13 @@ mod tests {
             }
         }
 
+        // The thread stops on its own once its link is gone, and then destroys its event queue
+        // on the runtime's `wl_display`: the display stays open until the process ends, as the
+        // toolkit's does in the dock (lot Q-317). Disconnected at the end of the test, it was
+        // freed under the thread now and then, and the queue's destruction crashed the test
+        // (SIGSEGV on the CI, 11 of 600 runs side by side here).
         drop(started);
+        std::mem::forget(conn);
         stop.store(true, Ordering::Relaxed);
         server.join().unwrap();
     }
