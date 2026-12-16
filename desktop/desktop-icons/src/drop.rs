@@ -195,7 +195,13 @@ impl Desktop {
             );
         }
         // Its own items moved back onto the desktop: they land under the pointer.
-        if let Some(out) = out.filter(|o| o.paths == paths && action == DndAction::Move) {
+        let same = |out: &Out| {
+            let (mut a, mut b) = (out.paths.clone(), paths.clone());
+            a.sort_unstable();
+            b.sort_unstable();
+            a == b
+        };
+        if let Some(out) = out.filter(|o| same(o) && action == DndAction::Move) {
             let index = |path: &PathBuf| self.entries.iter().position(|e| e.path == *path);
             let moving: Vec<usize> = out.paths.iter().filter_map(index).collect();
             return match index(&out.lead) {
