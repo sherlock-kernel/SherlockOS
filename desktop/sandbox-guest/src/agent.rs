@@ -66,6 +66,10 @@ fn handle(mut stream: TcpStream, key: &[u8], waits: &Waits) -> io::Result<()> {
         Some((Kind::Hello, given)) if wire::same_key(&given, key) => {}
         _ => {
             wire::write_frame(&mut stream, Kind::Error, b"key refused")?;
+            // What the host sent after its key is read before closing: unread, it would make
+            // the close a reset, and the host would see a broken pipe, not the refusal.
+            let _ = stream.shutdown(Shutdown::Write);
+            let _ = io::copy(&mut (&stream).take(1 << 20), &mut io::sink());
             return Ok(());
         }
     }

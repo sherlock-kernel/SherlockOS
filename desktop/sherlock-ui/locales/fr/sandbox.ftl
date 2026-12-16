@@ -34,6 +34,8 @@ sandbox-guest-silent = Le bac à sable ne répond pas ({ $message }). Arrête-le
 sandbox-exited = La machine virtuelle s'est arrêtée en démarrant. Elle a écrit : « { $message } »
 sandbox-exited-silent = La machine virtuelle s'est arrêtée en démarrant, sans rien écrire. Vérifie que l'image contient /bin/sh.
 sandbox-io = Impossible de lire ou d'écrire un fichier. { $message }
+sandbox-exported = Bac à sable « { $name } » exporté dans { $file }.
+sandbox-not-export = Ce fichier n'est pas un bac à sable exporté.
 
 # The command's steps and answers.
 sandbox-step-pulling = Téléchargement de l'image…
@@ -88,6 +90,8 @@ sandbox-usage = Utilisation : sherlockos-sandbox <commande> …
     start|stop|freeze|thaw|rm <nom>
     snapshot <nom> [note]   snapshots <nom>   restore <nom> <instantané>
     clone <nom> <nouveau nom> [instantané]
+    export <nom> <fichier>      Exporte le bac à sable dans un fichier
+    import <fichier>            Refait un bac à sable exporté
     open <fichier>              Examine un fichier dans un bac à sable jetable
     quick <modèle>              Un bac à sable jetable du modèle, effacé à la sortie
     copy <nom> <fichier>        Copie un fichier dans /suspect
