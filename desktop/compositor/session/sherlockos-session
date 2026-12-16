@@ -391,6 +391,8 @@ keep "$0/sherlockos-games" --session &
 else
 keep "$0/bar" &
 keep "$0/dock" &
+# The files of the desktop folder on the wallpaper (lot DK-01, ADR 0076).
+keep "$0/desktop-icons" &
 keep "$0/notifications" &
 # The launcher stays in memory, hidden (lot P-02): Super + Space starts `launcher`, which only asks
 # it to show or hide, so that it appears at once.

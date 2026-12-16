@@ -20,11 +20,15 @@ pub const COMPACT_SPACING: f32 = 6.0;
 
 /// What a program does with Sherlock's words: open a link, copy a code block (`None` when it
 /// cannot, and the block has no « Copier »), put it in its field (« Insérer », lot SH-04: in the
-/// application's composer, on Inquiry's prompt; `None` where there is no such field).
+/// application's composer, on Inquiry's prompt; `None` where there is no such field), ask to run
+/// a one-line shell command (« Exécuter », lot SH-09: Inquiry asks the user before it runs).
 pub trait Actions: Sized {
     fn link(url: String) -> Self;
     fn copy(code: String) -> Option<Self>;
     fn insert(_code: String) -> Option<Self> {
+        None
+    }
+    fn run(_code: String) -> Option<Self> {
         None
     }
 }
@@ -89,8 +93,11 @@ pub fn settings(compact: bool) -> Settings {
     settings
 }
 
-/// The program's way of showing an item.
-struct Viewer<M>(PhantomData<M>);
+/// The program's way of showing an item; with `run`, a one-line shell block has « Exécuter ».
+struct Viewer<M> {
+    run: bool,
+    message: PhantomData<M>,
+}
 
 impl<'a, M: Actions + Clone + 'a> markdown::Viewer<'a, M> for Viewer<M> {
     fn on_link_click(url: markdown::Uri) -> M {
@@ -127,6 +134,7 @@ impl<'a, M: Actions + Clone + 'a> markdown::Viewer<'a, M> for Viewer<M> {
         ));
         // A header: its language (« Code » without one), and on the right « Insérer » where
         // the program has a field, then « Copier »; no empty band above the code (lot A-34).
+        let shell = super::highlight::is_shell(language);
         let language = language
             .map(str::trim)
             .filter(|l| !l.is_empty())
@@ -142,6 +150,11 @@ impl<'a, M: Actions + Clone + 'a> markdown::Viewer<'a, M> for Viewer<M> {
             .style(theme::toolbar_button)
         };
         let insert = M::insert(code.trim_end().to_owned()).map(|m| quiet(t::INSERT.get(), m));
+        let one_line = code.trim().lines().count() == 1;
+        let run = (self.run && one_line && shell)
+            .then(|| M::run(code.trim().to_owned()))
+            .flatten()
+            .map(|m| quiet(t::RUN.get(), m));
         // « Copier » says « Copié » for a moment once pressed (lot UX-33).
         let copy = M::copy(code.to_owned()).map(|copy| {
             let words = crate::confirm::swap(
@@ -168,6 +181,7 @@ impl<'a, M: Actions + Clone + 'a> markdown::Viewer<'a, M> for Viewer<M> {
                     .color(color::palette().text_tertiary),
                 space::horizontal(),
             ]
+            .push(run)
             .push(insert)
             .push(copy)
             .spacing(2)
@@ -188,5 +202,18 @@ impl<'a, M: Actions + Clone + 'a> markdown::Viewer<'a, M> for Viewer<M> {
 
 /// `items` shown; `compact` in the launcher.
 pub fn view<'a, M: Actions + Clone + 'a>(items: &'a [Item], compact: bool) -> Element<'a, M> {
-    markdown::view_with(items, settings(compact), &Viewer(PhantomData))
+    view_with(items, compact, false)
+}
+
+/// `items` shown, with « Exécuter » on one-line shell blocks when `run` (Inquiry, lot SH-09).
+pub fn view_with<'a, M: Actions + Clone + 'a>(
+    items: &'a [Item],
+    compact: bool,
+    run: bool,
+) -> Element<'a, M> {
+    let viewer = Viewer {
+        run,
+        message: PhantomData,
+    };
+    markdown::view_with(items, settings(compact), &viewer)
 }
