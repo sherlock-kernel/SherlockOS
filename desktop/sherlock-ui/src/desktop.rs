@@ -48,10 +48,10 @@ pub const DRAG_THRESHOLD: f32 = 4.0;
 pub const TOAST_SHOWN: std::time::Duration = std::time::Duration::from_secs(6);
 /// Width of that toast, and its room from the bottom of the desktop's area.
 pub const TOAST_WIDTH: f32 = 380.0;
-pub const TOAST_HEIGHT: f32 = 48.0;
-pub const TOAST_MARGIN: f32 = 24.0;
+pub const TOAST_HEIGHT: f32 = metrics::TOOLBAR_HEIGHT;
+pub const TOAST_MARGIN: f32 = 2.0 * metrics::PREVIEW_GAP;
 /// The field that renames an item, under its icon: wider than the cell, as the Finder's.
-pub const RENAME_EXTRA_WIDTH: f32 = 40.0;
+pub const RENAME_EXTRA_WIDTH: f32 = CELL_EXTRA_WIDTH - 2.0 * metrics::GAP_TIGHT;
 
 /// The desktop's words (`locales/<lang>/desktop.ftl`).
 pub mod text {
