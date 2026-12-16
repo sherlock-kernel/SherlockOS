@@ -650,10 +650,10 @@ calls that keep the earbuds in listening quality when the computer has a microph
 | --- | --- | --- |
 | EB-01 | ADR 0073: a session service, one interface and a family per protocol, the microphone policy, the case opening, Fast Pair's feasibility | Done (#1151) |
 | EB-02 | The `earbuds` library: AAP's frames, a bounded parser of everything the earbuds send, the shared model, tests on recorded frames (`docs/earbuds.md`) | Done (#1152) |
-| EB-03 | `sherlockos-earbuds`: the AAP channel opened when AirPods connect, the state on the session bus, tested against a fake channel | In progress (EB-03a, EB-03b, EB-03c) |
+| EB-03 | `sherlockos-earbuds`: the AAP channel opened when AirPods connect, the state on the session bus, tested against a fake channel | Done (#1160, #1161, #1162) |
 | EB-03a | The channel (L2CAP, bounded reads) and the conversation with one pair on a thread, tested against fake earbuds on a socket pair | Done (#1160) |
 | EB-03b | Which devices get a channel and when one is tried again; the entries on the session bus and their readers | Done (#1161) |
-| EB-03c | The service's loop, the program, the session and the package | Planned |
+| EB-03c | The service's loop, the program, the session and the package | Done (#1162) |
 | EB-04 | The control centre and Control Room's Bluetooth page: the batteries with their charging, the listening mode as a segmented control | Planned |
 | EB-05 | Wear detection: the playback paused and resumed through MPRIS, the player that played to the earbuds only, a setting | Planned |
 | EB-06 | The microphone in calls: the computer's when it has one, « Micro des écouteurs » in Control Room › Son; merged after the owner's test | Planned |
