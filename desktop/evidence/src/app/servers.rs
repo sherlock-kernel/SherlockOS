@@ -199,6 +199,11 @@ pub struct Servers {
     pub page: Option<ServersPage>,
     /// A server opened from the page: its folder comes with the local pane beside (lot E-39).
     pub two_panes: bool,
+    /// The saved server whose menu is open, its sheet « Modifier… », and the one to remove
+    /// once the user says so (lot E-43).
+    pub menu: Option<String>,
+    pub editing: Option<super::HostSheet>,
+    pub confirm_remove: Option<SavedHost>,
 }
 
 /// The « Serveurs » page: what is searched, and the card the keyboard chose.
@@ -224,6 +229,8 @@ pub struct ServerRow {
     /// What it is called: an SSH host's name, else its address.
     pub name: String,
     pub saved: bool,
+    /// Its alias in the vault, when it is saved (lot E-43).
+    pub alias: Option<String>,
     /// Its connection, when it is connected.
     pub connected: Option<Connected>,
     /// The machine, as shown under its name (`ada@nas.local`).
@@ -278,6 +285,7 @@ impl Servers {
                 address: host.address.clone(),
                 name: host.name.clone(),
                 saved: true,
+                alias: Some(host.alias.clone()),
                 connected: find(&|a| host.is(a)),
                 target: host.target.clone(),
                 group: host.group.clone(),
@@ -295,6 +303,7 @@ impl Servers {
                     address: connected.address.clone(),
                     name: connected.address.display(),
                     saved: false,
+                    alias: None,
                     connected: Some(connected.clone()),
                     target: connected.address.clone(),
                     group: None,
@@ -546,6 +555,41 @@ impl App {
         if let Some(sheet) = &mut self.remote.sheet {
             sheet.waiting = false;
         }
+        // In the vault's history, as Inquiry notes its own (lot E-43); a question is no
+        // outcome yet.
+        let failed = match &result {
+            Ok(_) => Some(false),
+            Err(remote::Error::Question(_)) => None,
+            Err(_) => Some(true),
+        };
+        let noted = failed.map_or_else(Task::none, |failed| self.note_visit(&address, failed));
+        let shown = self.server_outcome(address, result);
+        Task::batch([noted, shown])
+    }
+
+    /// The vault's history notes the connection to `address`, if it is a saved server's, then
+    /// the hosts are read again (their last connection).
+    fn note_visit(&self, address: &Address, failed: bool) -> Task<Message> {
+        let Some(places) = self.remote.places.clone() else {
+            return Task::none();
+        };
+        let address = address.clone();
+        Task::perform(
+            async move {
+                if let Err(error) = crate::hosts::record(&places, &address, failed) {
+                    tracing::warn!(%error, "the connection is not noted");
+                }
+                crate::hosts::read(&places)
+            },
+            |hosts| Message::Server(ServerMessage::Hosts(hosts)),
+        )
+    }
+
+    fn server_outcome(
+        &mut self,
+        address: Address,
+        result: Result<Mounted, remote::Error>,
+    ) -> Task<Message> {
         match result {
             Ok(mounted) => {
                 self.notice = None;
@@ -728,7 +772,8 @@ impl App {
         key: &Key,
         modifiers: Modifiers,
     ) -> Option<Task<Message>> {
-        let places = card_places(&self.remote.page_rows(), self.servers_columns());
+        let rows = self.remote.page_rows();
+        let places = card_places(&rows, self.servers_columns());
         let page = self.remote.page.as_mut()?;
         let last = places.len().checked_sub(1);
         let step = |by: isize| -> Option<usize> {
@@ -762,6 +807,18 @@ impl App {
                 return Some(Task::none());
             }
             Key::Named(Named::Enter) => return Some(self.open_chosen()),
+            // The saved server chosen: changed, or removed after the question (lot E-43).
+            Key::Named(Named::F2 | Named::Delete) => {
+                let alias = page.chosen.and_then(|i| rows.get(i)?.alias.clone());
+                let Some(alias) = alias else {
+                    return Some(Task::none());
+                };
+                let message = match key {
+                    Key::Named(Named::F2) => super::HostMessage::Edit(alias),
+                    _ => super::HostMessage::AskRemove(alias),
+                };
+                return Some(self.host_message(message));
+            }
             Key::Named(Named::ArrowRight) => step(1),
             Key::Named(Named::ArrowLeft) => step(-1),
             Key::Named(Named::ArrowDown) => line(true).unwrap_or_else(|| step(0)),

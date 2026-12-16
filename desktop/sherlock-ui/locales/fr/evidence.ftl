@@ -448,6 +448,25 @@ evidence-remove-transfer = Retirer
 evidence-clear-finished = Effacer les terminés
 evidence-server-lost = Le serveur ne répond plus.
 
+# A saved server changed, starred, removed from Evidence (lot E-43), in the vault Inquiry reads.
+evidence-host-edit = Modifier…
+evidence-host-edit-title = Modifier « { $name } »
+evidence-host-edit-hint = Les changements valent aussi dans Inquiry.
+evidence-host-name = Nom
+evidence-host-group = Groupe
+evidence-host-favourite = Dans les favoris
+evidence-host-by-hand = Écrit à la main dans ~/.ssh/config : sa machine, son port et son utilisateur se changent dans ce fichier.
+evidence-host-bookmarks = Signets
+evidence-host-save = Enregistrer
+evidence-host-remove = Supprimer…
+evidence-host-remove-question = Supprimer « { $name } » ?
+evidence-host-remove-detail = Il disparaît aussi d'Inquiry, avec son mot de passe enregistré. Ses fichiers sur le serveur ne sont pas touchés.
+evidence-host-remove-confirm = Supprimer
+evidence-host-invalid = Ce champ ne peut pas être écrit ainsi : « { $field } ». Sans espace ni guillemet.
+evidence-host-not-saved = Le serveur n'a pas pu être enregistré.
+evidence-add-favourite = Ajouter aux favoris
+evidence-remove-favourite = Retirer des favoris
+
 # The file picker of the portal (lot D-75): Evidence when an application opens or saves a file.
 evidence-pick-open-title = Ouvrir un fichier
 evidence-pick-open-many-title = Ouvrir des fichiers

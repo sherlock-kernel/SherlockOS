@@ -614,8 +614,8 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   `org.gnome.keyring.NetworkPassword`, because gvfs reads that schema itself when it mounts
   the server and Nautilus and the file choosers share it; moving them would mean reading and
   writing every secret at start, a prompt on a locked keyring. « Oublier ce serveur » takes a
-  server that is not SSH out of the vault and its password out of the keyring; SSH hosts are
-  still removed in Inquiry, with their keys and jump hosts. The old file,
+  server that is not SSH out of the vault and its password out of the keyring; an SSH host is
+  removed from the page or the sidebar since lot E-43 (below). The old file,
   `$XDG_CONFIG_HOME/evidence/servers`, is folded into the vault once at start, off the
   window's thread (`saved_servers::fold`): each address becomes a host unless the vault has
   that server and user already (`Address::same_server`), the SFTP ones written for OpenSSH;
@@ -640,6 +640,24 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   page; any place, Back, Forward or tab leaves it too. Empty, the page says what it is for
   and offers the sheet. Captures: `evidence-servers-page-{dark,light}-{1366,720}`,
   `evidence-servers-empty-{dark-1366,light-720}`.
+- A saved server changed, starred and removed from Evidence (lot E-43, `app/host_edit.rs`,
+  `view/host_edit.rs`), in the vault Inquiry reads, as Inquiry's own form saves it
+  (`terminal/src/hosts.rs`): `hosts::edit` keeps the alias, `Store::upsert` checks the host,
+  and an SSH host is written again for OpenSSH (`ssh_config::install`, the managed
+  `~/.ssh/sherlockos-hosts`). A right click on a server of the sidebar or on its card opens
+  its menu: « Ouvrir », « Modifier… » (F2 on the card chosen), « Ajouter aux favoris » or
+  « Retirer des favoris », « Supprimer… » (Suppr on the card chosen). The sheet « Modifier… »
+  has its name, its group, for an SSH host saved here its machine, port and user (one written
+  by hand in `~/.ssh/config` says they change in that file), its bookmarks' names beside
+  their paths, and « Dans les favoris »; Enter in any field saves, Escape gives up, a field
+  OpenSSH could not read is named in words (« Ce champ ne peut pas être écrit ainsi :
+  « Serveur » »). The star of a saved server's card, amber when it is a favourite, toggles it.
+  « Supprimer… » asks first (« Il disparaît aussi d'Inquiry, avec son mot de passe
+  enregistré »), then takes the host out of the vault, OpenSSH's file and the keyring. Each
+  connection to a saved server goes in the vault's history as Inquiry's do, `by: "evidence"`,
+  failed or not (`hosts::record`; a question about the server's identity is no outcome yet):
+  Inquiry's « Historique » shows it. Captures:
+  `evidence-host-edit-{dark-1366,light-720}`, `evidence-host-remove-dark-1366`.
 - The two panes (lot E-39), as Transmit's: a server opened from the « Serveurs » page (a card,
   its « Ouvrir », Enter) comes with a local folder on its left (`app.side`, `app/side.rs`,
   `view/side.rs`): the folder shown before, else the last local one of the history, else
