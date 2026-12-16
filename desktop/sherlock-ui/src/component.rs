@@ -33,6 +33,8 @@ pub struct Control<'a, Message> {
     pub(crate) press_scale: f32,
     /// A toggle, rebuilt when the gallery forces its state.
     toggle: Option<bool>,
+    /// Drawn sunk, as under a press (`held`).
+    sunk: bool,
 }
 
 impl<'a, Message: Clone + 'a> Control<'a, Message> {
@@ -53,6 +55,7 @@ impl<'a, Message: Clone + 'a> Control<'a, Message> {
             open: None,
             press_scale: metrics::PRESS_SCALE,
             toggle: None,
+            sunk: false,
         }
     }
 
@@ -78,6 +81,14 @@ impl<'a, Message: Clone + 'a> Control<'a, Message> {
             self.button = toggle_button(on, enabled, Some(status), self.on_press.clone());
         }
         self
+    }
+
+    /// Drawn as under a press: its press color, and sunk. For the gallery and a capture.
+    /// `status(Pressed)` alone gives the color, which a program also uses for a button whose
+    /// panel is open: that one does not stay sunk.
+    pub fn held(mut self) -> Self {
+        self.sunk = true;
+        self.status(button::Status::Pressed)
     }
 
     /// Draws the focus ring without focus. For the gallery.
@@ -108,6 +119,7 @@ impl<'a, Message: Clone + 'a> From<Control<'a, Message>> for Element<'a, Message
             open,
             press_scale,
             toggle: _,
+            sunk,
         } = control;
         // A component without a background at rest (menu entry, icon button, secondary
         // button…) fades its hover and press veils in: the button no longer draws them,
@@ -115,10 +127,11 @@ impl<'a, Message: Clone + 'a> From<Control<'a, Message>> for Element<'a, Message
         // A filled one (primary, chip) fades from its color to its hover and press colors
         // the same way (UI-01): `Hoverable` draws all three.
         // Every enabled control shows its press (lot UX-32): by its press color when its
-        // style has one, and by sinking a little. A control forced pressed (the gallery, a
-        // capture) is drawn sunk too; another forced state is drawn as it is.
+        // style has one, and by sinking a little. A control `held` (the gallery, a capture)
+        // is drawn sunk too; a forced state is drawn as it is, its color and no sink: a
+        // button drawn pressed while its panel is open stays at its size.
         let live = forced.is_none() && on_press.is_some();
-        let held = forced == Some(button::Status::Pressed);
+        let held = sunk && forced == Some(button::Status::Pressed);
         let hover = hover_fill(&style, forced.is_some(), on_press.is_some());
         let pressed = live
             .then(|| fill_of(&style, button::Status::Pressed))
