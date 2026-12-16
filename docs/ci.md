@@ -219,6 +219,11 @@ log, and the check is green in a few seconds on GitHub's machines.
   `python3` (standard library only).
 - **Python.** `check-language` runs with the `python3` of the image (3.12 on `ubuntu-24.04`) and
   only uses its standard library. The workflow prints its version before `just verify`.
+- **Links out of the repository.** The image's tree holds links to the system it boots
+  (`airootfs/etc/resolv.conf` to `/run/systemd/resolve/stub-resolv.conf`, units to
+  `/usr/lib/systemd/system/`). `check-language` checks their names but never reads what they
+  point to: that is the runner's own file, present or not, readable or not, changing from one
+  run to the next (Q-301).
 - **just and cargo-nextest.** Installed by `taiki-e/install-action`, which checks their
   release files: just 1.59.0 in both jobs, cargo-nextest 0.9.151 in `verify`, pinned in the
   workflow.

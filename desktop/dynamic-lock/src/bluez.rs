@@ -1,7 +1,8 @@
 //! What BlueZ says of the computer's adapter and of the phone (ADR 0074): whether the adapter is
 //! there and on, whether the phone is paired and linked, and why its link ended
-//! (`Device1.Disconnected`). Read with `system_services::bluetooth`, again at each of BlueZ's
-//! signals and every 5 s; the tests give a private bus with a fake BlueZ.
+//! (`Device1.Disconnected`). Read with `system_services::bluetooth` once its signals are listened
+//! to, again at each of them, when BlueZ starts or stops, and every 5 s; the tests give a private
+//! bus with a fake BlueZ.
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -87,7 +88,10 @@ pub enum Seen {
 
 /// Watches BlueZ on `bus` for the phone `watched` names, until `sender` is closed: the phone
 /// sent each time it changes, and the link's end with its reason. `held` says whether the
-/// service holds its channel. Runs on two threads of its own.
+/// service holds its channel. Runs on three threads of its own.
+///
+/// BlueZ is first read once the bus sends its signals here: a change after that read is never
+/// missed (a link that ends just after the phone was seen), nor waits for `READ_EVERY`.
 pub fn watch(
     bus: Connection,
     watched: Arc<Mutex<Option<Address>>>,
@@ -95,17 +99,26 @@ pub fn watch(
     sender: Sender<Seen>,
 ) {
     let (poke, poked) = mpsc::channel::<()>();
+    let phone_path = Arc::new(Mutex::new(None::<String>));
+    // Each listener says once its rule is on the bus; a listener that failed says it by going.
+    let (signals_ready, signals_listening) = mpsc::channel::<()>();
+    let (owner_ready, owner_listening) = mpsc::channel::<()>();
+
+    // BlueZ's signals: any of them is a change, read again; the phone's `Disconnected` also
+    // says why its link ended.
     let signals = bus.clone();
     let reasons = sender.clone();
-    let phone_path = Arc::new(Mutex::new(None::<String>));
     let path = phone_path.clone();
+    let pokes = poke.clone();
     let listen = move || -> zbus::Result<()> {
         let rule = zbus::MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
             .sender(bluetooth::SERVICE)?
             .build();
         let blocking = zbus::blocking::Connection::from(signals);
-        for message in MessageIterator::for_match_rule(rule, &blocking, Some(64))? {
+        let messages = MessageIterator::for_match_rule(rule, &blocking, Some(64))?;
+        let _ = signals_ready.send(());
+        for message in messages {
             let message = message?;
             let header = message.header();
             let mine = header.path().is_some_and(|p| {
@@ -126,7 +139,7 @@ pub fn watch(
                     break;
                 }
             }
-            if poke.send(()).is_err() {
+            if pokes.send(()).is_err() {
                 break;
             }
         }
@@ -137,7 +150,39 @@ pub fn watch(
             tracing::warn!("dynamic-lock: BlueZ's signals: {err}");
         }
     });
-    std::thread::spawn(move || read_on(bus, watched, phone_path, poked, sender));
+
+    // BlueZ starting or stopping: its name changes hands, read again.
+    let owner = bus.clone();
+    let listen = move || -> zbus::Result<()> {
+        let rule = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .sender("org.freedesktop.DBus")?
+            .interface("org.freedesktop.DBus")?
+            .member("NameOwnerChanged")?
+            .arg(0, bluetooth::SERVICE)?
+            .build();
+        let blocking = zbus::blocking::Connection::from(owner);
+        let messages = MessageIterator::for_match_rule(rule, &blocking, Some(8))?;
+        let _ = owner_ready.send(());
+        for message in messages {
+            message?;
+            if poke.send(()).is_err() {
+                break;
+            }
+        }
+        Ok(())
+    };
+    std::thread::spawn(move || {
+        if let Err(err) = listen() {
+            tracing::warn!("dynamic-lock: BlueZ's name: {err}");
+        }
+    });
+
+    std::thread::spawn(move || {
+        let _ = signals_listening.recv();
+        let _ = owner_listening.recv();
+        read_on(bus, watched, phone_path, poked, sender);
+    });
 }
 
 /// Reads BlueZ at each poke and every `READ_EVERY`, and sends the phone when it changed.
