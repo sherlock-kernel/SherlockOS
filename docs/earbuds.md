@@ -73,12 +73,15 @@ to the handshake within 3 s ends it (`Ended::Silent`). Each change of the `Track
 `Update` (the state; a wear transition with the state before it; the keys); a listening mode asked
 is sent as its frame, never before the handshake. A refused frame is logged, the first eight only,
 and changes nothing. It ends when the other side closes, when it is told to stop, or on an error
-of the channel.
+of the channel. A frame the computer sends to earbuds that already closed (`EPIPE`, `ECONNRESET`,
+`ENOTCONN`: they left between two frames) is their closing, `Ended::Closed`, as a read says it,
+not an error of the channel (Q-306).
 
 **Tests.** `src/link.rs`: addresses written for the kernel; a frame through a socket pair; a packet
 too long dropped with its length; the other side closing. `src/driver.rs`: fake earbuds at the
 other end: the frames in order, the reports, wear transitions, a mode asked after a report and
-confirmed, garbage ignored; earbuds that leave; silent earbuds given up after 3 s.
+confirmed, garbage ignored; earbuds that leave, also before a frame sent to them; silent earbuds
+given up after 3 s.
 
 **Not tried for real.** This code did not open an L2CAP channel: the owner's probe opened the same
 channel with the same frames on the reference laptop.
