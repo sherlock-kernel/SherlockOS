@@ -284,6 +284,7 @@ on the desktop, is still to be checked on the reference laptop.
 | E-40 | The queue of transfers: copies and moves wait their turn, one at a time; « Transferts » (status bar, « Fenêtre », Ctrl+J) lists them with their bar and bytes, « Pause » in the middle of a file and « Reprendre », « Annuler », « Réessayer » for one that failed, its failure in words | Done (#1259) |
 | E-43a | The « Serveurs » leftovers: a saved server changed (« Modifier… »: name, group, machine, port, user, bookmarks' names), starred and removed (asked first) from the page and the sidebar, in the vault and OpenSSH's file Inquiry reads; Evidence's connections in the vault's history | Done (#1266) |
 | E-41 | A server's folder in Evidence: « Ajouter aux signets » into the vault's bookmarks, shown on the card and in the sidebar, a click goes there; « Ouvrir un terminal ici » opens Inquiry with ssh by the host's alias; `evidence sftp://…` connects at start | Done (#1258) |
+| E-45 | Addresses' `%XX` read strictly: two hexadecimal digits or the `%` kept as typed (`from_str_radix` took a sign, `%+5` became a control character); a `%XX` at the very end is read, which the tests now say (`percent_escapes_are_read_to_the_last_one`) | Done |
 | UI-12a, UI-12b | Blur behind Evidence's popups, sidebar and sheets | Done |
 
 ### Control Room
