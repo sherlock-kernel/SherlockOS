@@ -338,6 +338,31 @@ pub fn edit(places: &Places, alias: &str, change: Change) -> Result<(), Refused>
     Ok(())
 }
 
+/// Names again the bookmark at `path` (as `remote::clean_path` gives it) of the saved host
+/// `alias`, in the vault Inquiry reads too (lot E-43).
+pub fn rename_bookmark(
+    places: &Places,
+    alias: &str,
+    path: &str,
+    name: &str,
+) -> Result<(), Refused> {
+    let mut store = Store::load(&places.store)?;
+    let Some(host) = store.hosts.iter_mut().find(|h| h.alias == alias) else {
+        return Err(Refused::Io(io::ErrorKind::NotFound.into()));
+    };
+    let Some(mark) = host
+        .bookmarks
+        .iter_mut()
+        .find(|b| remote::clean_path(&b.path) == path)
+    else {
+        return Err(Refused::Io(io::ErrorKind::NotFound.into()));
+    };
+    mark.name = name.trim().to_owned();
+    host.check().map_err(Refused::Field)?;
+    store.save(&places.store)?;
+    Ok(())
+}
+
 /// Marks the saved host `alias` a favourite, or not: in the vault, for Inquiry too.
 pub fn star(places: &Places, alias: &str, on: bool) -> io::Result<()> {
     let mut store = Store::load(&places.store)?;
