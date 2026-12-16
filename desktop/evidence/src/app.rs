@@ -52,12 +52,15 @@ pub(crate) use network::shown_servers;
 pub use network::{Field, Login};
 /// A server's folder: its bookmarks, a terminal there (lot E-41).
 mod here;
+/// A saved server changed, starred, removed (lot E-43).
+mod host_edit;
 mod servers;
 /// The two panes, a local folder beside a server's (lot E-39).
 mod side;
 /// The queue of transfers (lot E-40).
 mod transfers;
 pub use here::ssh_terminal;
+pub use host_edit::{HOST_NAME_FIELD, HostField, HostMessage, HostSheet};
 pub use servers::{
     ADDRESS_FIELD as CONNECT_ADDRESS_FIELD, ConnectSheet, PAGE_CARDS as SERVERS_CARDS,
     PAGE_SEARCH as SERVERS_SEARCH, PASSWORD_FIELD as CONNECT_PASSWORD_FIELD, Section, ServerField,
@@ -311,6 +314,11 @@ pub enum Command {
     ServerEject,
     /// On a network machine that announces SFTP: the sheet filled with its address (lot E-35).
     ServerSftp,
+    /// On the saved server whose menu is open: open it, change it, star it, remove it (E-43).
+    HostOpen,
+    HostEdit,
+    HostStar,
+    HostRemove,
     /// Sort by a column, from the « Trier par » submenu: the same column again reverses.
     SortBy(Column),
     /// Undo the last step done to the disk, or redo the last undone (lot E-10).
@@ -657,6 +665,8 @@ pub enum Message {
     Side(SideMessage),
     /// The queue of transfers (lot E-40).
     Transfers(TransferMessage),
+    /// A saved server changed, starred, removed (lot E-43).
+    Host(HostMessage),
     /// An archive extracted beside itself, or why not (lot E-28): the archive, whether into a
     /// folder, the outcome.
     Extracted(PathBuf, bool, archives::Made),
@@ -1456,6 +1466,7 @@ impl App {
             self.token_menu = None;
             self.presentation_menu = false;
             self.server_menu = None;
+            self.remote.menu = None;
             self.tabs.menu = None;
             self.tabs.place_menu = None;
             // Closing the menu (or the chooser) forgets the "always" switch.
@@ -1940,6 +1951,7 @@ impl App {
             Message::Server(message) => return self.server_message(message),
             Message::Side(message) => return self.side_message(message),
             Message::Transfers(message) => return self.transfer_message(message),
+            Message::Host(message) => return self.host_message(message),
             Message::Extracted(archive, into_folder, made) => {
                 return self.archive_done(made, Some((archive, into_folder)));
             }
@@ -1969,6 +1981,8 @@ impl App {
                 if !open
                     && self.remote.sheet.is_none()
                     && self.remote.confirm_delete.is_none()
+                    && self.remote.editing.is_none()
+                    && self.remote.confirm_remove.is_none()
                     && self.remote.page.take().is_some()
                 {
                     return Task::none();
@@ -1980,6 +1994,8 @@ impl App {
                 self.login = None;
                 self.remote.sheet = None;
                 self.remote.confirm_delete = None;
+                self.remote.editing = None;
+                self.remote.confirm_remove = None;
                 self.ask_password = None;
                 self.close_properties();
                 self.folded_menu(false);
@@ -2588,6 +2604,9 @@ impl App {
                 Submenu(Sub::View),
             ];
         }
+        if let Some(items) = self.host_menu_items() {
+            return items;
+        }
         if let Some(host) = &self.server_menu {
             let server = self.servers.iter().find(|s| &s.host == host);
             let mut items = vec![MenuItem::action(
@@ -3074,6 +3093,7 @@ impl App {
             && self.device_menu.is_none()
             && self.token_menu.is_none()
             && self.server_menu.is_none()
+            && self.remote.menu.is_none()
             && self.tabs.menu.is_none()
             && self.tabs.place_menu.is_none()
             && !self.presentation_menu;
@@ -3237,11 +3257,17 @@ impl App {
             };
         }
         // The sheet « Se connecter à un serveur… » holds the keyboard (lot E-33).
-        if self.remote.sheet.is_some() || self.remote.confirm_delete.is_some() {
+        if self.remote.sheet.is_some()
+            || self.remote.confirm_delete.is_some()
+            || self.remote.editing.is_some()
+            || self.remote.confirm_remove.is_some()
+        {
             return match key {
                 Key::Named(Named::Escape) => {
                     self.remote.sheet = None;
                     self.remote.confirm_delete = None;
+                    self.remote.editing = None;
+                    self.remote.confirm_remove = None;
                     Task::none()
                 }
                 Key::Named(Named::Tab) => focus::advance(direction(modifiers)),
@@ -3658,6 +3684,9 @@ impl App {
                         Task::none()
                     }
                 };
+            }
+            Command::HostOpen | Command::HostEdit | Command::HostStar | Command::HostRemove => {
+                return self.host_command(command);
             }
             Command::ChooseApp => {
                 self.chooser = Some(String::new());
