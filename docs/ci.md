@@ -431,8 +431,9 @@ tests already write their captures, `<name>-tiny-skia.png` in the cargo target's
 with the capture of the same name, pixel by pixel. A pixel differs when one of its channels moves
 by more than 24 out of 255, the shade of an anti-aliased edge; a capture fails when more than
 0.05 % of its pixels differ, when its size changed, or when no test wrote it.
-`references/tolerances.txt` gives a reference a larger share, at most 1 %, with the reason: only
-Evidence's three, whose listing shows the time of the run (0.3 %).
+`references/tolerances.txt` gives a reference a larger share, at most 1 %, with the reason: for
+what its test cannot hold still. None has one today: Evidence's had 0.3 % while their listing
+showed the time of the run, until their items were dated of a fixed day (lot UX-31).
 
 The first references, 23 pictures (2.9 MB), cover what is used every day and holds still:
 

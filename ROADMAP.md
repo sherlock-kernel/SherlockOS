@@ -752,6 +752,7 @@ the lots: `docs/design/ux-plan.md` (lot UX-00).
 | UX-30 | The saved Wi-Fi networks apart from the others, in the bar's list and in Control Room, where every saved one is listed and managed (forgotten, joined automatically or not, metered, its password shown) | Done |
 | UX-30a | The bar's Wi-Fi list in its parts, a first part of UX-30: the network in use, « Réseaux connus » (the saved ones around), « Autres réseaux » by signal with « Autre réseau… », then « Réglages Wi-Fi… »; a saved network around is never the one cut from a long list (`network::arranged`) | Done |
 | UX-30b | Control Room's « Réseau », the second part of UX-30: the networks around in the bar's parts, and « Réseaux enregistrés », every Wi-Fi connection NetworkManager keeps, around or not, in the order it tries them (`autoconnect-priority`, then the last one used); each opens on « Rejoindre automatiquement », « Connexion limitée », its password (shown after polkit's `org.sherlockos.wifi.show-password`, hidden again by itself) and « Oublier ce réseau », which asks first (`system_services::saved_wifi`, `docs/control-room.md`) | Done |
+| UX-31 | Evidence's captures no longer depend on the clock nor on the process: the benches date their items of a fixed day (`testing::still`), a capture refuses a listing dated of the run, the archive scenario's folder has a fixed path; the twelve tolerances of `references/tolerances.txt` are gone, the references are compared at 0.05 % like the others | Done |
 
 ## Dynamic lock
 

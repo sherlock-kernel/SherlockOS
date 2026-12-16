@@ -1,20 +1,6 @@
 # The share of pixels a reference may have that differ, when TOLERANCE's (0.05 %) is not enough:
 # `<name> <share>`, and why. Only for what its test cannot hold still.
 #
-# Evidence's listing shows the files' dates as « aujourd'hui, HH:MM », the time of the run: from
-# one minute to the next, about 600 pixels move (0.02 %); four digits changed, up to about 0.1 %.
-evidence 0.003
-evidence-light 0.003
-evidence-menu-selection-dark 0.003
-evidence-drop-places-dark-1366 0.003
-# At 720 × 460 the drop places' listing is seven rows of dates in a small picture: 0.32 % moved.
-evidence-drop-places-dark-720 0.006
-evidence-drop-places-light-1366 0.003
-evidence-drop-places-light-720 0.006
-evidence-archive-password-dark-1366 0.003
-evidence-archive-password-dark-720 0.003
-evidence-archive-password-light-1366 0.003
-evidence-archive-password-light-720 0.003
-# The transfers' window at 1366 lists three files with their dates, the time of the run again:
-# 1 626 pixels (0.039 %) moved between two runs a few hours apart, more when four digits change.
-evidence-transfers-dark-1366 0.003
+# None today. Evidence's captures each had one while their listing showed the time of the run
+# (« aujourd'hui, 14:07 ») and their preview pane the number of the test's process: their items
+# are dated of a fixed day and the folder shown has a fixed path since lot UX-31.
