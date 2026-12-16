@@ -1,5 +1,6 @@
-//! « Barre » (lot D-26s): the date, the seconds and the battery's percentage written in
-//! `[Bar]` of `bar.conf`, where the bar reads them, the icons kept in the bar left as they were.
+//! « Barre » (lot D-26s): the date, the seconds, the battery's percentage and the earbuds'
+//! battery (lot EB-10) written in `[Bar]` of `bar.conf`, where the bar reads them, the icons
+//! kept in the bar left as they were.
 //! Captures: `bar-<size>-<theme>`, `bar-en-wide-light`.
 
 use dock_config::bar::BarConfig;
@@ -15,6 +16,7 @@ fn the_bar_page_writes_what_the_bar_shows_beside_its_icons() {
         Change::BarDate(false),
         Change::BarSeconds(true),
         Change::BarPercent(false),
+        Change::BarEarbuds(false),
     ] {
         let _ = app.update(Message::Set(change));
     }
@@ -27,6 +29,7 @@ fn the_bar_page_writes_what_the_bar_shows_beside_its_icons() {
             show_date: false,
             show_seconds: true,
             battery_percent: false,
+            earbuds_battery: false,
         }
     );
     // Back as it was: only the keys that change are written.
@@ -38,6 +41,11 @@ fn the_bar_page_writes_what_the_bar_shows_beside_its_icons() {
         crate::search::search("secondes")[0].setting,
         Setting::BarSeconds
     );
+    assert_eq!(
+        crate::search::search("afficher la batterie des écouteurs")[0].setting,
+        Setting::BarEarbuds
+    );
+    assert!(text.contains("EarbudsBattery=false\n"), "{text}");
     assert_eq!(Page::from_id("bar"), Some(Page::Bar));
 
     for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {

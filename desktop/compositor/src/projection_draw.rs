@@ -17,7 +17,7 @@ use crate::mission_control::RectF;
 /// The interface's font at two weights, and the titles'.
 pub(crate) struct Fonts {
     pub(crate) regular: FontRef<'static>,
-    semibold: FontRef<'static>,
+    pub(crate) semibold: FontRef<'static>,
     title: FontRef<'static>,
 }
 
@@ -47,7 +47,7 @@ fn scaled<'a>(font: &'a FontRef<'a>, size: f32) -> Option<ab_glyph::PxScaleFont<
 }
 
 /// The width of `text` at `size` pixels.
-fn measure(font: &FontRef<'_>, size: f32, text: &str) -> f32 {
+pub(crate) fn measure(font: &FontRef<'_>, size: f32, text: &str) -> f32 {
     let Some(scaled) = scaled(font, size) else {
         return 0.0;
     };
@@ -81,7 +81,7 @@ pub(crate) fn centered(
 }
 
 /// Writes `text` from `x`, its line centred on `middle`. Returns its width.
-fn write(
+pub(crate) fn write(
     pixmap: &mut Pixmap,
     font: &FontRef<'_>,
     size: f32,
@@ -119,7 +119,7 @@ fn write(
 }
 
 /// `text` on two lines at most, broken between words, to fit in `room` pixels.
-fn two_lines(font: &FontRef<'_>, size: f32, text: &str, room: f32) -> Vec<String> {
+pub(crate) fn two_lines(font: &FontRef<'_>, size: f32, text: &str, room: f32) -> Vec<String> {
     if measure(font, size, text) <= room {
         return vec![text.to_owned()];
     }
@@ -133,7 +133,12 @@ fn two_lines(font: &FontRef<'_>, size: f32, text: &str, room: f32) -> Vec<String
     vec![text.to_owned()]
 }
 
-fn rect(pixmap: &mut Pixmap, (x, y, w, h): (f32, f32, f32, f32), radius: f32, color: Color) {
+pub(crate) fn rect(
+    pixmap: &mut Pixmap,
+    (x, y, w, h): (f32, f32, f32, f32),
+    radius: f32,
+    color: Color,
+) {
     raster::fill(pixmap, raster::rounded((x, y, w, h), radius, radius), color);
 }
 
@@ -214,7 +219,7 @@ pub fn panel(panel: RectF, cards: &[RectF; 4], colors: &Colors, look: &Look) -> 
     for (i, card) in cards.iter().enumerate() {
         let area = local(*card);
         let bg = match look.hovered == Some(i) {
-            true => colors.card.mix(Color::rgb(255, 255, 255), ui::HOVER_LIGHT),
+            true => ui::hovered(colors.card, sherlock_ui::color::palette()),
             false => colors.card,
         };
         rect(&mut pixmap, area, ui::CARD_RADIUS * s, bg);
@@ -340,9 +345,9 @@ pub fn bubble(
     let by = (button.loc.y - bubble.loc.y) as f32 * s;
     let (bw, bh) = (button.size.w as f32 * s, button.size.h as f32 * s);
     let bg = match hovered {
-        true => colors
-            .button
-            .mix(Color::rgb(255, 255, 255), ui::HOVER_LIGHT),
+        // The chip's own hover (lot UX-16b): `hovered` mixes opaque, and turned the
+        // translucent chip into a white pill (a navy one in the light theme).
+        true => sherlock_ui::color::palette().chip_hover,
         false => colors.button,
     };
     rect(&mut pixmap, (bx, by, bw, bh), bh / 2.0, bg);

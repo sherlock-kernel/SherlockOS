@@ -18,6 +18,14 @@ impl App {
             .padding(look::TOAST_PADDING)
             .max_width(look::TOAST_WIDTH)
             .style(look::toast);
+        // It rises into place while it fades in, as every toast of the desktop
+        // (`motion::Appear::TOAST`, lot UX-11); at rest it is itself.
+        let pose = self.motion.toast_pose();
+        let toast: Part<'_> = if pose.is_rest() {
+            toast.into()
+        } else {
+            sherlock_ui::animated::reveal(toast).pose(pose).into()
+        };
         Some(
             container(toast)
                 .align_bottom(Length::Fill)

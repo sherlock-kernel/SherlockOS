@@ -304,6 +304,11 @@ impl Gallery {
                 Some(Message::Action("réseau"))
             ),
             ui::icon_button(Icon::Sound, "Son activé", Some(Message::Action("son"))),
+            // Says « Copié » for a moment once pressed (lot UX-33).
+            sherlock_ui::confirm::copy_button(
+                sherlock_ui::confirm::COPY.get(),
+                Some(Message::Action("copie"))
+            ),
         ]
         .spacing(metrics::GAP_INLINE)
         .align_y(Alignment::Center);

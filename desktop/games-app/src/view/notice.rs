@@ -8,7 +8,7 @@ use sherlock_ui::games_notice as notice;
 use sherlock_ui::icon::Icon;
 use sherlock_ui::typography;
 
-use super::label;
+use super::{label, pressing};
 use crate::app::{App, Message};
 use crate::notice::Tone;
 
@@ -24,14 +24,17 @@ impl App {
             Tone::Error => palette.salmon_text,
         };
         let focused = self.banner_focus && self.input.now.rings();
-        let action = button(
-            container(label(banner.label, look::META_SIZE).font(typography::UI_SEMIBOLD))
-                .center_y(Length::Fill),
-        )
-        .height(notice::BANNER_ACTION_HEIGHT)
-        .padding(notice::BANNER_ACTION_PADDING)
-        .on_press(Message::Activate(banner.action))
-        .style(notice::banner_action(focused));
+        let action = pressing(
+            self.shows_press(&banner.action),
+            button(
+                container(label(banner.label, look::META_SIZE).font(typography::UI_SEMIBOLD))
+                    .center_y(Length::Fill),
+            )
+            .height(notice::BANNER_ACTION_HEIGHT)
+            .padding(notice::BANNER_ACTION_PADDING)
+            .on_press(Message::Activate(banner.action)),
+            notice::banner_action(focused),
+        );
         let [top, right, bottom, left] = notice::BANNER_PADDING;
         Some(
             container(

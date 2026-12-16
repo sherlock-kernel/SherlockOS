@@ -2,6 +2,10 @@
 //! --sandboxes-server` as one of Sherlock's own MCP servers: throwaway places where Sherlock runs
 //! commands, under bubblewrap (`bwrap`, which flatpak brings to the system).
 //!
+//! Where the sandbox engine makes microVMs (the Development module, KVM), `creer_bac` makes a VM
+//! instead (lot L-35, ADR 0069, `sandboxes_vm`): the same tools, levels and consents, its own
+//! kernel and a Debian of its own. The rest of this header is bubblewrap's.
+//!
 //! - **What a sandbox sees**: the system's programs read only (`/usr`, the few files of `/etc`
 //!   that programs need), its own folder of work (`/bac`, the only place it writes), a `/tmp` of
 //!   its own; no home folder, no `/run` (so no session bus, no Wayland, no Docker socket), its
@@ -101,6 +105,9 @@ pub struct Grants {
     /// Seconds since 1970: created, last used.
     pub cree: u64,
     pub utilise: u64,
+    /// Its microVM's name for the engine (lot L-35); `None`: bubblewrap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vm: Option<String>,
 }
 
 impl Grants {
@@ -119,14 +126,18 @@ pub struct Places {
     /// `bwrap`; looked for in `PATH` when `None`.
     pub bwrap: Option<PathBuf>,
     pub memory_mib: u64,
+    /// Whether `creer_bac` makes a microVM when the engine can (`--microvm no`: never, for the
+    /// tests of bubblewrap).
+    pub microvm: bool,
 }
 
 impl Places {
     /// From the session, then `args`: `--home <folder>`, `--bwrap <program>`, `--memory-max
-    /// <MiB>` (for the tests). `None` for anything unknown or without a home folder.
+    /// <MiB>`, `--microvm no` (for the tests). `None` for anything unknown or without a home
+    /// folder.
     pub fn from_args(args: &[&str]) -> Option<Self> {
         let mut user = folders::Places::of_session();
-        let (mut bwrap, mut memory_mib) = (None, DEFAULT_MEMORY_MIB);
+        let (mut bwrap, mut memory_mib, mut microvm) = (None, DEFAULT_MEMORY_MIB, true);
         for pair in args.chunks(2) {
             match pair {
                 ["--home", home] => {
@@ -140,6 +151,7 @@ impl Places {
                 }
                 ["--bwrap", program] => bwrap = Some(PathBuf::from(program)),
                 ["--memory-max", mib] => memory_mib = mib.parse().ok().filter(|m| *m >= 64)?,
+                ["--microvm", "no"] => microvm = false,
                 _ => return None,
             }
         }
@@ -153,6 +165,7 @@ impl Places {
             user,
             bwrap,
             memory_mib,
+            microvm,
         })
     }
 
@@ -190,9 +203,10 @@ pub(crate) fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "creer_bac",
-            "description": "Crée un bac à sable jetable, fermé : le système en lecture seule, \
-                            un dossier de travail à lui (/bac), ni réseau, ni dossier \
-                            personnel, ni secrets. Donne son nom.",
+            "description": "Crée un bac à sable jetable, fermé : une machine virtuelle à lui \
+                            (son propre noyau, une Debian) quand le Labo est installé, sinon le \
+                            système en lecture seule ; un dossier de travail à lui (/bac), ni \
+                            réseau, ni dossier personnel, ni secrets. Donne son nom.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
             "annotations": Declared::Read.annotations(),
         }),
@@ -279,6 +293,10 @@ pub(crate) fn tools() -> Vec<Value> {
             "annotations": Declared::Read.annotations(),
         }),
     ]
+    .into_iter()
+    // The user's own sandboxes, those of the Lab (lot L-32, ADR 0069).
+    .chain(crate::lab_sandboxes::tools())
+    .collect()
 }
 
 /// Serves the requests of standard input until it closes, after throwing away the sandboxes
@@ -294,6 +312,12 @@ pub fn run(places: &Places) -> std::io::Result<()> {
             Err(error) => result(&error, true),
         },
     )
+}
+
+/// One tool called as the server would, without the protocol: the real microVM's test
+/// (`tests/sandboxes_vm.rs`) goes through it.
+pub fn call_tool(places: &Places, name: &str, arguments: &Value) -> Result<String, String> {
+    call(places, &mut None, name, arguments)
 }
 
 fn now() -> u64 {
@@ -328,12 +352,16 @@ fn call(
         "executer_dans_bac" | "executer_dans_bac_ouvert" => &["bac", "commande", "delai"],
         "lire_fichier_bac" => &["bac", "chemin"],
         "ecrire_fichier_bac" => &["bac", "chemin", "contenu"],
+        lab if crate::lab_sandboxes::owns(lab) => crate::lab_sandboxes::arguments(lab),
         _ => return Err(String::from("outil inconnu")),
     };
     if let Some(unknown) = map.keys().find(|k| !known.contains(&k.as_str())) {
         return Err(format!("argument inconnu : {}", plain(unknown, 64)));
     }
     let text = |key: &str| map.get(key).and_then(Value::as_str);
+    if crate::lab_sandboxes::owns(name) {
+        return crate::lab_sandboxes::call(&sandbox_engine::Engine::system(), name, map);
+    }
     if name == "lister_bacs" {
         return Ok(list(places));
     }
@@ -356,6 +384,7 @@ fn call(
             };
             grants.projet = Some(project(places, asked)?);
             grants.ecriture = ecriture;
+            remake(places, bac, &grants)?;
             save(places, bac, &grants)?;
             Ok(format!(
                 "Le dossier {} est en {PROJECT_INSIDE} dans {bac}, {}.",
@@ -369,6 +398,7 @@ fn call(
         }
         "donner_reseau_bac" => {
             grants.reseau = true;
+            remake(places, bac, &grants)?;
             save(places, bac, &grants)?;
             Ok(format!("{bac} a le réseau : le bac est ouvert."))
         }
@@ -404,10 +434,22 @@ fn call(
             };
             grants.utilise = now();
             save(places, bac, &grants)?;
+            if grants.vm.is_some() {
+                let engine = sandbox_engine::Engine::system();
+                return crate::sandboxes_vm::execute(&engine, bac, command, delay);
+            }
             let scoped = *scope.get_or_insert_with(|| scope_enforced(places.memory_mib));
             execute(places, bac, &grants, command, delay, scoped)
         }
+        "lire_fichier_bac" if grants.vm.is_some() => {
+            read_file_vm(bac, text("chemin").unwrap_or(""))
+        }
         "lire_fichier_bac" => read_file(places, bac, text("chemin").unwrap_or("")),
+        "ecrire_fichier_bac" if grants.vm.is_some() => write_file_vm(
+            bac,
+            text("chemin").unwrap_or(""),
+            text("contenu").ok_or_else(|| String::from("contenu : un texte"))?,
+        ),
         "ecrire_fichier_bac" => write_file(
             places,
             bac,
@@ -415,6 +457,9 @@ fn call(
             text("contenu").ok_or_else(|| String::from("contenu : un texte"))?,
         ),
         _ => {
+            if grants.vm.is_some() {
+                crate::sandboxes_vm::remove(&sandbox_engine::Engine::system(), bac)?;
+            }
             throw(&places.dir(bac))?;
             Ok(format!("{bac} est jeté."))
         }
@@ -468,6 +513,7 @@ fn list(places: &Places) -> String {
                 "ecriture": g.ecriture,
                 "reseau": g.reseau,
                 "ouvert": !g.sealed(),
+                "machine": if g.vm.is_some() { "microVM" } else { "bubblewrap" },
                 "utilise_il_y_a_minutes": now.saturating_sub(g.utilise) / 60,
             })
         })
@@ -499,16 +545,67 @@ fn create(places: &Places) -> Result<String, String> {
         .create(places.dir(&name).join("travail"))
         .map_err(failed)?;
     let now = now();
-    let grants = Grants {
+    let mut grants = Grants {
         cree: now,
         utilise: now,
         ..Grants::default()
     };
-    save(places, &name, &grants)?;
+    // A microVM where the engine makes them (lot L-35); bubblewrap otherwise, or when the VM
+    // could not be made (said).
+    let mut fallback = String::new();
+    if let Some(engine) = crate::sandboxes_vm::engine(places.microvm) {
+        match crate::sandboxes_vm::create(&engine, &name, &grants, places.memory_mib) {
+            Ok(()) => grants.vm = Some(crate::sandboxes_vm::vm_name(&name)),
+            Err(why) => {
+                tracing::warn!(why, "no microVM: bubblewrap");
+                fallback = format!(
+                    " Sa machine virtuelle n'a pas pu être faite ({why}) : il tourne sous bubblewrap."
+                );
+            }
+        }
+    }
+    if let Err(error) = save(places, &name, &grants) {
+        if grants.vm.is_some() {
+            let engine = sandbox_engine::Engine::system();
+            let _ = crate::sandboxes_vm::remove(&engine, &name);
+        }
+        return Err(error);
+    }
+    let machine = match grants.vm {
+        Some(_) => " dans une machine virtuelle à lui (son propre noyau, une Debian)",
+        None => "",
+    };
     Ok(format!(
-        "{name} est prêt, fermé : ni réseau, ni dossier de l'utilisateur. Les commandes \
-         tournent dans {WORK_INSIDE}."
+        "{name} est prêt{machine}, fermé : ni réseau, ni dossier de l'utilisateur. Les \
+         commandes tournent dans {WORK_INSIDE}.{fallback}"
     ))
+}
+
+/// The VM of `bac`, if it has one, made again with `grants` (its disk kept): a folder or the
+/// network given. Bubblewrap reads the grants at each command: nothing to do there.
+fn remake(places: &Places, bac: &str, grants: &Grants) -> Result<(), String> {
+    if grants.vm.is_none() {
+        return Ok(());
+    }
+    let engine = sandbox_engine::Engine::system();
+    crate::sandboxes_vm::change(&engine, bac, grants, places.memory_mib)
+}
+
+fn read_file_vm(bac: &str, asked: &str) -> Result<String, String> {
+    let relative = inside(asked)?;
+    let engine = sandbox_engine::Engine::system();
+    let bytes = crate::sandboxes_vm::read(&engine, bac, &relative)?;
+    said_file(bac, asked, bytes)
+}
+
+fn write_file_vm(bac: &str, asked: &str, content: &str) -> Result<String, String> {
+    if content.len() > MAX_FILE {
+        return Err(format!("contenu : {} Kio au plus", MAX_FILE / 1024));
+    }
+    let relative = inside(asked)?;
+    let engine = sandbox_engine::Engine::system();
+    crate::sandboxes_vm::write(&engine, bac, &relative, content)?;
+    Ok(format!("{} écrit dans {bac}.", plain(asked, 120)))
 }
 
 /// Throws away the sandboxes unused for a day.
@@ -518,6 +615,13 @@ fn expire(places: &Places) {
         let old = load(places, &name).map_or(true, |g| {
             now.saturating_sub(g.utilise) > UNUSED_FOR.as_secs()
         });
+        if old
+            && let Ok(Grants { vm: Some(_), .. }) = load(places, &name)
+            && let Err(error) =
+                crate::sandboxes_vm::remove(&sandbox_engine::Engine::system(), &name)
+        {
+            tracing::warn!(name, error, "old sandbox's VM not thrown away");
+        }
         if old && let Err(error) = throw(&places.dir(&name)) {
             tracing::warn!(name, error, "old sandbox not thrown away");
         }
@@ -634,6 +738,11 @@ fn read_file(places: &Places, bac: &str, asked: &str) -> Result<String, String> 
         .take(MAX_FILE as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| String::from("illisible"))?;
+    said_file(bac, asked, bytes)
+}
+
+/// A file's bytes, `MAX_FILE + 1` at most (more means cut), as data for the model.
+fn said_file(bac: &str, asked: &str, mut bytes: Vec<u8>) -> Result<String, String> {
     let cut = bytes.len() > MAX_FILE;
     bytes.truncate(MAX_FILE);
     let text = String::from_utf8(bytes).map_err(|_| String::from("fichier binaire"))?;

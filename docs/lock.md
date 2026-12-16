@@ -162,9 +162,15 @@ everything shows from the first frame. `ICED_BACKEND` set by hand is kept.
   when dropped. The conversation function gives PAM a `malloc` copy, which PAM frees; our copy
   is overwritten as soon as it is handed over. It is never logged.
 - The first key, which brings the form, travels as a `Secret` too (`form::Input`).
-- **Memory closed** (lot D-25k). The first thing `main` does: `PR_SET_DUMPABLE` at 0 (no other
-  process of the user may trace the program nor read `/proc/<pid>/mem`, and no core dump) and
-  `RLIMIT_CORE` at 0, since a panic aborts. A failure is logged, the lock goes on.
+- **Memory closed** (lots D-25k, Q-293, ADR 0023). Packaged, the program's file is mode 0711:
+  the user runs it but cannot read it, so the kernel makes the process not dumpable from its
+  `execve` on. Then the first thing `main` does after the renderer:
+  `system_services::private_memory::keep`, `PR_SET_DUMPABLE` at 0 (for a build by hand) and
+  `RLIMIT_CORE` at 0, since a panic aborts. No other process of the user may then trace the
+  program, open `/proc/<pid>/mem`, nor use `process_vm_readv` on it, whatever
+  `kernel.yama.ptrace_scope` says (SherlockOS leaves it at 0, for Wine and Proton). If that
+  fails, or a process traced the program before (`TracerPid`), it stops before any password is
+  typed: the compositor keeps the session locked and starts it again.
 - **The text field never holds the password** (lot D-25m). iced's `text_input` keeps its own
   copy of its value, rebuilt at each frame and freed without being wiped. So, while hidden, the
   field is given one mask per character (characters of the private use area, a different one

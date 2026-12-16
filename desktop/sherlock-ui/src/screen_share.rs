@@ -55,8 +55,8 @@ pub mod text {
     }
     /// A window without a title.
     pub const UNTITLED: Tr = Tr("screen-share-untitled");
-    /// The indicator of the bar: a dot, and what a click on it does.
-    pub const DOT: &str = "●";
+    /// The indicator of the bar: what a click on it does, after a dot (`component::dot`,
+    /// lot UX-24a: drawn, no longer the « ● » of the font).
     pub const STOP: Tr = Tr("screen-share-stop");
     /// The name of the PipeWire stream, which the sound and screen tools of the session show.
     pub const STREAM: Tr = Tr("screen-share-stream");

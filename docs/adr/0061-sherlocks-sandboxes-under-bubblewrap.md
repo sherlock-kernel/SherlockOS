@@ -1,7 +1,9 @@
 # ADR 0061: Sherlock's sandboxes: throwaway, under bubblewrap, opened only with a consent
 
 - Status: accepted; amended by ADR 0069 (2026-12-15): `creer_bac` makes a microVM sandbox when the
-  sandbox engine is there, bubblewrap stays the sandbox without it
+  sandbox engine is there, bubblewrap stays the sandbox without it (done in lots L-34 and L-35,
+  2026-12-16: the guarantees below hold in the VM too, but for the descriptor mount: the folder's
+  path is checked for links right before each mount instead)
 - Date: 2026-12-01
 - Lot: A-29
 
