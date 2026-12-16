@@ -2048,6 +2048,8 @@ mod tests {
             "/etc/nginx",
             "nginx.conf",
             "48,2\u{a0}Mo",
+            // The same folder in Evidence, in sight (lot T-24).
+            "Ouvrir dans Evidence",
         ] {
             assert!(found_at(&app, words, BOARD), "{words}");
         }
