@@ -327,6 +327,22 @@ fn handle(glyph: Icon, size: f32) -> svg::Handle {
 }
 
 /// Line icon, in the given color. It fades with what is around it (`color::icon_opacity`).
+/// A round dot of `color` (lot UX-24a), before what is live in the bar: a screen shared, files
+/// with Apple devices. Drawn, not the « ● » of a font, whose size and place in its line change
+/// from one font to the next.
+pub fn dot<'a, Message: 'a>(color: Color) -> Element<'a, Message> {
+    container(iced::widget::Space::new().width(DOT).height(DOT))
+        .style(move |_| container::Style {
+            background: Some(iced::Color::from(color).into()),
+            border: iced::Border::default().rounded(DOT / 2.0),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// The side of `dot`.
+pub const DOT: f32 = 8.0;
+
 pub fn icon<'a>(icon: Icon, size: f32, tint: Color) -> Svg<'a> {
     svg(handle(icon, size))
         .width(size)

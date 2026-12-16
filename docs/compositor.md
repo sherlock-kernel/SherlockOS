@@ -1196,7 +1196,8 @@ the window itself and answers (`consent.rs`):
     characters, and only ever shown inside its pill, so that the model's text cannot pass for
     the window's own words. A tool of another server is said « Utiliser l'outil … », its name
     a value. The arguments as they came stay one click away, under « Détails » (the code font,
-    8 lines of 58 characters at most);
+    8 lines of 58 characters at most), followed by the kit's chevron, drawn: right while
+    closed, down once open (lot UX-24a; until then it was a « › » and a « ⌄ » of the font);
   - a read is marked « Lecture seule »; a destructive step has a soft red line, « Irréversible »
     and, in a plan, its own « Maintenir » button whose ring fills while it is held 1.5 s, then
     a check and « Accord donné »;

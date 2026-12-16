@@ -564,6 +564,17 @@ color. To add one: a variant of `Icon`, its path, a place in `Icon::ALL`. The te
 every path stays in the grid. A clickable icon on its own goes through `icon_button`, whose
 label is mandatory.
 
+**No glyph of the font is an icon** (lot UX-24a). A « › », a « ⌄ » or a « ● » written in a
+text takes the size, weight and place in the line of the font that draws it, and changes with
+it. The chevron after « Détails » in the consent window is now the kit's `Chevron` (or
+`ChevronDown` once open), drawn after the word. The arrow between the two fields of a forward
+in Inquiry is now `ArrowRight`. The bar's dot before « Arrêter le partage », and before the
+files with Apple devices, is now `component::dot(color)`, a round of `component::DOT` (8).
+`check-ui-strings.py` refuses a literal that is a glyph alone (« › », « ⌄ », « ● », « × »,
+« ✓ »…) or a word followed by a chevron. A « › » between two words, as in a path, is a
+separator: it is text, and stays allowed. The arrows stay allowed too, since they name the
+keys of a shortcut.
+
 **Picture icons** (lot E-20b): `Icon::Warning` (a triangle and its exclamation mark),
 `Icon::Information` (an « i » in a circle) and `Icon::Dock` (a dock bar with three icons) are the
 author's drawings, not paths. Their sources, `icons/interface/<name>.png`, are his 1024-pixel PNGs
