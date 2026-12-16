@@ -596,6 +596,14 @@ impl Appear {
         enter: tempo::ENTER,
         exit: tempo::EXIT,
     };
+    /// A menu, under the pointer or under its button: it unfolds a little from its corner
+    /// while it fades in, sooner than a sheet (lot UX-11).
+    pub const MENU: Self = Self {
+        rise: 0.0,
+        scale: POPUP_CLOSE_SCALE as f32,
+        enter: tempo::HOVER,
+        exit: tempo::QUICK,
+    };
     /// A row arriving in a list (with `stagger` when several arrive together).
     pub const ROW: Self = Self {
         rise: 8.0,

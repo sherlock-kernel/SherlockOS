@@ -1,9 +1,7 @@
 //! « Serveurs » drawn (lot T-17): the home's sidebar, the cards of the hosts by group, the
 //! history, the empty and no-match states; its tab, its title bar button and the new tab's menu.
 
-use iced::widget::{
-    Column, Row, button, column, container, mouse_area, pin, row, space, stack, text,
-};
+use iced::widget::{Column, Row, button, column, container, mouse_area, row, space, text};
 use iced::{Alignment, Element, Length, Padding};
 use remote_hosts::{Color, Host, Os, Visit};
 use sherlock_ui::component as ui;
@@ -580,9 +578,6 @@ impl App {
         let x =
             (x - look::MENU_WIDTH / 2.0).clamp(0.0, (self.size.width - look::MENU_WIDTH).max(0.0));
         let y = metrics::TITLE_BAR_HEIGHT + look::TAB_BAR_HEIGHT;
-        stack![veil, pin(panel).x(x).y(y)]
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
+        self.arriving(crate::arrive::Overlay::NewTabMenu, veil, panel, (x, y))
     }
 }
