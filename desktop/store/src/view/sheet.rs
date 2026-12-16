@@ -227,7 +227,7 @@ fn shots(sheet: &Sheet) -> Element<'_, Message> {
                     .height(look::SHOT_HEIGHT)
                     .content_fit(iced::ContentFit::Contain)
                     .into(),
-                Some(_) => container(ui::description(t::SCREENSHOTS_LOADING.get()))
+                Some(_) => container(ui::busy_line(t::SCREENSHOTS_LOADING.get()))
                     .center_x(Length::Fill)
                     .center_y(look::SHOT_HEIGHT)
                     .style(look::card)
