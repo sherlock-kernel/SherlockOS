@@ -54,6 +54,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             pactl: system_services::audio::Pactl::default(),
         }),
         settings: desktop_config::earbuds::config_file(|key| std::env::var_os(key)),
+        keys: earbuds::keys::dir(|key| std::env::var_os(key)),
     };
     service::serve(
         &session,

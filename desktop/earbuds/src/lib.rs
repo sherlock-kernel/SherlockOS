@@ -14,6 +14,8 @@
 //!   them.
 //! - `service`, the loop of the session service `sherlockos-earbuds` (lot EB-03c): a channel and
 //!   a driver per candidate, their state published.
+//! - The case opening (lot EB-07a): `proximity` reads the advertisement of an open case and
+//!   resolves its address with the pair's key; `keys` keeps those keys, for the user alone.
 //! - Wear detection (lot EB-05a): `wear` decides when the playback pauses and resumes,
 //!   `playback` finds the players whose sound goes to the earbuds and acts through MPRIS.
 //! - `microphone`, the microphone in calls (lot EB-06): WirePlumber's switch to the call
@@ -25,10 +27,12 @@ pub mod aap;
 pub mod bluez;
 pub mod bus;
 pub mod driver;
+pub mod keys;
 pub mod link;
 pub mod microphone;
 pub mod model;
 pub mod playback;
+pub mod proximity;
 pub mod service;
 pub mod wear;
 
