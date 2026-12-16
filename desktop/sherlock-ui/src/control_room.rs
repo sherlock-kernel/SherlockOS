@@ -686,6 +686,14 @@ pub mod texts {
     pub const X11_KEYS_NEVER_HELP: Tr = Tr("cr-x11-keys-never-help");
     pub const X11_KEYS_SAFE_HELP: Tr = Tr("cr-x11-keys-safe-help");
     pub const X11_KEYS_ALL_HELP: Tr = Tr("cr-x11-keys-all-help");
+    /// « Verr. Num au démarrage » (lot D-80c).
+    pub const NUM_LOCK: Tr = Tr("cr-num-lock");
+    pub const NUM_LOCK_AUTO: Tr = Tr("cr-num-lock-auto");
+    pub const NUM_LOCK_ON: Tr = Tr("cr-num-lock-on");
+    pub const NUM_LOCK_OFF: Tr = Tr("cr-num-lock-off");
+    pub const NUM_LOCK_AUTO_HELP: Tr = Tr("cr-num-lock-auto-help");
+    pub const NUM_LOCK_ON_HELP: Tr = Tr("cr-num-lock-on-help");
+    pub const NUM_LOCK_OFF_HELP: Tr = Tr("cr-num-lock-off-help");
 
     /// The shortcuts of the desktop, as the compositor takes them: the keys, what they do.
     pub const SHORTCUT_LIST: [(Tr, Tr); 16] = [
@@ -1058,6 +1066,9 @@ pub mod texts {
     /// The games' card (issue #944).
     pub const APPS_GAMES: Tr = Tr("cr-apps-games");
     pub const GAMES_ON_DESKTOP: Tr = Tr("cr-games-on-desktop");
+    /// Wear detection of the earbuds (ADR 0073), on the Bluetooth page.
+    pub const PAUSE_ON_REMOVAL: Tr = Tr("cr-pause-on-removal");
+    pub const PAUSE_ON_REMOVAL_HELP: Tr = Tr("cr-pause-on-removal-help");
     pub const GAMES_ON_DESKTOP_HELP: Tr = Tr("cr-games-on-desktop-help");
     pub const BROWSER: Tr = Tr("cr-browser");
     pub const BROWSER_HELP: Tr = Tr("cr-browser-help");
@@ -1175,6 +1186,7 @@ pub mod texts {
     pub const REPEAT_WORDS: Tr = Tr("cr-repeat-words");
     pub const SHORTCUT_WORDS: Tr = Tr("cr-shortcut-words");
     pub const X11_KEYS_WORDS: Tr = Tr("cr-x11-keys-words");
+    pub const NUM_LOCK_WORDS: Tr = Tr("cr-num-lock-words");
     pub const GESTURE_WORDS: Tr = Tr("cr-gesture-words");
     pub const CLIPBOARD_WORDS: Tr = Tr("cr-clipboard-words");
     pub const MOTION_WORDS: Tr = Tr("cr-motion-words");
@@ -1183,6 +1195,7 @@ pub mod texts {
     pub const EFFECTS_WORDS: Tr = Tr("cr-effects-words");
     pub const APPS_WORDS: Tr = Tr("cr-apps-words");
     pub const GAMES_ON_DESKTOP_WORDS: Tr = Tr("cr-games-on-desktop-words");
+    pub const PAUSE_ON_REMOVAL_WORDS: Tr = Tr("cr-pause-on-removal-words");
 
     // « Sécurité » (ADR 0059).
     pub const SECURITY: Tr = Tr("cr-security");
