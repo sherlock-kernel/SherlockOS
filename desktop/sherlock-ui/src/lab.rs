@@ -226,6 +226,22 @@ pub mod text {
     pub const SBX_LOGS_LINE: Tr = Tr("lab-sbx-logs-line");
     pub const SBX_DUPLICATE: Tr = Tr("lab-sbx-duplicate");
     pub const SBX_DUPLICATING: Tr = Tr("lab-sbx-duplicating");
+    /// « Exporter » and « Importer… » (lot L-29).
+    pub const SBX_EXPORT: Tr = Tr("lab-sbx-export");
+    pub const SBX_EXPORTING: Tr = Tr("lab-sbx-exporting");
+    pub const SBX_IMPORT: Tr = Tr("lab-sbx-import");
+    pub const SBX_IMPORT_TITLE: Tr = Tr("lab-sbx-import-title");
+    pub const SBX_IMPORTING: Tr = Tr("lab-sbx-importing");
+
+    /// « Exporté dans ~/Téléchargements/site.sandbox.tar. »
+    pub fn sbx_exported(file: &str) -> String {
+        crate::t!("lab-sbx-exported", file = file)
+    }
+
+    /// « Bac à sable « site » importé. »
+    pub fn sbx_imported(name: &str) -> String {
+        crate::t!("lab-sbx-imported", name = name)
+    }
     /// A container's terminal, details and removal (lot L-27).
     pub const CT_INSPECT: Tr = Tr("lab-ct-inspect");
     pub const CT_DETAILS_READING: Tr = Tr("lab-ct-details-reading");

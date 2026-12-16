@@ -25,6 +25,7 @@ pub fn failure(failure: &Failure, user: &str) -> String {
         Failure::Exited(message) if message.is_empty() => t!("sandbox-exited-silent"),
         Failure::Exited(message) => t!("sandbox-exited", message = message.as_str()),
         Failure::Io(message) => t!("sandbox-io", message = message.as_str()),
+        Failure::NotExport => t!("sandbox-not-export"),
     }
 }
 
@@ -178,6 +179,7 @@ mod tests {
             Failure::Exited("x".into()),
             Failure::Exited(String::new()),
             Failure::Io("x".into()),
+            Failure::NotExport,
         ];
         for language in [Language::French, Language::English] {
             set_thread_language(Some(language));

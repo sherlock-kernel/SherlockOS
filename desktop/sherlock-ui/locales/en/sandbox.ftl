@@ -34,6 +34,8 @@ sandbox-guest-silent = The sandbox does not answer ({ $message }). Stop it, then
 sandbox-exited = The virtual machine stopped as it started. It wrote: "{ $message }"
 sandbox-exited-silent = The virtual machine stopped as it started, without a word. Check that the image has /bin/sh.
 sandbox-io = Could not read or write a file. { $message }
+sandbox-exported = Sandbox "{ $name }" exported to { $file }.
+sandbox-not-export = This file is not an exported sandbox.
 
 sandbox-step-pulling = Downloading the image…
 sandbox-step-pulling-percent = Downloading the image… { $percent }%
@@ -87,6 +89,8 @@ sandbox-usage = Usage: sherlockos-sandbox <command> …
     start|stop|freeze|thaw|rm <name>
     snapshot <name> [note]   snapshots <name>   restore <name> <snapshot>
     clone <name> <new name> [snapshot]
+    export <name> <file>        Exports the sandbox to a file
+    import <file>               Makes an exported sandbox again
     open <file>                 Examines a file in a throwaway sandbox
     quick <preset>              A throwaway sandbox of the preset, erased on exit
     copy <name> <file>          Copies a file into /suspect
