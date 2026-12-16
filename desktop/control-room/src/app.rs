@@ -535,6 +535,9 @@ pub enum Message {
     /// « À propos »: the system and the machine read (lot D-26e); its link to the release notes.
     About(Box<crate::about::About>),
     OpenReleaseNotes,
+    /// A value copied to the clipboard: an address, a version (lot UX-33b). The button that
+    /// sent it says « Copié » itself.
+    Copy(String),
     /// « Mises à jour » (lot D-26k): the settings and the state read, a change, an action of
     /// the service asked.
     Updates(crate::updates::Msg),
@@ -1154,6 +1157,7 @@ impl App {
             }
             Message::Network(change) => return self.update_network(change),
             Message::About(about) => self.about = Some(*about),
+            Message::Copy(text) => return iced::clipboard::write(text),
             Message::OpenReleaseNotes => {
                 let home = self.about.as_ref().and_then(|a| a.home.clone());
                 if let Some((program, args)) = self.browser_for(home.as_deref()) {

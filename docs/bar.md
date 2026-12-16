@@ -1006,6 +1006,10 @@ say « Ce réseau se rejoint depuis les Réglages. », with « Ouvrir les Régla
 joins a hidden network by its name (32 bytes at most), its protection and its password
 (`802-11-wireless.hidden`, any access point).
 
+**The address of the network in use** (lot UX-33b): under it, « Adresse IP » and its value
+(the first IPv4 address, without its prefix), read after the Wi-Fi (`network::details`), with
+the kit's copy button, which says it copied; as the Wi-Fi menu of macOS shows it with Option.
+
 **The networks already joined once are apart** (lot UX-30). The list has three parts, in the
 order of `network::arranged`: the network in use, on its own at the top; « Réseaux connus »,
 the networks around that NetworkManager has a connection saved for (a Wi-Fi profile of that

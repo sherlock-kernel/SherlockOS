@@ -72,7 +72,7 @@ impl App {
             shown = shown.push(ui::description(t::SHELL_FAILED.get()).color(p.salmon_text));
         }
         match &self.details {
-            Some((id, read)) if *id == c.id => shown.push(details(read.as_ref())).into(),
+            Some((id, read)) if *id == c.id => shown.push(details(&c.id, read.as_ref())).into(),
             _ => shown.into(),
         }
     }
@@ -332,9 +332,10 @@ fn restart_policy(policy: &str) -> String {
 
 /// A container's details under its row (lot L-27): its image, command, when it was made, its
 /// exit, restart policy, mounts, networks and its variables' names.
-fn details(
-    read: Option<&Result<docker_engine::inspect::Inspect, Failure>>,
-) -> Element<'_, Message> {
+fn details<'a>(
+    id: &str,
+    read: Option<&'a Result<docker_engine::inspect::Inspect, Failure>>,
+) -> Element<'a, Message> {
     let p = color::palette();
     let said: Element<'_, Message> = match read {
         None => ui::description(t::CT_DETAILS_READING.get()).into(),
@@ -356,7 +357,24 @@ fn details(
                 true => none(),
                 false => items.join("\n"),
             };
+            // Its identifier as `docker` shows it, twelve digits, with the kit's copy button
+            // (lot UX-33b): what a command of `docker` is given.
+            let short: String = id.chars().take(12).collect();
+            let copy = sherlock_ui::confirm::copy_icon_button(
+                sherlock_ui::confirm::COPY.get(),
+                Some(Message::Copy(short.clone())),
+            );
+            let identifier = row![
+                ui::body(t::CT_ID.get())
+                    .font(typography::UI_MEDIUM)
+                    .width(look::FIELD_LABEL_WIDTH),
+                ui::description(short).font(typography::CODE),
+                copy,
+            ]
+            .spacing(metrics::GAP_ROW)
+            .align_y(Alignment::Center);
             let mut lines = column![
+                identifier,
                 line(t::CT_IMAGE.get(), i.image.clone()),
                 line(t::CT_COMMAND.get(), i.command.clone()),
                 line(

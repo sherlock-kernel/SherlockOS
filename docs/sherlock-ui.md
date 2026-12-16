@@ -393,6 +393,31 @@ announced today. The words shown are the ones in the widget tree (« Copié » r
 « Copier » there while it shows, and the pill's words are there while it shows): what a
 test reads, and what an accessibility tree would be built from.
 
+**A live region, checked again (lot UX-33b).** Neither iced 0.14 nor our runtime can say
+« Copié » to Orca today:
+
+- iced 0.14 has no accessibility layer: no AccessKit, no tree, no AT-SPI object for a window
+  (ADR 0014's annex). COSMIC's fork of iced carries AccessKit; upstream iced does not.
+- Our runtime (`iced_exwlshell`, layer-shell and `xdg_toplevel`) has none either.
+- AT-SPI's own `Announcement` event (at-spi2-core 2.46 and later, which Orca reads) is sent by
+  an accessible object of the application. With no tree, there is no object to send it, and
+  Orca would not know which application spoke.
+
+What it takes, in order:
+
+1. An AccessKit tree per window, built from the widget tree: each `Control` a button with its
+   label (`Control::label`, already mandatory for an icon), each text its words, each toggle
+   its state. That means `operate` passes over the tree, or a fork of iced with AccessKit as
+   COSMIC's.
+2. `accesskit_unix` bound to each of our windows, on the session bus. It does not depend on
+   Wayland: it registers with the AT-SPI registry.
+3. The two places that speak become live regions: the swap of `confirm::said` (the button's
+   name changes to « Copié ») and the pill of `confirm::layer`, both `Live::Polite`, so that
+   Orca reads the new words without taking the focus. AccessKit maps a polite live region to
+   AT-SPI's `live` attribute and to an announcement.
+
+Until then, the words are in the widget tree, and the tests read them there.
+
 Where it is used:
 
 | Program | Action | Says |
@@ -408,7 +433,18 @@ Already said before this lot, left as they are: Evidence's « Copier le chemin �
 copié. » in the status bar), Inquiry's « Copier la clé publique » (« Clé publique copiée. »),
 the launcher's result (« Copié »), a capture (the notification « Capture d'écran copiée »).
 The clipboard's panel closes when an entry is picked, which is its answer. Control Room, the
-Lab, Supplies, the bar and the game mode copy nothing.
+Lab, Supplies, the bar and the game mode copied nothing.
+
+Lot UX-33b gives Control Room what to copy, each with the kit's button that says it:
+
+| Page | What | Says |
+| --- | --- | --- |
+| « Réseau » | The network in use: « Adresse IP », « Routeur », « Adresse MAC » | The icon: a check |
+| « Bluetooth » | A paired device's « Adresse Bluetooth » | The icon: a check |
+| « À propos » | Each card, whole: its title, then « Version : … », one line a value | The button: « Copié » |
+
+And the Lab, a container's « Identifiant » (twelve digits) in its details, and the bar, the
+« Adresse IP » of the network in use under it in the Wi-Fi panel, each with the icon.
 
 Captures: `confirm-dark`, `confirm-light` (the buttons at rest and just pressed, the pill).
 

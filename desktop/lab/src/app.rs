@@ -77,6 +77,9 @@ pub enum Message {
     /// read, « Supprimer » asked then confirmed through `Act` (lot L-27).
     ContainerShell(String),
     Details(String),
+    /// A value copied to the clipboard: a container's identifier (lot UX-33b). Its button
+    /// says « Copié » itself.
+    Copy(String),
     DetailsRead(String, Result<docker_engine::inspect::Inspect, Failure>),
     AskRemoveContainer(String),
     CancelRemoveContainer,
@@ -321,6 +324,7 @@ impl App {
                 self.engine = Some(*engine);
                 return self.read_stats();
             }
+            Message::Copy(text) => return iced::clipboard::write(text),
             Message::Tick => {
                 let logs = self.follow_logs();
                 // A change of ours on its way shows itself once done.

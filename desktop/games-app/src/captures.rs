@@ -2908,6 +2908,7 @@ fn captures_of_the_settings() {
             address: Some("192.168.1.20/24".into()),
             gateway: Some("192.168.1.1".into()),
             frequency: Some(5180),
+            hardware: None,
         }),
         portal: Some(Portal {
             connection: "/active/1".into(),

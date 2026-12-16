@@ -222,6 +222,14 @@ network in use, with its secrets. Every call goes to NetworkManager on the syste
 interface thread (`system_services::network`, shared with the bar), and polkit asks where its
 policy wants it; the secrets are bounded (256 bytes, 32 for a name) and never logged.
 
+**The addresses, to copy (lot UX-33b).** Under the switch, while a network is in use: its
+« Adresse IP » (the first IPv4 address, without its prefix), its « Routeur » and the « Adresse
+MAC » the device shows on it (NetworkManager's `HwAddress`, a random one when it hides the
+real one), read with the Wi-Fi (`network::details`, the game mode's « Paramètres » read
+them already). Each has the kit's copy button, which says it copied (`confirm`), as the
+TCP/IP and Hardware lines of macOS's network details can be copied. Test:
+`the_network_in_use_shows_its_addresses_to_copy`.
+
 **The saved networks (lot UX-30).** The networks around come in the parts the bar shows them
 in (`network::arranged`): the one in use, « Réseaux connus » (the saved ones around), then
 « Autres réseaux » by signal. Under them, « Réseaux enregistrés » lists every Wi-Fi connection
@@ -342,6 +350,8 @@ interface thread. The page has:
   keyboard, phone, computer, gamepad), its name with « … » when too long, « Connecté · 80 % »
   when BlueZ gives the battery, and « Connecter » or « Déconnecter », « Renommer » (a field,
   64 characters at most, BlueZ's `Alias`) and « Oublier » (asked again under the device);
+  under them its « Adresse Bluetooth », read from its BlueZ path, with the kit's copy button
+  (lot UX-33b);
 - « Appareils à proximité », found by a scan that runs while the page is open and stops when
   it is left (« Recherche… » beside its title), each with « Appairer »;
 - while a device pairs, the agent's question in a card: the code, « Confirmer » and
@@ -538,6 +548,9 @@ page opens (`src/about.rs`), each part left out when it cannot be read.
   (`/sys/class/drm/card*`, named by its PCI ids in hwdata's `pci.ids`, a dependency of the
   package: « NVIDIA GeForce RTX 3060 Mobile / Max-Q »; its ids without the file), and the system
   disk, its size and free room (`statvfs` of `/`).
+- Each card ends with « Copier » (lot UX-33b), as the « À propos » of Windows copies its
+  specifications: its title, then a line a value (« Version : 2027.0.0 »), for a report or a
+  forum; the button says « Copié » itself (`confirm::copy_button`).
 
 | Captures | |
 | --- | --- |

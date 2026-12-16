@@ -105,7 +105,8 @@ Docker kills it).
 `docker exec -it <id>` with its bash, else its sh (`-e`, in a process group of its own, as a
 sandbox's terminal); « Le terminal n'a pas pu s'ouvrir. » under its row when Inquiry did not
 start. « Inspecter » reads `GET /containers/{id}/json` (`docker-engine/src/inspect.rs`) and shows
-under its row its image, entrypoint and command, when it was made, its exit code once stopped,
+under its row its « Identifiant » (twelve digits, as `docker ps` shows it, with the kit's copy
+button that says it copied, lot UX-33b), its image, entrypoint and command, when it was made, its exit code once stopped,
 its restart policy said in words, its mounts (a volume's name or the folder, where it is seen,
 writable or not), its networks and its variables' **names only**: their values, often a
 password, are never read into the Lab. « Inspecter » again, or Escape, closes them. « Supprimer »
