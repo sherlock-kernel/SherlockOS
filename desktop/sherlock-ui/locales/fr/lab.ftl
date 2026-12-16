@@ -401,3 +401,13 @@ lab-install-done = { $tool } { $version } est installé.
 lab-install-failed = L'installation a échoué (code { $code }). Sa sortie est ci-dessous.
 lab-install-stopped = L'installation s'est arrêtée avant la fin. Sa sortie est ci-dessous.
 lab-install-cancelled = Installation annulée. Relance-la pour la reprendre.
+
+# The shortcuts, in the tooltips of the buttons they double (lot L-38).
+lab-key-section-1 = Ctrl + 1
+lab-key-section-2 = Ctrl + 2
+lab-key-section-3 = Ctrl + 3
+lab-key-section-4 = Ctrl + 4
+lab-key-new = Ctrl + N
+lab-key-terminal = Ctrl + T
+lab-key-refresh = F5
+lab-key-tabs = Ctrl + Pg Suiv ou Pg Préc
