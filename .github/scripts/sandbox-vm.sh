@@ -6,7 +6,8 @@
 #
 # What differs from SherlockOS, because this is a container in a container: the storage is vfs
 # (overlay on overlay is refused) and Podman makes no cgroups (the runner's container has no
-# memory controller to give): SHERLOCKOS_SANDBOX_CGROUPS=0, so the test skips « Figer ».
+# memory controller to give): SHERLOCKOS_SANDBOX_CGROUPS=0, so the test skips « Figer »; and
+# /var/tmp is a tmpfs, for podman build's overlay (lot L-36).
 set -euo pipefail
 
 test_binary=/out/microvm
@@ -34,6 +35,10 @@ chmod 0666 /dev/kvm
 install -m 0755 "$guest" /usr/local/lib/sherlockos-sandbox-guest
 install -m 0755 "$test_binary" /home/sandboxer/microvm
 install -m 0755 "$timing_binary" /home/sandboxer/boot_time
+
+# podman build mounts an overlay over the build's folder, its upper layer in /var/tmp: an
+# overlay's upper layer cannot be on the container's own overlay, so /var/tmp is a tmpfs here.
+mount -t tmpfs -o mode=1777 tmpfs /var/tmp
 
 runtime=/tmp/sandboxer-runtime
 install -d -m 0700 -o sandboxer -g sandboxer "$runtime"
