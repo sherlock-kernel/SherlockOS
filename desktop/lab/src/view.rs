@@ -218,7 +218,15 @@ impl App {
             ),
         };
         let (vertical, horizontal) = look::PAGE_PADDING;
-        container(column![heading, content].spacing(look::PAGE_GAP))
+        let page = column![heading, content].spacing(look::PAGE_GAP);
+        // It rises into place while it fades in when it just took another's place (lot UX-11).
+        let pose = self.page_pose();
+        let page: Element<'_, Message> = if pose.is_rest() {
+            page.into()
+        } else {
+            sherlock_ui::animated::reveal(page).pose(pose).into()
+        };
+        container(page)
             .width(Length::Fill)
             .height(Length::Fill)
             .padding([vertical, horizontal])
