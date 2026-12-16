@@ -440,6 +440,63 @@ fn the_keys_heard_behind_another_window_are_chosen_on_the_keyboard_page() {
     assert!(app.message(Change::X11Keys(X11Keys::Safe)).is_none());
 }
 
+/// Lot D-80c: « Verr. Num au démarrage », three choices on the keyboard page, written as
+/// `numlock` in `keyboard.conf`, which the compositor reads at its start and hands to the login
+/// screen; each says what it does.
+#[test]
+fn num_lock_at_the_start_is_chosen_on_the_keyboard_page() {
+    use desktop_config::keyboard::NumLock;
+    let (_tmp, mut app) = bench_with(
+        "numlock",
+        &[("sherlockos/keyboard.conf", "# mine\nrepeat-rate = 30\n")],
+    );
+    assert_eq!(
+        app.settings.keyboard.numlock,
+        NumLock::Auto,
+        "automatic by default"
+    );
+    let _ = app.update(Message::Go(Page::Keyboard));
+    app.settle();
+    let messages: Vec<Message> = {
+        let mut ui = simulator(&app, cr::WINDOW);
+        assert!(ui.find(t::NUM_LOCK.get()).is_ok());
+        assert!(ui.find(t::NUM_LOCK_AUTO_HELP.get()).is_ok());
+        ui.click(t::NUM_LOCK_OFF.get()).expect("off is offered");
+        ui.into_messages().collect()
+    };
+    assert!(matches!(
+        messages.as_slice(),
+        [Message::Set(Change::NumLock(NumLock::Off))]
+    ));
+    for message in messages {
+        let _ = app.update(message);
+    }
+    app.finish_writes();
+    let text = fs::read_to_string(&app.paths.keyboard).expect("file");
+    assert!(text.starts_with("# mine\nrepeat-rate = 30\n"), "{text}");
+    assert!(text.contains("numlock = off\n"), "{text}");
+    assert_eq!(Settings::load(&app.paths).0.keyboard.numlock, NumLock::Off);
+    {
+        let mut ui = simulator(&app, cr::WINDOW);
+        assert!(ui.find(t::NUM_LOCK_OFF_HELP.get()).is_ok());
+    }
+    let _ = app.update(Message::Set(Change::NumLock(NumLock::On)));
+    app.finish_writes();
+    let text = fs::read_to_string(&app.paths.keyboard).expect("file");
+    assert!(text.contains("numlock = on\n"), "{text}");
+    // The search finds it by its name and what it is for.
+    for query in ["verr num", "pave numerique", "num lock"] {
+        let hits = crate::search::search(query);
+        assert!(
+            hits.iter().any(|h| h.setting == Setting::NumLock),
+            "{query}"
+        );
+    }
+    // A file that cannot be written leaves the choices disabled.
+    app.locked.push(File::Keyboard);
+    assert!(app.message(Change::NumLock(NumLock::Auto)).is_none());
+}
+
 #[test]
 fn the_right_click_offers_two_fingers_first_and_the_corner() {
     let (_tmp, mut app) = bench("right-click", Vec::new());
