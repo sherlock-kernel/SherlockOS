@@ -222,6 +222,7 @@ pub(crate) fn press(app: &mut App, press: Press) {
 
 /// Renders the window at `size` and writes `target/tmp/games-<name>-tiny-skia.png`.
 fn capture(app: &App, name: &str, size: (f32, f32)) -> PathBuf {
+    let _rest = crate::app::AtRest::hold();
     write(app.view(), &format!("games-{name}"), size)
 }
 
@@ -310,6 +311,7 @@ fn quick_status() -> crate::quick::Status {
 
 /// The Quick Access menu's surface over a game in full screen (a picture drawn here).
 fn capture_over_game(app: &App, name: &str, size: (f32, f32)) {
+    let _rest = crate::app::AtRest::hold();
     use iced::widget::{image, stack};
     let game = art(4, 1440, 900);
     let view: iced::Element<'_, Message> = stack![
@@ -330,6 +332,7 @@ fn capture_over_game(app: &App, name: &str, size: (f32, f32)) {
 /// `app`'s view under a stand-in for Discord's window, where the compositor puts it (lot
 /// Q-220): the simulator has no other program's window.
 fn capture_under_discord(app: &App, name: &str) {
+    let _rest = crate::app::AtRest::hold();
     use iced::widget::{Space, container, stack};
     let size = app.logical();
     let (w, h) = sherlock_ui::games::DISCORD_PANEL;
@@ -1695,7 +1698,9 @@ fn captures_of_quick_access() {
         } else {
             let view =
                 || -> iced::Element<'_, Message> { stack![app.view(), app.quick_view()].into() };
+            let rest = crate::app::AtRest::hold();
             write(view(), &format!("games-{name}"), laid);
+            drop(rest);
             Simulator::with_size(settings(), laid, view())
         };
         for words in shown {

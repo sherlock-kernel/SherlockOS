@@ -370,7 +370,12 @@ around a picture and a title, and `component::text_link(text, message)` for a li
 that acts (secondary grey, primary under the pointer, back to grey and sunk under a press).
 
 Left as they are: a tab (it is a selection: its color says it), a file of Evidence (the
-selection says it, as in Finder), the companion (it is dragged), and the game mode, lot UX-32d.
+selection says it, as in Finder), the companion (it is dragged).
+
+The game mode (lot UX-32d): every button sinks under the pointer, and each style of
+`games::style` has a press fill of its own, tested against the game mode's background
+(`a_press_of_the_game_mode_changes_the_fill`). A controller gives no pointer press: what A or
+Enter chooses is drawn pressed for 180 ms (`docs/games.md`, « Look and movement »).
 
 **The states told apart.** `tests/press.rs` holds, for ten styles in both themes, that at
 rest, hovered, pressed and disabled never look the same, and that the press changes the fill
