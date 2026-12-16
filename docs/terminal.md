@@ -642,6 +642,17 @@ The reading thread (`reader.rs`, after alacritty's own loop) changes the grid un
 wake-up waiting at most: a flood of output costs a frame, not a message per read. The answers the
 programs ask for (cursor position, colors, size) are written back on the reading thread.
 
+### What opens over the window arrives (lot UX-11)
+
+The palette (in any of its modes) and the cards (a host's form, an identity's, a snippet's,
+the key of a host met for the first time) grow from 0.96 into place while they fade in with
+their veil, in 250 ms, as every sheet of the desktop does (`motion::Appear::SHEET`). The
+context menu of a pane and the menu of the tab bar's « + » unfold from their corner in 150 ms
+(`motion::Appear::MENU`). Only the overlay on top, the one that just opened, moves: typing in
+the palette or changing its mode does not start it again. They close at once. Frames are asked
+only while one arrives; under « Réduire les animations » they are there at once and none is
+asked (`src/arrive.rs`, `tests/arrive.rs`).
+
 ## Pictures (lot T-11)
 
 Inquiry shows the pictures of kitty's graphics protocol, which `kitten icat`, `timg`,

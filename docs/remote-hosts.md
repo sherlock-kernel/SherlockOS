@@ -70,7 +70,7 @@ fields of a host:
 | `agent_forwarding` | `ForwardAgent yes`: the server's administrators could use the agent while connected |
 | `font_size` | The terminal's text size for this host, 6 to 48 points |
 | `path` | The folder it opens on, or an SMB server's share |
-| `bookmarks` | `{name, path}`: folders of the server kept to go back to; Evidence writes them (« Ajouter aux signets », lot E-41) |
+| `bookmarks` | `{name, path}`: folders of the server kept to go back to; Evidence writes them (« Ajouter aux signets », lot E-41) and renames them (« Modifier… » and the sidebar, lots E-43a and E-43b) |
 
 Beside `hosts`:
 

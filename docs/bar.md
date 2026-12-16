@@ -184,7 +184,8 @@ zwlr_layer_surface_v1#29.configure(101, 1416, 36)
 
 **What the bar says about its surface** (lot Q-300, `src/lifecycle.rs`). When the bar does not
 show while its process runs, the session's log (`~/.local/state/sherlockos/session.log`) says
-where it stopped. The bar writes one line per change, with the target `bar`:
+where it stopped. The bar writes one line per change, with the target `bar` (its first size on a
+screen only: the sizes of its shape sliding between floating and attached are not written):
 
 ```text
 INFO bar: no output yet: the compositor puts the bar on the main screen once one is lit
@@ -197,8 +198,9 @@ WARN bar: the compositor closed the bar's surface: the bar stops, the session st
 
 The compositor's side (`docs/compositor.md`, « Anchored surfaces »): with no screen lit, the bar
 is parked rather than closed (`anchored surface parked`, then `anchored surface back on a
-screen`), and its watchdog stops a bar that has shown nothing on a lit screen for 15 s (`bar
-watchdog: the bar has shown nothing on a lit screen: stopped, the session starts it again`),
+screen`), and its watchdog stops a bar that has shown nothing on a lit screen for 15 s once it has drawn,
+60 s before its first frame (`bar watchdog: the bar has shown nothing on a lit screen: stopped,
+the session starts it again`),
 which the session then starts again (`session: /usr/lib/sherlockos/bar stopped (status …),
 started again in 1 s`). Before lot Q-300 the compositor closed the bar when the last screen
 went (a GPU or a connector probed again on a hybrid laptop, a resume): the bar stopped, was

@@ -110,19 +110,22 @@ impl App {
     /// The sections, then the card of the engine at the foot.
     fn sidebar(&self) -> Element<'_, Message> {
         let mut sections = Column::new().spacing(metrics::GAP_TIGHT);
-        for section in Section::ALL {
+        for (section, key) in Section::ALL.into_iter().zip(t::KEY_SECTIONS) {
             let count = match section {
                 Section::Templates | Section::Tools => None,
                 Section::Sandboxes => self.sandboxes.listed().map(|s| s.len().to_string()),
                 Section::Containers => self.listed().map(|c| c.len().to_string()),
             };
-            sections = sections.push(ui::nav_item(
-                section.icon(),
-                section.label(),
-                count,
-                self.section == section,
-                Some(Message::Open(section)),
-            ));
+            sections = sections.push(
+                ui::nav_item(
+                    section.icon(),
+                    section.label(),
+                    count,
+                    self.section == section,
+                    Some(Message::Open(section)),
+                )
+                .tooltip(key.get()),
+            );
         }
         let (vertical, horizontal) = look::SIDEBAR_PADDING;
         container(column![sections, space::vertical(), self.engine_card()])
@@ -166,9 +169,11 @@ impl App {
         let (heading, content) = match (self.section, self.open_logs()) {
             (Section::Containers, Some(logs)) => (self.logs_heading(logs), self.logs_view(logs)),
             (Section::Containers, None) => {
-                let refresh = self
-                    .listed()
-                    .map(|_| ui::secondary_button(t::REFRESH.get(), Some(Message::Refresh)).into());
+                let refresh = self.listed().map(|_| {
+                    ui::secondary_button(t::REFRESH.get(), Some(Message::Refresh))
+                        .tooltip(t::KEY_REFRESH.get())
+                        .into()
+                });
                 (
                     heading(self.section.label(), self.section.line(), refresh),
                     self.containers_section(),
@@ -188,7 +193,8 @@ impl App {
                         ui::primary_button(
                             t::NEW_SANDBOX.get(),
                             Some(Message::Sandbox(crate::app::Bac::New)),
-                        ),
+                        )
+                        .tooltip(t::KEY_NEW.get()),
                     ]
                     .spacing(metrics::GAP_ICON)
                     .into()
