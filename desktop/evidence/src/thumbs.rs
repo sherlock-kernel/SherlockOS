@@ -1,5 +1,5 @@
 //! Thumbnails (lot E-14): pictures (PNG, JPEG, WebP, GIF, through the bounded decoding of the
-//! preview), the first page of a PDF (`pdftoppm`, when installed), a frame of a video
+//! preview; HEIC and HEIF through libheif's `heif-dec`, lot Q-307), the first page of a PDF (`pdftoppm`, when installed), a frame of a video
 //! (`ffmpegthumbnailer`, when installed). They are kept in the freedesktop cache shared with
 //! the other file managers, `$XDG_CACHE_HOME/thumbnails/large`, under the MD5 of the file's
 //! URI, with the `Thumb::URI` and `Thumb::MTime` keys that tell whether one is still good.
@@ -19,11 +19,19 @@ pub const SIDE: u32 = 256;
 const MAX_CACHED: u64 = 4 * 1024 * 1024;
 /// Time an outside tool gets to make one.
 const TOOL_TIME: Duration = Duration::from_secs(5);
+/// The `Software` key of the thumbnails Evidence makes, with the number of their making. Those
+/// of an earlier making are made again: before lot Q-304 Evidence wrote no key and left a photo
+/// on its side when its EXIF tag asked for a turn; those of other programs are kept as they are.
+const SOFTWARE: &str = "SherlockOS Evidence 2";
+/// What every `SOFTWARE` begins with.
+const SOFTWARE_NAME: &str = "SherlockOS Evidence";
 
 /// What a thumbnail is made from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
     Picture,
+    /// A HEIC or HEIF photo, an iPhone's (lot Q-307): through libheif's `heif-dec`.
+    Heif,
     Pdf,
     Video,
 }
@@ -33,6 +41,7 @@ pub fn source(path: &Path) -> Option<Source> {
     let extension = path.extension()?.to_str()?.to_lowercase();
     match extension.as_str() {
         "png" | "jpg" | "jpeg" | "webp" | "gif" => Some(Source::Picture),
+        "heic" | "heif" | "hif" => Some(Source::Heif),
         "pdf" => Some(Source::Pdf),
         "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" | "ogv" => Some(Source::Video),
         _ => None,
@@ -181,7 +190,8 @@ fn seconds(time: SystemTime) -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// A picture decoded with the bounds of the preview, made at most `SIDE` on its long side.
+/// A picture decoded with the bounds of the preview, made at most `SIDE` on its long side, the
+/// right way up.
 fn decode(bytes_or_path: &Path) -> Option<image::RgbaImage> {
     let file = crate::preview::open_regular(bytes_or_path)?;
     let reader = image::ImageReader::new(std::io::BufReader::new(file))
@@ -192,14 +202,29 @@ fn decode(bytes_or_path: &Path) -> Option<image::RgbaImage> {
         return None;
     }
     let file = crate::preview::open_regular(bytes_or_path)?;
-    let mut reader = image::ImageReader::new(std::io::BufReader::new(file))
+    let reader = image::ImageReader::new(std::io::BufReader::new(file))
         .with_guessed_format()
         .ok()?;
-    reader.limits(crate::preview::image_limits());
-    Some(reader.decode().ok()?.thumbnail(SIDE, SIDE).to_rgba8())
+    // Turned as its EXIF tag says, as the photo is seen (lot Q-304).
+    let picture = sherlock_ui::photo::decode_shrunk(reader, crate::preview::image_limits(), |p| {
+        p.thumbnail(SIDE, SIDE)
+    });
+    Some(picture.ok()?.to_rgba8())
 }
 
-/// The thumbnail kept for `uri`, if it is still that of the file modified at `mtime`.
+/// Whether a thumbnail written by `software` is still good: another program's always (GNOME's
+/// and KDE's turn their photos), Evidence's only of this making. Without the key, it is one
+/// Evidence made before it wrote it (lot Q-304).
+fn made_now(software: Option<&str>) -> bool {
+    match software {
+        None => false,
+        Some(name) if name.starts_with(SOFTWARE_NAME) => name == SOFTWARE,
+        Some(_) => true,
+    }
+}
+
+/// The thumbnail kept for `uri`, if it is still that of the file modified at `mtime`, made by
+/// another program or by this making of Evidence.
 fn read_cached(path: &Path, uri: &str, mtime: u64) -> Option<image::RgbaImage> {
     use std::io::Read;
     let file = crate::preview::open_regular(path)?;
@@ -207,6 +232,7 @@ fn read_cached(path: &Path, uri: &str, mtime: u64) -> Option<image::RgbaImage> {
     file.take(MAX_CACHED).read_to_end(&mut bytes).ok()?;
     if text_of(&bytes, "Thumb::URI")? != uri
         || text_of(&bytes, "Thumb::MTime")?.parse::<u64>().ok()? != mtime
+        || !made_now(text_of(&bytes, "Software"))
     {
         return None;
     }
@@ -232,7 +258,14 @@ fn write_cached(path: &Path, uri: &str, mtime: u64, picture: &image::RgbaImage) 
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .ok()?;
     let mtime = mtime.to_string();
-    let png = with_texts(&png, &[("Thumb::URI", uri), ("Thumb::MTime", &mtime)])?;
+    let png = with_texts(
+        &png,
+        &[
+            ("Thumb::URI", uri),
+            ("Thumb::MTime", &mtime),
+            ("Software", SOFTWARE),
+        ],
+    )?;
     let temporary = dir.join(format!(".evidence-{}.png", std::process::id()));
     let mut file = std::fs::OpenOptions::new()
         .write(true)
@@ -284,7 +317,11 @@ fn scratch() -> Option<PathBuf> {
 fn make(path: &Path, source: Source) -> Option<image::RgbaImage> {
     let side = SIDE.to_string();
     let (dir, made, done) = match source {
+        Source::Picture if crate::preview::is_heif_file(path) => {
+            return crate::preview::decode_heif(path, SIDE);
+        }
         Source::Picture => return decode(path),
+        Source::Heif => return crate::preview::decode_heif(path, SIDE),
         Source::Pdf => {
             let dir = scratch()?;
             let done = run(Command::new("pdftoppm")
@@ -351,7 +388,7 @@ pub fn thumbnail(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::testing::TempDir;
 
@@ -413,5 +450,109 @@ mod tests {
         let _ = shown;
         assert_eq!(source(Path::new("film.MKV")), Some(Source::Video));
         assert_eq!(source(Path::new("doc.pdf")), Some(Source::Pdf));
+    }
+
+    /// A photo taken upright on a phone (lot Q-304): stored on its side, 600 × 300, red on the
+    /// left, its EXIF tag 6 asking for a quarter turn clockwise.
+    pub(crate) fn photo_on_its_side(path: &Path) {
+        let stored = image::RgbImage::from_fn(600, 300, |x, _| {
+            if x < 300 {
+                image::Rgb([220, 30, 30])
+            } else {
+                image::Rgb([30, 60, 220])
+            }
+        });
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90)
+            .encode_image(&stored)
+            .expect("encode");
+        std::fs::write(path, sherlock_ui::photo::with_exif_orientation(&jpeg, 6)).expect("write");
+    }
+
+    /// Whether `picture` is the photo of `photo_on_its_side` the right way up: higher than
+    /// wide, red on top.
+    pub(crate) fn upright(picture: &image::RgbaImage) -> bool {
+        let (w, h) = picture.dimensions();
+        let top = picture.get_pixel(w / 2, h / 4);
+        let bottom = picture.get_pixel(w / 2, 3 * h / 4);
+        h > w && top[0] > 150 && top[2] < 100 && bottom[2] > 150 && bottom[0] < 100
+    }
+
+    /// Lot Q-307: an iPhone's HEIC gets its thumbnail, upright (libheif's turn, its EXIF tag not
+    /// applied again), kept in the cache; a HEIC named `.jpg` too.
+    #[test]
+    fn a_heic_gets_its_thumbnail_upright() {
+        use sherlock_ui::photo::heif;
+        assert_eq!(source(Path::new("IMG_0001.HEIC")), Some(Source::Heif));
+        if !heif::tests_can_decode() {
+            return;
+        }
+        let tmp = TempDir::new("thumbs-heic");
+        let cache = tmp.path().join("cache/thumbnails");
+        for name in ["IMG_0001.HEIC", "renamed.jpg"] {
+            let photo = tmp.path().join(name);
+            std::fs::write(&photo, heif::UPRIGHT_FIXTURE).expect("write");
+            let modified = std::fs::metadata(&photo).and_then(|m| m.modified()).ok();
+            assert!(
+                thumbnail(&photo, modified, Some(&cache)).is_some(),
+                "{name}"
+            );
+            let kept = cached_path(&cache, &uri(&photo));
+            let mtime = seconds(modified.expect("date"));
+            let found = read_cached(&kept, &uri(&photo), mtime).expect("kept");
+            assert!(heif::is_upright_fixture(&found.into()), "{name}");
+        }
+    }
+
+    /// Lot Q-304: the thumbnail of a photo is turned as its EXIF tag asks, and one kept by an
+    /// earlier Evidence, which left it on its side, is made again; another program's is kept.
+    #[test]
+    fn a_photo_on_its_side_gets_its_thumbnail_turned_and_an_old_one_is_made_again() {
+        let tmp = TempDir::new("thumbs-turned");
+        let photo = tmp.path().join("IMG_0001.jpg");
+        photo_on_its_side(&photo);
+        let made = decode(&photo).expect("a thumbnail");
+        assert_eq!(made.dimensions(), (SIDE / 2, SIDE));
+        assert!(upright(&made), "turned as the tag asks");
+        // A thumbnail written before lot Q-304: on its side, without the `Software` key.
+        let cache = tmp.path().join("cache/thumbnails");
+        let modified = std::fs::metadata(&photo).and_then(|m| m.modified()).ok();
+        let mtime = seconds(modified.expect("date"));
+        let uri = uri(&photo);
+        let kept = cached_path(&cache, &uri);
+        std::fs::create_dir_all(kept.parent().expect("folder")).expect("folder");
+        let sideways = image::imageops::rotate270(&made);
+        let mut png = Vec::new();
+        sideways
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .expect("png");
+        let mtime_text = mtime.to_string();
+        let old = with_texts(&png, &[("Thumb::URI", &uri), ("Thumb::MTime", &mtime_text)])
+            .expect("texts");
+        std::fs::write(&kept, &old).expect("write");
+        assert!(
+            read_cached(&kept, &uri, mtime).is_none(),
+            "an old one is not taken"
+        );
+        assert!(thumbnail(&photo, modified, Some(&cache)).is_some());
+        let again = std::fs::read(&kept).expect("kept");
+        assert_eq!(text_of(&again, "Software"), Some(SOFTWARE));
+        let found = read_cached(&kept, &uri, mtime).expect("made again and kept");
+        assert!(upright(&found));
+        // Another program's thumbnail, GNOME's for one, is taken as it is.
+        let gnome = with_texts(
+            &png,
+            &[
+                ("Thumb::URI", &uri),
+                ("Thumb::MTime", &mtime_text),
+                ("Software", "GNOME::ThumbnailFactory"),
+            ],
+        )
+        .expect("texts");
+        std::fs::write(&kept, &gnome).expect("write");
+        assert!(read_cached(&kept, &uri, mtime).is_some());
+        assert!(made_now(Some(SOFTWARE)));
+        assert!(!made_now(Some("SherlockOS Evidence 1")));
+        assert!(!made_now(None));
     }
 }

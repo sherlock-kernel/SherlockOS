@@ -1,10 +1,11 @@
 # remote-hosts: the saved SSH hosts
 
 Lot T-04. `desktop/remote-hosts`, a library crate without iced: the one list of SSH hosts of
-SherlockOS. Inquiry connects to them (lot T-05, `docs/terminal.md`); Evidence's SFTP reads the
-same list and saves its SFTP servers in it (lot E-35, `desktop/evidence/src/ssh_hosts.rs`): an
+SherlockOS. Inquiry connects to them (lot T-05, `docs/terminal.md`); Evidence reads the same
+list and saves its servers in it (lots E-35 and E-38, `desktop/evidence/src/hosts.rs`): an
 SFTP server saved in Evidence is a host Inquiry lists, under an alias made of its address
-(`ada-nas.local`), its password under that alias. A program that needs the hosts depends on the crate; a program in another language
+(`ada-nas.local`), its password under that alias; since E-38 its FTP, FTPS, WebDAV and SMB
+servers are hosts of their `protocol` too (below). A program that needs the hosts depends on the crate; a program in another language
 reads the file below, which is the contract.
 
 ## The file
@@ -69,7 +70,7 @@ fields of a host:
 | `agent_forwarding` | `ForwardAgent yes`: the server's administrators could use the agent while connected |
 | `font_size` | The terminal's text size for this host, 6 to 48 points |
 | `path` | The folder it opens on, or an SMB server's share |
-| `bookmarks` | `{name, path}`: folders of the server kept to go back to |
+| `bookmarks` | `{name, path}`: folders of the server kept to go back to; Evidence writes them (« Ajouter aux signets », lot E-41) and renames them (« Modifier… » and the sidebar, lots E-43a and E-43b) |
 
 Beside `hosts`:
 
@@ -82,6 +83,26 @@ Beside `hosts`:
 Every value is checked as the others: a group, a rule, a variable or a startup command with a
 line end, a quote or a leading `-` is refused (`Host::check`), so none can write an option into
 OpenSSH's file nor onto `ssh`'s command line.
+
+**Evidence's protocols in the store** (lot E-38). Evidence saves every server it connects to
+here, with its `protocol`: `ssh` for SFTP, `ftp`, `ftps`, `webdav` (gvfs's `dav://`),
+`webdavs` (`davs://`), `smb`. Such a host has its `hostname`, `port` (absent for the
+protocol's own: 21, 80, 443, 445), `user`, and `path`, the folder it opens on (an SMB server's
+share: `/photos`). An SMB login in a Windows domain is written `DOMAINE;ada`, as gvfs does;
+the `user` of a host that is not SSH may hold an `@` (an FTP login is often an e-mail
+address), which an SSH host's may not. Their alias is made of the scheme and the address
+(`ftp-lea-ftp.example.org`), free among the saved and hand-written aliases; they are never
+written for OpenSSH, and Inquiry opens a terminal only on SSH hosts (`Protocol::has_shell`).
+Their passwords are not under `org.sherlockos.RemoteHost` but under gvfs's own schema
+(`org.gnome.keyring.NetworkPassword`: protocol, server, port, user, domain), which gvfs reads
+when it mounts them (`docs/evidence.md`).
+
+**Evidence's old file, folded once** (lot E-38). Before E-38, Evidence kept the servers that
+were not SFTP in `$XDG_CONFIG_HOME/evidence/servers`, one address per line. At its start, off
+the window's thread, Evidence adds each of them to this file as a host of its protocol, unless
+a host already reaches that server as that user; then it renames its file `servers.migrated`
+(kept, never deleted). Without the file nothing happens, so the step is idempotent; a store a
+newer SherlockOS wrote is not touched and the old file stays.
 
 **Whether a host answers** (`probe::probe`): a TCP connection to its port within a timeout, and
 for SSH the first line the server sends, which often names the system
@@ -118,6 +139,10 @@ never in a file nor on a command line (`keyring`): schema `org.sherlockos.Remote
 attributes `alias` and `kind` (`password` or `passphrase`). Without a keyring, or with a locked
 one, nothing is kept and ssh asks in the terminal.
 
+An identity's passphrase (lot T-18) is kept under the alias `@<id>` (`Identity::keyring_alias`),
+which no host can take: a host whose key comes from its identity asks that one
+(`terminal::remote::secret_alias`), so changing it once serves every host that shares it.
+
 ## Host keys
 
 `known_hosts::check(hostname, port, file)` reads the server's keys with `ssh-keyscan` and
@@ -135,6 +160,34 @@ in `/proc` to every program of the machine). `keygen::free_path` names it
 `~/.ssh/id_ed25519_<alias>`; `keygen::public_key` reads the line to copy;
 `keygen::copy_id_command` is the `ssh-copy-id` that installs it on the server, run in a terminal
 where it asks the password once.
+
+`inventory` (lot T-18) lists what `~/.ssh` holds, for « Serveurs »: `keys(dir)`, each `.pub`
+whose private key lies beside it, with its kind and comment; `read_known_hosts(file)`, each line
+of `known_hosts` with its names (none when hashed), its marker (`@cert-authority`, `@revoked`)
+and kind. Fingerprints are computed as OpenSSH writes them (`SHA256:` and the base64 of the
+blob's SHA-256, without padding), not by a program per line. `remove_known_host(file, entry)`
+takes one line out, only if it is still the same, and keeps the file as it was in
+`known_hosts.old`, as `ssh-keygen -R` does.
+
+## Files over a terminal's connection (lot T-21)
+
+`sftp` lists, sends and fetches a host's files over the connection an Inquiry tab already
+holds. A shell's tab runs `ssh` with `ControlMaster=auto`, `ControlPath=$XDG_RUNTIME_DIR/inquiry-ssh/%C`
+(the folder made 0700) and `ControlPersist=60`. The first tab of a host is the master, the
+others go through it, and it stays a minute after the last. `Target::of(alias, control_dir())`
+makes `sftp` go through that socket: no password is asked a second time. Without a master,
+`sftp` connects alone with the keys and the agent, `BatchMode=yes`. It never asks anything: it
+fails, and `Error::Login` says a tab must hold the connection.
+
+- **What it runs.** `sftp -b -` reads its commands on its input: `cd`, `pwd`, `ls -lan`
+  (drawn by `sftp` itself, the same whatever the server), `get -pR`, `put -pR`, `mkdir`. A path
+  goes in double quotes, `"` and `\` escaped. Inside quotes `sftp` expands no `*`: a file named
+  `*.log` is that file alone. A line break in a name is refused (`Error::Name`).
+- **What comes back.** A listing has folders first, hidden names after the others, then names
+  in order. Errors are said plainly: `Unreachable`, `Login`, `NotFound`, `Denied`, else `sftp`'s
+  last line.
+- **Tunnels.** A tunnel's tab (lot T-19) holds its own connection (`ControlPath=none`): closing
+  it closes the rule.
 
 ## API
 
@@ -155,6 +208,14 @@ Everything that runs a program, reads the network or the session bus (`known_hos
 `keyring`, `keygen`) waits: never on an interface thread.
 
 ## Tests
+
+`tests/sftp.rs` runs `sshd` as the user on a free port of the loopback, with its own host
+key, configuration and allowed key; `ssh` and `sftp` read their own configuration (`-F`), never
+`~/.ssh`. It lists a folder (names with spaces, quotes and `*`), says a missing one, opens a
+master then removes the key: a direct connection is refused (`Login`), the master's still sends a
+file and a folder, makes a folder and fetches `*.log` alone. Without the tools it says so and
+passes, unless `INQUIRY_SERVER_TESTS=required` (the CI).
+
 
 `cargo test -p remote-hosts`: values that would inject an option refused, the file read back as
 written and kept 0600, a newer version refused, aliases written by hand or saved refused, the

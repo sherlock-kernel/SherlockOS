@@ -60,6 +60,7 @@ pub enum Page {
     Sound,
     Bluetooth,
     Network,
+    Apple,
     Energy,
     Fans,
     Appearance,
@@ -88,9 +89,10 @@ impl Page {
     /// Every page, in the sidebar's order: section by section (`Section::ALL`), and in each
     /// section the order its pages are shown in. A new page takes its place here and its
     /// section in `section`.
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 27] = [
         Self::Network,
         Self::Bluetooth,
+        Self::Apple,
         Self::Displays,
         Self::Sound,
         Self::Appearance,
@@ -120,7 +122,7 @@ impl Page {
     /// The section of the sidebar it is shown in (lot D-26t).
     pub fn section(self) -> Section {
         match self {
-            Self::Network | Self::Bluetooth => Section::Connections,
+            Self::Network | Self::Bluetooth | Self::Apple => Section::Connections,
             Self::Displays | Self::Sound => Section::DisplaysAndSound,
             Self::Appearance | Self::Dock | Self::Bar => Section::Personalization,
             Self::Keyboard
@@ -162,6 +164,7 @@ impl Page {
             Self::Displays => t::DISPLAYS.get(),
             Self::Sound => t::SOUND.get(),
             Self::Bluetooth => t::BLUETOOTH.get(),
+            Self::Apple => t::APPLE.get(),
             Self::Network => t::NETWORK.get(),
             Self::Energy => t::ENERGY.get(),
             Self::Fans => t::FANS.get(),
@@ -194,6 +197,7 @@ impl Page {
             Self::Displays => t::DISPLAYS_ABOUT.get(),
             Self::Sound => t::SOUND_ABOUT.get(),
             Self::Bluetooth => t::BLUETOOTH_ABOUT.get(),
+            Self::Apple => t::APPLE_ABOUT.get(),
             Self::Network => t::NETWORK_ABOUT.get(),
             Self::Energy => t::ENERGY_ABOUT.get(),
             Self::Fans => t::FANS_ABOUT.get(),
@@ -226,6 +230,7 @@ impl Page {
             Self::Displays => "displays",
             Self::Sound => "sound",
             Self::Bluetooth => "bluetooth",
+            Self::Apple => "apple",
             Self::Network => "network",
             Self::Energy => "energy",
             Self::Fans => "fans",
@@ -261,6 +266,7 @@ impl Page {
             Self::Displays => Icon::Desktop,
             Self::Sound => Icon::Sound,
             Self::Bluetooth => Icon::Bluetooth,
+            Self::Apple => Icon::Download,
             Self::Network => Icon::Network,
             Self::Energy => Icon::Battery,
             Self::Fans => Icon::Fan,
@@ -316,6 +322,10 @@ pub enum Setting {
     FanSpeed,
     FanProfile,
     FanCurve,
+    AppleReceive,
+    AppleName,
+    AppleWho,
+    AppleFolder,
     ScreenOff,
     PowerProfile,
     Theme,
@@ -336,6 +346,7 @@ pub enum Setting {
     BarDate,
     BarSeconds,
     BarPercent,
+    BarEarbuds,
     RightClick,
     TapToClick,
     NaturalScroll,
@@ -349,6 +360,7 @@ pub enum Setting {
     RepeatDelay,
     RepeatRate,
     X11Keys,
+    NumLock,
     Shortcuts,
     InterfaceLanguage,
     Region,
@@ -358,6 +370,8 @@ pub enum Setting {
     OutputVolume,
     InputDevice,
     InputVolume,
+    CallMicrophone,
+    MicrophoneGuard,
     LockAfter,
     LockWarning,
     DynamicLock,
@@ -383,6 +397,7 @@ pub enum Setting {
     PresenceSeasons,
     /// « Afficher les jeux et lanceurs sur le Bureau » (issue #944).
     GamesOnDesktop,
+    PauseOnRemoval,
     Version,
     Build,
     Kernel,
@@ -439,7 +454,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 146] = [
+    pub const ALL: [Self; 155] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -461,6 +476,10 @@ impl Setting {
         Self::FanSpeed,
         Self::FanProfile,
         Self::FanCurve,
+        Self::AppleReceive,
+        Self::AppleName,
+        Self::AppleWho,
+        Self::AppleFolder,
         Self::ScreenOff,
         Self::PowerProfile,
         Self::Theme,
@@ -481,6 +500,7 @@ impl Setting {
         Self::BarDate,
         Self::BarSeconds,
         Self::BarPercent,
+        Self::BarEarbuds,
         Self::RightClick,
         Self::TapToClick,
         Self::NaturalScroll,
@@ -494,6 +514,7 @@ impl Setting {
         Self::RepeatDelay,
         Self::RepeatRate,
         Self::X11Keys,
+        Self::NumLock,
         Self::Shortcuts,
         Self::InterfaceLanguage,
         Self::Region,
@@ -503,6 +524,8 @@ impl Setting {
         Self::OutputVolume,
         Self::InputDevice,
         Self::InputVolume,
+        Self::CallMicrophone,
+        Self::MicrophoneGuard,
         Self::LockAfter,
         Self::LockWarning,
         Self::DynamicLock,
@@ -524,6 +547,7 @@ impl Setting {
         Self::App(Kind::Video),
         Self::App(Kind::Music),
         Self::GamesOnDesktop,
+        Self::PauseOnRemoval,
         Self::AlertDisk,
         Self::AlertDiskPercent,
         Self::AlertUnits,
@@ -621,6 +645,10 @@ impl Setting {
             Self::FanSpeed => (Fans, t::FAN_SPEED.get(), t::FANS_WORDS.get()),
             Self::FanProfile => (Fans, t::FAN_PROFILE.get(), t::FANS_WORDS.get()),
             Self::FanCurve => (Fans, t::FAN_CURVE.get(), t::FANS_WORDS.get()),
+            Self::AppleReceive => (Apple, t::APPLE_RECEIVE.get(), t::APPLE_WORDS.get()),
+            Self::AppleName => (Apple, t::APPLE_NAME.get(), t::APPLE_WORDS.get()),
+            Self::AppleWho => (Apple, t::APPLE_WHO.get(), t::APPLE_WORDS.get()),
+            Self::AppleFolder => (Apple, t::APPLE_FOLDER.get(), t::APPLE_WORDS.get()),
             Self::ScreenOff => (Energy, t::SCREEN_OFF.get(), t::SCREEN_OFF_WORDS.get()),
             Self::PowerProfile => (Energy, t::POWER_PROFILE.get(), t::PROFILE_WORDS.get()),
             Self::Theme => (Appearance, t::THEME.get(), t::THEME_WORDS.get()),
@@ -641,6 +669,7 @@ impl Setting {
             Self::BarDate => (Bar, t::BAR_DATE.get(), t::BAR_WORDS.get()),
             Self::BarSeconds => (Bar, t::BAR_SECONDS.get(), t::BAR_WORDS.get()),
             Self::BarPercent => (Bar, t::BAR_PERCENT.get(), t::BAR_WORDS.get()),
+            Self::BarEarbuds => (Bar, t::BAR_EARBUDS.get(), t::BAR_WORDS.get()),
             Self::RightClick => (Touchpad, t::RIGHT_CLICK.get(), t::CLICK_WORDS.get()),
             Self::TapToClick => (Touchpad, t::TAP_TO_CLICK.get(), t::CLICK_WORDS.get()),
             Self::NaturalScroll => (Touchpad, t::NATURAL_SCROLL.get(), t::SCROLL_WORDS.get()),
@@ -654,6 +683,7 @@ impl Setting {
             Self::RepeatDelay => (Keyboard, t::REPEAT_DELAY.get(), t::REPEAT_WORDS.get()),
             Self::RepeatRate => (Keyboard, t::REPEAT_RATE.get(), t::REPEAT_WORDS.get()),
             Self::X11Keys => (Keyboard, t::X11_KEYS.get(), t::X11_KEYS_WORDS.get()),
+            Self::NumLock => (Keyboard, t::NUM_LOCK.get(), t::NUM_LOCK_WORDS.get()),
             Self::Shortcuts => (Keyboard, t::SHORTCUTS.get(), t::SHORTCUT_WORDS.get()),
             Self::InterfaceLanguage => (
                 Language,
@@ -667,6 +697,16 @@ impl Setting {
             Self::OutputVolume => (Sound, t::OUTPUT_VOLUME.get(), t::SOUND_WORDS.get()),
             Self::InputDevice => (Sound, t::INPUT_DEVICE.get(), t::MICROPHONE_WORDS.get()),
             Self::InputVolume => (Sound, t::INPUT_VOLUME.get(), t::MICROPHONE_WORDS.get()),
+            Self::CallMicrophone => (
+                Sound,
+                t::CALL_MICROPHONE.get(),
+                t::CALL_MICROPHONE_WORDS.get(),
+            ),
+            Self::MicrophoneGuard => (
+                Sound,
+                t::MICROPHONE_GUARD.get(),
+                t::MICROPHONE_GUARD_WORDS.get(),
+            ),
             Self::LockAfter => (Lock, t::LOCK_AFTER.get(), t::LOCK_WORDS.get()),
             Self::LockWarning => (Lock, t::LOCK_WARNING.get(), t::LOCK_WORDS.get()),
             Self::DynamicLock => (Lock, dl::SWITCH.get(), dl::WORDS.get()),
@@ -700,6 +740,11 @@ impl Setting {
                 DefaultApps,
                 t::GAMES_ON_DESKTOP.get(),
                 t::GAMES_ON_DESKTOP_WORDS.get(),
+            ),
+            Self::PauseOnRemoval => (
+                Bluetooth,
+                t::PAUSE_ON_REMOVAL.get(),
+                t::PAUSE_ON_REMOVAL_WORDS.get(),
             ),
             Self::AlertDisk => (Sherlock, t::ALERT_DISK.get(), t::ALERT_WORDS.get()),
             Self::AlertDiskPercent => (Sherlock, t::ALERT_DISK_PERCENT.get(), t::ALERT_WORDS.get()),
@@ -893,11 +938,18 @@ impl Setting {
                 Self::GamesOnDesktop => File::Games,
                 _ => return None,
             },
+            Page::Bluetooth => match self {
+                Self::PauseOnRemoval => File::Earbuds,
+                _ => return None,
+            },
+            Page::Sound => match self {
+                Self::CallMicrophone => File::Earbuds,
+                _ => return None,
+            },
             Page::Displays
             | Page::Containers
             | Page::Modules
-            | Page::Sound
-            | Page::Bluetooth
+            | Page::Apple
             | Page::Network
             | Page::About
             | Page::Updates
@@ -1000,7 +1052,7 @@ mod tests {
         use Page::*;
         let sections = Page::sections();
         let expected = [
-            (Section::Connections, vec![Network, Bluetooth]),
+            (Section::Connections, vec![Network, Bluetooth, Apple]),
             (Section::DisplaysAndSound, vec![Displays, Sound]),
             (Section::Personalization, vec![Appearance, Dock, Bar]),
             (

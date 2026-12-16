@@ -106,6 +106,8 @@ impl App {
         .on_press(sheet.clone());
         // A stop of Tab (lot UX-09): Enter opens the application's sheet.
         let open = super::stop(open, sheet, metrics::ICON_BUTTON_RADIUS, None);
+        // It sinks under a press, its veil with it (lot UX-32c).
+        let open = ui::pressable_area(open, metrics::ICON_BUTTON_RADIUS);
         let mut line = row![open]
             .spacing(metrics::GAP_ICON)
             .align_y(Alignment::Center);

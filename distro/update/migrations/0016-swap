@@ -64,6 +64,16 @@ fi
 if awk '$1 !~ /^#/ && $2 == "/swap" { found = 1 } END { exit !found }' "$fstab"; then
 	echo "/swap is in $fstab already"
 else
+	printf '%s\n' "$log_line" |
+		awk '{ sub(/subvol=\/@log/, "subvol=/@swap", $4); print $1, "/swap", $3, $4, "0 0" }' |
+		cat "$fstab" - >"$fstab.new"
+	mv -f "$fstab.new" "$fstab"
+fi
+# @swap made and mounted when fstab's line is ours and /swap is not mounted yet: also on a run
+# again whose line is there already (lot Q-310), where sherlockos-swapfile found /swap unmounted
+# and made no file.
+if awk '$1 !~ /^#/ && $2 == "/swap" && $3 == "btrfs" && $4 ~ /(^|,)subvol=\/@swap(,|$)/ { found = 1 } END { exit !found }' "$fstab" &&
+	[ -z "$(findmnt -n -o FSTYPE,OPTIONS --mountpoint /swap || true)" ]; then
 	top=$(mktemp -d "$root/run/sherlockos-subvolumes.XXXXXX")
 	finish() {
 		umount "$top" 2>/dev/null || true
@@ -75,10 +85,6 @@ else
 	finish
 	trap - EXIT
 	mkdir -p "$root/swap"
-	printf '%s\n' "$log_line" |
-		awk '{ sub(/subvol=\/@log/, "subvol=/@swap", $4); print $1, "/swap", $3, $4, "0 0" }' |
-		cat "$fstab" - >"$fstab.new"
-	mv -f "$fstab.new" "$fstab"
 	systemctl daemon-reload
 	mount /swap
 	echo "/swap mounted from the subvolume @swap"

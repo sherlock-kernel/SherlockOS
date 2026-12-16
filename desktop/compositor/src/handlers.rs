@@ -229,8 +229,10 @@ impl State {
             tracing::info!(app = %crate::shell::app_id(&window), "window shown");
             self.join_active_workspace(&window);
             // A dialog of another program's window (xdg-foreign, the portal's file picker, lot
-            // D-75) or of its own: on its parent's workspace, centered over it.
-            let parent = self.parent_of(&window);
+            // D-75) or of its own, or the window a claim of the portal names (lot Q-316): on
+            // its parent's workspace, centered over it.
+            self.adopt(&window);
+            let parent = self.owner_of(&window);
             if let Some(parent) = &parent {
                 let workspace = self.workspace_of(parent);
                 self.move_to_workspace(&window, &workspace);
@@ -569,6 +571,7 @@ impl XdgShellHandler for State {
 
     fn client_pong(&mut self, client: smithay::wayland::shell::xdg::ShellClient) {
         self.shell_client_pong(&client);
+        self.unresponsive_pong(&client);
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
@@ -810,6 +813,7 @@ impl State {
         let secret = is_secret(mime_types);
         tracing::debug!(?target, ?origin, ?mime_types, secret, "new selection");
         self.clipboard_saw(target, &origin, mime_types);
+        self.selection_ask_saw(target, &origin, mime_types);
     }
 
     /// No client is offered the selections any more.

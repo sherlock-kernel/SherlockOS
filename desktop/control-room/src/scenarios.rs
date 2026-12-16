@@ -64,6 +64,13 @@ fn bench(name: &str, wallpapers: Vec<PathBuf>) -> (TempDir, App) {
         program: tmp.0.join("no-sherlockos-update").into_os_string(),
         systemctl: tmp.0.join("no-systemctl").into_os_string(),
     };
+    // Never the sharing agent's file of this session (lot AD-07).
+    app.apple = crate::apple::Apple {
+        marker: Some(tmp.0.join("share-available")),
+        available: false,
+        read: None,
+        name: String::from("bench"),
+    };
     // Never the user's MCP servers nor Claude Desktop's (lot A-44).
     app.mcp = crate::mcp::Mcp::at(
         Some(tmp.0.join("config").join(sherlock_mcp::FILE)),
@@ -433,6 +440,63 @@ fn the_keys_heard_behind_another_window_are_chosen_on_the_keyboard_page() {
     assert!(app.message(Change::X11Keys(X11Keys::Safe)).is_none());
 }
 
+/// Lot D-80c: « Verr. Num au démarrage », three choices on the keyboard page, written as
+/// `numlock` in `keyboard.conf`, which the compositor reads at its start and hands to the login
+/// screen; each says what it does.
+#[test]
+fn num_lock_at_the_start_is_chosen_on_the_keyboard_page() {
+    use desktop_config::keyboard::NumLock;
+    let (_tmp, mut app) = bench_with(
+        "numlock",
+        &[("sherlockos/keyboard.conf", "# mine\nrepeat-rate = 30\n")],
+    );
+    assert_eq!(
+        app.settings.keyboard.numlock,
+        NumLock::Auto,
+        "automatic by default"
+    );
+    let _ = app.update(Message::Go(Page::Keyboard));
+    app.settle();
+    let messages: Vec<Message> = {
+        let mut ui = simulator(&app, cr::WINDOW);
+        assert!(ui.find(t::NUM_LOCK.get()).is_ok());
+        assert!(ui.find(t::NUM_LOCK_AUTO_HELP.get()).is_ok());
+        ui.click(t::NUM_LOCK_OFF.get()).expect("off is offered");
+        ui.into_messages().collect()
+    };
+    assert!(matches!(
+        messages.as_slice(),
+        [Message::Set(Change::NumLock(NumLock::Off))]
+    ));
+    for message in messages {
+        let _ = app.update(message);
+    }
+    app.finish_writes();
+    let text = fs::read_to_string(&app.paths.keyboard).expect("file");
+    assert!(text.starts_with("# mine\nrepeat-rate = 30\n"), "{text}");
+    assert!(text.contains("numlock = off\n"), "{text}");
+    assert_eq!(Settings::load(&app.paths).0.keyboard.numlock, NumLock::Off);
+    {
+        let mut ui = simulator(&app, cr::WINDOW);
+        assert!(ui.find(t::NUM_LOCK_OFF_HELP.get()).is_ok());
+    }
+    let _ = app.update(Message::Set(Change::NumLock(NumLock::On)));
+    app.finish_writes();
+    let text = fs::read_to_string(&app.paths.keyboard).expect("file");
+    assert!(text.contains("numlock = on\n"), "{text}");
+    // The search finds it by its name and what it is for.
+    for query in ["verr num", "pave numerique", "num lock"] {
+        let hits = crate::search::search(query);
+        assert!(
+            hits.iter().any(|h| h.setting == Setting::NumLock),
+            "{query}"
+        );
+    }
+    // A file that cannot be written leaves the choices disabled.
+    app.locked.push(File::Keyboard);
+    assert!(app.message(Change::NumLock(NumLock::Auto)).is_none());
+}
+
 #[test]
 fn the_right_click_offers_two_fingers_first_and_the_corner() {
     let (_tmp, mut app) = bench("right-click", Vec::new());
@@ -627,7 +691,7 @@ fn the_sidebar_shows_its_sections_and_tab_follows_them() {
             // « Éclairage du clavier » waits for a lit device (lot H-10): scenarios/keylight.rs.
             let shown: Vec<Page> = Page::ALL
                 .into_iter()
-                .filter(|page| !matches!(page, Page::KeyLight | Page::Fans))
+                .filter(|page| !matches!(page, Page::KeyLight | Page::Fans | Page::Apple))
                 .collect();
             assert_eq!(entries.len(), shown.len(), "one entry per page shown");
             assert!(
@@ -698,7 +762,7 @@ fn in_theme(which: Theme) -> MutexGuard<'static, ()> {
 fn shown_pages() -> Vec<Page> {
     Page::ALL
         .into_iter()
-        .filter(|page| !matches!(page, Page::KeyLight | Page::Fans))
+        .filter(|page| !matches!(page, Page::KeyLight | Page::Fans | Page::Apple))
         .collect()
 }
 
@@ -733,7 +797,8 @@ const SIZES: [((f32, f32), &str); 2] = [((1920.0, 1032.0), "wide"), ((520.0, 760
 
 /// The Bluetooth page (lot D-26o) with what BlueZ would give: a headset connected at 80 %, a
 /// mouse paired, a speaker around while the scan runs; then the question of a pairing. Both
-/// sizes, both themes: `bluetooth-<size>-<theme>`, `bluetooth-pairing-wide-dark`.
+/// sizes, both themes: `bluetooth-<size>-<theme>`, `bluetooth-pairing-wide-dark`; the headset
+/// as earbuds with their batteries and modes, `bluetooth-earbuds-wide-dark` (lot EB-04b).
 #[test]
 fn captures_of_the_bluetooth_page() {
     use crate::bluetooth::Msg;
@@ -790,6 +855,41 @@ fn captures_of_the_bluetooth_page() {
             assert!(path.exists(), "{}", path.display());
         }
         if which == Theme::Dark {
+            // Lot EB-04b: the headset connected is earbuds the session service talks to, the
+            // left at 82 %, the right at 15 %, the case charging; four modes, « Transparence ».
+            let entry = earbuds::bus::Entry {
+                device: String::from("/dev/1"),
+                family: String::from("apple"),
+                batteries: vec![
+                    (String::from("left"), 82, false),
+                    (String::from("right"), 15, false),
+                    (String::from("case"), 60, true),
+                ],
+                modes: ["off", "noise-cancellation", "transparency", "adaptive"]
+                    .map(String::from)
+                    .to_vec(),
+                mode: String::from("transparency"),
+                wear: (String::from("in-ear"), String::from("in-ear")),
+            };
+            let _ = app.update(Message::Bluetooth(Msg::Earbuds(vec![entry])));
+            app.settle();
+            let path = capture(&app, "bluetooth-earbuds-wide-dark", SIZES[0].0);
+            assert!(path.exists());
+            let messages: Vec<Message> = {
+                let mut ui = simulator(&app, SIZES[0].0);
+                ui.click("Réduction de bruit").expect("a mode is chosen");
+                ui.into_messages().collect()
+            };
+            assert!(
+                matches!(
+                    messages.as_slice(),
+                    [Message::Bluetooth(Msg::Mode(path, sherlock_ui::earbuds::Mode::NoiseCancellation))]
+                        if path == "/dev/1"
+                ),
+                "{messages:?}"
+            );
+            let _ = app.update(Message::Bluetooth(Msg::Earbuds(Vec::new())));
+            app.settle();
             let messages: Vec<Message> = {
                 let mut ui = simulator(&app, SIZES[0].0);
                 ui.click(t::CONNECT.get()).expect("the mouse connects");
@@ -2543,6 +2643,7 @@ fn the_updates_page_says_the_state_and_asks_the_service() {
 mod ask;
 mod bar;
 mod containers;
+mod devices;
 mod fans;
 mod graphics;
 mod keylight;
@@ -2911,6 +3012,32 @@ fn no_desktop_shows_between_the_sidebar_and_the_page() {
             );
         }
     }
+}
+
+/// Lot Q-296: the switch that keeps the applications off the microphone's level reads and writes
+/// the drop-in of `pipewire-pulse` under the user's configuration folder, never elsewhere; on
+/// until the user turns it off.
+#[test]
+fn the_microphones_guard_follows_its_file() {
+    use system_services::audio::guard;
+    let (tmp, mut app) = bench("guard", Vec::new());
+    let file = app.guard_file();
+    assert!(file.starts_with(&tmp.0), "{}", file.display());
+    assert!(app.microphone_guard, "on until turned off");
+    // Turned off: shown at once; the write runs off the interface thread.
+    let _ = app.update(Message::MicrophoneGuard(false));
+    assert!(!app.microphone_guard);
+    // A write that failed: the switch shows the file as it is, still on.
+    let _ = app.update(Message::MicrophoneGuardWritten(false));
+    assert!(app.microphone_guard);
+    // Written off, Control Room opened again: off.
+    guard::set(&file, false).expect("written");
+    let relative = file
+        .strip_prefix(tmp.0.join("config"))
+        .expect("under config");
+    let off = fs::read_to_string(&file).expect("file");
+    let (_tmp, again) = bench_with("guard-off", &[(relative.to_str().expect("path"), &off)]);
+    assert!(!again.microphone_guard);
 }
 
 /// Lot DL-04: the dynamic lock on the « Verrouillage » page. Without a paired phone, the page

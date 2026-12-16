@@ -143,19 +143,43 @@ pub fn secondary(theme: &Theme, status: button::Status) -> button::Style {
     button_style(fill, text, edge)
 }
 
-/// Destructive button: a secondary button with salmon text. Pressed, it keeps the hover veil:
-/// the lighter veil would drop the salmon below a 4.5 contrast on the lightest disc of the
-/// desktop.
+/// Destructive button: a secondary button with salmon text. Pressed, it flushes with the
+/// salmon and its edge takes the text's salmon (lot UX-32): the neutral press veil would drop
+/// the text below a 4.5 contrast on the lightest disc of the desktop, and the hover veil kept
+/// would not say the press.
 pub fn danger(theme: &Theme, status: button::Status) -> button::Style {
+    let p = palette(theme);
     match status {
         button::Status::Disabled => secondary(theme, status),
-        button::Status::Pressed => danger(theme, button::Status::Hovered),
+        button::Status::Pressed => button::Style {
+            background: background(Color {
+                a: DANGER_PRESSED,
+                ..p.salmon
+            }),
+            border: outline(metrics::BORDER_WIDTH, p.salmon_text, metrics::BUTTON_RADIUS),
+            ..danger(theme, button::Status::Hovered)
+        },
         _ => button::Style {
-            text_color: palette(theme).salmon_text.into(),
+            text_color: p.salmon_text.into(),
             ..secondary(theme, status)
         },
     }
 }
+
+/// How much of its salmon a destructive button takes when pressed.
+const DANGER_PRESSED: f32 = 0.16;
+
+/// A veil one step deeper: what is pressed on a control whose hover already takes the press
+/// veil (a toolbar button), or whose hover is the selection (a menu entry).
+fn deeper(veil: Color) -> Color {
+    Color {
+        a: (veil.a * DEEPER).min(1.0),
+        ..veil
+    }
+}
+
+/// How much deeper than its veil `deeper` is.
+const DEEPER: f32 = 1.5;
 
 fn ghost(
     p: &Palette,
@@ -252,24 +276,47 @@ pub fn toolbar_button(theme: &Theme, status: button::Status) -> button::Style {
     let p = palette(theme);
     let (fill, text) = match status {
         button::Status::Active => (Some(p.field), p.text_primary),
-        button::Status::Hovered | button::Status::Pressed => (Some(p.pressed), p.text_primary),
+        button::Status::Hovered => (Some(p.pressed), p.text_primary),
+        button::Status::Pressed => (Some(deeper(p.pressed)), p.text_primary),
         button::Status::Disabled => (None, p.text_tertiary),
     };
     button_style(fill, text, border::rounded(metrics::ICON_BUTTON_RADIUS))
 }
 
-/// Menu entry: the hovered row takes the selection blue.
+/// Menu entry: the hovered row takes the selection blue, the pressed one `menu_pressed`.
 pub fn menu_item(theme: &Theme, status: button::Status) -> button::Style {
     let p = palette(theme);
     let radius = metrics::MENU_ITEM_RADIUS;
-    ghost(p, status, p.text_primary, radius, p.selected_row)
+    match status {
+        button::Status::Pressed => button_style(
+            Some(menu_pressed(p)),
+            p.text_primary,
+            border::rounded(radius),
+        ),
+        _ => ghost(p, status, p.text_primary, radius, p.selected_row),
+    }
+}
+
+/// What a pressed menu entry lies on. On a light menu, a deeper selection blue: the press veil
+/// is as light as the selection there and would not say the press. On a dark menu, the press
+/// veil: a deeper blue would drop the shortcut's grey below a 4.5 contrast.
+///
+/// Also what a selected row of a list lies on under a press (the launcher, the applications'
+/// grid), lot UX-32c: the selection's color would not say it.
+pub fn menu_pressed(p: &Palette) -> Color {
+    match p.window.luminance() > 0.5 {
+        true => deeper(p.selected_row),
+        false => p.pressed,
+    }
 }
 
 /// Menu entry whose submenu is open.
 pub fn menu_item_open(theme: &Theme, status: button::Status) -> button::Style {
     let p = palette(theme);
     match status {
-        button::Status::Disabled => menu_item(theme, status),
+        // Opened by the pointer that is over it (the bar's menus), it still says a press
+        // (lot UX-32c).
+        button::Status::Disabled | button::Status::Pressed => menu_item(theme, status),
         _ => button_style(
             Some(p.selected_row),
             p.text_primary,
@@ -577,14 +624,15 @@ pub fn crumb(current: bool) -> impl Fn(&Theme, button::Status) -> button::Style 
     }
 }
 
-/// Clickable column header: tertiary grey, lighter on hover.
+/// Clickable column header: tertiary grey, lighter on hover, on the hover veil when pressed.
 pub fn column_header(theme: &Theme, status: button::Status) -> button::Style {
     let p = palette(theme);
-    let text = match status {
-        button::Status::Active | button::Status::Disabled => p.text_tertiary,
-        _ => p.text_primary,
+    let (fill, text) = match status {
+        button::Status::Active | button::Status::Disabled => (None, p.text_tertiary),
+        button::Status::Hovered => (None, p.text_primary),
+        button::Status::Pressed => (Some(p.hover), p.text_primary),
     };
-    button_style(None, text, border::rounded(0.0))
+    button_style(fill, text, border::rounded(0.0))
 }
 
 /// Tone of a status badge.

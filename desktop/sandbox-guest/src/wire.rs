@@ -20,6 +20,10 @@ pub const MAGIC: &[u8; 4] = b"SBX1";
 pub const MAX_FRAME: usize = 1 << 20;
 /// The variable that gives the guest its key; never passed on to a command.
 pub const KEY_VAR: &str = "SHERLOCKOS_SANDBOX_KEY";
+/// Set (to `1`) when the sandbox's mounts must stay as made (lot L-34): a `.git` read only over
+/// a writable folder. The agent then drops `CAP_SYS_ADMIN` from its bounding set, for itself
+/// and every command: none may unmount it to write beneath.
+pub const FIXED_MOUNTS_VAR: &str = "SHERLOCKOS_SANDBOX_FIXED_MOUNTS";
 
 /// The kinds of frames.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

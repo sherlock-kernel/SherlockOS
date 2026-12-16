@@ -229,6 +229,8 @@ pub struct Pane {
     pub pending: Option<String>,
     /// The container or sandbox it opened in, for its tab's name.
     pub inside: Option<Inside>,
+    /// The other panes of a tab that broadcasts: what is typed here goes to them (lot T-23).
+    pub echoes: Vec<Writer>,
     /// The marks and the parser of `feed_marked`, and the notes a detached pane keeps.
     fed: std::sync::Mutex<(Scanner, Tracker, ansi::Processor, crate::graphics::Scanner)>,
     kept: Option<std::sync::Mutex<UnboundedReceiver<(PaneId, Note)>>>,
@@ -246,6 +248,39 @@ fn config() -> term::Config {
 }
 
 /// The environment of the shell: a terminal that knows 256 colors and true color.
+/// The shell's command without Inquiry's own renderer choice (`sherlock_ui::gpu`, lot Q-294):
+/// `given` is what `for_child` would give a `Command`. alacritty only adds variables: the values
+/// to give back go in `env`, and the variables to unset are unset by `env -u` in front of the
+/// command, which then runs in its place. `None` (alacritty's default, the user's shell) is
+/// named then, as alacritty would find it.
+pub fn unpinned(
+    command: Option<(String, Vec<String>)>,
+    given: &[(&str, Option<std::ffi::OsString>)],
+    env: &mut HashMap<String, String>,
+) -> Option<(String, Vec<String>)> {
+    let mut unset = Vec::new();
+    for (name, value) in given {
+        match value {
+            Some(value) => {
+                env.insert((*name).to_owned(), value.to_string_lossy().into_owned());
+            }
+            None => unset.push(*name),
+        }
+    }
+    if unset.is_empty() {
+        return command;
+    }
+    let (program, args) = command.unwrap_or_else(|| (crate::integration::user_shell(), Vec::new()));
+    let mut wrapped: Vec<String> = unset
+        .into_iter()
+        .flat_map(|name| [String::from("-u"), name.to_owned()])
+        .collect();
+    wrapped.push(String::from("--"));
+    wrapped.push(program);
+    wrapped.extend(args);
+    Some((String::from("env"), wrapped))
+}
+
 fn environment() -> HashMap<String, String> {
     [
         ("TERM", "xterm-256color"),
@@ -286,6 +321,7 @@ impl Pane {
             context: crate::context::Context::default(),
             pending: None,
             inside: None,
+            echoes: Vec::new(),
             fed: std::sync::Mutex::new(Default::default()),
             kept: Some(std::sync::Mutex::new(receiver)),
         }
@@ -305,8 +341,8 @@ impl Pane {
         pane.kept = None;
         *pane.term.lock() = Term::new(config(), &size, pane.listener.clone());
         let mut env = environment();
-        let shell = match launch.command.split_first() {
-            Some((program, args)) => Some(tty::Shell::new(program.clone(), args.to_vec())),
+        let command = match launch.command.split_first() {
+            Some((program, args)) => Some((program.clone(), args.to_vec())),
             // The user's shell, with our marks around its prompts and commands (lot T-02).
             None if crate::integration::enabled() => {
                 let program = crate::integration::user_shell();
@@ -314,7 +350,7 @@ impl Pane {
                 match crate::integration::prepare(&program, &crate::integration::runtime_dir()) {
                     Ok(Some(integrated)) => {
                         env.extend(integrated.env);
-                        Some(tty::Shell::new(integrated.program, integrated.args))
+                        Some((integrated.program, integrated.args))
                     }
                     Ok(None) => None,
                     Err(error) => {
@@ -329,6 +365,8 @@ impl Pane {
         if let Some(Inside::Remote(remote)) = &launch.inside {
             env.extend(remote.env.iter().cloned());
         }
+        let shell = unpinned(command, &sherlock_ui::gpu::child_environment(), &mut env)
+            .map(|(program, args)| tty::Shell::new(program, args));
         let options = tty::Options {
             shell,
             working_directory: launch.directory.clone().filter(|d| d.is_dir()),
@@ -422,6 +460,21 @@ impl Pane {
     }
 
     /// Sends what the user typed or pasted to the shell; the view goes back to the bottom.
+    /// What the user typed or pasted with the keyboard: to this pane, and to the others of a
+    /// tab that broadcasts (lot T-23).
+    pub fn keyed(&self, bytes: impl Into<Cow<'static, [u8]>>) {
+        let bytes = bytes.into();
+        for echo in &self.echoes {
+            echo.send(Input::Bytes(bytes.clone()));
+        }
+        self.write(bytes);
+    }
+
+    /// The way to this pane's shell, for a tab that broadcasts.
+    pub fn writer(&self) -> Option<crate::reader::Writer> {
+        self.writer.clone()
+    }
+
     pub fn write(&self, bytes: impl Into<Cow<'static, [u8]>>) {
         let bytes = bytes.into();
         if bytes.is_empty() {
@@ -594,7 +647,47 @@ impl Drop for Pane {
 
 #[cfg(test)]
 mod tests {
-    use super::names_home;
+    use super::{names_home, unpinned};
+    use std::collections::HashMap;
+    use std::ffi::OsString;
+
+    /// The shell gets the user's values back and loses the shell's own (lot Q-294).
+    #[test]
+    fn the_shell_starts_without_the_renderer_choice() {
+        let given = [
+            ("VK_DRIVER_FILES", None),
+            ("DRI_PRIME", Some(OsString::from("1"))),
+            ("SHERLOCKOS_SHELL_GPU", None),
+        ];
+        let mut env = HashMap::new();
+        let command = unpinned(
+            Some(("/bin/zsh".to_owned(), vec!["-i".to_owned()])),
+            &given,
+            &mut env,
+        );
+        assert_eq!(
+            command,
+            Some((
+                "env".to_owned(),
+                [
+                    "-u",
+                    "VK_DRIVER_FILES",
+                    "-u",
+                    "SHERLOCKOS_SHELL_GPU",
+                    "--",
+                    "/bin/zsh",
+                    "-i"
+                ]
+                .map(String::from)
+                .to_vec()
+            ))
+        );
+        assert_eq!(env.get("DRI_PRIME").map(String::as_str), Some("1"));
+        // Nothing chosen: the command as it was, alacritty's default shell included.
+        let mut env = HashMap::new();
+        assert_eq!(unpinned(None, &[], &mut env), None);
+        assert!(env.is_empty());
+    }
 
     #[test]
     fn a_title_that_only_says_home_is_not_a_name() {

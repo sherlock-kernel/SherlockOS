@@ -18,8 +18,9 @@ use sherlock_ui::control_room::texts as t;
 use sherlock_ui::icon::Icon;
 use sherlock_ui::metrics;
 use sherlock_ui::motion::Appear;
+use sherlock_ui::rows::{self, Rows};
 use system_services::Problem;
-use system_services::network::{Credentials, Eap, Network, Security, Wifi};
+use system_services::network::{Credentials, Details, Eap, Network, Security, Wifi};
 use system_services::saved_wifi::Saved;
 use system_services::secret::Secret;
 
@@ -33,6 +34,9 @@ use crate::view::{busy_line, error_line};
 pub struct Net {
     /// `None` while it is read the first time; `Some(None)`: NetworkManager does not answer.
     pub(crate) wifi: Option<Option<Wifi>>,
+    /// The connected network's address, router and hardware address, to read and to copy
+    /// (lot UX-33b); `None` while connected to none or until read.
+    pub(crate) details: Option<Details>,
     pub(crate) form: Option<Form>,
     /// An action is on its way: the buttons wait.
     pub(crate) busy: bool,
@@ -51,6 +55,9 @@ pub struct Net {
     pub(crate) shown: Option<(String, Secret, u8)>,
     /// What went wrong with a saved network, said under its settings.
     pub(crate) saved_problem: Option<(String, &'static str)>,
+    /// The networks around as rows that arrive and leave (lot UX-12c): one that comes in
+    /// reach opens its place, one that goes out of reach folds.
+    pub(crate) around: Rows<String, Network>,
 }
 
 /// How many readings of the page a password stays shown: a minute, at one every
@@ -121,6 +128,8 @@ impl Form {
 #[derive(Debug, Clone)]
 pub enum Change {
     Read(Result<Wifi, Problem>),
+    /// The connected network's details, read.
+    Details(Result<Details, Problem>),
     Tick,
     Toggle(bool),
     Scan,
@@ -200,6 +209,22 @@ impl App {
         match change {
             Change::Read(read) => {
                 n.wifi = Some(read.map_err(|e| tracing::warn!(%e, "Wi-Fi not read")).ok());
+                let on = n
+                    .wifi
+                    .as_ref()
+                    .and_then(|w| w.as_ref())
+                    .filter(|w| w.enabled);
+                match on.and_then(|w| w.device.clone().filter(|_| w.connected().is_some())) {
+                    Some(device) => {
+                        return Task::perform(nm::details(device), |r| net(Change::Details(r)));
+                    }
+                    None => n.details = None,
+                }
+            }
+            Change::Details(read) => {
+                n.details = read
+                    .map_err(|e| tracing::debug!(%e, "details not read"))
+                    .ok();
             }
             Change::Tick => {
                 // A password does not stay on the screen.
@@ -426,6 +451,24 @@ impl App {
             false => t::WIFI_HELP,
         };
         let mut first = vec![self.row(Setting::Wifi, width, help.get(), toggle.into(), false)];
+        // The network in use: its addresses, each copied by its button (lot UX-33b).
+        if let Some(details) = n.details.as_ref().filter(|_| wifi.connected().is_some()) {
+            // The address without its prefix (`/24`): what is typed elsewhere.
+            let address = details
+                .address
+                .as_deref()
+                .map(|a| a.split('/').next().unwrap_or(a).to_owned());
+            let lines = [
+                (t::IP_ADDRESS.get(), address),
+                (t::ROUTER.get(), details.gateway.clone()),
+                (t::HARDWARE_ADDRESS.get(), details.hardware.clone()),
+            ];
+            for (label, value) in lines {
+                if let Some(value) = value {
+                    first.push(Self::copy_line(label, value));
+                }
+            }
+        }
         if n.busy {
             first.push(busy_line(t::WORKING));
         } else if let Some(problem) = n.problem {
@@ -444,13 +487,19 @@ impl App {
         // The one in use first, then the saved ones around, then the others (lot UX-30):
         // `network::arranged` gave them in that order, a label opens each of the two groups.
         let mut group = None;
-        for network in &wifi.networks {
+        // A network that comes in reach opens its place, one that goes folds (lot UX-12c).
+        let drawn = n
+            .around
+            .drawn(wifi.networks.iter().map(|n| (&n.path, n)), self.now());
+        for row in &drawn {
+            let network = row.value;
             let label = match (network.active, network.saved) {
                 (true, _) => None,
                 (false, true) => Some(t::KNOWN_NETWORKS),
                 (false, false) => Some(t::OTHER_NETWORKS),
             };
-            if let Some(label) = label.filter(|label| group != Some(*label)) {
+            // A network that leaves keeps no label of its own.
+            if let Some(label) = label.filter(|label| !row.leaving && group != Some(*label)) {
                 group = Some(label);
                 rows.push(section(label.get()));
             }
@@ -465,16 +514,14 @@ impl App {
                 ui::secondary_button(t::FORGET.get(), forget).into()
             });
             let pick = (!n.busy && !network.active).then(|| net(Change::Pick(network.clone())));
-            rows.push(
-                ui::list_item(
-                    Icon::Network,
-                    &network.ssid,
-                    Some(detail.get()),
-                    trailing,
-                    pick,
-                )
-                .into(),
+            let item = ui::list_item(
+                Icon::Network,
+                &network.ssid,
+                Some(detail.get()),
+                trailing,
+                pick,
             );
+            rows.push(rows::slot(row, item));
             if let Some(form) = &n.form
                 && form
                     .network
@@ -715,6 +762,18 @@ impl App {
 }
 
 impl Net {
+    /// After a message, at `now`: the networks around, as read. Nothing is listed while the
+    /// Wi-Fi is off or not read, so that the list shown next is there whole.
+    pub(crate) fn sync_rows(&mut self, now: Duration) {
+        match &self.wifi {
+            Some(Some(wifi)) if wifi.enabled => {
+                let networks = wifi.networks.iter().map(|n| (n.path.clone(), n.clone()));
+                self.around.sync(networks.collect(), now);
+            }
+            _ => self.around = Rows::new(),
+        }
+    }
+
     /// Whether the settings of the network opened are still arriving: frames are needed.
     pub(crate) fn arriving(&self, now: Duration) -> bool {
         self.opened_at

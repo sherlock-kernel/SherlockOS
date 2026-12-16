@@ -12,6 +12,12 @@ pub const SURFACE_WIDTH: f32 = CLOSE_OUTSET + WIDTH + SCREEN_EDGE;
 /// Offset of a bubble out of sight, to the right: where it slides in from and out to.
 pub const OUT: f32 = SURFACE_WIDTH;
 
+/// The opacity of a bubble moved `dx` to the right of its place (lot UX-18b): 1 in place, and
+/// past it in the spring's overshoot; 0 out of sight, at `OUT`. It fades as it slides.
+pub fn slid_opacity(dx: f32) -> f32 {
+    (1.0 - dx / OUT).clamp(0.0, 1.0)
+}
+
 /// The top of each bubble, for bubbles of these heights from the top of the stack down.
 pub fn stack(heights: &[f32]) -> Vec<f32> {
     let mut top = 0.0;
@@ -183,5 +189,15 @@ mod tests {
                 .iter()
                 .all(|(x, _, w, _)| x + w < SURFACE_WIDTH as i32)
         );
+    }
+
+    /// Lot UX-18b: a bubble fades as it slides, whole in place and past it, gone out of sight.
+    #[test]
+    fn a_bubble_fades_as_it_slides() {
+        assert_eq!(slid_opacity(0.0), 1.0);
+        assert_eq!(slid_opacity(-6.0), 1.0, "the spring's overshoot");
+        assert_eq!(slid_opacity(OUT / 2.0), 0.5);
+        assert_eq!(slid_opacity(OUT), 0.0);
+        assert_eq!(slid_opacity(OUT * 2.0), 0.0);
     }
 }

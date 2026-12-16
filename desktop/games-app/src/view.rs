@@ -47,6 +47,45 @@ fn label<'a>(words: impl text::IntoFragment<'a>, size: f32) -> text::Text<'a> {
     text(words).size(size)
 }
 
+/// A button of the game mode that says it is pressed (lot UX-32d): it sinks as the kit's
+/// controls do and takes its style's press color, under the pointer, and `held` after the
+/// controller or the keyboard chose it (`App::shows_press`), so that A is seen as a click is.
+/// Under « Réduire les animations » the color alone.
+fn pressing<'a>(
+    held: bool,
+    button: button::Button<'a, Message>,
+    style: impl Fn(&iced::Theme, button::Status) -> button::Style + 'a,
+) -> Part<'a> {
+    pressing_if(true, held, button, style)
+}
+
+/// `pressing` for a button that may be off: an `enabled` one only says a press.
+fn pressing_if<'a>(
+    enabled: bool,
+    held: bool,
+    button: button::Button<'a, Message>,
+    style: impl Fn(&iced::Theme, button::Status) -> button::Style + 'a,
+) -> Part<'a> {
+    let held = held && enabled;
+    let button = button.style(move |theme, status| {
+        style(
+            theme,
+            if held {
+                button::Status::Pressed
+            } else {
+                status
+            },
+        )
+    });
+    if !enabled {
+        return button.into();
+    }
+    sherlock_ui::animated::hoverable(button, sherlock_ui::color::TRANSPARENT, 0.0)
+        .press_scale(sherlock_ui::metrics::PRESS_SCALE)
+        .held(held)
+        .into()
+}
+
 /// The cover of a game without a picture we may show (lot G-14e): no art of Star Citizen's or
 /// Minecraft's may be shipped, and Lutris gives none. A deep ground of its own, always the same
 /// for the game (`look::generated_cover`), its name large at the bottom on the left, as a
@@ -197,11 +236,7 @@ impl App {
             );
         }
         if let (Screen::Game(id), Some(sheet)) = (&self.screen, self.sheet) {
-            layers = layers.push(
-                container(self.sheet(id, sheet))
-                    .center(Length::Fill)
-                    .style(look::scrim),
-            );
+            layers = layers.push(self.sheet_layer(id, sheet));
         }
         if let Some(menu) = &self.account_menu {
             layers = layers.push(self.menu_layer(menu));
@@ -256,10 +291,13 @@ impl App {
         } else {
             (t::DISCORD_HIDE.get(), Message::DiscordPanel(false))
         };
-        let hide = button(label(words, look::BODY_SIZE).font(typography::UI_SEMIBOLD))
-            .padding([4.0, look::TAB_PADDING])
-            .on_press(press)
-            .style(look::action(true));
+        let hide = pressing(
+            false,
+            button(label(words, look::BODY_SIZE).font(typography::UI_SEMIBOLD))
+                .padding([4.0, look::TAB_PADDING])
+                .on_press(press),
+            look::action(true),
+        );
         let mut words = column![
             sherlock_ui::component::ellipsis(t::DISCORD_OVER.get())
                 .size(look::BODY_SIZE)
@@ -435,15 +473,18 @@ impl App {
                     .width(Length::Fill),
             );
         }
-        let search = button(
-            container(field.push(self.mark(look::Button::North)))
-                .height(look::TAB_HEIGHT)
-                .align_y(Alignment::Center),
-        )
-        .padding([0.0, look::SMALL_GAP])
-        .width(look::SEARCH_WIDTH)
-        .on_press(Message::Activate(Target::Search))
-        .style(look::back(typing));
+        let search = pressing(
+            self.shows_press(&Target::Search),
+            button(
+                container(field.push(self.mark(look::Button::North)))
+                    .height(look::TAB_HEIGHT)
+                    .align_y(Alignment::Center),
+            )
+            .padding([0.0, look::SMALL_GAP])
+            .width(look::SEARCH_WIDTH)
+            .on_press(Message::Activate(Target::Search)),
+            look::back(typing),
+        );
         let mut status = row![].spacing(look::SMALL_GAP).align_y(Alignment::Center);
         if let Some(pad) = self.pad_status() {
             status = status.push(pad);
@@ -512,15 +553,17 @@ impl App {
     /// The back button of a level below (lot J-37), where the header was: it names where B
     /// leads. Not in the focus path, since B is what it does.
     fn back_button(&self) -> Part<'_> {
-        button(
-            row![back_icon(), label(self.back_label().get(), look::BODY_SIZE)]
-                .spacing(look::TIGHT)
-                .align_y(Alignment::Center),
+        pressing(
+            self.shows_press(&Target::Back),
+            button(
+                row![back_icon(), label(self.back_label().get(), look::BODY_SIZE)]
+                    .spacing(look::TIGHT)
+                    .align_y(Alignment::Center),
+            )
+            .padding([12.0, look::TAB_PADDING])
+            .on_press(Message::Activate(Target::Back)),
+            look::back(false),
         )
-        .padding([12.0, look::TAB_PADDING])
-        .on_press(Message::Activate(Target::Back))
-        .style(look::back(false))
-        .into()
     }
 
     /// A part the controller can reach: a button whose style rings it when focused.
@@ -530,15 +573,17 @@ impl App {
         content: impl Into<Part<'a>>,
         style: impl Fn(&iced::Theme, button::Status) -> button::Style + 'a,
     ) -> Part<'a> {
-        button(
-            container(content)
-                .height(look::TAB_HEIGHT)
-                .align_y(Alignment::Center),
+        pressing(
+            self.shows_press(&target),
+            button(
+                container(content)
+                    .height(look::TAB_HEIGHT)
+                    .align_y(Alignment::Center),
+            )
+            .padding([0.0, look::TAB_PADDING])
+            .on_press(Message::Activate(target)),
+            style,
         )
-        .padding([0.0, look::TAB_PADDING])
-        .on_press(Message::Activate(target))
-        .style(style)
-        .into()
     }
 
     /// The height the page has between the header and the hints, under the banner when one
@@ -693,6 +738,27 @@ impl App {
             .unwrap_or_else(|| t::PROTON_DEFAULT.get().to_owned())
     }
 
+    /// The sheet in the middle of the window, on its veil. On its way in (lot UX-11) the veil
+    /// fades in and the sheet grows into place with it, as every sheet of the desktop
+    /// (`motion::Appear::SHEET`); at rest it is the veil and the sheet.
+    fn sheet_layer(&self, id: &Id, sheet: Sheet) -> Part<'_> {
+        let pose = self.motion.sheet_pose();
+        if pose.is_rest() {
+            return container(self.sheet(id, sheet))
+                .center(Length::Fill)
+                .style(look::scrim)
+                .into();
+        }
+        let veil =
+            container(Space::new().width(Length::Fill).height(Length::Fill)).style(look::scrim);
+        iced::widget::stack![
+            sherlock_ui::animated::reveal(veil).opacity(pose.opacity),
+            container(sherlock_ui::animated::reveal(self.sheet(id, sheet)).pose(pose))
+                .center(Length::Fill),
+        ]
+        .into()
+    }
+
     fn sheet(&self, id: &Id, sheet: Sheet) -> Part<'_> {
         let name = self.game(id).map(|g| g.name.as_str()).unwrap_or_default();
         let (heading, line): (String, Option<String>) = match sheet {
@@ -843,12 +909,14 @@ impl App {
             Target::Back => Box::new(look::action(focused)),
             _ => Box::new(look::choice(false, focused)),
         };
-        button(content)
-            .padding(look::CHOICE_PADDING)
-            .width(Length::Fill)
-            .on_press(Message::Activate(target))
-            .style(style)
-            .into()
+        pressing(
+            self.shows_press(&target),
+            button(content)
+                .padding(look::CHOICE_PADDING)
+                .width(Length::Fill)
+                .on_press(Message::Activate(target)),
+            style,
+        )
     }
 
     /// A screen of one message (lot J-40, design 6.12): its icon, its title, its sentences,
@@ -880,13 +948,14 @@ impl App {
             } else {
                 Box::new(look::action(focused))
             };
-            buttons = buttons.push(
+            buttons = buttons.push(pressing(
+                self.shows_press(&target),
                 button(label(words, look::PLAY_SIZE).font(typography::UI_SEMIBOLD))
                     .height(look::PLAY_HEIGHT)
                     .padding(look::PLAY_PADDING)
-                    .on_press(Message::Activate(target))
-                    .style(style),
-            );
+                    .on_press(Message::Activate(target)),
+                style,
+            ));
         }
         if shown {
             parts = parts.push(container(buttons).padding(Padding {
@@ -1149,16 +1218,18 @@ impl App {
                     }
                     _ => Box::new(look::key(focused)),
                 };
-                button(
-                    container(label(words, look::KEY_SIZE).font(typography::UI_MEDIUM))
-                        .center(Length::Fill),
+                pressing(
+                    self.shows_press(&target),
+                    button(
+                        container(label(words, look::KEY_SIZE).font(typography::UI_MEDIUM))
+                            .center(Length::Fill),
+                    )
+                    .width(Length::FillPortion(portion))
+                    .height(key_height)
+                    .padding(0)
+                    .on_press(Message::Activate(target)),
+                    style,
                 )
-                .width(Length::FillPortion(portion))
-                .height(key_height)
-                .padding(0)
-                .on_press(Message::Activate(target))
-                .style(style)
-                .into()
             });
             row(cells).spacing(look::TIGHT).into()
         });

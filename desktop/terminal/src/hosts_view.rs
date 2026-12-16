@@ -1,6 +1,6 @@
 //! The form of a saved host and the card of its key (lot T-05), over the window.
 
-use iced::widget::{Column, button, column, container, mouse_area, pin, row, space, stack, text};
+use iced::widget::{Column, button, column, container, mouse_area, row, space, text};
 use iced::{Alignment, Element, Length};
 use remote_hosts::{Auth, Color, Origin};
 use sherlock_ui::component as ui;
@@ -11,14 +11,17 @@ use crate::app::{App, Message};
 use crate::hosts::{EDITOR_FIRST, Editor, Field, HostMsg, KeyPrompt, color_name, text as t, tint};
 
 /// The width of the form and of the card.
-const WIDTH: f32 = 540.0;
+pub(crate) const WIDTH: f32 = 540.0;
 
 fn send(message: HostMsg) -> Message {
     Message::Hosts(message)
 }
 
 /// A label over its field.
-fn labelled<'a>(label: &'a str, field: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+pub(crate) fn labelled<'a>(
+    label: &'a str,
+    field: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
     column![
         text(label)
             .font(typography::UI)
@@ -31,7 +34,7 @@ fn labelled<'a>(label: &'a str, field: impl Into<Element<'a, Message>>) -> Eleme
     .into()
 }
 
-fn field<'a>(
+pub(crate) fn field<'a>(
     placeholder: &str,
     value: &str,
     on_input: fn(String) -> Message,
@@ -40,7 +43,7 @@ fn field<'a>(
 }
 
 /// The form over a scrim; a click beside it closes nothing (what is typed would be lost).
-fn overlay<'a>(app: &App, panel: Element<'a, Message>) -> Element<'a, Message> {
+pub(crate) fn overlay<'a>(app: &App, panel: Element<'a, Message>) -> Element<'a, Message> {
     let veil = mouse_area(
         container(space())
             .width(Length::Fill)
@@ -48,10 +51,7 @@ fn overlay<'a>(app: &App, panel: Element<'a, Message>) -> Element<'a, Message> {
             .style(theme::scrim),
     );
     let x = ((app.size.width - WIDTH) / 2.0).max(0.0);
-    stack![veil, pin(panel).x(x).y(look::PALETTE_TOP)]
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+    app.arriving(app.card_open(), veil, panel, (x, look::PALETTE_TOP))
 }
 
 impl App {
@@ -105,6 +105,39 @@ impl App {
         .into_iter()
         .map(|(auth, label)| (label, editor.auth == auth, Some(send(HostMsg::Auth(auth)))))
         .collect();
+        // An identity gives its user and key to the hosts that have none (lot T-18).
+        let identities = &self.hosts.store.identities;
+        if !identities.is_empty() {
+            let mut choices = vec![(None, crate::keys::text::NO_IDENTITY.get().to_owned())];
+            choices.extend(
+                identities
+                    .iter()
+                    .map(|i| (Some(i.id.clone()), i.name.clone())),
+            );
+            let chosen = choices
+                .iter()
+                .find(|(id, _)| *id == editor.identity_id)
+                .map(|(_, name)| name.clone());
+            let ids = choices.clone();
+            form = form.push(labelled(
+                crate::keys::text::IDENTITY.get(),
+                ui::dropdown(
+                    choices.into_iter().map(|(_, name)| name).collect(),
+                    chosen,
+                    move |name: String| {
+                        let id = ids
+                            .iter()
+                            .find(|(_, n)| *n == name)
+                            .and_then(|(id, _)| id.clone());
+                        send(HostMsg::Identity(id))
+                    },
+                    300.0,
+                ),
+            ));
+            if editor.identity_id.is_some() {
+                form = form.push(ui::description(crate::keys::text::IDENTITY_HINT.get()));
+            }
+        }
         form = form.push(labelled(t::AUTH.get(), ui::segmented(auth)));
         if editor.auth == Auth::Key {
             form = form.push(labelled(
@@ -158,12 +191,22 @@ impl App {
             ]
             .spacing(metrics::GAP_ICON),
         );
-        let mut swatches = row![
+        // Its group, where « Serveurs » shows it (lot T-19).
+        form = form.push(labelled(
+            crate::forwards::text::GROUP.get(),
+            field(
+                crate::forwards::text::GROUP_HINT.get(),
+                &editor.group,
+                |v| send(HostMsg::Field(Field::Group, v)),
+            ),
+        ));
+        let mut swatches = row![sherlock_ui::component::pressable(
             button(text(t::NO_COLOR.get()).size(typography::SMALL_SIZE))
                 .padding([2.0, metrics::GAP_ICON])
                 .on_press(send(HostMsg::Color(None)))
-                .style(look::palette_item(editor.color.is_none()))
-        ]
+                .style(look::palette_item(editor.color.is_none())),
+            true
+        )]
         .spacing(metrics::GAP_ICON)
         .align_y(Alignment::Center);
         for choice in Color::ALL {
@@ -188,6 +231,7 @@ impl App {
             .spacing(metrics::GAP_ICON)
             .align_y(Alignment::Center),
         );
+        form = form.push(self.connection_fields(editor));
         // The fields scroll in a window too low for them; the title and the buttons stay.
         let room = (self.size.height - look::PALETTE_TOP - 190.0).max(160.0);
         let mut panel = column![
@@ -275,5 +319,93 @@ impl App {
             .align_y(Alignment::Center),
         );
         overlay(self, ui::floating_panel(card, WIDTH))
+    }
+
+    /// What starts with the connection (lot T-19): the command the server's shell runs, and
+    /// the port forwards, each started with it or from « Redirections ».
+    fn connection_fields<'a>(&'a self, editor: &'a Editor) -> Element<'a, Message> {
+        use crate::forwards::{RowEdit, kind_label, text as f};
+        use remote_hosts::ForwardKind;
+        let mut part = Column::new().spacing(metrics::GAP_ICON * 1.5);
+        part = part.push(labelled(
+            f::STARTUP.get(),
+            field(f::STARTUP_HINT.get(), &editor.startup, |v| {
+                send(HostMsg::Field(Field::Startup, v))
+            })
+            .font(typography::CODE),
+        ));
+        part = part.push(ui::description(f::STARTUP_LINE.get()));
+        let mut rules = Column::new().spacing(metrics::GAP_ICON);
+        for (index, rule) in editor.forwards.iter().enumerate() {
+            let kinds = [
+                ForwardKind::Local,
+                ForwardKind::Remote,
+                ForwardKind::Dynamic,
+            ]
+            .into_iter()
+            .map(|kind| {
+                (
+                    kind_label(kind),
+                    rule.kind == kind,
+                    Some(send(HostMsg::Forward(index, RowEdit::Kind(kind)))),
+                )
+            })
+            .collect();
+            let mut line = row![
+                container(
+                    ui::text_field(f::PORT_HINT.get(), &rule.port, None)
+                        .width(Length::Fill)
+                        .on_input(move |v| { send(HostMsg::Forward(index, RowEdit::Port(v))) })
+                        .font(typography::CODE)
+                )
+                .width(90.0),
+            ]
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center);
+            if rule.kind != ForwardKind::Dynamic {
+                line = line
+                    .push(ui::icon(
+                        sherlock_ui::icon::Icon::ArrowRight,
+                        metrics::ICON_SIZE_SMALL,
+                        color::palette().text_tertiary,
+                    ))
+                    .push(
+                        ui::text_field(f::TO_HINT.get(), &rule.to, None)
+                            .width(Length::Fill)
+                            .on_input(move |v| send(HostMsg::Forward(index, RowEdit::To(v))))
+                            .font(typography::CODE),
+                    );
+            } else {
+                line = line.push(space::horizontal());
+            }
+            line = line.push(ui::icon_button(
+                sherlock_ui::icon::Icon::Trash,
+                f::REMOVE.get(),
+                Some(send(HostMsg::Forward(index, RowEdit::Remove))),
+            ));
+            // The kind on its own line, wide enough for its three words; then the name, then
+            // the ports.
+            let head = row![
+                container(ui::segmented(kinds)).width(300.0),
+                space::horizontal(),
+                ui::toggle_to(
+                    rule.auto,
+                    Some(send(HostMsg::Forward(index, RowEdit::Auto(!rule.auto))))
+                ),
+                text(f::AUTO.get()).size(typography::SMALL_SIZE),
+            ]
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center);
+            let name = ui::text_field(f::NAME_HINT.get(), &rule.name, None)
+                .width(Length::Fill)
+                .on_input(move |v| send(HostMsg::Forward(index, RowEdit::Name(v))));
+            rules = rules.push(ui::card(
+                column![head, name, line].spacing(metrics::GAP_ICON),
+            ));
+        }
+        let add = (editor.forwards.len() < remote_hosts::vault::MAX_PER_HOST)
+            .then(|| send(HostMsg::AddForward));
+        rules = rules.push(row![ui::secondary_button(f::ADD.get(), add)]);
+        part.push(labelled(f::TITLE.get(), rules)).into()
     }
 }
