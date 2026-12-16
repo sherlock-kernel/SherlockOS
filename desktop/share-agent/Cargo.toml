@@ -28,7 +28,8 @@ iced_exwlshell = { version = "=0.21.4", default-features = false, features = ["m
 # Its theme following, its settings (workspace crate).
 launcher = { path = "../launcher" }
 shell-protocol = { path = "../shell-protocol", features = ["client"] }
-sherlock-ui = { path = "../sherlock-ui", features = ["layer-shell"] }
+# `photo`: the preview of a request the right way up (lot Q-304).
+sherlock-ui = { path = "../sherlock-ui", features = ["layer-shell", "photo"] }
 # The notifications and NetworkManager's state (workspace crate).
 system-services = { path = "../system-services" }
 # Owly's card, events, processes and the receiving window (workspace crate).

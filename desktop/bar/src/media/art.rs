@@ -269,15 +269,17 @@ impl PartialEq for Picture {
 /// letterboxed video, crops the square at its centre, reduces it to `SIDE` and rounds its
 /// corners.
 pub fn decode(bytes: &[u8]) -> Option<Picture> {
-    let mut reader = ::image::ImageReader::new(Cursor::new(bytes))
+    let reader = ::image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
     let mut limits = ::image::Limits::default();
     limits.max_image_width = Some(MAX_SIDE);
     limits.max_image_height = Some(MAX_SIDE);
     limits.max_alloc = Some(128 * 1024 * 1024);
-    reader.limits(limits);
-    let picture = reader.decode().ok()?.into_rgba8();
+    // A photo the right way up, as its EXIF tag asks (lot Q-304).
+    let picture = sherlock_ui::photo::decode(reader, limits)
+        .ok()?
+        .into_rgba8();
     let (top, bottom) = bands(&picture);
     let (width, height) = (picture.width(), bottom - top);
     let side = width.min(height);

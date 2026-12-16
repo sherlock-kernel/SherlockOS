@@ -43,17 +43,19 @@ pub fn picture(bytes: &[u8]) -> Option<Picture> {
     limits.max_image_width = Some(PIXELS_MAX);
     limits.max_image_height = Some(PIXELS_MAX);
     limits.max_alloc = Some(ALLOCATION);
-    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+    let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
-    reader.limits(limits);
-    let decoded = reader.decode().ok()?;
-    // Made smaller, never larger.
-    let small = if decoded.width() > SIDE || decoded.height() > SIDE {
-        decoded.thumbnail(SIDE, SIDE)
-    } else {
-        decoded
-    }
+    // Made smaller, never larger; then the right way up, as the EXIF tag of a JPEG taken on its
+    // side asks (lot Q-304).
+    let small = sherlock_ui::photo::decode_shrunk(reader, limits, |decoded| {
+        if decoded.width() > SIDE || decoded.height() > SIDE {
+            decoded.thumbnail(SIDE, SIDE)
+        } else {
+            decoded
+        }
+    })
+    .ok()?
     .into_rgba8();
     let (width, height) = small.dimensions();
     (width > 0 && height > 0).then(|| Picture {
@@ -194,6 +196,33 @@ mod tests {
         let right = &shown.rgba[(63 * 4)..(64 * 4)];
         assert!(left[0] > 150 && left[2] < 100, "{left:?}");
         assert!(right[2] > 150 && right[0] < 100, "{right:?}");
+    }
+
+    /// Lot Q-304: a JPEG preview of a photo taken upright, stored on its side with the EXIF
+    /// tag 6, shows the right way up in the request's sheet.
+    #[test]
+    fn a_jpeg_preview_on_its_side_is_shown_upright() {
+        let stored = image::RgbImage::from_fn(600, 300, |x, _| {
+            if x < 300 {
+                image::Rgb([220, 30, 30])
+            } else {
+                image::Rgb([30, 60, 220])
+            }
+        });
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90)
+            .encode_image(&stored)
+            .expect("encoded");
+        let bytes = sherlock_ui::photo::with_exif_orientation(&jpeg, 6);
+        let shown = picture(&bytes).expect("decoded");
+        assert_eq!((shown.width, shown.height), (128, 256));
+        let at = |x: u32, y: u32| {
+            let i = ((y * shown.width + x) * 4) as usize;
+            &shown.rgba[i..i + 4]
+        };
+        // A quarter turn clockwise: the left of the stored picture is its top.
+        assert!(at(64, 32)[0] > 150 && at(64, 32)[2] < 100, "red on top");
+        assert!(at(64, 224)[2] > 150 && at(64, 224)[0] < 100, "blue below");
     }
 
     #[test]

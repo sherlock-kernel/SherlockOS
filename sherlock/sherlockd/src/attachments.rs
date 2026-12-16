@@ -69,6 +69,48 @@ pub fn picture_type(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+/// The largest side of a photo turned, and what its decoding may allocate.
+const TURNED_SIDE: u32 = 16_384;
+const TURNED_ALLOC: u64 = 256 * 1024 * 1024;
+
+/// `picture` the right way up (lot Q-304): a photo whose EXIF tag asks for a turn (a phone's,
+/// taken upright) is decoded, turned and written again, a JPEG as a JPEG, anything else as a
+/// PNG, so that the model sees it as the user does, whatever it makes of the tag. As it came
+/// when it needs no turn, or when the turned one does not decode or exceeds `MAX_PICTURE`.
+fn upright(picture: Picture) -> Picture {
+    use sherlock_ui::photo::{self, Orientation};
+    if photo::orientation(&picture.bytes) == Orientation::NoTransforms {
+        return picture;
+    }
+    let Ok(reader) =
+        image::ImageReader::new(std::io::Cursor::new(&picture.bytes)).with_guessed_format()
+    else {
+        return picture;
+    };
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(TURNED_SIDE);
+    limits.max_image_height = Some(TURNED_SIDE);
+    limits.max_alloc = Some(TURNED_ALLOC);
+    let Ok(turned) = photo::decode(reader, limits) else {
+        return picture;
+    };
+    let mut bytes = Vec::new();
+    let (media_type, written) = if picture.media_type == "image/jpeg" {
+        let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 92);
+        ("image/jpeg", turned.to_rgb8().write_with_encoder(encoder))
+    } else {
+        let png = turned.write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        );
+        ("image/png", png)
+    };
+    if written.is_err() || bytes.len() as u64 > MAX_PICTURE {
+        return picture;
+    }
+    Picture { media_type, bytes }
+}
+
 /// A file attached, as read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Attached {
@@ -124,7 +166,7 @@ pub fn read(places: &Places, path: &Path, left: usize) -> Result<Attached, Strin
                 size: meta.len(),
                 text: None,
                 cut: false,
-                picture: Some(Picture { media_type, bytes }),
+                picture: Some(upright(Picture { media_type, bytes })),
             });
         }
     }
@@ -311,6 +353,42 @@ mod tests {
         let read = super::read(&p, &big, MAX_TOTAL).unwrap();
         assert!(read.picture.is_none() && read.cut);
         assert!(!as_data(&[Ok(read)]).contains("suivent la demande"));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// A photo taken upright on a phone, stored on its side with the EXIF tag 6, goes to the
+    /// model turned, as the user sees it (lot Q-304); one without a turn, as it came.
+    #[test]
+    fn a_photo_on_its_side_goes_to_the_model_turned() {
+        let home = std::env::temp_dir().join(format!("attached-turned-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        let p = places(&home);
+        // Stored 64 × 32: red on the left, blue on the right.
+        let stored = image::RgbImage::from_fn(64, 32, |x, _| {
+            if x < 32 {
+                image::Rgb([230, 20, 20])
+            } else {
+                image::Rgb([20, 20, 230])
+            }
+        });
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 95)
+            .encode_image(&stored)
+            .unwrap();
+        let plain = home.join("plain.jpg");
+        std::fs::write(&plain, &jpeg).unwrap();
+        let read_plain = read(&p, &plain, MAX_TOTAL).unwrap().picture.unwrap();
+        assert_eq!(read_plain.bytes, jpeg, "no turn: the bytes as they came");
+        let turned = home.join("IMG_0001.jpg");
+        std::fs::write(&turned, sherlock_ui::photo::with_exif_orientation(&jpeg, 6)).unwrap();
+        let picture = read(&p, &turned, MAX_TOTAL).unwrap().picture.unwrap();
+        assert_eq!(picture.media_type, "image/jpeg");
+        let seen = image::load_from_memory(&picture.bytes).unwrap().to_rgb8();
+        assert_eq!(seen.dimensions(), (32, 64), "a quarter turn");
+        // A quarter turn clockwise: the left of the stored photo is its top.
+        assert!(seen.get_pixel(16, 8)[0] > 150, "red on top");
+        assert!(seen.get_pixel(16, 56)[2] > 150, "blue below");
         let _ = std::fs::remove_dir_all(&home);
     }
 
