@@ -39,6 +39,7 @@ mod search;
 mod servers;
 mod servers_page;
 mod side;
+mod transfers;
 
 /// An icon of the theme, `size` square, centered.
 fn themed<'a>(icon: &crate::icons::AppIcon, size: f32) -> Element<'a, Message> {
@@ -215,6 +216,9 @@ impl App {
         }
         if let Some(folded) = self.folded_layer() {
             layers.push(folded);
+        }
+        if let Some(transfers) = self.transfers_layer() {
+            layers.push(transfers);
         }
         if let Some(suggestions) = self.path_suggestions() {
             layers.push(suggestions);
@@ -1157,15 +1161,17 @@ impl App {
                 .color(tint)
                 .wrapping(text::Wrapping::None)
         };
-        // A copy or a move under way: its bar and its stop button (lot E-11).
+        // A copy or a move under way: its bar and its stop button (lot E-11); paused, it says
+        // so (lot E-40).
         let right: Element<'_, Message> = match &self.progress {
             Some(progress) => {
                 let fraction = progress.fraction();
+                let state = match progress.paused() {
+                    true => t::TRANSFER_PAUSED.get().to_owned(),
+                    false => format!("{} %", (fraction * 100.0).round()),
+                };
                 row![
-                    small(
-                        format!("{} %", (fraction * 100.0).round()),
-                        color::palette().text_tertiary
-                    ),
+                    small(state, color::palette().text_tertiary),
                     iced::widget::progress_bar(0.0..=1.0, fraction)
                         .length(metrics::SEARCH_WIDTH)
                         .girth(metrics::BORDER_WIDTH * 4.0),
@@ -1184,7 +1190,17 @@ impl App {
             }
             None => small(t::HINT.into(), color::palette().text_tertiary).into(),
         };
-        let line = row![small(left, tint), space::horizontal(), right].align_y(Alignment::Center);
+        // The list of transfers, from the first one asked (lot E-40).
+        let transfers = (!self.queue.jobs.is_empty()).then(|| {
+            ui::secondary_button(
+                t::TRANSFERS.get(),
+                Some(Message::Transfers(crate::app::TransferMessage::Toggle)),
+            )
+        });
+        let line = row![small(left, tint), space::horizontal(), right]
+            .push(transfers)
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center);
         container(line)
             .width(Length::Fill)
             .height(metrics::STATUS_BAR_HEIGHT)
