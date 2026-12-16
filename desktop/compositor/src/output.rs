@@ -241,11 +241,21 @@ impl State {
     pub(crate) fn unplug(&mut self, screen: Screen) {
         let output = &screen.output;
         // The bar, the dock and the notifications go to the new main screen, if one is left
-        // (lot G-04); the others are closed, their program opens new ones.
-        if let Some(main) = self.main_screen().filter(|m| m != output) {
-            self.move_following_layers(output, &main);
+        // (lot G-04), and wait for the next one otherwise (lot Q-300); the others are closed,
+        // their program opens new ones. Those waiting for their next commit too: forgotten,
+        // their program would keep a surface no screen shows, ever.
+        match self.main_screen().filter(|m| m != output) {
+            Some(main) => {
+                self.move_following_layers(output, &main);
+            }
+            None => {
+                self.park_following_layers(output);
+            }
         }
         for layer in layer_map_for_output(output).layers() {
+            layer.layer_surface().send_close();
+        }
+        for (layer, _) in self.unmapped_layers.iter().filter(|(_, o)| o == output) {
             layer.layer_surface().send_close();
         }
         self.unmapped_layers.retain(|(_, o)| o != output);

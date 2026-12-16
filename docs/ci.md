@@ -201,7 +201,10 @@ log, and the check is green in a few seconds on GitHub's machines.
   its tests fail without it. `gvfs`, `gvfs-backends`, `gvfs-fuse` and `fuse3` mount, and `rclone`
   and `python3-pyftpdlib` serve on the loopback, the throwaway SFTP, FTP and WebDAV servers of
   Evidence's server tests (`desktop/evidence/tests/servers.rs`, lot E-36); `EVIDENCE_SERVER_TESTS=required`
-  makes them fail rather than skip when one is missing. Any system library added here is also
+  makes them fail rather than skip when one is missing. `openssh-server` gives `sshd` and
+  `sftp-server`, run as the user on the loopback, with their own keys and configuration, by the
+  SFTP test of Inquiry's files' panel (`desktop/remote-hosts/tests/sftp.rs`, lot T-21);
+  `INQUIRY_SERVER_TESTS=required` makes it fail rather than skip without them. Any system library added here is also
   added to the prerequisites of the local machine.
 - **Mascot.** `just mascot` downloads the 3D model of Sherlock (`sherlock.glb`, 1.4 MiB) from
   the public repository `dodolereporter/sherlock`, at the revision and SHA-256 pinned in the
@@ -491,7 +494,9 @@ says it has nothing to draw with), `dbus-daemon` (package of the same name), `bw
 server's tests say so and pass), `bsdtar` (`libarchive-tools` on Debian, `libarchive` on Arch;
 Evidence's archive tests need it), gvfs with its FUSE folder, `rclone` and Python's `pyftpdlib`
 (`gvfs gvfs-backends gvfs-fuse rclone python3-pyftpdlib` on Debian, `gvfs gvfs-dnssd rclone
-python-pyftpdlib` on Arch; without them Evidence's server tests say so and pass) and, for the
+python-pyftpdlib` on Arch; without them Evidence's server tests say so and pass), `sshd` and
+`sftp-server` (`openssh-server` on Debian, `openssh` on Arch; without them the SFTP test of
+`remote-hosts` says so and passes) and, for the
 mascot's off-screen render on a machine without an AMD chip, Mesa's Vulkan drivers
 (`mesa-vulkan-drivers`). The tests of `sherlock-3d` need `just mascot` first; without the model
 they say so and pass. Inquiry's conformance test needs `just esctest` first; without the suite it
