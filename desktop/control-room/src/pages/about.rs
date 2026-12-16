@@ -19,20 +19,27 @@ impl App {
             return vec![self.card(None, vec![loading.into()])];
         };
         let value = |text: &str| -> Element<'_, Message> { ui::body(text.to_owned()).into() };
+        // What each card's « Copier » puts on the clipboard, a line a value (lot UX-33b), as
+        // the « À propos » of Windows copies its specifications.
+        let line = |setting: Setting, value: &str| t::copied_line(setting.entry().1, value);
+        let mut said = Vec::new();
         let mut system = Vec::new();
         if let Some(version) = &about.version {
             let help = match &about.codename {
                 Some(name) => t::codename(name),
                 None => t::VERSION_HELP.get().to_owned(),
             };
+            said.push(line(Setting::Version, version));
             system.push(self.row(Setting::Version, width, help, value(version), false));
         }
         if let Some(build) = &about.build {
             let help = t::BUILD_HELP.get();
+            said.push(line(Setting::Build, build));
             system.push(self.row(Setting::Build, width, help, value(build), false));
         }
         if let Some(kernel) = &about.kernel {
             let help = t::KERNEL_HELP.get();
+            said.push(line(Setting::Kernel, kernel));
             system.push(self.row(Setting::Kernel, width, help, value(kernel), false));
         }
         let notes = ui::secondary_button(
@@ -47,20 +54,25 @@ impl App {
             notes.into(),
             false,
         ));
+        system.extend(copy_row(&about.name, said));
 
         // Long names go under their label in a narrow page.
         let long = width < cr::STACK_WIDTH;
+        let mut said = Vec::new();
         let mut machine = Vec::new();
         if let Some(model) = &about.machine {
             let help = t::MACHINE_HELP.get();
+            said.push(line(Setting::Machine, model));
             machine.push(self.row(Setting::Machine, width, help, value(model), long));
         }
         if let Some((name, cores)) = &about.processor {
             let help = t::cores(*cores);
+            said.push(line(Setting::Processor, name));
             machine.push(self.row(Setting::Processor, width, help, value(name), long));
         }
         if let Some(gib) = about.memory_gib {
             let help = t::MEMORY_SIZE_HELP.get();
+            said.push(line(Setting::Memory, &t::gigabytes(gib)));
             let size = value(&t::gigabytes(gib));
             machine.push(self.row(Setting::Memory, width, help, size, false));
         }
@@ -80,7 +92,11 @@ impl App {
                     (t::gigabyte_tenths(total), parts.join(" "))
                 }
             };
+            said.push(line(Setting::Swap, &shown));
             machine.push(self.row(Setting::Swap, width, help, value(&shown), false));
+        }
+        for card in &about.graphics {
+            said.push(line(Setting::Graphics, card));
         }
         if !about.graphics.is_empty() {
             let cards = about
@@ -98,13 +114,36 @@ impl App {
         }
         if let Some((total, free)) = about.disk {
             let help = t::free_room(&sherlock_ui::texts::size(free));
+            said.push(line(Setting::Disk, &sherlock_ui::texts::size(total)));
             let size = value(&sherlock_ui::texts::size(total));
             machine.push(self.row(Setting::Disk, width, help, size, false));
         }
         let mut cards = vec![self.card(Some(about.name.as_str()), system)];
         if !machine.is_empty() {
+            machine.extend(copy_row(t::THIS_COMPUTER.get(), said));
             cards.push(self.card(Some(t::THIS_COMPUTER.get()), machine));
         }
         cards
     }
+}
+
+/// The card's « Copier », at the end on the right: its title, then its lines (lot UX-33b).
+/// The button says « Copié » itself. Nothing when there is nothing to copy.
+fn copy_row<'a>(title: &str, lines: Vec<String>) -> Option<Element<'a, Message>> {
+    if lines.is_empty() {
+        return None;
+    }
+    let text = std::iter::once(title.to_owned())
+        .chain(lines)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let copy = sherlock_ui::confirm::copy_button(
+        sherlock_ui::confirm::COPY.get(),
+        Some(Message::Copy(text)),
+    );
+    Some(
+        iced::widget::row![iced::widget::space::horizontal(), copy]
+            .padding([metrics::GAP_TIGHT, 0.0])
+            .into(),
+    )
 }

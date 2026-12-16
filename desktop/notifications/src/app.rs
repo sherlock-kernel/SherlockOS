@@ -759,6 +759,17 @@ fn card(b: &Bubble) -> Element<'_, Message> {
         let lines = ui::BODY_LINES * typography::UI_SIZE * ui::BODY_LINE_HEIGHT;
         content = content.push(container(body).max_height(lines.ceil()).clip(true));
     }
+    // A task under way (the `value` hint, lot UX-18a): the kit's bar and its share.
+    if let Some(value) = note.progress {
+        let bar = sherlock_ui::component::progress_bar(f32::from(value) / 100.0);
+        let share = text(sherlock_ui::strings::percent(value))
+            .size(typography::SMALL_SIZE)
+            .style(ui::secondary_text);
+        let line = row![container(bar).width(Length::Fill), share]
+            .spacing(ui::HEADER_GAP)
+            .align_y(Alignment::Center);
+        content = content.push(line);
+    }
     let actions: Vec<(&str, Message)> = note
         .buttons()
         .map(|(key, label)| (label.as_str(), Message::Action(id, key.clone())))

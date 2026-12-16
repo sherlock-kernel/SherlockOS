@@ -197,6 +197,49 @@ fn a_sandbox_is_a_microvm_of_its_own() {
     );
     engine.remove("it-port").unwrap();
 
+    // A model built from a Dockerfile (lot L-36): its steps said, its `RUN` in a VM, a
+    // sandbox of it starts from that image; a failing step said with its code.
+    let project = folder.join("modele");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("Dockerfile"),
+        format!("FROM {IMAGE}\nRUN echo construit > /marque && uname -r > /noyau\n"),
+    )
+    .unwrap();
+    let mut steps = Vec::new();
+    let model = engine
+        .build_model(&project.join("Dockerfile"), "it-modele", &mut |s| {
+            eprintln!("{s:?}");
+            steps.push(s.step);
+        })
+        .unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(steps, [1, 2]);
+    let _ = engine.remove("it-model");
+    let mut spec = engine.model_spec(&model.id, "it-model").unwrap();
+    spec.memory_mib = 512;
+    spec.run_image_command = false;
+    engine.create(&spec, &mut |_| {}).unwrap();
+    assert_eq!(sh(&engine, "it-model", "cat /marque").0, "construit\n");
+    let built_on = sh(&engine, "it-model", "cat /noyau").0;
+    eprintln!("RUN ran on kernel {built_on}");
+    engine.remove("it-model").unwrap();
+    engine.remove_model(&model.id).unwrap();
+    std::fs::write(
+        project.join("Dockerfile"),
+        format!("FROM {IMAGE}\nRUN echo avant; exit 3\n"),
+    )
+    .unwrap();
+    let failed = engine.build_model(&project.join("Dockerfile"), "it-rate", &mut |_| {});
+    eprintln!("{failed:?}");
+    match failed {
+        Err(sandbox_engine::Failure::Build(sandbox_engine::build::BuildError::Step {
+            step,
+            code,
+            ..
+        })) => assert_eq!((step, code), (2, Some(3))),
+        other => panic!("{other:?}"),
+    }
+
     // Sherlock's guarantees (ADR 0061, lot L-34): a writable folder whose `.git` stays read
     // only, even to root unmounting it; a link of the folder leads nowhere out of it.
     let _ = engine.remove("it-git");

@@ -12,6 +12,7 @@ use std::process::{Command, Stdio};
 use iced::Task;
 use iced::futures::channel::mpsc;
 use iced::futures::{StreamExt as _, stream};
+use sandbox_engine::build::BuildStep;
 use sandbox_engine::files::Entry;
 use sandbox_engine::models::Model;
 use sandbox_engine::spec::{self, Folder, Network, PRESETS, Preset, PresetNetwork};
@@ -78,6 +79,12 @@ pub enum Bac {
     ModelSaved(String, Box<Result<Model, Failure>>),
     RemoveModel(String),
     ModelRemoved(Result<(), Failure>),
+    /// A model built from a Dockerfile (lot L-36): the file chosen, each step as it starts,
+    /// the model or why not.
+    Dockerfile,
+    DockerfileChosen(Result<Option<PathBuf>, String>),
+    BuildStep(BuildStep),
+    Built(Box<Result<Model, Failure>>),
     Preparing(&'static str, u64, u64),
     Prepared(&'static str, Result<(), Failure>),
     PrepareAll,
@@ -141,6 +148,13 @@ pub struct Files {
     pub details: Vec<String>,
     pub copying: Option<Transfer>,
     pub said: Option<Result<String, String>>,
+}
+
+/// A model being built from a Dockerfile (lot L-36): its name, the step under way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Building {
+    pub name: String,
+    pub step: Option<BuildStep>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -515,6 +529,10 @@ pub struct Sandboxes {
     pub moved: Option<Result<String, String>>,
     /// The models of one's own, the latest first (lot L-30).
     pub models: Vec<Model>,
+    /// A model built from a Dockerfile now, and its step; the last build that failed, said
+    /// (lot L-36).
+    pub building: Option<Building>,
+    pub build_failed: Option<String>,
     /// The images were asked for, and the light presets queued, once, as the window opened.
     asked: bool,
     queued: bool,
@@ -549,6 +567,8 @@ impl Sandboxes {
             importing: false,
             moved: None,
             models: Vec::new(),
+            building: None,
+            build_failed: None,
             asked: false,
             queued: false,
             cgroups: HashMap::new(),
@@ -939,6 +959,56 @@ impl App {
                     Message::Sandbox(Bac::ModelRemoved(done))
                 });
             }
+            Bac::Dockerfile if s.building.is_none() => {
+                let start = self.home();
+                return Task::perform(
+                    crate::chooser::file(
+                        sherlock_ui::lab::text::SBX_DOCKERFILE_TITLE
+                            .get()
+                            .to_owned(),
+                        start,
+                    ),
+                    |chosen| Message::Sandbox(Bac::DockerfileChosen(chosen)),
+                );
+            }
+            Bac::DockerfileChosen(Ok(Some(file))) if s.building.is_none() => {
+                let name = sandbox_engine::build::model_name(&file);
+                s.building = Some(Building {
+                    name: name.clone(),
+                    step: None,
+                });
+                s.build_failed = None;
+                s.moved = None;
+                let engine = s.engine.clone();
+                return on_thread(move |events| {
+                    let built = engine.build_model(&file, &name, &mut |step| {
+                        let _ = events.unbounded_send(Bac::BuildStep(step));
+                    });
+                    let _ = events.unbounded_send(Bac::Built(Box::new(built)));
+                });
+            }
+            Bac::BuildStep(step) => {
+                if let Some(building) = s.building.as_mut() {
+                    building.step = Some(step);
+                }
+            }
+            Bac::Built(built) => {
+                s.building = None;
+                match *built {
+                    Ok(model) => {
+                        s.moved = Some(Ok(sherlock_ui::lab::text::sbx_model_built(&model.name)));
+                        let id = model.id.clone();
+                        s.models.insert(0, model);
+                        // Chosen in the form when it is open: the next sandbox is of it.
+                        if s.form.as_ref().is_some_and(|f| !f.creating) {
+                            return self.update_sandboxes(Bac::FromModel(id));
+                        }
+                    }
+                    Err(failure) => {
+                        s.build_failed = Some(sandbox_engine::text::failure(&failure, &self.user));
+                    }
+                }
+            }
             Bac::ModelRemoved(done) => {
                 if let Err(failure) = done {
                     s.moved = Some(Err(sandbox_engine::text::failure(&failure, &self.user)));
@@ -1261,7 +1331,9 @@ impl App {
                 );
                 return self.sandboxes.read();
             }
-            Bac::SendChosen(Err(error)) | Bac::ImportChosen(Err(error)) => {
+            Bac::SendChosen(Err(error))
+            | Bac::ImportChosen(Err(error))
+            | Bac::DockerfileChosen(Err(error)) => {
                 tracing::warn!(%error, "the file chooser did not answer")
             }
             Bac::Download(path) => {

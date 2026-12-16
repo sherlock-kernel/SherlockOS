@@ -39,6 +39,7 @@ case "$1" in
   logs) [ "$2" = --timestamps ] || exit 0
         printf '2026-12-15T22:01:02.100000000+01:00 serveur prêt\n2026-12-15T22:01:04.000000000+01:00 GET /\n'
         printf '2026-12-15T22:01:03.000000000+01:00 avertissement\n' >&2 ;;
+  build) printf 'STEP 1/2: FROM docker.io/library/debian:stable-slim\nSTEP 2/2: RUN make\nmake: rien à faire\n--> 5f1e2a\nCOMMIT localhost/sherlockos-model/site:1\n' ;;
   create) touch "$FAKE/created"
           for a in "$@"; do case "$a" in sbx-*) touch "$FAKE/exists-$a"; break;; esac; done ;;
 esac
@@ -1007,6 +1008,85 @@ fn a_vm_gone_as_it_starts_is_said_with_its_last_words() {
         fake.engine.wait_guest("casse"),
         Err(Failure::Exited(String::new()))
     );
+}
+
+#[test]
+fn a_model_is_built_from_a_dockerfile_each_step_said_a_failure_in_plain_words() {
+    use crate::build::{BuildError, BuildStep};
+    let fake = Fake::new("build");
+    let site = fake.dir.join("home/Projets/site");
+    std::fs::write(
+        site.join("Dockerfile"),
+        "FROM debian:stable-slim\nRUN make\n",
+    )
+    .unwrap();
+    let mut steps = Vec::new();
+    let model = fake
+        .engine
+        .build_model(&site.join("Dockerfile"), "site", &mut |s| steps.push(s))
+        .unwrap();
+    assert_eq!(
+        steps,
+        [
+            BuildStep {
+                step: 1,
+                total: 2,
+                instruction: "FROM docker.io/library/debian:stable-slim".into()
+            },
+            BuildStep {
+                step: 2,
+                total: 2,
+                instruction: "RUN make".into()
+            },
+        ]
+    );
+    assert_eq!(model.id, "site");
+    assert_eq!(model.spec.image, "localhost/sherlockos-model/site:1");
+    assert!(model.spec.run_image_command && !model.spec.throwaway);
+    assert_eq!(fake.engine.models(), [model]);
+    // Its steps run in microVMs where the engine makes them; the folder is the context.
+    let call = fake.call("build|");
+    assert!(call.contains("|--runtime=krun|"), "{call}");
+    assert!(
+        call.ends_with(&format!(
+            "|-t|localhost/sherlockos-model/site:1|--|{}",
+            site.display()
+        )),
+        "{call}"
+    );
+
+    // A step that fails: said with its instruction, code and last lines.
+    std::fs::write(
+        fake.dir.join("fail-build"),
+        "STEP 1/2: FROM docker.io/library/debian:stable-slim\nSTEP 2/2: RUN make\nmake: *** Pas de règle\nError: building at STEP \"RUN make\": while running runtime: exit status 2\n",
+    )
+    .unwrap();
+    let failed = fake
+        .engine
+        .build_model(&site.join("Dockerfile"), "site", &mut |_| {});
+    assert_eq!(
+        failed,
+        Err(Failure::Build(BuildError::Step {
+            step: 2,
+            instruction: "RUN make".into(),
+            code: Some(2),
+            last: vec!["make: *** Pas de règle".into()],
+        }))
+    );
+    // No file, or a Dockerfile in the home folder itself: nothing asked of Podman.
+    fake.clear();
+    assert_eq!(
+        fake.engine
+            .build_model(&site.join("absent"), "x", &mut |_| {}),
+        Err(Failure::Build(BuildError::NoDockerfile))
+    );
+    std::fs::write(fake.dir.join("home/Dockerfile"), "FROM x\n").unwrap();
+    assert_eq!(
+        fake.engine
+            .build_model(&fake.dir.join("home/Dockerfile"), "x", &mut |_| {}),
+        Err(Failure::Folder(places::Refusal::Home))
+    );
+    assert!(fake.calls().is_empty(), "{:?}", fake.calls());
 }
 
 #[test]

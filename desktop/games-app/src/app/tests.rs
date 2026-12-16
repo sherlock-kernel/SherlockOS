@@ -3278,3 +3278,23 @@ fn a_sheet_that_opens_and_a_toast_that_speaks_arrive() {
     assert_eq!(app.motion.toast_pose().opacity, 0.0);
     set_thread_still(None);
 }
+
+/// Lot UX-32d: what is chosen, by a click or by A, is drawn pressed for `look::PRESS_HELD`,
+/// then is itself again; A or Enter presses what has the focus.
+#[test]
+fn what_is_chosen_is_drawn_pressed_a_moment() {
+    let mut app = rsi_app(Rsi {
+        game: Some(star_citizen_listed(true)),
+        ..Rsi::default()
+    });
+    let open = Target::Open(star_citizen());
+    assert!(!app.shows_press(&open));
+    let _ = app.update(Message::Activate(open.clone()));
+    assert!(app.shows_press(&open), "chosen: pressed");
+    assert!(!app.shows_press(&Target::Search), "only what was chosen");
+    let _ = app.update(Message::Press(Press::Select));
+    assert!(app.just_selected(), "A: what has the focus is pressed");
+    std::thread::sleep(look::PRESS_HELD + std::time::Duration::from_millis(20));
+    assert!(!app.shows_press(&open), "then itself again");
+    assert!(!app.just_selected());
+}

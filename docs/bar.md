@@ -873,7 +873,12 @@ the right of its title. The time is the hour on the day it came, the short date 
 notification still open keeps its buttons (three at most, the first one primary, `default`
 left out): a click runs the action through the daemon, which sends `ActionInvoked` to the
 application and closes it. « Tout effacer » empties the history; open notifications stay on
-screen. Without a notification, « Aucune notification »; without the daemon, « Le service des
+screen. Since lot UX-12b, as in macOS's centre, a notification cleared (or opened, or acted
+on) folds where it was, its card staying; the last of a card takes the card with it, and
+« Tout effacer » folds them all; one that comes while the centre is open opens its place. The
+centre read as the panel opens is there whole, and under « Réduire les animations » nothing
+moves (`history::Shown` on `sherlock_ui::rows`; test
+`what_is_cleared_folds_and_what_comes_opens_its_place`). Without a notification, « Aucune notification »; without the daemon, « Le service des
 notifications ne répond pas. » and a warning in the log.
 
 Since D-23d, as on macOS: « N autres notifications » opens the card on all its notifications
@@ -1005,6 +1010,10 @@ say « Ce réseau se rejoint depuis les Réglages. », with « Ouvrir les Régla
 (lot D-26n). « Autre réseau… », at the end of the list,
 joins a hidden network by its name (32 bytes at most), its protection and its password
 (`802-11-wireless.hidden`, any access point).
+
+**The address of the network in use** (lot UX-33b): under it, « Adresse IP » and its value
+(the first IPv4 address, without its prefix), read after the Wi-Fi (`network::details`), with
+the kit's copy button, which says it copied; as the Wi-Fi menu of macOS shows it with Option.
 
 **The networks already joined once are apart** (lot UX-30). The list has three parts, in the
 order of `network::arranged`: the network in use, on its own at the top; « Réseaux connus »,

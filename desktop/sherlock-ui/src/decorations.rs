@@ -102,6 +102,10 @@ pub struct Colors {
     /// The close button under the pointer: the red of destructive actions, and its icon.
     pub close_hover: Color,
     pub close_icon: Color,
+    /// The title and the icons of a window that does not have the keyboard (lot UX-16a): a
+    /// step quieter, so that the active window is the one whose bar reads first.
+    pub title_inactive: Color,
+    pub icon_inactive: Color,
 }
 
 impl Colors {
@@ -117,6 +121,8 @@ impl Colors {
             icon_shown: palette.text_primary,
             close_hover: palette.salmon,
             close_icon: palette.text_on_cream,
+            title_inactive: palette.text_secondary,
+            icon_inactive: palette.text_tertiary,
         }
     }
 }

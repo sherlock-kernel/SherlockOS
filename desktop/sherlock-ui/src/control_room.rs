@@ -261,6 +261,15 @@ pub mod texts {
     pub const DISCONNECT: Tr = Tr("cr-disconnect");
     pub const PAIR: Tr = Tr("cr-pair");
     pub const RENAME: Tr = Tr("cr-rename");
+    /// The values a page shows to copy (lot UX-33b).
+    pub const IP_ADDRESS: Tr = Tr("cr-ip-address");
+    pub const ROUTER: Tr = Tr("cr-router");
+    pub const HARDWARE_ADDRESS: Tr = Tr("cr-hardware-address");
+    pub const BLUETOOTH_ADDRESS: Tr = Tr("cr-bluetooth-address");
+    /// A line of what « Copier » puts on the clipboard: « Version : 0.9 ».
+    pub fn copied_line(name: &str, value: &str) -> String {
+        crate::t!("cr-copied-line", name = name, value = value)
+    }
     pub const CONFIRM: Tr = Tr("cr-confirm");
     pub const OK: Tr = Tr("cr-ok");
     pub const DEVICE_NAME: Tr = Tr("cr-device-name");

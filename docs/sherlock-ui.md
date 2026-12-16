@@ -125,6 +125,14 @@ request, and the check says when a count is below it. The audit's goal is under 
   it their decoration: `INSET` (42: border, bar of 40, divider), title, pill and buttons taken
   from `metrics` and `typography`, `RESTORE_ICON`, `DOUBLE_CLICK` (400 ms), and `Colors::of`, the
   colors of a palette, those of the title bar of Evidence.
+- **Light or dark, by luminance (lot UX-17a).** What picks colors of its own for a light or a
+  dark palette reads the luminance of its window (`palette.window.luminance() > 0.5`), never an
+  equality with `Palette::LIGHT`: the panels' veils (`panels::Colors::of`) went dark on light
+  glass under « Augmenter le contraste », « Réduire la transparence » and halfway through a
+  theme's fade. The consent window's and the screen-share picker's hover
+  (`consent::hovered`, `projection::hovered`) lights a fill towards the palette's text: white
+  on the dark theme as before, night blue on the light one, where white on a light card did
+  not show. Tests: `the_veils_follow_the_light_of_the_palette`, `a_hover_shows_in_both_themes`.
 - **`click`** (Q-13): `DoubleClick`, a double click recognised in the state of the
   application, two presses on one target within `decorations::DOUBLE_CLICK` and
   `DOUBLE_CLICK_DISTANCE` (6 px). A widget's own detection is lost when iced rebuilds its tree.
@@ -200,8 +208,9 @@ each row in `rows::slot`, asks for frames while `moving`, and calls `tick` at ea
   taken, the rest cut off below.
 - At rest a row is its content: nothing is added to the tree.
 
-Used by Control Room's « Bluetooth » (the devices). Still to move to it: Control Room's
-networks and accounts, the notification center, the clipboard, the launcher's list, the
+Used by Control Room's « Bluetooth » (the devices) and, since lot UX-12b, its « Autres
+comptes », the bar's notification centre (its cards, and the notifications of each card) and
+the clipboard's panel. Still to move to it: Control Room's networks, the launcher's list, the
 conversations.
 
 **« Réduire les animations »** (and « Effets visuels : Aucun ») is read by every helper
@@ -361,7 +370,12 @@ around a picture and a title, and `component::text_link(text, message)` for a li
 that acts (secondary grey, primary under the pointer, back to grey and sunk under a press).
 
 Left as they are: a tab (it is a selection: its color says it), a file of Evidence (the
-selection says it, as in Finder), the companion (it is dragged), and the game mode, lot UX-32d.
+selection says it, as in Finder), the companion (it is dragged).
+
+The game mode (lot UX-32d): every button sinks under the pointer, and each style of
+`games::style` has a press fill of its own, tested against the game mode's background
+(`a_press_of_the_game_mode_changes_the_fill`). A controller gives no pointer press: what A or
+Enter chooses is drawn pressed for 180 ms (`docs/games.md`, « Look and movement »).
 
 **The states told apart.** `tests/press.rs` holds, for ten styles in both themes, that at
 rest, hovered, pressed and disabled never look the same, and that the press changes the fill
@@ -420,6 +434,31 @@ announced today. The words shown are the ones in the widget tree (« Copié » r
 « Copier » there while it shows, and the pill's words are there while it shows): what a
 test reads, and what an accessibility tree would be built from.
 
+**A live region, checked again (lot UX-33b).** Neither iced 0.14 nor our runtime can say
+« Copié » to Orca today:
+
+- iced 0.14 has no accessibility layer: no AccessKit, no tree, no AT-SPI object for a window
+  (ADR 0014's annex). COSMIC's fork of iced carries AccessKit; upstream iced does not.
+- Our runtime (`iced_exwlshell`, layer-shell and `xdg_toplevel`) has none either.
+- AT-SPI's own `Announcement` event (at-spi2-core 2.46 and later, which Orca reads) is sent by
+  an accessible object of the application. With no tree, there is no object to send it, and
+  Orca would not know which application spoke.
+
+What it takes, in order:
+
+1. An AccessKit tree per window, built from the widget tree: each `Control` a button with its
+   label (`Control::label`, already mandatory for an icon), each text its words, each toggle
+   its state. That means `operate` passes over the tree, or a fork of iced with AccessKit as
+   COSMIC's.
+2. `accesskit_unix` bound to each of our windows, on the session bus. It does not depend on
+   Wayland: it registers with the AT-SPI registry.
+3. The two places that speak become live regions: the swap of `confirm::said` (the button's
+   name changes to « Copié ») and the pill of `confirm::layer`, both `Live::Polite`, so that
+   Orca reads the new words without taking the focus. AccessKit maps a polite live region to
+   AT-SPI's `live` attribute and to an announcement.
+
+Until then, the words are in the widget tree, and the tests read them there.
+
 Where it is used:
 
 | Program | Action | Says |
@@ -435,7 +474,18 @@ Already said before this lot, left as they are: Evidence's « Copier le chemin �
 copié. » in the status bar), Inquiry's « Copier la clé publique » (« Clé publique copiée. »),
 the launcher's result (« Copié »), a capture (the notification « Capture d'écran copiée »).
 The clipboard's panel closes when an entry is picked, which is its answer. Control Room, the
-Lab, Supplies, the bar and the game mode copy nothing.
+Lab, Supplies, the bar and the game mode copied nothing.
+
+Lot UX-33b gives Control Room what to copy, each with the kit's button that says it:
+
+| Page | What | Says |
+| --- | --- | --- |
+| « Réseau » | The network in use: « Adresse IP », « Routeur », « Adresse MAC » | The icon: a check |
+| « Bluetooth » | A paired device's « Adresse Bluetooth » | The icon: a check |
+| « À propos » | Each card, whole: its title, then « Version : … », one line a value | The button: « Copié » |
+
+And the Lab, a container's « Identifiant » (twelve digits) in its details, and the bar, the
+« Adresse IP » of the network in use under it in the Wi-Fi panel, each with the icon.
 
 Captures: `confirm-dark`, `confirm-light` (the buttons at rest and just pressed, the pill).
 

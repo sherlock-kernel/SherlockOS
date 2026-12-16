@@ -517,6 +517,12 @@ pub struct App {
     pub pads: controllers::Pads,
     /// A destructive confirmation held since then.
     pub hold: Option<Instant>,
+    /// What was last chosen and when (lot UX-32d): drawn pressed for `look::PRESS_HELD`, so
+    /// that A or Enter is seen as a click is.
+    pub pressed: Option<(Target, Instant)>,
+    /// When A or Enter was last pressed: what has the focus is drawn pressed until
+    /// `look::PRESS_HELD` after it, in a panel too (lot UX-32d).
+    pub selected_at: Option<Instant>,
     /// « Revenir au bureau ? », while it asks (lot J-48).
     pub leave: Option<leave::Leave>,
     /// When the switch to the desktop was asked: the compositor stops in a moment.
@@ -598,6 +604,51 @@ pub struct App {
     pub install_resume: bool,
     /// When the compositor said it pressed Steam's button: the download is then looked for.
     pub install_accepted: Option<Instant>,
+}
+
+/// A press made at `at` is still drawn: less than `look::PRESS_HELD` ago. Never in a capture,
+/// which shows the screen at rest (`AtRest`).
+fn held(at: Instant) -> bool {
+    at.elapsed() < look::PRESS_HELD && !AtRest::now()
+}
+
+/// While one is held, on this thread, a press is not drawn: the captures show the screen at
+/// rest, not the press of the choice that led to it (lot UX-32d).
+#[cfg(test)]
+pub(crate) struct AtRest;
+
+#[cfg(test)]
+thread_local! {
+    static AT_REST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+impl AtRest {
+    pub(crate) fn hold() -> Self {
+        AT_REST.with(|cell| cell.set(true));
+        Self
+    }
+
+    fn now() -> bool {
+        AT_REST.with(std::cell::Cell::get)
+    }
+}
+
+#[cfg(test)]
+impl Drop for AtRest {
+    fn drop(&mut self) {
+        AT_REST.with(|cell| cell.set(false));
+    }
+}
+
+#[cfg(not(test))]
+struct AtRest;
+
+#[cfg(not(test))]
+impl AtRest {
+    fn now() -> bool {
+        false
+    }
 }
 
 impl App {
@@ -723,6 +774,8 @@ impl App {
             kind: Kind::default(),
             pads: controllers::Pads::default(),
             hold: None,
+            pressed: None,
+            selected_at: None,
             leftovers: None,
             leave: None,
             switching: None,
@@ -1169,6 +1222,21 @@ impl App {
     }
 
     /// Whether `target` shows the focus ring: focused, and the last input not the pointer.
+    /// Whether `target` is drawn pressed (lot UX-32d): chosen less than `look::PRESS_HELD`
+    /// ago, or focused when A or Enter was pressed.
+    pub fn shows_press(&self, target: &Target) -> bool {
+        let chosen = self
+            .pressed
+            .as_ref()
+            .is_some_and(|(t, at)| t == target && held(*at));
+        chosen || (self.is_focused(target) && self.just_selected())
+    }
+
+    /// A or Enter was pressed less than `look::PRESS_HELD` ago.
+    pub fn just_selected(&self) -> bool {
+        self.selected_at.is_some_and(held)
+    }
+
     pub fn is_focused(&self, target: &Target) -> bool {
         self.input.now.rings() && !self.banner_focus && self.focused().as_ref() == Some(target)
     }
@@ -1970,6 +2038,9 @@ impl App {
     }
 
     fn press(&mut self, press: Press) -> Task<Message> {
+        if press == Press::Select {
+            self.selected_at = Some(Instant::now());
+        }
         if self.auth.is_some() {
             return self.auth_press(press);
         }
@@ -2124,6 +2195,7 @@ impl App {
     }
 
     fn activate(&mut self, target: Target) -> Task<Message> {
+        self.pressed = Some((target.clone(), Instant::now()));
         self.notice = None;
         // Another action starts: the failure said before is put away.
         self.failure = None;
@@ -3149,6 +3221,11 @@ impl App {
             || glowing
             || self.connecting.is_some()
             || self.input.fade(Instant::now()) < 1.0
+            || self
+                .pressed
+                .as_ref()
+                .is_some_and(|(_, at)| at.elapsed() < look::PRESS_HELD)
+            || self.just_selected()
         {
             window::frames().map(Message::Frame)
         } else {

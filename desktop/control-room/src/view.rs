@@ -352,6 +352,25 @@ impl App {
             .into()
     }
 
+    /// A value to read and to copy (lot UX-33b): its name, the value, and the copy button,
+    /// which says it copied (`confirm::copy_icon_button`).
+    pub(crate) fn copy_line<'a>(label: &'a str, value: String) -> Element<'a, Message> {
+        let copy = sherlock_ui::confirm::copy_icon_button(
+            sherlock_ui::confirm::COPY.get(),
+            Some(Message::Copy(value.clone())),
+        );
+        row![
+            ui::body(label)
+                .font(typography::UI_MEDIUM)
+                .width(Length::Fill),
+            ui::body(value).color(color::palette().text_secondary),
+            copy,
+        ]
+        .spacing(metrics::GAP_ICON)
+        .align_y(Alignment::Center)
+        .into()
+    }
+
     /// A card: its title if its rows need one, then its rows, a line between two.
     pub(crate) fn card<'a>(
         &self,

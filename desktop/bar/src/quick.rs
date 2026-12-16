@@ -284,6 +284,9 @@ pub struct Quick {
     pub password: Secret,
     /// « Verr. Maj activé » under the password while Caps Lock is on (lot D-80d).
     pub caps_lock: CapsLock,
+    /// The address of the network in use, read after the Wi-Fi: shown under it with its
+    /// copy button (lot UX-33b). `None` while on no network or until read.
+    pub address: Option<String>,
     /// The network being joined, until its activation ends (`network::ACTIVATION_LIMIT` at
     /// most).
     pub connecting: Option<String>,
@@ -343,6 +346,10 @@ pub struct Quick {
 #[derive(Debug, Clone)]
 pub enum Message {
     Wifi(Load<Wifi>),
+    /// The address of the network in use, read (lot UX-33b).
+    WifiAddress(Option<String>),
+    /// A value copied to the clipboard; its button says « Copié » itself.
+    Copy(String),
     Bluetooth(Load<Bluetooth>),
     Sound(Load<Output>),
     Audio(Load<Devices>),
@@ -598,6 +605,7 @@ impl Quick {
                 | Message::Joined(..)
                 | Message::Changed(_)
                 | Message::Wifi(_)
+                | Message::WifiAddress(_)
                 | Message::Bluetooth(_)
                 | Message::Sound(_)
                 | Message::Audio(_)
@@ -621,8 +629,31 @@ impl Quick {
                     self.connecting = None;
                 }
                 self.wifi = wifi;
-                return self.read_ended(Service::Wifi);
+                let device = match &self.wifi {
+                    Load::Ready(read) if read.connected().is_some() => read.device.clone(),
+                    _ => None,
+                };
+                let address = match device {
+                    Some(device) => on_system(
+                        move |bus| async move { network::details(&bus, &device).await },
+                        |read| {
+                            // The address without its prefix (`/24`): what is typed elsewhere.
+                            let address = read
+                                .ok()
+                                .and_then(|d| d.address)
+                                .map(|a| a.split('/').next().unwrap_or(&a).to_owned());
+                            Message::WifiAddress(address)
+                        },
+                    ),
+                    None => {
+                        self.address = None;
+                        Task::none()
+                    }
+                };
+                return Task::batch([address, self.read_ended(Service::Wifi)]);
             }
+            Message::WifiAddress(address) => self.address = address,
+            Message::Copy(text) => return iced::clipboard::write(text),
             Message::Bluetooth(read) => {
                 self.bluetooth = read;
                 // Switched on while the list is open: the scan starts.
@@ -1477,6 +1508,11 @@ impl Quick {
                     .map(|n| self.network_row(n))
                     .into_iter()
                     .collect();
+                // Its address under it, copied by its button (lot UX-33b).
+                if let Some(address) = self.address.as_ref().filter(|_| wifi.connected().is_some())
+                {
+                    rows.push(address_line(address));
+                }
                 let known: Vec<&Network> = wifi.known().collect();
                 if !known.is_empty() {
                     rows.push(section(words::KNOWN_NETWORKS.get()));
@@ -1708,6 +1744,33 @@ fn settings_link<'a>(label: &'a str, page: Option<&'static str>) -> Element<'a, 
 
 fn typed(password: String) -> Message {
     Message::Password(Secret::new(password))
+}
+
+/// « Adresse IP » of the network in use and its value, with the kit's copy button, which says
+/// it copied (lot UX-33b).
+fn address_line(address: &str) -> Element<'_, Message> {
+    let p = sherlock_ui::color::palette();
+    let copy = sherlock_ui::confirm::copy_icon_button(
+        sherlock_ui::confirm::COPY.get(),
+        Some(Message::Copy(address.to_owned())),
+    );
+    let line = row![
+        text(words::IP_ADDRESS.get())
+            .font(typography::UI)
+            .size(typography::SMALL_SIZE)
+            .color(p.text_secondary),
+        space::horizontal(),
+        text(address)
+            .font(typography::UI)
+            .size(typography::SMALL_SIZE)
+            .color(p.text_secondary),
+        copy,
+    ]
+    .spacing(metrics::GAP_ICON)
+    .align_y(Alignment::Center);
+    container(line)
+        .padding(Padding::from([0.0, metrics::MENU_ITEM_PADDING]))
+        .into()
 }
 
 fn switch_wifi(_: bool) -> Message {

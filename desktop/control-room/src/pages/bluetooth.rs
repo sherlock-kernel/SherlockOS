@@ -152,6 +152,13 @@ impl App {
             lines = lines.push(earbuds);
         }
         lines = lines.push(buttons);
+        // Its address, to read and to copy (lot UX-33b).
+        if let Some(address) = Address::of_path(&device.path) {
+            lines = lines.push(Self::copy_line(
+                t::BLUETOOTH_ADDRESS.get(),
+                address.to_string(),
+            ));
+        }
         if busy {
             lines = lines.push(busy_line(words::CONNECTING.get()));
         }

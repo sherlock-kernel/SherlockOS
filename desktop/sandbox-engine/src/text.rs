@@ -3,6 +3,7 @@
 
 use sherlock_ui::t;
 
+use crate::build::BuildError;
 use crate::engine::{Fallback, Isolation, Readiness, State, Step};
 use crate::places::Refusal;
 use crate::podman::Failure;
@@ -26,7 +27,58 @@ pub fn failure(failure: &Failure, user: &str) -> String {
         Failure::Exited(message) => t!("sandbox-exited", message = message.as_str()),
         Failure::Io(message) => t!("sandbox-io", message = message.as_str()),
         Failure::NotExport => t!("sandbox-not-export"),
+        Failure::Build(error) => build(error),
     }
+}
+
+/// Why a model's build failed (lot L-36), as the user can act on it.
+pub fn build(error: &BuildError) -> String {
+    match error {
+        BuildError::NoDockerfile => t!("sandbox-build-no-file"),
+        BuildError::Parse { line, what } => {
+            t!("sandbox-build-parse", line = *line, what = what.as_str())
+        }
+        BuildError::BaseImage(image) if image.is_empty() => t!("sandbox-build-base-unnamed"),
+        BuildError::BaseImage(image) => t!("sandbox-build-base", image = image.as_str()),
+        BuildError::Network => t!("sandbox-build-network"),
+        BuildError::CopyMissing(file) => t!("sandbox-build-copy", file = file.as_str()),
+        BuildError::Step {
+            step,
+            instruction,
+            code,
+            last,
+        } => {
+            let said = match code {
+                Some(code) => t!(
+                    "sandbox-build-step",
+                    step = *step,
+                    instruction = instruction.as_str(),
+                    code = *code
+                ),
+                None => t!(
+                    "sandbox-build-step-stopped",
+                    step = *step,
+                    instruction = instruction.as_str()
+                ),
+            };
+            match last.is_empty() {
+                true => said,
+                false => format!("{said}\n{}", last.join("\n")),
+            }
+        }
+        BuildError::Disk => t!("sandbox-build-disk"),
+        BuildError::Other(message) => t!("sandbox-build-other", message = message.as_str()),
+    }
+}
+
+/// « Étape 2 sur 5 : RUN apt-get install… »: a build's step as it starts.
+pub fn build_step(step: &crate::build::BuildStep) -> String {
+    t!(
+        "sandbox-build-at",
+        step = step.step,
+        total = step.total,
+        instruction = step.instruction.as_str()
+    )
 }
 
 pub fn invalid(invalid: Invalid) -> String {
