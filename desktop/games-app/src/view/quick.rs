@@ -320,7 +320,7 @@ impl App {
             Item::Volume => {
                 let value = match s.sound {
                     Some(sound) if sound.muted => t::MUTED_SOUND.get().to_owned(),
-                    Some(sound) => format!("{} %", sound.volume),
+                    Some(sound) => sherlock_ui::t!("games-percent", value = sound.volume),
                     None => "—".to_owned(),
                 };
                 let share = s
@@ -329,7 +329,9 @@ impl App {
                 return self.slider(item, Icon::Sound, t::VOLUME, value, share, ringed);
             }
             Item::Brightness => {
-                let value = s.brightness.map_or("—".to_owned(), |b| format!("{b} %"));
+                let value = s.brightness.map_or("—".to_owned(), |b| {
+                    sherlock_ui::t!("games-percent", value = b)
+                });
                 let share = s.brightness.map(|b| f32::from(b) / 100.0);
                 return self.slider(item, Icon::Brightness, t::BRIGHTNESS, value, share, ringed);
             }

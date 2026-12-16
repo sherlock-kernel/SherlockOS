@@ -1168,7 +1168,9 @@ impl App {
                 let fraction = progress.fraction();
                 let state = match progress.paused() {
                     true => t::TRANSFER_PAUSED.get().to_owned(),
-                    false => format!("{} %", (fraction * 100.0).round()),
+                    // In the language's own form: « 55 % » keeps its sign on its line,
+                    // « 55% » in English (lot UX-15b).
+                    false => sherlock_ui::strings::percent((fraction * 100.0).round() as u8),
                 };
                 row![
                     small(state, color::palette().text_tertiary),

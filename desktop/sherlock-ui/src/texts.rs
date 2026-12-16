@@ -880,11 +880,11 @@ pub mod alerts {
 
     pub const BATTERY_TITLE: &str = "Ta batterie s'use";
     pub fn battery_body(percent: u32) -> String {
-        format!("Elle ne tient plus que {percent} % de sa charge d'origine.")
+        format!("Elle ne tient plus que {percent}\u{a0}% de sa charge d'origine.")
     }
     pub fn battery_request(percent: u32) -> String {
         format!(
-            "Ma batterie ne tient plus que {percent} % de sa charge d'origine : qu'est-ce que je \
+            "Ma batterie ne tient plus que {percent}\u{a0}% de sa charge d'origine : qu'est-ce que je \
              peux faire pour la ménager ?"
         )
     }
