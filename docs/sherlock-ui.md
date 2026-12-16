@@ -164,6 +164,7 @@ A new animation takes its duration in `motion::tempo`, never a number of its own
 | `Appear::SHEET` | A dialog, a sheet, a system prompt: from the scale 0.96 while it fades in, `ENTER`; leaves in `EXIT` |
 | `Appear::PAGE` | The page that replaces another: 12 px from below while it fades in, `ENTER`; leaves in `HOVER` |
 | `Appear::TOAST` | A toast, a banner: 16 px from its edge, `ENTER`; leaves in `EXIT` |
+| `Appear::MENU` | A menu of an application, under the pointer or under its button: from 0.96 at its corner with a fade, `HOVER` (150 ms); leaves in `QUICK` (lot UX-11) |
 | `Appear::ROW` | A row arriving in a list: 8 px, 160 ms (`LIST_APPEAR`) |
 | `appear.entering(elapsed)`, `appear.leaving(elapsed)` | The `Pose` (opacity, rise, scale) at that instant: an ease-out in, an ease-in out, towards where it came from. `entered`, `left`: no frame is needed any more |
 | `animated::reveal(content).pose(pose)` | Draws `content` as the pose says; at `Pose::REST` it is its content |
