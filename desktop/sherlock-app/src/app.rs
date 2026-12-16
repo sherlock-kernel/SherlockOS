@@ -112,6 +112,9 @@ pub enum Message {
     /// and SH-03).
     Settings,
     Model(desktop_config::sherlock::Model),
+    /// The mode « Agir » or « Expliquer » (lot SH-06a), and « Ctrl + Maj + E » that swaps it.
+    Explain(bool),
+    ToggleExplain,
     /// « Joindre des fichiers » (lot SH-03, Ctrl + O): the portal's file chooser asked, and the
     /// files it gave, attached as a drop's.
     Attach,
@@ -214,6 +217,8 @@ pub struct App {
     /// chosen there, and the file that keeps it (lot A-53).
     pub prefs: bool,
     pub model: desktop_config::sherlock::Model,
+    /// The next requests go in the mode « Expliquer » (lot SH-06a): only reads run.
+    pub explain: bool,
     pub config_path: Option<std::path::PathBuf>,
     /// What the welcome knows of the machine (lot SH-03): nothing until it is read.
     pub machine: crate::welcome::Machine,
@@ -275,6 +280,7 @@ impl App {
             menu: None,
             prefs: false,
             model: desktop_config::sherlock::Model::default(),
+            explain: false,
             config_path: desktop_config::sherlock::config_file(|key| std::env::var_os(key)),
             machine: crate::welcome::Machine::default(),
         };
@@ -504,6 +510,8 @@ impl App {
                 self.model = model;
                 self.write_model(model);
             }
+            Message::Explain(explain) => self.explain = explain,
+            Message::ToggleExplain => self.explain = !self.explain,
             Message::Machine(machine) => self.machine = machine,
             Message::Attach => {
                 // On the project's folder when the conversation has one, else the home folder.
@@ -828,8 +836,9 @@ impl App {
         self.sending = true;
         let asked = text.clone();
         let attached = self.attached.clone();
+        let explain = self.explain;
         self.call(
-            move |c| c.ask_with(&id, &asked, &attached),
+            move |c| c.ask_in(&id, &asked, &attached, explain),
             move |done| Message::Asked(done, text.clone()),
         )
     }
@@ -902,6 +911,7 @@ pub fn shortcut(key: &keyboard::Key, modifiers: keyboard::Modifiers) -> Option<M
         ("b", false) => Some(Message::Sidebar),
         ("o", false) => Some(Message::Attach),
         ("p", true) => Some(Message::Panel),
+        ("e", true) => Some(Message::ToggleExplain),
         ("k" | "f", false) => Some(Message::Key(Shortcut::Search)),
         ("l", false) => Some(Message::Key(Shortcut::Field)),
         ("c", true) => Some(Message::Key(Shortcut::CopyLast)),

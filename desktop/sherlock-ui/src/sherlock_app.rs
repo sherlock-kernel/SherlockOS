@@ -148,6 +148,9 @@ pub mod text {
     pub const ATTACH: Tr = Tr("sherlock-app-attach");
     pub const ATTACH_TITLE: Tr = Tr("sherlock-app-attach-title");
     pub const HINT: Tr = Tr("sherlock-app-hint");
+    pub const MODE_ACT: Tr = Tr("sherlock-app-mode-act");
+    pub const MODE_EXPLAIN: Tr = Tr("sherlock-app-mode-explain");
+    pub const EXPLAIN_LINE: Tr = Tr("sherlock-app-explain-line");
     pub const NO_CHOOSER: Tr = Tr("sherlock-app-no-chooser");
     pub const WELCOME_KEYS: Tr = Tr("sherlock-app-welcome-keys");
     pub const FIX_NETWORK: Tr = Tr("sherlock-app-fix-network");

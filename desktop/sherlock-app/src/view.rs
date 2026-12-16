@@ -495,9 +495,24 @@ impl App {
         .width(look::MODEL_WIDTH)
         .style(look::quiet_dropdown)
         .menu_style(theme::dropdown_menu);
+        // « Agir » or « Expliquer » (lot SH-06a): in the second, only reads run.
+        let mode = row![
+            ui::chip(
+                t::MODE_ACT.get(),
+                !self.explain,
+                Some(Message::Explain(false))
+            ),
+            ui::chip(
+                t::MODE_EXPLAIN.get(),
+                self.explain,
+                Some(Message::Explain(true))
+            ),
+        ]
+        .spacing(metrics::GAP_TIGHT);
         let mut controls = row![
             ui::toolbar_button(Icon::Plus, t::ATTACH.get(), Some(Message::Attach)),
             model,
+            mode,
             space::horizontal(),
         ]
         .spacing(look::COMPOSER_ROW_GAP)
@@ -526,6 +541,9 @@ impl App {
             sherlock_ui::surface::Elevation::Card,
         );
         let mut under = Column::new().spacing(metrics::GAP_TIGHT).push(card);
+        if self.explain {
+            under = under.push(ui::description(t::EXPLAIN_LINE.get()));
+        }
         // What went wrong, with a button that closes it (lot A-38).
         if let Some(notice) = self.notice {
             under = under.push(

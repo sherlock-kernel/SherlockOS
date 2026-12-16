@@ -60,7 +60,14 @@ pub struct Input {
     pub attachments: Vec<std::path::PathBuf>,
     /// The project of the conversation (lot A-28g), `None` outside one.
     pub project: Option<crate::project::Project>,
+    /// Sent in the mode « Expliquer » (`"mode": "explain"`, lot SH-06a): only reads run.
+    pub explain: bool,
 }
+
+/// What the model is told of the mode « Expliquer » (lot SH-06a), beside the refusals.
+pub const EXPLAIN_INSTRUCTIONS: &str = " Cette demande est en mode Expliquer : tu peux lire \
+     et chercher, mais aucun outil qui change quelque chose ne s'exécutera. Explique, montre \
+     les commandes ou les étapes, sans agir.";
 
 /// Bytes of an attached file's path at most.
 const MAX_PATH: usize = 4096;
@@ -111,6 +118,7 @@ impl Input {
                     project: object
                         .get("project")
                         .and_then(crate::project::Project::parse),
+                    explain: object.get("mode").and_then(Value::as_str) == Some("explain"),
                 }
             }
             _ => Self {
@@ -119,6 +127,7 @@ impl Input {
                 session: None,
                 attachments: Vec::new(),
                 project: None,
+                explain: false,
             },
         };
         (!input.request.is_empty()).then_some(input)
@@ -523,8 +532,11 @@ mod tests {
                 session: Some("c0ffee-1".into()),
                 attachments: Vec::new(),
                 project: None,
+                explain: false,
             })
         );
+        let explain = Input::parse(br#"{"request":"x","mode":"explain"}"#).unwrap();
+        assert!(explain.explain);
         // A session that is not a plain name is left aside: the request keeps one of its own.
         let trapped = Input::parse(
             br#"{"request":"x","session":"a

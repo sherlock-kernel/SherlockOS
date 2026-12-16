@@ -446,7 +446,8 @@ what he does. The audit and the target are `docs/design/sherlock-v2.md`.
 | SH-03 | The composer: its row (« + » through the portal's file chooser, the model, send and stop), two lines at rest, the keys; the welcome around it with suggestions from the machine | Done |
 | SH-04 | Messages: no header per answer, code cards with colours, « Copier » and « Insérer », the writing caret, tables | Done |
 | SH-05 | Tool calls as cards, grouped, with their durations and an excerpt of what came back (bounded and masked by `sherlockd`); the consent's state as an amber card without a control | Done |
-| SH-06 | Mentions with « @ » (files, folders, windows, applications) and the mode « Agir » or « Expliquer » (read tools only, in `sherlockd`) | Planned |
+| SH-06a | The mode « Agir » or « Expliquer » in the composer (Ctrl + Maj + E): in the second, the request goes with `"mode": "explain"`, its proxy gets `--read-only`, and the broker refuses every call and plan beyond read unasked, journaled `read-only`, the model told to explain rather than act | Done |
+| SH-06b | Mentions with « @ » (files, folders, windows, applications) in the composer | Planned |
 | SH-07 | Diffs of the files Sherlock writes, computed by `sherlockd`, unified or side by side, in the thread and the panel | Planned |
 | SH-08 | Settings (model, MCP servers, permissions), projects as cards, the setup when Claude Code is not logged in | Planned |
 | SH-09a | Sherlock in Inquiry: a panel per tab (the title bar's head, Ctrl + Maj + S) with its own field and conversation; the last command joins a question only when the user checks it | Done |

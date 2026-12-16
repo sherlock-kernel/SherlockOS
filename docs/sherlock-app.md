@@ -47,6 +47,15 @@ Sherlock in the dock opens the application, whose windows give his icon its dot
 The consent window stays the compositor's: the application only shows what the broker decided,
 it never answers a consent.
 
+## « Agir » or « Expliquer » (lot SH-06a)
+
+`docs/design/sherlock-v2.md`, gap 6. Two chips in the composer's row, beside the model: « Agir »
+(the default) and « Expliquer ». Ctrl + Maj + E swaps them. In « Expliquer », a line under the
+card says that Sherlock reads and explains without changing anything, and each request goes
+with `"mode": "explain"` (`Client::ask_in`): the conversations service keeps it with the
+request and gives it to `sherlockd`, whose broker then runs only the reads (`docs/sherlockd.md`,
+consent). Nothing in the application decides it: the chips only choose what is asked.
+
 ## Tool calls as cards (lot SH-05)
 
 `docs/design/sherlock-v2.md`, gaps 4 and 5.
