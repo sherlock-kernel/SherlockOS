@@ -217,6 +217,40 @@ pub mod text {
     pub const SBX_LOGS_LINE: Tr = Tr("lab-sbx-logs-line");
     pub const SBX_DUPLICATE: Tr = Tr("lab-sbx-duplicate");
     pub const SBX_DUPLICATING: Tr = Tr("lab-sbx-duplicating");
+    /// A container's terminal, details and removal (lot L-27).
+    pub const CT_INSPECT: Tr = Tr("lab-ct-inspect");
+    pub const CT_DETAILS_READING: Tr = Tr("lab-ct-details-reading");
+    pub const CT_IMAGE: Tr = Tr("lab-ct-image");
+    pub const CT_COMMAND: Tr = Tr("lab-ct-command");
+    pub const CT_CREATED: Tr = Tr("lab-ct-created");
+    pub const CT_EXIT: Tr = Tr("lab-ct-exit");
+    pub const CT_RESTART: Tr = Tr("lab-ct-restart");
+    pub const CT_MOUNTS: Tr = Tr("lab-ct-mounts");
+    pub const CT_NETWORKS: Tr = Tr("lab-ct-networks");
+    pub const CT_VARIABLES: Tr = Tr("lab-ct-variables");
+    pub const CT_NONE: Tr = Tr("lab-ct-none");
+    /// Docker's restart policies, said.
+    pub const CT_RESTART_NO: Tr = Tr("lab-ct-restart-no");
+    pub const CT_RESTART_ALWAYS: Tr = Tr("lab-ct-restart-always");
+    pub const CT_RESTART_UNLESS_STOPPED: Tr = Tr("lab-ct-restart-unless-stopped");
+    pub const CT_RESTART_ON_FAILURE: Tr = Tr("lab-ct-restart-on-failure");
+
+    pub fn ct_remove_ask(name: &str) -> String {
+        crate::t!("lab-ct-remove-ask", name = name)
+    }
+
+    /// « PATH, HOME (valeurs cachées) ».
+    pub fn ct_variables(names: &str) -> String {
+        crate::t!("lab-ct-variables-hidden", names = names)
+    }
+
+    /// « db-data → /var/lib/postgresql, en écriture ».
+    pub fn ct_mount(from: &str, to: &str, writable: bool) -> String {
+        match writable {
+            true => crate::t!("lab-ct-mount-rw", from = from, to = to),
+            false => crate::t!("lab-ct-mount-ro", from = from, to = to),
+        }
+    }
 
     /// « Et 120 de plus, non affichés. »: a folder's entries past those shown.
     pub fn sbx_files_more(count: usize) -> String {

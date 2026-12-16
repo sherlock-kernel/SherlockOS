@@ -212,6 +212,27 @@ lab-sbx-logs-line = Ce que la machine virtuelle et le programme de l'image écri
 lab-sbx-duplicate = Dupliquer
 lab-sbx-duplicating = Duplication…
 
+# A container's terminal, details and removal (lot L-27).
+lab-ct-remove-ask = Supprimer le conteneur { $name } ? Ses volumes sont gardés.
+lab-ct-inspect = Inspecter
+lab-ct-details-reading = Lecture des détails…
+lab-ct-image = Image
+lab-ct-command = Commande
+lab-ct-created = Création
+lab-ct-exit = Code de sortie
+lab-ct-restart = Redémarrage automatique
+lab-ct-mounts = Montages
+lab-ct-networks = Réseaux
+lab-ct-variables = Variables
+lab-ct-variables-hidden = { $names } (valeurs cachées)
+lab-ct-mount-rw = { $from } → { $to }, en écriture
+lab-ct-mount-ro = { $from } → { $to }, en lecture seule
+lab-ct-none = Aucun
+lab-ct-restart-no = Non
+lab-ct-restart-always = Toujours
+lab-ct-restart-unless-stopped = Sauf s'il a été arrêté
+lab-ct-restart-on-failure = En cas d'échec
+
 # What Docker keeps besides the containers (lot L-20).
 lab-dk-containers = Conteneurs
 lab-dk-images = Images

@@ -461,6 +461,105 @@ fn the_containers_are_listed_with_their_state_ports_and_uptime() {
 }
 
 #[test]
+fn a_container_opens_in_the_terminal_shows_its_details_and_is_removed_once_asked() {
+    let (mut app, log) = shown();
+    let (front, db) = (id("f00d"), id("5a1e"));
+    let dir = folder("container-more");
+    // « Terminal », only on a running container: `docker exec` in Inquiry.
+    app.terminal = fake_program(&dir, "terminal");
+    let mut ui = simulator(&app);
+    ui.click("Terminal").unwrap();
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert!(matches!(&messages[..], [Message::ContainerShell(a)] if *a == front));
+    let _ = app.update(Message::ContainerShell(db.clone()));
+    let _ = app.update(Message::ContainerShell(front.clone()));
+    let args = ran(&dir, "terminal");
+    assert_eq!(args[1..6], ["-e", "docker", "exec", "-it", front.as_str()]);
+    app.terminal = dir.join("none").into_os_string();
+    let _ = app.update(Message::ContainerShell(front.clone()));
+    assert!(shows(&app, "Le terminal n'a pas pu s'ouvrir."));
+
+    // « Inspecter »: read once, shown under its row, its variables' values never.
+    let _ = app.update(Message::Details(front.clone()));
+    assert!(shows(&app, "Lecture des détails…"));
+    assert!(
+        log.lock()
+            .unwrap()
+            .iter()
+            .any(|l| l.contains(&format!("/containers/{front}/json")))
+    );
+    let inspect = docker_engine::inspect::of_json(
+        serde_json::json!({
+            "Created": "2026-12-09T06:59:58.5Z",
+            "Config": {"Image": "node:22-alpine", "Cmd": ["npm", "run", "dev"],
+                       "Env": ["API_TOKEN=abc", "NODE_ENV=development"]},
+            "State": {"Running": true},
+            "HostConfig": {"RestartPolicy": {"Name": "unless-stopped"}},
+            "Mounts": [{"Type": "bind", "Source": "/home/alex/shop", "Destination": "/app", "RW": true}],
+            "NetworkSettings": {"Networks": {"shop_default": {}}},
+        })
+        .to_string()
+        .as_bytes(),
+    )
+    .unwrap();
+    let _ = app.update(Message::DetailsRead(front.clone(), Ok(inspect)));
+    for line in [
+        "npm run dev",
+        "2026-12-09 06:59:58",
+        "Sauf s'il a été arrêté",
+        "/home/alex/shop → /app, en écriture",
+        "shop_default",
+        "API_TOKEN, NODE_ENV (valeurs cachées)",
+    ] {
+        assert!(shows(&app, line), "{line} missing");
+    }
+    assert!(!shows(&app, "abc"));
+    for (theme, said) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(theme);
+        capture(
+            &app,
+            &format!("container-details-{said}-small"),
+            (760.0, 620.0),
+        );
+    }
+    color::set_active(Theme::Dark);
+    assert!(
+        matches!(app.back(), Some(Message::Details(a)) if a == front),
+        "Échap closes them"
+    );
+    let _ = app.update(Message::Details(front.clone()));
+    assert!(app.details.is_none());
+
+    // « Supprimer » asks first; Docker deletes it, forced, its volumes kept.
+    let _ = app.update(Message::Act(db.clone(), Action::Remove));
+    assert_eq!(app.busy, None, "not without its confirmation");
+    let _ = app.update(Message::AskRemoveContainer(db.clone()));
+    assert!(shows(
+        &app,
+        "Supprimer le conteneur shop-db-1\u{a0}? Ses volumes sont gardés."
+    ));
+    assert!(matches!(app.back(), Some(Message::CancelRemoveContainer)));
+    let _ = app.update(Message::Act(db.clone(), Action::Remove));
+    assert_eq!(app.busy.as_deref(), Some(db.as_str()));
+    let _ = app.update(Message::Acted(db.clone(), Ok(())));
+    assert!(app.remove_ask.is_none() && app.busy.is_none());
+
+    let socket = dir.join("docker.sock");
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    fake_docker(
+        &socket,
+        vec![(format!("/containers/{db}?force=true"), 204, String::new())],
+        asked.clone(),
+    );
+    assert_eq!(docker_engine::act(&socket, &db, Action::Remove), Ok(()));
+    assert_eq!(
+        asked.lock().unwrap()[..],
+        [format!("DELETE /v1.41/containers/{db}?force=true HTTP/1.1")]
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn an_action_goes_to_docker_once_and_its_refusal_is_said() {
     let (mut app, _) = shown();
     let (front, db) = (id("f00d"), id("5a1e"));
