@@ -1427,6 +1427,17 @@ its Documents' link come from `Source::details`, read with the library.
   `a_sheet_and_a_toast_arrive_as_the_kit_says`,
   `a_sheet_that_opens_and_a_toast_that_speaks_arrive`; pictures a third of the way in, for the
   eye: `captures_of_a_sheet_and_a_toast_on_their_way_in`.
+- **A press is seen** (lot UX-32d, the owner: « quand on clic sur un bouton il faudrait un
+  petit retour »): every button of the interface (the tabs, the search, « Jouer », « Options »,
+  the covers, the launchers' tiles, the rows of the downloads and of the panels, the keys of
+  the on-screen keyboard, the sheets' choices, the onboarding's buttons) sinks as the kit's
+  controls do (`metrics::PRESS_SCALE`, 3 px a side at most) and takes its style's press
+  color, which is now a step past its hover (`look::action`, `row`, `key`, `back`, `tab`,
+  `choice`; « Jouer » already had one). A or Enter shows the same press on what has the focus,
+  for `look::PRESS_HELD` (180 ms, the kit's whole press), so that the controller's click is
+  seen as the mouse's is: `App::shows_press` (the target chosen, or the focus when A was
+  pressed), `view::pressing`. Under « Réduire les animations » the color alone. What is held
+  to confirm (« Quitter le jeu », « Annuler » a download) keeps its fill that grows.
 - **Pictures** are cropped to the box they fill, with their corners rounded, by the interface
   itself (`picture.rs`): the renderers neither crop nor round a picture.
 - **Size**: the board's sizes, scaled with the screen (at 1920 by 1080, 1.2: read from a sofa),

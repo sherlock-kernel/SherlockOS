@@ -13,7 +13,7 @@ use sherlock_ui::typography;
 use system_services::network::Security;
 
 use super::panel::{Choice, End, Lead};
-use super::{Part, label, muted, overline, title};
+use super::{Part, label, muted, overline, pressing, title};
 use crate::app::{App, Message};
 use crate::settings::{Item, Origin, Pane, Section, Settings, Sub, band};
 
@@ -119,27 +119,29 @@ impl App {
             } else {
                 p.text_primary
             };
-            button(
-                container(
-                    row![
-                        sherlock_ui::component::icon(section.icon(), look::QUICK_ICON, ink),
-                        label(section.label().get(), look::BODY_SIZE + 1.0).font(if chosen {
-                            typography::UI_SEMIBOLD
-                        } else {
-                            typography::UI_MEDIUM
-                        }),
-                    ]
-                    .spacing(look::TIGHT + 6.0)
-                    .align_y(Alignment::Center),
+            pressing(
+                rings && chosen && self.just_selected(),
+                button(
+                    container(
+                        row![
+                            sherlock_ui::component::icon(section.icon(), look::QUICK_ICON, ink),
+                            label(section.label().get(), look::BODY_SIZE + 1.0).font(if chosen {
+                                typography::UI_SEMIBOLD
+                            } else {
+                                typography::UI_MEDIUM
+                            }),
+                        ]
+                        .spacing(look::TIGHT + 6.0)
+                        .align_y(Alignment::Center),
+                    )
+                    .center_y(Length::Fill),
                 )
-                .center_y(Length::Fill),
+                .padding([0.0, look::QUICK_CELL_PADDING])
+                .width(Length::Fill)
+                .height(SECTION_HEIGHT)
+                .on_press(Message::SettingsSection(section)),
+                look::tab(chosen, rings && chosen),
             )
-            .padding([0.0, look::QUICK_CELL_PADDING])
-            .width(Length::Fill)
-            .height(SECTION_HEIGHT)
-            .on_press(Message::SettingsSection(section))
-            .style(look::tab(chosen, rings && chosen))
-            .into()
         });
         container(column(buttons).spacing(look::TIGHT))
             .width(SECTIONS_WIDTH)
@@ -504,12 +506,14 @@ impl App {
         if let Some(share) = share {
             parts = parts.push(sherlock_ui::component::progress_bar(share));
         }
-        button(parts)
-            .padding([look::TIGHT + 6.0, look::QUICK_CELL_PADDING])
-            .width(Length::Fill)
-            .on_press(Message::SettingsItem(item.clone()))
-            .style(look::panel_row(focused))
-            .into()
+        pressing(
+            focused && self.just_selected(),
+            button(parts)
+                .padding([look::TIGHT + 6.0, look::QUICK_CELL_PADDING])
+                .width(Length::Fill)
+                .on_press(Message::SettingsItem(item.clone())),
+            look::panel_row(focused),
+        )
     }
 
     /// « Redémarrer » or « Éteindre »: held, the row filling as it is.

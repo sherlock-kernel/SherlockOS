@@ -517,6 +517,12 @@ pub struct App {
     pub pads: controllers::Pads,
     /// A destructive confirmation held since then.
     pub hold: Option<Instant>,
+    /// What was last chosen and when (lot UX-32d): drawn pressed for `look::PRESS_HELD`, so
+    /// that A or Enter is seen as a click is.
+    pub pressed: Option<(Target, Instant)>,
+    /// When A or Enter was last pressed: what has the focus is drawn pressed until
+    /// `look::PRESS_HELD` after it, in a panel too (lot UX-32d).
+    pub selected_at: Option<Instant>,
     /// « Revenir au bureau ? », while it asks (lot J-48).
     pub leave: Option<leave::Leave>,
     /// When the switch to the desktop was asked: the compositor stops in a moment.
@@ -723,6 +729,8 @@ impl App {
             kind: Kind::default(),
             pads: controllers::Pads::default(),
             hold: None,
+            pressed: None,
+            selected_at: None,
             leftovers: None,
             leave: None,
             switching: None,
@@ -1169,6 +1177,22 @@ impl App {
     }
 
     /// Whether `target` shows the focus ring: focused, and the last input not the pointer.
+    /// Whether `target` is drawn pressed (lot UX-32d): chosen less than `look::PRESS_HELD`
+    /// ago, or focused when A or Enter was pressed.
+    pub fn shows_press(&self, target: &Target) -> bool {
+        let chosen = self
+            .pressed
+            .as_ref()
+            .is_some_and(|(t, at)| t == target && at.elapsed() < look::PRESS_HELD);
+        chosen || (self.is_focused(target) && self.just_selected())
+    }
+
+    /// A or Enter was pressed less than `look::PRESS_HELD` ago.
+    pub fn just_selected(&self) -> bool {
+        self.selected_at
+            .is_some_and(|at| at.elapsed() < look::PRESS_HELD)
+    }
+
     pub fn is_focused(&self, target: &Target) -> bool {
         self.input.now.rings() && !self.banner_focus && self.focused().as_ref() == Some(target)
     }
@@ -1970,6 +1994,9 @@ impl App {
     }
 
     fn press(&mut self, press: Press) -> Task<Message> {
+        if press == Press::Select {
+            self.selected_at = Some(Instant::now());
+        }
         if self.auth.is_some() {
             return self.auth_press(press);
         }
@@ -2124,6 +2151,7 @@ impl App {
     }
 
     fn activate(&mut self, target: Target) -> Task<Message> {
+        self.pressed = Some((target.clone(), Instant::now()));
         self.notice = None;
         // Another action starts: the failure said before is put away.
         self.failure = None;
@@ -3149,6 +3177,11 @@ impl App {
             || glowing
             || self.connecting.is_some()
             || self.input.fade(Instant::now()) < 1.0
+            || self
+                .pressed
+                .as_ref()
+                .is_some_and(|(_, at)| at.elapsed() < look::PRESS_HELD)
+            || self.just_selected()
         {
             window::frames().map(Message::Frame)
         } else {
