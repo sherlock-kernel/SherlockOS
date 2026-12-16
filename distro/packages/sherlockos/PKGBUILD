@@ -689,6 +689,11 @@ package_sherlockos-greeter() {
     "$pkgdir/usr/lib/sherlockos/sherlockos-login-screens"
   install -Dm644 distro/packages/sherlockos/greeter/org.sherlockos.login-screens.policy \
     "$pkgdir/usr/share/polkit-1/actions/org.sherlockos.login-screens.policy"
+  # Num Lock kept for the login screen (lot D-80b), the same way.
+  install -Dm755 distro/packages/sherlockos/greeter/sherlockos-login-numlock \
+    "$pkgdir/usr/lib/sherlockos/sherlockos-login-numlock"
+  install -Dm644 distro/packages/sherlockos/greeter/org.sherlockos.login-numlock.policy \
+    "$pkgdir/usr/share/polkit-1/actions/org.sherlockos.login-numlock.policy"
   # The keyring opens with the session (lot UX-04b): the program that adds two optional lines
   # to greetd's PAM service, and takes them out. The install recipe runs it on a new system,
   # the migration 0017-login-keyring on one installed before; pacman keeps the file as it is
