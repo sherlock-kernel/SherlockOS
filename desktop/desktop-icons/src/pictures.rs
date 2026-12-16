@@ -49,6 +49,9 @@ pub struct Found {
     pub keys: Vec<(PathBuf, String)>,
     pub icons: Vec<(String, Option<AppIcon>)>,
     pub folders: Vec<(Folder, AppIcon)>,
+    /// The files of those icons, which the picture of a drag reads (lot DK-03).
+    pub files: Vec<(String, PathBuf)>,
+    pub folder_files: Vec<(Folder, PathBuf)>,
 }
 
 /// Types `paths` and finds the icons of the keys not `known`.
@@ -59,8 +62,11 @@ pub fn find(finder: &Finder, paths: Vec<PathBuf>, known: &HashSet<String>) -> Fo
         let mime = finder.mime.type_of(&path, false);
         let key = TypeIcons::key(&path, &mime);
         if !known.contains(&key) && asked.insert(key.clone()) {
-            let icon = finder.icons.icon(&key, &finder.mime).map(|(_, icon)| icon);
-            found.icons.push((key.clone(), icon));
+            let icon = finder.icons.icon(&key, &finder.mime);
+            if let Some((file, _)) = &icon {
+                found.files.push((key.clone(), file.clone()));
+            }
+            found.icons.push((key.clone(), icon.map(|(_, icon)| icon)));
         }
         found.keys.push((path, key));
     }
@@ -69,11 +75,16 @@ pub fn find(finder: &Finder, paths: Vec<PathBuf>, known: &HashSet<String>) -> Fo
 
 /// SherlockOS's pictures of the folders.
 pub fn folders(finder: &Finder) -> Found {
+    let found: Vec<_> = Folder::ALL
+        .iter()
+        .filter_map(|f| Some((*f, finder.icons.folder(*f)?)))
+        .collect();
     Found {
-        folders: Folder::ALL
+        folder_files: found
             .iter()
-            .filter_map(|f| Some((*f, finder.icons.folder(*f)?.1)))
+            .map(|(f, (file, _))| (*f, file.clone()))
             .collect(),
+        folders: found.into_iter().map(|(f, (_, icon))| (f, icon)).collect(),
         ..Found::default()
     }
 }
@@ -88,6 +99,8 @@ pub struct Pictures {
     keys: HashMap<PathBuf, String>,
     icons: HashMap<String, Option<AppIcon>>,
     folders: HashMap<Folder, AppIcon>,
+    files: HashMap<String, PathBuf>,
+    folder_files: HashMap<Folder, PathBuf>,
     /// A pass of names under way.
     pub busy: bool,
     ready: VecDeque<(Key, Handle)>,
@@ -130,6 +143,31 @@ impl Pictures {
         }
     }
 
+    /// `entry` as the picture of a drag draws it (lot DK-03): the file of its icon, its glyph
+    /// meanwhile, its folder's face, a photo's thumbnail.
+    pub fn drag_item(&self, entry: &Entry, face: Folder) -> evidence::drag_image::Item {
+        let folder = entry.kind == Kind::Folder;
+        let key = self.keys.get(&entry.path);
+        evidence::drag_image::Item {
+            glyph: match folder {
+                true => Icon::Folder,
+                false => key
+                    .and_then(|key| evidence_family(key))
+                    .unwrap_or_else(|| entry.icon()),
+            },
+            folder: folder.then_some(face),
+            type_icon: match folder {
+                true => self.folder_files.get(&face).cloned(),
+                false => key.and_then(|key| self.files.get(key)).cloned(),
+            },
+            tint: match folder {
+                true => sherlock_ui::color::palette().blue_light,
+                false => sherlock_ui::color::palette().text_secondary,
+            },
+            photo: entry.is_image().then(|| entry.path.clone()),
+        }
+    }
+
     fn thumbnail(&self, entry: &Entry) -> Option<&Handle> {
         self.ready
             .iter()
@@ -159,11 +197,13 @@ impl Pictures {
     pub fn found(&mut self, found: Found) {
         if !found.folders.is_empty() {
             self.folders.extend(found.folders);
+            self.folder_files.extend(found.folder_files);
             return;
         }
         self.busy = false;
         self.keys.extend(found.keys);
         self.icons.extend(found.icons);
+        self.files.extend(found.files);
     }
 
     /// The thumbnails to ask among `shown`, nearest first, while fewer than `JOBS` are made.

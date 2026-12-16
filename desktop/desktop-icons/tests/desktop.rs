@@ -750,4 +750,232 @@ mod tests {
         }
         color::set_active(Theme::Dark);
     }
+
+    // ---- Lot DK-03: drag and drop ----
+
+    /// A desktop whose clipboard's thread is a channel: the drags it starts come out of it.
+    fn linked(desktop: &mut Desktop) -> std::sync::mpsc::Receiver<evidence::dnd::Command> {
+        let (link, sent) = evidence::dnd::Link::for_tests();
+        desktop.dnd = Some(link);
+        sent
+    }
+
+    /// The files of the last drag started, by name.
+    fn dragged(sent: &std::sync::mpsc::Receiver<evidence::dnd::Command>) -> Option<Vec<String>> {
+        sent.try_iter()
+            .filter_map(|command| match command {
+                evidence::dnd::Command::Drag(paths, items) => {
+                    assert!(!items.is_empty(), "the drag shows its items");
+                    Some(paths)
+                }
+                _ => None,
+            })
+            .last()
+            .map(|paths| {
+                paths
+                    .iter()
+                    .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                    .collect()
+            })
+    }
+
+    fn press_and_move(desktop: &mut Desktop, from: Point, to: Point) {
+        let _ = desktop.update(Message::Pointer(Pointer::Moved(from)));
+        let _ = desktop.update(Message::Pointer(Pointer::Pressed(mouse::Button::Left)));
+        let _ = desktop.update(Message::Pointer(Pointer::Moved(to)));
+    }
+
+    fn dnd(desktop: &mut Desktop, event: evidence::dnd::Event) {
+        let _ = desktop.update(Message::Dnd(event));
+    }
+
+    /// Items pressed and moved past the threshold go out through Wayland, the selection whole,
+    /// the item pressed first; dropped back on the desktop, they land under the pointer, the
+    /// files untouched.
+    #[test]
+    fn a_drag_goes_out_through_wayland_and_lands_back_on_the_desktop() {
+        use evidence::dnd::{Action as Dnd, Event};
+        let folder = Folder_::new("drag-out", &["a.txt", "b.txt", "c.txt"], &[]);
+        let mut desktop = desktop(&folder.path, None);
+        let sent = linked(&mut desktop);
+        let at = icon_center(&desktop, "a.txt");
+        click(&mut desktop, at, keyboard::Modifiers::default());
+        let at = icon_center(&desktop, "c.txt");
+        click(&mut desktop, at, keyboard::Modifiers::CTRL);
+        // Pressed on b, outside the selection: b alone goes; on c, the selection, c first.
+        let b = icon_center(&desktop, "b.txt");
+        press_and_move(&mut desktop, b, b + iced::Vector::new(12.0, 0.0));
+        assert_eq!(dragged(&sent).unwrap(), ["b.txt"]);
+        dnd(&mut desktop, Event::DragEnded(false));
+        let at = icon_center(&desktop, "a.txt");
+        click(&mut desktop, at, keyboard::Modifiers::default());
+        let at = icon_center(&desktop, "c.txt");
+        click(&mut desktop, at, keyboard::Modifiers::CTRL);
+        let a = icon_center(&desktop, "a.txt");
+        press_and_move(&mut desktop, a, a + iced::Vector::new(12.0, 0.0));
+        assert_eq!(dragged(&sent).unwrap(), ["a.txt", "c.txt"]);
+        assert!(
+            desktop.press.is_none(),
+            "the compositor has the pointer now"
+        );
+        assert!(desktop.out.is_some());
+        // Over an empty cell of the desktop, then dropped there.
+        let to = Point::new(120.0, 120.0);
+        dnd(&mut desktop, Event::Over(to.x, to.y));
+        assert!(desktop.over.as_ref().unwrap().allowed);
+        assert!(desktop.over.as_ref().unwrap().target.is_none());
+        let paths = vec![folder.path.join("a.txt"), folder.path.join("c.txt")];
+        // The end of the drag may come before its drop is read.
+        dnd(&mut desktop, Event::DragEnded(true));
+        dnd(&mut desktop, Event::Dropped(to.x, to.y, Dnd::Move, paths));
+        let lead = desktop.slots[index(&desktop, "a.txt")];
+        assert_eq!(
+            Some(lead),
+            desktop.grid.slot_at(to),
+            "the item pressed lands under the pointer"
+        );
+        let c = desktop.slots[index(&desktop, "c.txt")];
+        assert_eq!(c.col, lead.col, "the group keeps its shape");
+        assert!(folder.path.join("a.txt").exists() && folder.path.join("b.txt").exists());
+        assert!(desktop.out.is_none());
+    }
+
+    /// Dragged over a folder of the desktop, files light it and go into it: moved, said in a
+    /// toast with « Annuler »; a folder is never dropped on itself. Over it long enough, it
+    /// springs open in Evidence.
+    #[test]
+    fn a_drop_on_a_folder_moves_the_files_into_it_and_it_springs_open() {
+        use evidence::dnd::{Action as Dnd, Command, Event};
+        let folder = Folder_::new("drag-folder", &["notes.txt"], &["Projets"]);
+        let mut desktop = desktop(&folder.path, None);
+        let sent = linked(&mut desktop);
+        let from = icon_center(&desktop, "notes.txt");
+        press_and_move(&mut desktop, from, from + iced::Vector::new(0.0, 20.0));
+        assert_eq!(dragged(&sent).unwrap(), ["notes.txt"]);
+        let to = icon_center(&desktop, "Projets");
+        dnd(&mut desktop, Event::Over(to.x, to.y));
+        let over = desktop.over.clone().unwrap();
+        assert_eq!(over.target, Some(folder.path.join("Projets")));
+        assert!(
+            sent.try_iter().any(|c| matches!(c, Command::Accept(true))),
+            "the drop is accepted"
+        );
+        // The spring of an earlier hover does nothing; this one opens the folder.
+        let _ = desktop.update(Message::Spring(over.hover - 1));
+        assert!(desktop.launched.is_empty());
+        let _ = desktop.update(Message::Spring(over.hover));
+        assert_eq!(desktop.launched.len(), 1);
+        assert_eq!(desktop.launched[0].id, "evidence");
+        assert_eq!(desktop.launched[0].args, [folder.path.join("Projets")]);
+        let paths = vec![folder.path.join("notes.txt")];
+        dnd(
+            &mut desktop,
+            Event::Dropped(to.x, to.y, Dnd::Move, paths.clone()),
+        );
+        let done = actions::bring(
+            actions::Bring::Move,
+            &paths,
+            &folder.path.join("Projets"),
+            false,
+            Some("Projets"),
+        );
+        let _ = desktop.update(Message::Done(done));
+        assert!(folder.path.join("Projets/notes.txt").exists());
+        let toast = desktop.toast.clone().unwrap();
+        assert!(toast.undo);
+        assert!(toast.text.contains("Projets"), "{}", toast.text);
+        // Projets dragged onto itself: no target, nothing moves into itself.
+        let from = icon_center(&desktop, "Projets");
+        press_and_move(&mut desktop, from, from + iced::Vector::new(0.0, 20.0));
+        dnd(&mut desktop, Event::Over(from.x, from.y));
+        assert!(desktop.over.as_ref().unwrap().target.is_none());
+        let inside = actions::bring(
+            actions::Bring::Move,
+            &[folder.path.join("Projets")],
+            &folder.path.join("Projets"),
+            false,
+            Some("Projets"),
+        )
+        .unwrap();
+        assert!(inside.step.is_none() && inside.said.is_none());
+    }
+
+    /// Files dragged in from another application land in the desktop's folder, in the cell
+    /// they are dropped on: copied with Ctrl, linked with Alt; undone by Ctrl+Z.
+    #[test]
+    fn files_dropped_from_elsewhere_land_where_they_are_dropped() {
+        use evidence::dnd::{Action as Dnd, Event};
+        let folder = Folder_::new("drop-in", &["a.txt"], &[]);
+        let elsewhere = Folder_::new("drop-in-source", &["photo.jpg", "plan.pdf"], &[]);
+        let mut desktop = desktop(&folder.path, None);
+        let _sent = linked(&mut desktop);
+        let to = Point::new(200.0, 250.0);
+        let cell = desktop.grid.slot_at(to).unwrap();
+        dnd(&mut desktop, Event::Over(to.x, to.y));
+        let paths = vec![
+            elsewhere.path.join("photo.jpg"),
+            elsewhere.path.join("plan.pdf"),
+        ];
+        dnd(
+            &mut desktop,
+            Event::Dropped(to.x, to.y, Dnd::Copy, paths.clone()),
+        );
+        assert_eq!(desktop.place_at, Some(cell));
+        let done = actions::bring(actions::Bring::Copy, &paths, &folder.path, false, None);
+        let _ = desktop.update(Message::Done(done));
+        let entries = desktop_icons::items::read(&folder.path).unwrap();
+        let _ = desktop.update(Message::Read(desktop_read(&desktop), Ok(Arc::new(entries))));
+        assert!(
+            elsewhere.path.join("photo.jpg").exists(),
+            "copied, not moved"
+        );
+        let photo = desktop.slots[index(&desktop, "photo.jpg")];
+        let plan = desktop.slots[index(&desktop, "plan.pdf")];
+        assert!(photo == cell || plan == cell, "in the cell of the drop");
+        assert_ne!(photo, plan);
+        let mut chosen = selected(&desktop);
+        chosen.sort_unstable();
+        assert_eq!(chosen, ["photo.jpg", "plan.pdf"]);
+        assert!(desktop.toast.is_none(), "they show where they land");
+        assert_eq!(desktop.history.undo.len(), 1);
+        // Linked with Alt.
+        let links = actions::bring(
+            actions::Bring::Link,
+            &[elsewhere.path.join("plan.pdf")],
+            &folder.path,
+            false,
+            None,
+        )
+        .unwrap();
+        let link = &links.select[0];
+        assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+        assert_eq!(
+            std::fs::read_link(link).unwrap(),
+            elsewhere.path.join("plan.pdf")
+        );
+    }
+
+    /// The drag in progress: the items dragged out dimmed in their cells, the folder they would
+    /// go into lit: `desktop-icons-drop`.
+    #[test]
+    fn a_drag_over_a_folder_renders() {
+        use evidence::dnd::Event;
+        let folder = sample_folder("render-drop");
+        for (which, suffix) in [(Theme::Dark, ""), (Theme::Light, "-light")] {
+            let _theme = in_theme(which);
+            let mut desktop = sample(&folder.path);
+            let _sent = linked(&mut desktop);
+            let from = icon_center(&desktop, "notes.txt");
+            press_and_move(&mut desktop, from, from + iced::Vector::new(0.0, 20.0));
+            let to = icon_center(&desktop, "Projets");
+            dnd(&mut desktop, Event::Over(to.x, to.y));
+            let ui = Simulator::with_size(
+                desktop_icons::settings(),
+                SIZE,
+                on(color::palette().desktop.into(), desktop.view_desktop()),
+            );
+            assert!(capture(ui, &format!("desktop-icons-drop{suffix}")) > 5_000);
+        }
+        color::set_active(Theme::Dark);
+    }
 }

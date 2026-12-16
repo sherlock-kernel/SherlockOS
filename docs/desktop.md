@@ -55,7 +55,7 @@ takes, and in which lot.
 | Rename | In place, Return | In place, F2 | A popover, F2 | In place, F2 | In place, F2, the extension left out of the first selection (DK-02) |
 | Trash | Cmd+Backspace, Cmd+Z undoes | Del, Ctrl+Z undoes | Del, a toast with « Annuler » | Del, Ctrl+Z | Del, a toast with « Annuler », Ctrl+Z (DK-02) |
 | Clipboard | Copy, paste (Cmd+Option+V moves) | Cut, copy, paste | Cut, copy, paste, with Nautilus | Cut, copy, paste, with Dolphin | Cut, copy, paste, the same clipboard as Evidence (DK-02) |
-| Drag and drop | Out to any app, in from any app, spring-loaded folders, to the Dock | Out, in, onto the taskbar | Out, in, with Nautilus | Out, in, with Dolphin | Out and in, with Evidence, the Dock and applications; onto folders and the trash (DK-03) |
+| Drag and drop | Out to any app, in from any app, spring-loaded folders, to the Dock | Out, in, onto the taskbar | Out, in, with Nautilus | Out, in, with Dolphin | Out and in, with Evidence, the Dock and applications; onto folders, spring-loaded, and the trash (DK-03) |
 | Downloads | Safari asks for a folder | The browser asks | The browser asks | The browser asks | AirDrop and downloads can land on the desktop, a setting (DK-05) |
 
 ### Menus
@@ -217,6 +217,33 @@ windows' menus, in front of the windows and the bar, and gives them the pointer 
 (`render::push_low_popups`, `State::low_popup_hit`): a menu opened on the desktop beside a
 window shows over it, as on macOS. The toast is a popup too, which does not take the keyboard.
 
+## Drag and drop (lot DK-03)
+
+The desktop drags and drops as Evidence does, with Evidence's thread on its own Wayland
+connection (`evidence::dnd`, `text/uri-list` and `x-special/gnome-copied-files`), so that
+everything that takes files from Evidence takes them from the desktop (`src/drop.rs`).
+
+**Out.** Items pressed and moved past the threshold go out as a Wayland drag: the selection
+whole when the item pressed is in it, else that item alone, shown by the picture of Evidence's
+drags (the first three cards fanned, their icons or a photo's thumbnail, the count). They stay
+in their cells, dimmed, while the drag lasts. Dropped on Evidence, a folder of it or one of its
+places, they are moved or copied there; on the dock, an application opens them and the trash
+takes them; any application that takes files (a browser, a mail, a document) gets their paths.
+
+**Back on the desktop.** Dropped on the desktop itself, they land under the pointer, the group
+keeping its shape, as a move on the grid does: the files are not touched. With Ctrl they are
+copied there (« nom (copie) »), with Alt or Ctrl+Shift linked.
+
+**In.** Files dragged in from Evidence or another application land in the desktop's folder,
+from the cell they are dropped on, the nearest free cells after it, and are selected; the
+others keep their places. A move from another disk is a copy, as on macOS, unless Shift is held.
+Ctrl+Z takes them back.
+
+**Onto a folder.** A folder of the desktop under the pointer is lit, ringed with the accent,
+and takes the files: moved, copied or linked into it, said in a toast with « Annuler ». A folder
+is never dropped into itself. Held over it for `SPRING_DELAY` (0.8 s), the folder opens in
+Evidence under the pointer, where the drag goes on, as the Finder's spring-loaded folders.
+
 ## Accessibility
 
 - Every action of the pointer has its keys: the arrows, Home, End, Ctrl+A, type-select, Escape
@@ -245,6 +272,10 @@ window shows over it, as on macOS. The toast is a popup too, which does not take
   the item keeps its place, Delete and the toast's « Annuler », the menus on a right click and
   their keys, a new folder where the menu was opened, Ctrl+C; and the captures of the menus, the
   rename field and the toast.
+- `desktop/desktop-icons/tests/desktop.rs` (DK-03): a drag out of the selection or of the item
+  pressed alone, dropped back where the pointer is; a drop on a folder, its toast and its spring,
+  a folder never dropped on itself; files dropped from elsewhere in the cell of the drop, copied,
+  linked; and the capture of a drag over a folder.
 - `desktop/compositor/tests/window_menus.rs`,
   `a_desktop_menu_over_a_window_is_drawn_in_front_and_takes_the_click`.
 - `desktop/compositor/tests/headless.rs`, `a_neutral_surface_mapped_first_leaves_the_bars_zone`:
@@ -262,6 +293,7 @@ window shows over it, as on macOS. The toast is a popup too, which does not take
 | The items' menu, « Ouvrir avec » open (DK-02) | ![](../desktop/visual-check/references/desktop-icons-menu.png) |
 | The desktop's menu, « Ranger par » open, light theme | ![](../desktop/visual-check/references/desktop-icons-desktop-menu-light.png) |
 | A rename in place, and the toast with « Annuler » | ![](../desktop/visual-check/references/desktop-icons-rename.png) |
+| A document dragged out, dimmed in its cell, over a folder lit to take it (DK-03) | ![](../desktop/visual-check/references/desktop-icons-drop.png) |
 
 ## The lots
 
