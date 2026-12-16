@@ -68,6 +68,7 @@ fn command(engine: &Engine, args: &[String]) -> Result<ExitCode, Said> {
             }
         }
         "create" => create(engine, rest)?,
+        "prepare" => prepare(engine, rest)?,
         "run" => return run(engine, name()?, after_dashes(rest)?, false, None),
         "shell" => {
             let argv = after_dashes(rest).unwrap_or_default();
@@ -220,7 +221,7 @@ fn create(engine: &Engine, rest: &[String]) -> Result<(), Said> {
         }
     }
     spec.owner = Owner::Cli;
-    let made = engine.create(&spec, &mut |step| out(&step_said(step)))?;
+    let made = engine.create(&spec, &mut steps())?;
     if let Some(file) = file {
         let inside = engine.copy_in(&made.spec.name, &file)?;
         out(&t!("sandbox-copied", path = inside));
@@ -255,7 +256,7 @@ fn quick(engine: &Engine, id: &str, file: Option<&std::path::Path>) -> Result<Ex
     unsafe {
         libc::signal(libc::SIGHUP, libc::SIG_IGN);
     }
-    let made = engine.create(&spec, &mut |step| out(&step_said(step)))?;
+    let made = engine.create(&spec, &mut steps())?;
     made_said(&made);
     let mut cwd = None;
     let mut ready = Ok(());
@@ -296,13 +297,47 @@ fn browse(port: u16) {
         .map(|mut child| thread::spawn(move || child.wait()));
 }
 
-fn step_said(step: Step) -> String {
-    match step {
-        Step::Pulling => t!("sandbox-step-pulling"),
-        Step::Network => t!("sandbox-step-network"),
-        Step::Creating => t!("sandbox-step-creating"),
-        Step::Starting => t!("sandbox-step-starting"),
+/// Says each step once, and a download's share every 10 %.
+fn steps() -> impl FnMut(Step) {
+    let mut last = String::new();
+    move |step| {
+        let shown = match step.percent() {
+            Some(percent) => text::step(Step::Pulling {
+                done: u64::from(percent / 10 * 10),
+                total: 100,
+            }),
+            None => text::step(step),
+        };
+        if shown != last {
+            out(&shown);
+            last = shown;
+        }
     }
+}
+
+/// `prepare [--all | <preset>…]`: the presets' images pulled ahead (lot L-21), the light ones
+/// unless `--all` or presets are named.
+fn prepare(engine: &Engine, rest: &[String]) -> Result<(), Said> {
+    let images = engine.images()?;
+    let chosen: Vec<&spec::Preset> = match rest {
+        [] => engine.to_prepare(&images, false),
+        [all] if all == "--all" => engine.to_prepare(&images, true),
+        ids => ids
+            .iter()
+            .map(|id| spec::preset(id).ok_or(Said::Usage))
+            .collect::<Result<_, _>>()?,
+    };
+    if chosen.is_empty() {
+        out(&t!("sandbox-prepared-none"));
+    }
+    for preset in chosen {
+        out(&t!("sandbox-preparing", preset = text::preset(preset.id).0));
+        let mut said = steps();
+        engine.prepare(preset, &mut |done, total| {
+            said(Step::Pulling { done, total })
+        })?;
+    }
+    Ok(())
 }
 
 fn made_said(made: &sandbox_engine::Sandbox) {
@@ -313,6 +348,9 @@ fn made_said(made: &sandbox_engine::Sandbox) {
     ));
     if let sandbox_engine::Isolation::Container(fallback) = made.isolation {
         err(&text::fallback(fallback));
+        if let Some(advice) = text::fallback_advice(fallback) {
+            err(&advice);
+        }
     }
     for (inside, host) in &made.ports {
         if *inside != engine::GUEST_PORT {

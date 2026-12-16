@@ -149,7 +149,10 @@ impl State {
         self.space
             .elements()
             .rev()
-            .filter(|w| is_fullscreen(w) && self.is_visible(w))
+            // Only a window that shows something covers the top layer (lot Q-300): a fullscreen
+            // window before its first buffer, or with nothing left to show, would hide the bar
+            // behind nothing.
+            .filter(|w| is_fullscreen(w) && self.is_visible(w) && crate::has_buffer(w))
             .find(|w| self.window_output(w).as_ref() == Some(output))
             .cloned()
     }

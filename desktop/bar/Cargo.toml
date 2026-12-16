@@ -84,5 +84,11 @@ shell-protocol = { path = "../shell-protocol", features = ["client", "server"] }
 wayland-server = "=0.31.14"
 wayland-protocols = { version = "=0.32.13", features = ["client", "server", "staging"] }
 
+# Starts programs from a process given a renderer choice, which needs a single thread: no
+# libtest harness (lot Q-294).
+[[test]]
+name = "gpu_children"
+harness = false
+
 [lints]
 workspace = true
