@@ -292,6 +292,10 @@ way, with nothing for a program to write:
 
 The action is still sent when the button is let go over the control, as before.
 
+A button a program draws with `status(Pressed)` because its panel is open (Evidence's
+preview button) takes the press color and keeps its size: it is on, nobody presses it.
+`held()` draws a control as under a press, sunk, for the gallery and the captures.
+
 Which controls: everything built on `Control` (the buttons, the icon and toolbar buttons, the
 chips, the menu and navigation entries, the list rows, the segments, the toggle, the check
 boxes and radios, the quick settings' tiles, the notifications' buttons) and the dropdown's

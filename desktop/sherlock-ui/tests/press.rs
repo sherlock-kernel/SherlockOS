@@ -142,7 +142,7 @@ fn buttons(pressed: bool) -> Element<'static, ()> {
     let act = Some(());
     let state = |control: ui::Control<'static, ()>| -> Element<'static, ()> {
         match pressed {
-            true => control.status(Status::Pressed).into(),
+            true => control.held().into(),
             false => control.into(),
         }
     };
@@ -170,7 +170,7 @@ fn page() -> Element<'static, ()> {
             vec![
                 ui::menu_item("Copier", ui::Trailing::Shortcut("Ctrl+C"), act()).into(),
                 ui::menu_item("Coller", ui::Trailing::Shortcut("Ctrl+V"), act())
-                    .status(Status::Pressed)
+                    .held()
                     .into(),
             ],
             260.0,
