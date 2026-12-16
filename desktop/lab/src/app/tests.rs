@@ -1740,9 +1740,15 @@ fn a_sandbox_s_variables_and_start_command_are_set_in_its_settings() {
     ] {
         assert!(shows(&app, line), "{line} missing");
     }
-    // A tall window: the variables are under the sizes and the network.
-    let mut ui = Simulator::with_size(settings(), (1280.0, 1400.0), app.view());
-    ui.click("Ajouter une variable").unwrap();
+    // The variables are under the sizes and the network, beyond the window's edge: the wheel
+    // brings « Ajouter une variable » into sight first, as a person would (lot L-38).
+    let mut ui = simulator(&app);
+    assert!(
+        ui.click("Ajouter une variable").is_err(),
+        "out of sight at first"
+    );
+    sherlock_ui::probe::click_seen(&mut ui, "Ajouter une variable", sherlock_ui::lab::WINDOW)
+        .unwrap();
     for message in ui.into_messages() {
         let _ = app.update(message);
     }
