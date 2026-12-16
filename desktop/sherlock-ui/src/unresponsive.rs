@@ -20,14 +20,14 @@ pub const WAIT: Duration = Duration::from_secs(10);
 pub const CARD_WIDTH: f32 = 400.0;
 pub const PADDING: f32 = 20.0;
 pub const RADIUS: f32 = crate::metrics::PANEL_RADIUS;
-pub const TITLE_SIZE: f32 = 15.0;
+pub const TITLE_SIZE: f32 = crate::typography::CARD_TITLE_SIZE;
 pub const TITLE_LINE: f32 = 20.0;
-pub const BODY_SIZE: f32 = 13.0;
+pub const BODY_SIZE: f32 = crate::typography::UI_SIZE;
 pub const BODY_LINE: f32 = 17.0;
 pub const BUTTON_HEIGHT: f32 = 30.0;
-pub const BUTTON_GAP: f32 = 8.0;
+pub const BUTTON_GAP: f32 = crate::metrics::BUTTON_STACK_GAP;
 /// A button's padding on each side of its label.
-pub const BUTTON_PADDING: f32 = 14.0;
+pub const BUTTON_PADDING: f32 = crate::metrics::CHIP_PADDING;
 /// The window's title in the card, at most this many characters.
 pub const NAME: usize = 40;
 /// How much the window under the card is dimmed, and how fast the veil and the card come.
