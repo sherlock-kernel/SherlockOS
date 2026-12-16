@@ -11,6 +11,7 @@ pub mod dnd;
 pub mod dropped;
 pub mod explain;
 pub mod files;
+pub mod forwards;
 pub mod graphics;
 pub mod grid;
 pub mod help;

@@ -133,6 +133,7 @@ impl App {
                 }
                 Section::Keys => ui::icon(Icon::Lock, metrics::ICON_SIZE, tint).into(),
                 Section::Known => ui::icon(Icon::Shield, metrics::ICON_SIZE, tint).into(),
+                Section::Forwards => ui::icon(Icon::ArrowRight, metrics::ICON_SIZE, tint).into(),
                 Section::History => ui::icon(Icon::History, metrics::ICON_SIZE, tint).into(),
             };
             let count = match section {
@@ -145,6 +146,14 @@ impl App {
                     .count(),
                 Section::Keys => self.hosts.store.identities.len() + self.home.keys.keys.len(),
                 Section::Known => self.home.keys.known.len(),
+                Section::Forwards => self
+                    .hosts
+                    .store
+                    .hosts
+                    .iter()
+                    .filter(|h| h.protocol.has_shell())
+                    .map(|h| h.forwards.len())
+                    .sum(),
                 Section::History => self.hosts.store.history.len(),
             };
             nav = nav.push(ui::nav_item_with(
@@ -169,6 +178,7 @@ impl App {
             Section::Hosts => self.hosts_page(),
             Section::Keys => self.keys_page(),
             Section::Known => self.known_page(),
+            Section::Forwards => self.forwards_page(),
             Section::History => self.history_page(),
         };
         row![sidebar, crate::view::rule_vertical(), page]
@@ -342,6 +352,76 @@ impl App {
             .on_press(send(HomeMsg::Connect(host.alias.clone())))
             .style(look::host_card(chosen))
             .into()
+    }
+
+    /// Every host's port forwards, by host: each opened alone in a tunnel's tab (lot T-19).
+    fn forwards_page(&self) -> Element<'_, Message> {
+        use crate::forwards::{kind_label, spec, text as f};
+        let p = color::palette();
+        let header = column![ui::title(f::TITLE.get()), ui::description(f::LINE.get())]
+            .spacing(metrics::GAP_TIGHT);
+        let hosts: Vec<&Host> = self
+            .hosts
+            .store
+            .ordered()
+            .into_iter()
+            .filter(|h| h.protocol.has_shell() && !h.forwards.is_empty())
+            .collect();
+        if hosts.is_empty() {
+            let none = column![
+                ui::description(f::NONE.get()),
+                ui::description(f::IN_FORM.get()),
+            ]
+            .spacing(metrics::GAP_TIGHT);
+            return self.page(header, none.into());
+        }
+        let mut list = Column::new().spacing(metrics::GAP_ICON);
+        for (n, host) in hosts.into_iter().enumerate() {
+            let heading = row![
+                os_badge(host, 24.0),
+                ui::body(host.name.clone()).font(typography::UI_SEMIBOLD),
+                space::horizontal(),
+                ui::icon_button(
+                    Icon::Compose,
+                    t::EDIT.get(),
+                    Some(send(HomeMsg::Edit(host.alias.clone()))),
+                ),
+            ]
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center);
+            list = list.push(container(heading).padding(Padding {
+                top: if n == 0 { 0.0 } else { 12.0 },
+                ..Padding::ZERO
+            }));
+            for (index, forward) in host.forwards.iter().enumerate() {
+                let mut names = Column::new().spacing(2.0).width(Length::Fill);
+                if !forward.name.is_empty() {
+                    names =
+                        names.push(ui::ellipsis(forward.name.clone()).font(typography::UI_MEDIUM));
+                }
+                names = names.push(
+                    ui::ellipsis(spec(forward))
+                        .font(typography::CODE)
+                        .size(typography::CODE_SMALL_SIZE)
+                        .color(p.text_secondary),
+                );
+                let mut line = row![
+                    ui::badge(kind_label(forward.kind), theme::Tone::Neutral, false),
+                    names
+                ]
+                .spacing(metrics::GAP_ICON)
+                .align_y(Alignment::Center);
+                if forward.auto {
+                    line = line.push(ui::badge(f::AUTO.get(), theme::Tone::Success, false));
+                }
+                line = line.push(ui::secondary_button(
+                    f::OPEN.get(),
+                    Some(send(HomeMsg::Tunnel(host.alias.clone(), index))),
+                ));
+                list = list.push(ui::card(line).width(Length::Fill));
+            }
+        }
+        self.page(header, list.into())
     }
 
     /// The connections made, the latest first; a click connects again.

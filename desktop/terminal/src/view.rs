@@ -293,8 +293,15 @@ impl App {
                 Some(Inside::Remote(remote)) => remote.color.map(crate::hosts::tint),
                 _ => None,
             });
-            let dot = active || host_tint.is_some();
-            if dot {
+            // Its host's square, its system's letters in its colour (lot T-19).
+            let host = pane.and_then(|pane| match &pane.inside {
+                Some(Inside::Remote(remote)) => self.hosts.store.get(&remote.alias),
+                _ => None,
+            });
+            let dot = (active || host_tint.is_some()) && host.is_none();
+            if let Some(host) = host {
+                name = name.push(crate::servers_view::os_badge(host, look::TAB_HOST_BADGE));
+            } else if dot {
                 name = name.push(
                     container(space())
                         .width(look::TAB_DOT)
@@ -318,10 +325,9 @@ impl App {
             } else {
                 typography::UI
             };
-            name = name.push(
-                container(ui::ellipsis(label).font(font))
-                    .max_width(look::tab_name_room(dot, flask)),
-            );
+            name = name.push(container(ui::ellipsis(label).font(font)).max_width(
+                look::tab_name_room(dot || host.is_some(), flask || host.is_some()),
+            ));
             // Unlike the board, a cross (#833): a touchpad has no middle button. The middle
             // click and Ctrl + Shift + W still close a tab.
             let shown = active || tab.hovered.on();

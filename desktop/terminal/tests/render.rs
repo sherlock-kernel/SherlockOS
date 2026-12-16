@@ -1810,6 +1810,124 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Lot T-19: a host's port forwards set in its form, listed by host in « Redirections »,
+    /// each opened alone; its group typed; the rules marked « Au démarrage » and its startup
+    /// command go with its connection; its tab carries its square.
+    #[test]
+    fn the_port_forwards_of_the_hosts_their_page_and_the_connected_tab() {
+        use remote_hosts::{Forward, ForwardKind};
+        use terminal::forwards::RowEdit;
+        use terminal::hosts::{Field, HostMsg};
+        use terminal::servers::{HomeMsg, Section};
+        let _turn = theme_turn();
+        color::set_active(Theme::Dark);
+        let mut app = app_with("$ ");
+        let (dir, mut hosts) = home_hosts("forwards");
+        let vps = hosts
+            .store
+            .hosts
+            .iter_mut()
+            .find(|h| h.alias == "vps")
+            .unwrap();
+        vps.forwards = vec![
+            Forward {
+                kind: ForwardKind::Local,
+                name: "Postgres".into(),
+                bind: None,
+                port: 5432,
+                to: Some("localhost:5432".into()),
+                auto: true,
+            },
+            Forward {
+                kind: ForwardKind::Dynamic,
+                name: "Proxy".into(),
+                bind: None,
+                port: 1080,
+                to: None,
+                auto: false,
+            },
+        ];
+        vps.startup = Some("tmux new -A -s main".into());
+        app.hosts = hosts;
+        app.size = iced::Size::new(BOARD.0, BOARD.1);
+        // Its connection: the automatic rule and the startup command.
+        let launch = terminal::remote::launch(app.hosts.store.get("vps").unwrap(), true, None);
+        assert_eq!(
+            launch.command,
+            [
+                "ssh",
+                "-o",
+                "StrictHostKeyChecking=yes",
+                "-L",
+                "5432:localhost:5432",
+                "-t",
+                "--",
+                "vps",
+                "tmux new -A -s main; exec \"${SHELL:-/bin/sh}\" -l"
+            ]
+        );
+        let _ = app.update(Message::Home(HomeMsg::Open));
+        let _ = app.update(Message::Home(HomeMsg::Section(Section::Forwards)));
+        for words in [
+            "Postgres",
+            "5432 → localhost:5432",
+            "SOCKS 1080",
+            terminal::forwards::text::OPEN.get(),
+            terminal::forwards::text::AUTO.get(),
+        ] {
+            assert!(found_at(&app, words, BOARD), "{words}");
+        }
+        capture_at(&app, "terminal-servers-forwards", BOARD);
+        // The form: a rule added, its group changed; a rule ssh could not read refused.
+        let _ = app.update(Message::Home(HomeMsg::Edit("vps".into())));
+        let editor = app.hosts.editor.as_ref().unwrap();
+        assert_eq!(editor.group, "Travail/Production");
+        assert_eq!(editor.forwards.len(), 2);
+        let _ = app.update(Message::Hosts(HostMsg::AddForward));
+        let _ = app.update(Message::Hosts(HostMsg::Forward(
+            2,
+            RowEdit::Port("8080".into()),
+        )));
+        let _ = app.update(Message::Hosts(HostMsg::Forward(
+            2,
+            RowEdit::To("intranet".into()),
+        )));
+        // A tall window, to see the whole form.
+        app.size = iced::Size::new(BOARD.0, 1500.0);
+        capture_at(&app, "terminal-host-form-forwards", (BOARD.0, 1500.0));
+        app.size = iced::Size::new(BOARD.0, BOARD.1);
+        let _ = app.update(Message::Hosts(HostMsg::Save));
+        assert!(app.hosts.editor.as_ref().unwrap().error.is_some());
+        let _ = app.update(Message::Hosts(HostMsg::Forward(
+            2,
+            RowEdit::To("intranet:80".into()),
+        )));
+        let _ = app.update(Message::Hosts(HostMsg::Forward(1, RowEdit::Remove)));
+        let _ = app.update(Message::Hosts(HostMsg::Field(
+            Field::Group,
+            " Travail / Recette ".into(),
+        )));
+        let _ = app.update(Message::Hosts(HostMsg::Save));
+        assert!(app.hosts.editor.is_none());
+        let vps = app.hosts.store.get("vps").unwrap();
+        assert_eq!(vps.group.as_deref(), Some("Travail/Recette"));
+        assert_eq!(vps.forwards.len(), 2);
+        assert_eq!(vps.forwards[1].args(), ["-L", "8080:intranet:80"]);
+        // A tab connected to it carries its square.
+        let _ = app.update(Message::Home(HomeMsg::Hide));
+        let mut pane = fed(2, "lea@vps:~$ ");
+        pane.inside = Some(terminal::pane::Inside::Remote(terminal::remote::Remote {
+            alias: "vps".into(),
+            name: "VPS de production".into(),
+            color: Some(remote_hosts::Color::Salmon),
+            env: Vec::new(),
+        }));
+        app.add_tab(pane);
+        assert!(found_at(&app, "De", BOARD));
+        capture_at(&app, "terminal-host-tab", BOARD);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The form adds a host: written in the file and for OpenSSH, `~/.ssh/config` including
     /// it once; a second host of the same name gets its own alias.
     #[test]

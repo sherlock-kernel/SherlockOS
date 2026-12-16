@@ -256,6 +256,25 @@ Two more pages of « Serveurs », as Termius's keychain:
 
 ![Keys and identities](terminal/terminal-servers-keys.png)
 
+### Port forwards, groups and startup commands (lot T-19)
+
+- **In a host's form.** « Groupe » (`Travail/Production`, the heading « Serveurs » files it
+  under); « Commande au démarrage », run by the server's shell at each connection of Inquiry
+  (`ssh -t <alias> '<command>; exec "${SHELL:-/bin/sh}" -l'`: the shell stays after it, a
+  `tmux new -A -s main` finds its session again); « Redirections », each a kind (« Locale »
+  `-L`, « Distante » `-R`, « SOCKS » `-D`), a name, a port and where it goes, « Au démarrage » or
+  not. A rule ssh could not read as one option is refused, said under the form.
+- **With the connection.** The rules « Au démarrage » go on the tab's `ssh` command line; the
+  file written for OpenSSH holds none, so Evidence's SFTP and `ssh-copy-id` do not take them.
+- **« Redirections ».** A page of « Serveurs » listing every host's rules, by host: kind, name,
+  `5432 → db:5432`, `SOCKS 1080`. « Ouvrir le tunnel » opens the rule alone in a tab of its own
+  (`ssh -N -o ExitOnForwardFailure=yes`, after the host's key is checked, its secret asked of
+  the keyring as for a shell), named `Postgres · VPS de production`; closing the tab closes it.
+- **The tab.** A tab connected to a saved host carries the host's square (its system's letters
+  in its colour) instead of the dot, and its line in its colour.
+
+![Port forwards](terminal/terminal-servers-forwards.png)
+
 ## Saved hosts (lot T-05)
 
 ![The saved hosts' quick connect](terminal/terminal-hosts.png)
@@ -701,6 +720,7 @@ ordinary terminal, by lots:
 | T-15 | Assumed, not hidden: ligatures and the commands asked in words on by default (an explicit « off » kept), the hint in the empty prompt, the first card that says what is sent where, « Désactiver » | Done |
 | T-17 | « Serveurs », the home of remote machines: hosts by group with their system, state and last connection, history, found from the title bar, the new tab's menu, the palette and the bar's menu | Done |
 | T-18 | « Serveurs »'s keys, identities and known hosts: identities shared by hosts, their passphrase in the keyring; the keys of `~/.ssh` with their fingerprints, copied, installed on a host, a new ed25519 one; `known_hosts` listed and a line forgotten | Done |
+| T-19 | Port forwards set in a host's form, started with its connection or alone from « Redirections »; its group and startup command in the form; the host's square on its tab | Done |
 
 ## Not yet
 

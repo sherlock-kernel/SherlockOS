@@ -300,3 +300,26 @@ terminal-known-forget = Oublier
 terminal-known-ask = Oublier la clé de { $host } ?
 terminal-known-forgotten = Clé oubliée. L'ancien fichier est gardé dans known_hosts.old.
 terminal-known-not-forgotten = La clé n'a pas été oubliée : le fichier a changé ou ne peut pas être écrit.
+
+# Port forwards, groups and startup commands (lot T-19).
+terminal-forwards = Redirections
+terminal-forwards-line = Les redirections de ports de chaque hôte. Celles « Au démarrage » s'ouvrent avec chaque connexion ; les autres, ici, chacune dans son onglet.
+terminal-forwards-none = Aucune redirection de port pour l'instant.
+terminal-forwards-in-form = Elles se règlent dans la fiche d'un hôte : un port d'ici vers une machine derrière le serveur, un port du serveur vers ici, ou un proxy SOCKS.
+terminal-forwards-open = Ouvrir le tunnel
+terminal-forwards-auto = Au démarrage
+terminal-forwards-local = Locale
+terminal-forwards-remote = Distante
+terminal-forwards-dynamic = SOCKS
+terminal-forwards-add = Ajouter une redirection
+terminal-forwards-remove = Retirer la redirection
+terminal-forwards-port-hint = 5432
+terminal-forwards-to-hint = machine:port
+terminal-forwards-name-hint = Nom (facultatif)
+terminal-forwards-remote-spec = port { $port } du serveur → { $to }
+terminal-forwards-tab = { $name } · { $host }
+terminal-host-group = Groupe
+terminal-host-group-hint = Travail/Production
+terminal-host-startup = Commande au démarrage
+terminal-host-startup-hint = tmux new -A -s main
+terminal-host-startup-line = Lancée par le shell du serveur à chaque connexion d'Inquiry ; le shell reste ensuite.
