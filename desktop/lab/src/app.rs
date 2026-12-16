@@ -13,6 +13,7 @@ mod containers;
 pub(crate) mod docker;
 #[cfg(test)]
 mod keyboard_tests;
+mod pages;
 pub(crate) mod sandboxes;
 mod templates;
 #[cfg(test)]
@@ -232,6 +233,10 @@ pub struct App {
     /// A read under way: the tick waits for it.
     reading: bool,
     theme: ThemeFade,
+    /// When the page shown took the place of another, and the instant of the last frame: it
+    /// arrives (`app/pages.rs`, lot UX-11). `None` once it is in place.
+    page_arrived: Option<Instant>,
+    page_now: Instant,
     /// The window opened on Wayland.
     main: Option<window::Id>,
 }
@@ -264,6 +269,8 @@ impl App {
             tools: Tools::new(),
             reading: false,
             theme: ThemeFade::default(),
+            page_arrived: None,
+            page_now: Instant::now(),
             main: None,
         };
         let read = Task::batch([app.read(), app.sandboxes.read()]);
@@ -294,6 +301,13 @@ impl App {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        let page = self.page_key();
+        let task = self.update_one(message);
+        self.page_changed(page);
+        task
+    }
+
+    fn update_one(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Open(section) => {
                 self.section = section;
@@ -392,6 +406,7 @@ impl App {
             Message::Theme(theme) => self.theme.set(theme, Instant::now()),
             Message::Frame(now) => {
                 self.theme.tick(now);
+                self.page_tick(now);
             }
             Message::WindowClosed(id) if self.main == Some(id) => return iced::exit(),
             Message::WindowClosed(_) => {}
@@ -523,7 +538,7 @@ impl App {
             }
             None => Subscription::none(),
         };
-        let frames = match self.theme.running() {
+        let frames = match self.theme.running() || self.page_arriving() {
             true => window::frames().map(Message::Frame),
             false => Subscription::none(),
         };
