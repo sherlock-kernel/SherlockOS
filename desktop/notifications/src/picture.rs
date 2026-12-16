@@ -130,15 +130,52 @@ pub fn check_svg(bytes: &[u8]) -> io::Result<()> {
 }
 
 /// An SVG document that shows the PNG `bytes`, embedded as a `data:` URI: resvg decodes PNG,
-/// and nothing is read from the disk.
+/// and nothing is read from the disk. A photo whose EXIF tag asks for a turn is turned by the
+/// document (lot Q-304): resvg does not read the tag.
 pub fn png_in_svg(bytes: &[u8]) -> Vec<u8> {
     let mut document = String::from(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" \
-         viewBox=\"0 0 1 1\"><image width=\"1\" height=\"1\" xlink:href=\"data:image/png;base64,",
+         viewBox=\"0 0 1 1\">",
     );
+    let turn = sherlock_ui::photo::unit_box_transform(exif_orientation(bytes));
+    if let Some(transform) = &turn {
+        document.push_str(&format!("<g transform=\"{transform}\">"));
+    }
+    document.push_str("<image width=\"1\" height=\"1\" xlink:href=\"data:image/png;base64,");
     base64(bytes, &mut document);
-    document.push_str("\"/></svg>");
+    document.push_str("\"/>");
+    if turn.is_some() {
+        document.push_str("</g>");
+    }
+    document.push_str("</svg>");
     document.into_bytes()
+}
+
+/// The orientation the EXIF chunk (`eXIf`) of the PNG `bytes` asks for: its chunks walked up to
+/// its pixels, nothing decoded. `NoTransforms` without one.
+pub fn exif_orientation(bytes: &[u8]) -> sherlock_ui::photo::Orientation {
+    use sherlock_ui::photo::Orientation;
+    let mut at = PNG_SIGNATURE.len();
+    while let Some(length) = bytes
+        .get(at..at + 4)
+        .and_then(|field| <[u8; 4]>::try_from(field).ok())
+        .map(|field| u32::from_be_bytes(field) as usize)
+    {
+        let data = (at + 8)
+            .checked_add(length)
+            .and_then(|end| bytes.get(at + 8..end));
+        match (bytes.get(at + 4..at + 8), data) {
+            (Some(b"eXIf"), Some(data)) => {
+                return Orientation::from_exif_chunk(data).unwrap_or(Orientation::NoTransforms);
+            }
+            (Some(b"IDAT" | b"IEND"), _) | (_, None) => break,
+            _ => match at.checked_add(12 + length) {
+                Some(next) => at = next,
+                None => break,
+            },
+        }
+    }
+    Orientation::NoTransforms
 }
 
 fn base64(bytes: &[u8], out: &mut String) {
@@ -259,5 +296,42 @@ mod tests {
         }
         let document = String::from_utf8(png_in_svg(b"foo")).unwrap();
         assert!(document.contains("href=\"data:image/png;base64,Zm9v\""));
+    }
+
+    /// A PNG whose EXIF chunk asks for a quarter turn is drawn turned (lot Q-304); without the
+    /// chunk, as it is.
+    #[test]
+    fn a_png_turned_by_its_exif_chunk_is_drawn_turned() {
+        // The TIFF of an EXIF segment holding Orientation = 6: the segment made for a JPEG of
+        // nothing but its start, its marker, length and `Exif\0\0` taken off.
+        let tiff = sherlock_ui::photo::with_exif_orientation(&[0xFF, 0xD8], 6)[12..].to_vec();
+        let mut turned = png(4, 2);
+        turned.extend([0, 0, 0, 0]); // the header's CRC, not checked here
+        turned.extend(u32::try_from(tiff.len()).unwrap().to_be_bytes());
+        turned.extend(b"eXIf");
+        turned.extend(&tiff);
+        turned.extend([0, 0, 0, 0]);
+        turned.extend([0, 0, 0, 0]);
+        turned.extend(b"IDAT");
+        assert_eq!(
+            exif_orientation(&turned),
+            sherlock_ui::photo::Orientation::Rotate90
+        );
+        let document = String::from_utf8(png_in_svg(&turned)).unwrap();
+        assert!(
+            document.contains("<g transform=\"matrix(0 1 -1 0 1 0)\"><image"),
+            "{document}"
+        );
+        assert!(document.ends_with("\"/></g></svg>"));
+        let plain = png(4, 2);
+        assert_eq!(
+            exif_orientation(&plain),
+            sherlock_ui::photo::Orientation::NoTransforms
+        );
+        assert!(
+            !String::from_utf8(png_in_svg(&plain))
+                .unwrap()
+                .contains("<g")
+        );
     }
 }

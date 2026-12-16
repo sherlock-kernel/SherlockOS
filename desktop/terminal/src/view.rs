@@ -5,8 +5,8 @@
 //! without marks, or a program on the other screen (vim, htop), shows the classic grid.
 
 use iced::widget::{
-    Column, Row, Space, button, column, container, mouse_area, pane_grid, pin, responsive, row,
-    space, stack, svg, text,
+    Column, Row, Space, button, column, container, mouse_area, pane_grid, responsive, row, space,
+    stack, svg, text,
 };
 use iced::{Alignment, Element, Length, Padding};
 use sherlock_ui::component::{self as ui, Trailing};
@@ -19,6 +19,7 @@ use crate::app::{
     App, BlockAction, Entry, Menu, MenuAction, Message, PALETTE_FIELD, PaletteMode, SEARCH_FIELD,
     WindowAction,
 };
+use crate::arrive::Overlay;
 use crate::blocks::Block;
 use crate::grid::{self, Highlights};
 use crate::help::Help;
@@ -27,7 +28,12 @@ use crate::pane::{GridSize, Inside, Pane, PaneId};
 use crate::project::{ServiceState, Toolchain};
 
 /// An icon of the board's own paths (`look::FLASK`, `look::PLUS`).
-fn path_icon<'a>(path: &str, size: f32, stroke: f32, tint: color::Color) -> Element<'a, Message> {
+pub(crate) fn path_icon<'a>(
+    path: &str,
+    size: f32,
+    stroke: f32,
+    tint: color::Color,
+) -> Element<'a, Message> {
     svg(svg::Handle::from_memory(
         look::icon_svg(path, stroke).into_bytes(),
     ))
@@ -99,12 +105,34 @@ fn folder_pill<'a>(pane: &Pane, folder: &std::path::Path, label: String) -> Elem
 
 /// A block's small button: « Copier », « Relancer », the fold's.
 fn small_button<'a>(label: String, height: f32, message: Message) -> Element<'a, Message> {
-    button(container(small(label, color::palette().text_secondary)).center_y(Length::Fill))
+    sherlock_ui::component::pressable(
+        button(container(small(label, color::palette().text_secondary)).center_y(Length::Fill))
+            .height(height)
+            .padding([0.0, look::BLOCK_BUTTON_PADDING])
+            .on_press(message)
+            .style(look::small_button),
+        true,
+    )
+}
+
+/// `small_button` for what copies: its words become « Copié » with a check for a moment
+/// once pressed (lot UX-33), and it sinks as a button of the kit does.
+fn copy_button<'a>(label: &'a str, height: f32, message: Message) -> Element<'a, Message> {
+    use sherlock_ui::confirm;
+    let words = confirm::swap(
+        confirm::words(
+            label,
+            typography::SMALL_SIZE,
+            color::palette().text_secondary,
+        ),
+        confirm::done_label(confirm::COPIED.get(), typography::SMALL_SIZE),
+    );
+    let button = button(container(words).center_y(Length::Fill))
         .height(height)
         .padding([0.0, look::BLOCK_BUTTON_PADDING])
         .on_press(message)
-        .style(look::small_button)
-        .into()
+        .style(look::small_button);
+    confirm::said(ui::pressable(button, true)).into()
 }
 
 /// The name of a folder in a block's header: its last part, `~` for home.
@@ -141,12 +169,20 @@ impl App {
     pub fn view(&self) -> Element<'_, Message> {
         let highlights = self.highlights();
         let mut body = Row::new().height(Length::Fill);
-        body = body.push(self.panes(highlights));
-        if self.sidebar_shown() {
-            body = body.push(rule_vertical()).push(self.sidebar());
-        }
-        if self.panel.as_ref().is_some_and(|p| p.shown) {
-            body = body.push(self.panel());
+        if self.home.shown {
+            // « Serveurs », a tab of its own (lot T-17).
+            body = body.push(self.servers_home());
+        } else {
+            body = body.push(self.panes(highlights));
+            if self.sidebar_shown() {
+                body = body.push(rule_vertical()).push(self.sidebar());
+            }
+            if self.panel.as_ref().is_some_and(|p| p.shown) {
+                body = body.push(self.panel());
+            }
+            if self.files.shown {
+                body = body.push(rule_vertical()).push(self.files_panel());
+            }
         }
         let window = column![
             self.title_bar(),
@@ -167,12 +203,23 @@ impl App {
         if let Some(editor) = &self.hosts.editor {
             layers.push(self.host_editor(editor));
         }
+        if let Some(editor) = &self.home.keys.editor {
+            layers.push(self.identity_editor(editor));
+        }
+        if let Some(editor) = &self.home.snippet {
+            layers.push(self.snippet_editor(editor));
+        }
         if let Some(prompt) = &self.hosts.prompt {
             layers.push(self.host_key_card(prompt));
         }
         if let Some(menu) = &self.menu {
             layers.push(self.menu_layer(menu));
         }
+        if let Some(x) = self.home.menu {
+            layers.push(self.new_tab_menu(x));
+        }
+        // What a shortcut or a menu entry just did (lot UX-33): « Copié », for a moment.
+        layers.push(sherlock_ui::confirm::layer(&self.said));
         stack(layers).into()
     }
 
@@ -236,6 +283,12 @@ impl App {
             iced::widget::tooltip(sherlock, tip, iced::widget::tooltip::Position::Bottom);
         let line = line
             .push(sherlock)
+            .push(self.servers_button())
+            .push(ui::icon_button(
+                Icon::Folder,
+                crate::files_panel::text::ACTION.get(),
+                Some(Message::Action(Action::Files)),
+            ))
             .push(ui::icon_button(
                 Icon::Search,
                 t::SEARCH.get(),
@@ -286,8 +339,11 @@ impl App {
         let p = color::palette();
         let now = sherlock_ui::animated::clock();
         let mut tabs = Row::new().spacing(metrics::GAP_TIGHT).height(Length::Fill);
+        if self.home.open {
+            tabs = tabs.push(self.home_tab());
+        }
         for (index, tab) in self.tabs.iter().enumerate() {
-            let active = index == self.active;
+            let active = index == self.active && !self.home.shown;
             let pane = tab.panes.get(tab.focus).and_then(|id| self.panes.get(id));
             let label = pane
                 .map(|pane| self.pane_name(pane))
@@ -301,8 +357,15 @@ impl App {
                 Some(Inside::Remote(remote)) => remote.color.map(crate::hosts::tint),
                 _ => None,
             });
-            let dot = active || host_tint.is_some();
-            if dot {
+            // Its host's square, its system's letters in its colour (lot T-19).
+            let host = pane.and_then(|pane| match &pane.inside {
+                Some(Inside::Remote(remote)) => self.hosts.store.get(&remote.alias),
+                _ => None,
+            });
+            let dot = (active || host_tint.is_some()) && host.is_none();
+            if let Some(host) = host {
+                name = name.push(crate::servers_view::os_badge(host, look::TAB_HOST_BADGE));
+            } else if dot {
                 name = name.push(
                     container(space())
                         .width(look::TAB_DOT)
@@ -326,10 +389,9 @@ impl App {
             } else {
                 typography::UI
             };
-            name = name.push(
-                container(ui::ellipsis(label).font(font))
-                    .max_width(look::tab_name_room(dot, flask)),
-            );
+            name = name.push(container(ui::ellipsis(label).font(font)).max_width(
+                look::tab_name_room(dot || host.is_some(), flask || host.is_some()),
+            ));
             // Unlike the board, a cross (#833): a touchpad has no middle button. The middle
             // click and Ctrl + Shift + W still close a tab.
             let shown = active || tab.hovered.on();
@@ -367,21 +429,43 @@ impl App {
         let (width, height) = look::NEW_TAB_BUTTON;
         let plus =
             container(path_icon(look::PLUS, 14.0, 2.0, p.text_secondary)).center(Length::Fill);
-        let new = button(plus)
-            .width(width)
+        let new = sherlock_ui::component::pressable(
+            button(plus)
+                .width(width)
+                .height(height)
+                .padding(0)
+                .on_press(Message::Action(Action::NewTab))
+                .style(look::new_tab),
+            true,
+        );
+        // Beside « + », its menu: a tab, « Serveurs », the recent hosts (lot T-17).
+        let more = sherlock_ui::component::pressable(
+            button(
+                container(path_icon(look::CHEVRON_DOWN, 12.0, 2.0, p.text_secondary))
+                    .center(Length::Fill),
+            )
+            .width(height * 0.75)
             .height(height)
             .padding(0)
-            .on_press(Message::Action(Action::NewTab))
-            .style(look::new_tab);
-        let tabs = tabs.push(container(new).center_y(Length::Fill).padding(Padding {
-            left: metrics::GAP_TIGHT,
-            ..Padding::ZERO
-        }));
-        container(tabs)
+            .on_press(Message::Home(crate::servers::HomeMsg::NewTabMenu))
+            .style(look::new_tab),
+            true,
+        );
+        let tabs = tabs.push(
+            container(row![new, more].spacing(2.0))
+                .center_y(Length::Fill)
+                .padding(Padding {
+                    left: metrics::GAP_TIGHT,
+                    ..Padding::ZERO
+                }),
+        );
+        let bar = container(tabs)
             .width(Length::Fill)
             .height(look::TAB_BAR_HEIGHT)
             .padding([0.0, metrics::GAP_ICON])
-            .style(look::tab_bar)
+            .style(look::tab_bar);
+        mouse_area(bar)
+            .on_move(|at| Message::Home(crate::servers::HomeMsg::TabBarPointer(at.x)))
             .into()
     }
 
@@ -395,6 +479,7 @@ impl App {
                 .into();
         };
         let several = tab.panes.len() > 1;
+        let broadcast = tab.broadcast && several;
         let grid = pane_grid(&tab.panes, move |grid_pane, id, _| {
             let focused = grid_pane == tab.focus;
             let content: Element<'_, Message> = match self.panes.get(id) {
@@ -404,18 +489,27 @@ impl App {
                 }
                 None => space().into(),
             };
-            let style = look::pane(focused && several);
-            pane_grid::Content::new(container(content).style(style))
+            let content = container(content);
+            let content = match broadcast {
+                // Room for the ring: a pane's own background would cover it.
+                true => content
+                    .padding(2.0 * metrics::BORDER_WIDTH)
+                    .style(look::pane_broadcast(focused)),
+                false => content.style(look::pane(focused && several)),
+            };
+            pane_grid::Content::new(content)
         })
         .spacing(look::PANE_GAP)
         .on_resize(metrics::GAP_ICON, Message::Resized);
-        let mut layers: Vec<Element<'_, Message>> = vec![
-            container(grid)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(look::screen)
-                .into(),
-        ];
+        let grid = container(grid)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(look::screen);
+        let grid: Element<'_, Message> = match broadcast {
+            true => column![self.broadcast_band(tab.panes.len()), grid].into(),
+            false => grid.into(),
+        };
+        let mut layers: Vec<Element<'_, Message>> = vec![grid];
         if let Some(search) = &self.search {
             layers.push(
                 container(self.search_bar(search))
@@ -440,6 +534,7 @@ impl App {
         let font_size = self.font_size;
         let keys = focused
             && !self.panel.as_ref().is_some_and(|p| p.shown && p.typing)
+            && !(self.files.shown && self.files.keys)
             && self.palette.is_none()
             && self.hosts.editor.is_none()
             && self.hosts.prompt.is_none();
@@ -593,8 +688,8 @@ impl App {
         if !block.command.is_empty() {
             let failed = block.code.map(|code| code != 0);
             let buttons = vec![
-                small_button(
-                    t::BLOCK_COPY.get().to_owned(),
+                copy_button(
+                    t::BLOCK_COPY.get(),
                     look::BLOCK_BUTTON_HEIGHT,
                     Message::Block(id, block.id, BlockAction::Copy),
                 ),
@@ -677,19 +772,21 @@ impl App {
                 .width(Length::Fill)
         };
         let action = |label: &str, primary: bool, what: BlockAction| -> Element<'a, Message> {
-            button(
-                container(
-                    text(label.to_owned())
-                        .font(typography::UI_SEMIBOLD)
-                        .size(typography::UI_SIZE),
+            sherlock_ui::component::pressable(
+                button(
+                    container(
+                        text(label.to_owned())
+                            .font(typography::UI_SEMIBOLD)
+                            .size(typography::UI_SIZE),
+                    )
+                    .center_y(Length::Fill),
                 )
-                .center_y(Length::Fill),
+                .height(look::SHERLOCK_BUTTON_HEIGHT)
+                .padding([0.0, look::SHERLOCK_BUTTON_PADDING])
+                .on_press(Message::Block(pane, block, what))
+                .style(look::sherlock_button(primary)),
+                true,
             )
-            .height(look::SHERLOCK_BUTTON_HEIGHT)
-            .padding([0.0, look::SHERLOCK_BUTTON_PADDING])
-            .on_press(Message::Block(pane, block, what))
-            .style(look::sherlock_button(primary))
-            .into()
         };
         let mark = svg(svg::Handle::from_memory(
             sherlock_ui::app_icon::AppIcon::Sherlock
@@ -929,7 +1026,7 @@ impl App {
                                 .color(p.text_secondary),
                         );
                     }
-                    list = list.push(
+                    list = list.push(sherlock_ui::component::pressable(
                         button(
                             row![play, words]
                                 .spacing(metrics::GAP_ICON)
@@ -940,7 +1037,8 @@ impl App {
                         .padding([0.0, 10.0])
                         .on_press(Message::RunRecipe(recipe.command()))
                         .style(look::recipe),
-                    );
+                        true,
+                    ));
                 }
             }
             None => list = list.push(small(t::NO_RECIPES.get(), p.text_secondary)),
@@ -978,7 +1076,7 @@ impl App {
                 if service.state == ServiceState::Running
                     && let Some(container_name) = &service.container
                 {
-                    card = card.push(
+                    card = card.push(sherlock_ui::component::pressable(
                         button(
                             container(small(t::CONTAINER_OPEN.get(), p.text_primary))
                                 .center_y(Length::Fill),
@@ -987,7 +1085,8 @@ impl App {
                         .padding([0.0, 10.0])
                         .on_press(Message::OpenContainer(container_name.clone()))
                         .style(look::outlined),
-                    );
+                        true,
+                    ));
                 }
                 let (vertical, horizontal) = look::CONTAINER_PADDING;
                 list = list.push(
@@ -1031,12 +1130,26 @@ impl App {
         let mut line = Row::new()
             .spacing(look::HINT_GAP)
             .align_y(Alignment::Center);
-        for hint in [
-            t::HINT_COMPLETE,
-            t::HINT_HISTORY,
-            t::HINT_PALETTE,
-            t::HINT_ASK,
-        ] {
+        // « Serveurs » says its own keys (lot T-17).
+        let hints: &[_] = if self.home.shown && self.home.section == crate::servers::Section::Hosts
+        {
+            &[
+                crate::servers::text::HINT_MOVE,
+                crate::servers::text::HINT_CONNECT,
+                crate::servers::text::HINT_BACK,
+                t::HINT_PALETTE,
+            ]
+        } else if self.home.shown {
+            &[crate::servers::text::HINT_BACK, t::HINT_PALETTE]
+        } else {
+            &[
+                t::HINT_COMPLETE,
+                t::HINT_HISTORY,
+                t::HINT_PALETTE,
+                t::HINT_ASK,
+            ]
+        };
+        for hint in hints {
             line = line.push(small(hint.get(), tint));
         }
         let shell = self
@@ -1068,6 +1181,7 @@ impl App {
             PaletteMode::History => t::HISTORY_FIELD.get(),
             PaletteMode::Ask => t::ASK_FIELD.get(),
             PaletteMode::Hosts => crate::hosts::text::FIELD.get(),
+            PaletteMode::Snippets => crate::snippets::text::FIELD.get(),
         };
         let field = ui::text_field(placeholder, &palette.query, Some(Message::PaletteInput))
             .id(PALETTE_FIELD)
@@ -1103,6 +1217,11 @@ impl App {
                         true,
                     ),
                     Entry::Host(host) => (host.name.clone(), Some(host.address()), false),
+                    Entry::Snippet(_, snippet) => (
+                        snippet.name.clone(),
+                        snippet.command.lines().next().map(str::to_owned),
+                        false,
+                    ),
                     Entry::NewHost | Entry::ImportHosts => (entry.label(), None, false),
                 };
                 let font = if code {
@@ -1128,7 +1247,7 @@ impl App {
                     line = line.push(small(detail, p.text_tertiary));
                 }
                 if let Entry::Host(host) = entry {
-                    line = line.push(
+                    line = line.push(sherlock_ui::component::pressable(
                         button(small(
                             crate::hosts::text::EDIT.get().to_owned(),
                             p.text_secondary,
@@ -1138,16 +1257,18 @@ impl App {
                             host.alias.clone(),
                         ))))
                         .style(look::outlined),
-                    );
+                        true,
+                    ));
                 }
-                list = list.push(
+                list = list.push(sherlock_ui::component::pressable(
                     button(container(line).center_y(Length::Fill))
                         .width(Length::Fill)
                         .height(look::PALETTE_ITEM_HEIGHT)
                         .padding([0.0, metrics::GAP_ICON])
                         .on_press(Message::PaletteChoose(index))
                         .style(look::palette_item(index == palette.chosen)),
-                );
+                    true,
+                ));
             }
         }
         let panel = ui::floating_panel(
@@ -1162,10 +1283,7 @@ impl App {
         )
         .on_press(Message::ClosePalette);
         let x = ((self.size.width - look::PALETTE_WIDTH) / 2.0).max(0.0);
-        stack![veil, pin(panel).x(x).y(look::PALETTE_TOP)]
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
+        self.arriving(Overlay::Palette, veil, panel, (x, look::PALETTE_TOP))
     }
 
     fn search_bar(&self, search: &crate::app::Search) -> Element<'_, Message> {
@@ -1392,10 +1510,7 @@ impl App {
             .y
             .min(self.size.height - height - metrics::MENU_PADDING)
             .max(0.0);
-        stack![veil, pin(menu_panel).x(x).y(y)]
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
+        self.arriving(Overlay::Menu, veil, menu_panel, (x, y))
     }
 }
 
@@ -1417,7 +1532,7 @@ fn rule<'a>() -> Element<'a, Message> {
         .into()
 }
 
-fn rule_vertical<'a>() -> Element<'a, Message> {
+pub(crate) fn rule_vertical<'a>() -> Element<'a, Message> {
     container(Space::new())
         .width(metrics::BORDER_WIDTH)
         .height(Length::Fill)

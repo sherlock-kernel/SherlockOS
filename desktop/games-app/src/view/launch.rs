@@ -13,7 +13,7 @@ use sherlock_ui::games::{self as look, text as t};
 use sherlock_ui::icon::Icon;
 use sherlock_ui::typography;
 
-use super::{Part, Style, label, muted, title};
+use super::{Part, Style, label, muted, pressing, title};
 use crate::app::launch::{Launch, Phase, SLOW};
 use crate::app::{App, Message, START_SECONDS, Target, Warning};
 
@@ -154,12 +154,14 @@ impl App {
         } else {
             Box::new(look::action(focused))
         };
-        button(label(words.get(), look::PLAY_SIZE).font(typography::UI_SEMIBOLD))
-            .height(look::PLAY_HEIGHT)
-            .padding(look::PLAY_PADDING)
-            .on_press(Message::Activate(target))
-            .style(style)
-            .into()
+        pressing(
+            self.shows_press(&target),
+            button(label(words.get(), look::PLAY_SIZE).font(typography::UI_SEMIBOLD))
+                .height(look::PLAY_HEIGHT)
+                .padding(look::PLAY_PADDING)
+                .on_press(Message::Activate(target)),
+            style,
+        )
     }
 
     /// The screen around `parts`: the game's picture blurred, the hints at the bottom.

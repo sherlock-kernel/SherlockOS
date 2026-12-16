@@ -996,7 +996,8 @@ changes, not its content.
   row, the newest first, each with
   Evidence's picture for its kind and its name, which ends with « … » when too long; a hover
   veil and a press on each. A click opens the item with its default application (`mime-apps`,
-  on a thread), a folder in Evidence; « Ouvrir dans Evidence » opens the downloads folder.
+  on a thread, in a scope of its own and with the environment the dock started with, not its
+  renderer choice: lot Q-294), a folder in Evidence; « Ouvrir dans Evidence » opens the downloads folder.
 - A right click gives its menu, as macOS's (lot D-21k2): « Trier par » (name, date added (the
   status change: when it came into the folder), modified, created, kind: the folders, then by
   extension), « Afficher comme » (« Dossier », « Pile »), « Présenter le contenu comme »
@@ -1056,6 +1057,13 @@ Launchpad. iced starts no Wayland drag: the view and the dock speak `wl_data_dev
 (`src/dnd.rs`, as Evidence does in E-03), on their surface's connection, in a thread each. What
 is dragged is the desktop id, in the private type `application/x-sherlockos-desktop-id`: no
 other application is offered anything, and the dock accepts nothing else.
+
+That thread never reads the socket (lot Q-315, as Evidence's since Q-297): the runtime is the
+connection's only reader, and the thread takes from its queue, at each tick, what the runtime
+read for it. It read the socket every 16 ms before, a second reader that took the runtime's
+events off it. `tests/startup.rs`: on a surface of a compositor with a `wl_compositor` alone,
+the runtime's answer is still in the socket 500 ms after the compositor sent it, and the
+runtime's way of reading runs 30,000 rounds.
 
 - Over the dock, a hole opens among the pinned icons where it would go (the token `<hole>` in
   the pinned list, an icon that draws nothing: the icons make room on their own tracks), and

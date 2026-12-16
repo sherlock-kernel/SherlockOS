@@ -7,7 +7,7 @@ use iced::{Element, Length};
 use sherlock_ui::games::{self as look, text as t};
 use sherlock_ui::typography;
 
-use super::{label, muted, title};
+use super::{label, muted, pressing, title};
 use crate::app::leave::{Answer, Leave};
 use crate::app::{App, Message};
 
@@ -29,17 +29,20 @@ impl App {
             } else {
                 Box::new(look::action(focused))
             };
-            button(label(words, look::BODY_SIZE).font(typography::UI_SEMIBOLD))
-                .padding(look::CHOICE_PADDING)
-                .width(Length::Fill)
-                .on_press(Message::Leave(answer))
-                .style(style)
+            pressing(
+                focused && self.just_selected(),
+                button(label(words, look::BODY_SIZE).font(typography::UI_SEMIBOLD))
+                    .padding(look::CHOICE_PADDING)
+                    .width(Length::Fill)
+                    .on_press(Message::Leave(answer)),
+                style,
+            )
         };
         parts = parts.push(choice(t::LEAVE_STAY.get(), Answer::Stay));
         parts = parts.push(if leave.held() {
             self.held_confirm(None, rings && leave.focus == Answer::Go, t::HOLD_DESKTOP)
         } else {
-            choice(t::BACK_TO_DESKTOP.get(), Answer::Go).into()
+            choice(t::BACK_TO_DESKTOP.get(), Answer::Go)
         });
         let veil = mouse_area(
             container(Space::new().width(Length::Fill).height(Length::Fill)).style(look::scrim),

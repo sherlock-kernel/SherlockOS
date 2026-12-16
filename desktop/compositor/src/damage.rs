@@ -69,6 +69,7 @@ pub enum Part {
     /// The thumbnail of the last screenshot and its outline, the loupe of the tool.
     CaptureThumbnail,
     CaptureThumbnailShadow,
+    CaptureThumbnailAsk,
     CaptureLoupe,
     /// A screen as it was when the screenshot tool opened, frozen under it (lot D-78), by the
     /// number of the freeze: a new one is a new picture.
@@ -108,6 +109,9 @@ pub enum Part {
     PreviewsTitle,
     PreviewsClose,
     PreviewsFrame,
+    /// A window that does not answer (lot UX-16b): its card's picture, glass, blur and shadow,
+    /// then the veil over it.
+    Unresponsive(usize),
 }
 
 /// Identity of an element drawn by the compositor: its part, and the window it belongs to, by

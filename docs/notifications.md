@@ -140,7 +140,9 @@ interface thread, and iced only ever gets bytes (`picture.rs`). The file is open
 only a regular file, so no device (`/dev/zero`), no FIFO, and a link to one is refused the same
 way. A PNG is at most 512 KiB, starts with its signature and declares at most 512 pixels per
 side in its header, so that its decoding stays small; it is drawn through an SVG that embeds it
-as a `data:` URI. An SVG is at most 256 KiB, in UTF-8, with no document type (no entity) and
+as a `data:` URI. A PNG whose `eXIf` chunk asks for a turn (lot Q-304) is turned by that SVG
+(`picture::exif_orientation`, its chunks walked up to its pixels, then
+`sherlock_ui::photo::unit_box_transform`): resvg does not read the tag. An SVG is at most 256 KiB, in UTF-8, with no document type (no entity) and
 every `href` pointing inside itself (`#…`): it cannot make resvg read a file or a picture of its
 own. It also holds 4,096 elements and 16 `<use>` at most (`picture::MAX_SVG_ELEMENTS`,
 `MAX_SVG_USES`, Q-38): `<use>` copies what it names, and a few kibibytes of nested `<use>` make
@@ -244,6 +246,13 @@ the action buttons 28 high with radius 8, 6 apart. Every value comes from
 `sherlock_ui::notifications`, and the colors from the palette of the active theme: the daemon
 follows the appearance file live, like the gallery.
 
+**A task under way (lot UX-18a).** A notification with the `value` hint (an integer from 0 to
+100, any integer type, held to those bounds; the hint KDE's and Dunst's servers read) shows
+the kit's progress bar under its body and its share on the right (« 40 % »). The application
+moves it by replacing its notification (`replaces_id`): the same bubble shows the new value.
+Tests: `the_value_hint_is_a_progress`, `a_task_under_way_shows_its_progress`
+(`notifications-progress`).
+
 **Placement.** One layer-shell surface, on the `Top` layer, anchored top and right, exclusive
 zone 0: the compositor places it below the area the bar reserves (its margin of 10 and height of
 36), plus a margin of 8. The first bubble starts at y = 54, where the board puts the centre,
@@ -285,6 +294,10 @@ got needs no `Close`. The core never waits on the interface.
 right edge; it slides out the same way, and the bubbles below close up. Both follow
 `notifications::SPRING`, the `motion::OPEN_SPRING` of an opening window (stiffness 450, damping
 34, 2 % overshoot, settled in under 300 ms). Frames are asked for only while something moves.
+It fades as it slides (lot UX-18b), as macOS's banners do: its opacity is the share of the way
+still to go (`layout::slid_opacity`), whole in place and in the spring's overshoot, half seen
+half way, gone out of sight; a bubble swiped away fades the same way, its blur with it. Under
+« Réduire les animations » it is in place or gone at once, as before.
 
 **Pointer.** A click closes the bubble or runs its default action; a button runs its action. The
 click counts on release, after a press on the bubble, and the press darkens it: the hover and

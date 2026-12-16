@@ -513,6 +513,24 @@ fn the_panels_render_in_both_themes() {
             state.quick.refused = Some((String::from("Voisin"), Outcome::WrongPassword));
             let ui = Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Control));
             assert_written(capture(ui, &format!("wifi-wrong-password{suffix}")));
+            // Caps Lock on (lot D-80d): « Verr. Maj activé » under the field.
+            state.quick.refused = None;
+            let file = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+                .join(format!("bar-caps-lock{suffix}"));
+            std::fs::write(&file, "caps\n").unwrap();
+            state.quick.caps_lock = sherlock_ui::caps_lock::CapsLock::at(Some(file.clone()));
+            let ui = Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Control));
+            assert_written(capture(ui, &format!("wifi-caps-lock{suffix}")));
+            let says = |state: &Bar| {
+                let mut ui =
+                    Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Control));
+                ui.find(sherlock_ui::caps_lock::ON.get()).is_ok()
+            };
+            assert!(says(&state));
+            std::fs::write(&file, "").unwrap();
+            let _ = state.update(Message::Quick(quick::Message::Keys));
+            assert!(!says(&state), "off at a key");
+            state.quick.caps_lock = sherlock_ui::caps_lock::CapsLock::default();
             // « Autre réseau… » open, its password shown.
             state.quick.refused = None;
             state.quick.joining = None;
@@ -673,6 +691,61 @@ fn the_media_card_renders_in_both_themes() {
             assert!(ui.find("youtube.com").is_ok());
             assert_written(capture(ui, &format!("calendar-media-video{suffix}")));
             panel::reserve_media(false);
+        });
+    }
+}
+
+/// The cover of « En cours de lecture » fades with its panel as it unfolds and folds, like the
+/// card's words (lot D-79h): it stayed whole and was the last thing seen as the panel closed.
+/// The panel halfway open, with its cover and with the application's initial in its place:
+/// what tells them apart is faded as much as the panel. `calendar-media-opening`, then
+/// `calendar-media-opening-light`.
+#[test]
+fn the_cover_fades_with_its_panel() {
+    let panel_at = |unfold: Option<bar::unfold::Unfold>, with_art: bool, name: Option<&str>| {
+        let mut state = sample();
+        state.panel_margins = panel::margins(false);
+        state.month = Some(Month {
+            year: 2026,
+            month: 11,
+        });
+        media(&mut state, with_art);
+        if let Some(unfold) = unfold {
+            state.unfold = unfold;
+        }
+        let size = panel_size(&state, Panel::Calendar);
+        let ui = Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Calendar));
+        let written = capture(ui, name.unwrap_or("calendar-media-cover-check"));
+        let (path, _) = written.unwrap_or_else(|error| panic!("cannot capture: {error}"));
+        image::open(path).unwrap().to_rgba8()
+    };
+    let apart = |a: &image::RgbaImage, b: &image::RgbaImage| -> f64 {
+        a.pixels()
+            .zip(b.pixels())
+            .map(|(a, b)| (0..4).map(|c| f64::from(a[c].abs_diff(b[c]))).sum::<f64>())
+            .sum()
+    };
+    for (which, suffix) in [(Theme::Dark, ""), (Theme::Light, "-light")] {
+        in_theme(which, || {
+            panel::reserve_media(true);
+            let rest = apart(&panel_at(None, true, None), &panel_at(None, false, None));
+            let start = Duration::from_secs(1);
+            let mut unfold = bar::unfold::Unfold::opening(start);
+            unfold.tick(start + Duration::from_millis(45));
+            let opacity = f64::from(unfold.opacity());
+            assert!(opacity > 0.3 && opacity < 0.9, "{opacity}");
+            let name = format!("calendar-media-opening{suffix}");
+            let mid = apart(
+                &panel_at(Some(unfold), true, Some(&name)),
+                &panel_at(Some(unfold), false, None),
+            );
+            panel::reserve_media(false);
+            assert!(rest > 0.0);
+            let share = mid / rest;
+            assert!(
+                share < opacity + 0.15,
+                "the cover is {share:.2} as visible as at rest, the panel {opacity:.2}"
+            );
         });
     }
 }
@@ -1417,6 +1490,70 @@ fn the_bluetooth_devices_render_in_both_themes() {
     }
 }
 
+/// Earbuds among the Bluetooth devices (ADR 0073, lot EB-04a), in each theme: `bluetooth-earbuds`
+/// (« Écouteurs » connected, the left, right and case batteries, the case charging, the listening
+/// mode « Transparence » among four) and its `-light` version. Every device is fictitious.
+#[test]
+fn the_earbuds_render_in_both_themes() {
+    use bar::quick::earbuds::Event;
+    use bar::system::bluetooth::{Device, Kind};
+    use earbuds::bus::Entry;
+    let device = |path: &str, name: &str, kind, connected| Device {
+        path: format!("/org/bluez/hci0/{path}"),
+        name: String::from(name),
+        kind,
+        paired: true,
+        connected,
+        battery: None,
+        apple: false,
+    };
+    let entry = Entry {
+        device: String::from("/org/bluez/hci0/dev_1"),
+        family: String::from("apple"),
+        batteries: vec![
+            (String::from("left"), 82, false),
+            (String::from("right"), 15, false),
+            (String::from("case"), 60, true),
+        ],
+        modes: ["off", "noise-cancellation", "transparency", "adaptive"]
+            .map(String::from)
+            .to_vec(),
+        mode: String::from("transparency"),
+        wear: (String::from("in-ear"), String::from("in-ear")),
+    };
+    for (which, suffix) in [(Theme::Dark, ""), (Theme::Light, "-light")] {
+        in_theme(which, || {
+            let mut state = sample();
+            state.panel_margins = panel::margins(false);
+            board_quick(&mut state);
+            let _ = state
+                .quick
+                .update(quick::Message::Bluetooth(Load::Ready(Bluetooth {
+                    adapter: String::from("/org/bluez/hci0"),
+                    powered: true,
+                    connected: 1,
+                    devices: vec![
+                        device("dev_1", "Écouteurs", Kind::Audio, true),
+                        device("dev_2", "Souris", Kind::Mouse, false),
+                    ],
+                    beacons: Default::default(),
+                })));
+            let _ = state
+                .quick
+                .update(quick::Message::Earbuds(Event::Read(vec![entry.clone()])));
+            let _ = state.quick.update(quick::Message::ShowDevices(true));
+            state.quick.tick(state.quick.now + Duration::from_secs(5));
+            let size = panel_size(&state, Panel::Control);
+            let mut ui =
+                Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Control));
+            for text in ["Écouteurs", "Gauche", "Droite", "Boîtier", "Mode d'écoute"] {
+                assert!(ui.find(text).is_ok(), "{text} missing from the earbuds");
+            }
+            assert_written(capture(ui, &format!("bluetooth-earbuds{suffix}")));
+        });
+    }
+}
+
 /// Six steps of a closing, from 0 to `motion::POPUP_CLOSE`, side by side on the desktop's color:
 /// the panel's last image shrunk and faded as the compositor draws it when a click elsewhere
 /// closes it (lot UI-06, `compositor/src/popup_anim.rs`).
@@ -1538,4 +1675,87 @@ fn sound_devices() -> bar::quick::sound::Devices {
             muted: false,
         }),
     }
+}
+
+/// What the earbuds' service reports of a pair: left, right and the case charging.
+fn earbuds_entry(left: u8, right: u8, case: u8) -> earbuds::bus::Entry {
+    earbuds::bus::Entry {
+        device: String::from("/org/bluez/hci0/dev_1"),
+        family: String::from("apple"),
+        batteries: vec![
+            (String::from("left"), left, false),
+            (String::from("right"), right, false),
+            (String::from("case"), case, true),
+        ],
+        modes: vec![String::from("off"), String::from("noise-cancellation")],
+        mode: String::from("off"),
+        wear: (String::from("in-ear"), String::from("in-ear")),
+    }
+}
+
+fn with_earbuds(state: &mut Bar, entry: earbuds::bus::Entry) {
+    use bar::quick::earbuds::Event;
+    let _ = state.update(Message::Quick(quick::Message::Earbuds(Event::Read(vec![
+        entry,
+    ]))));
+}
+
+/// The earbuds' battery among the indicators (lot EB-10), in each theme: `bar-earbuds`, the
+/// lowest earbud at 78 %; `bar-earbuds-apart`, each earbud's, the left one low in amber;
+/// `earbuds-tip`, the popup under it with the left, right and case gauges.
+#[test]
+fn the_earbuds_battery_shows_in_the_bar_in_both_themes() {
+    for (which, suffix) in [(Theme::Dark, ""), (Theme::Light, "-light")] {
+        in_theme(which, || {
+            let mut state = sample();
+            with_earbuds(&mut state, earbuds_entry(78, 79, 60));
+            let mut ui = Simulator::with_size(bar::settings(), bar_size(), state.view_bar());
+            assert!(ui.find("78\u{202F}%").is_ok(), "the lowest earbud");
+            assert_written(capture(ui, &format!("bar-earbuds{suffix}")));
+
+            with_earbuds(&mut state, earbuds_entry(15, 90, 60));
+            let mut ui = Simulator::with_size(bar::settings(), bar_size(), state.view_bar());
+            for text in ["G\u{A0}15\u{202F}%", "D\u{A0}90\u{202F}%"] {
+                assert!(ui.find(text).is_ok(), "{text} missing");
+            }
+            assert_written(capture(ui, &format!("bar-earbuds-apart{suffix}")));
+
+            with_earbuds(&mut state, earbuds_entry(78, 79, 60));
+            let size = bar::app::earbuds::tip_size(3);
+            let mut ui = Simulator::with_size(bar::settings(), size, state.view_earbuds_tip());
+            for text in ["Gauche", "Droite", "Boîtier", "60\u{202F}%"] {
+                assert!(ui.find(text).is_ok(), "{text} missing from the popup");
+            }
+            assert_written(capture(ui, &format!("earbuds-tip{suffix}")));
+        });
+    }
+}
+
+/// A click on the earbuds' battery opens their settings, not the indicators' panel; hidden by
+/// `bar.conf`, it is gone.
+#[test]
+fn a_click_on_the_earbuds_battery_opens_their_settings() {
+    let mut state = sample();
+    with_earbuds(&mut state, earbuds_entry(78, 79, 60));
+    let mut ui = Simulator::with_size(bar::settings(), bar_size(), state.view_bar());
+    ui.click("78\u{202F}%").expect("earbuds found");
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert!(
+        messages.iter().any(|m| matches!(m, Message::OpenEarbuds)),
+        "{messages:?}"
+    );
+    assert!(
+        !messages
+            .iter()
+            .any(|m| matches!(m, Message::TogglePanel(_))),
+        "{messages:?}"
+    );
+    let _ = state.update(Message::OpenEarbuds);
+    assert_eq!(state.quick.page, quick::Page::Devices);
+    let _ = state.update(Message::Settings(dock_config::bar::BarConfig {
+        earbuds_battery: false,
+        ..Default::default()
+    }));
+    let mut ui = Simulator::with_size(bar::settings(), bar_size(), state.view_bar());
+    assert!(ui.find("78\u{202F}%").is_err());
 }

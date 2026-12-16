@@ -12,7 +12,7 @@ use iced::{Alignment, Length};
 use sherlock_ui::games::{self as look, text as t};
 use sherlock_ui::typography;
 
-use super::{Part, label, muted, overline, title, when};
+use super::{Part, label, muted, overline, pressing, title, when};
 use crate::app::{App, Message, Picture, Tab, Target};
 
 impl App {
@@ -65,11 +65,16 @@ impl App {
             // « Revenir au jeu » (issue #916), then « Quitter le jeu » held.
             let back = Target::Play(game.id.clone());
             row![
-                button(label(t::BACK_TO_GAME.get(), look::PLAY_SIZE).font(typography::UI_SEMIBOLD))
+                pressing(
+                    self.shows_press(&back),
+                    button(
+                        label(t::BACK_TO_GAME.get(), look::PLAY_SIZE).font(typography::UI_SEMIBOLD)
+                    )
                     .height(look::PLAY_HEIGHT)
                     .padding(look::PLAY_PADDING)
-                    .on_press(Message::Activate(back.clone()))
-                    .style(look::play(self.is_focused(&back))),
+                    .on_press(Message::Activate(back.clone())),
+                    look::play(self.is_focused(&back))
+                ),
                 self.quit_button(self.is_focused(&Target::Quit)),
             ]
             .spacing(look::TIGHT + 2.0)
@@ -79,23 +84,29 @@ impl App {
             let play = Target::Play(game.id.clone());
             let options = Target::Options(game.id.clone());
             row![
-                button(label(t::PLAY.get(), look::PLAY_SIZE).font(typography::UI_SEMIBOLD))
+                pressing(
+                    self.shows_press(&play),
+                    button(label(t::PLAY.get(), look::PLAY_SIZE).font(typography::UI_SEMIBOLD))
+                        .height(look::PLAY_HEIGHT)
+                        .padding(look::PLAY_PADDING)
+                        .on_press(Message::Activate(play.clone())),
+                    look::play(self.is_focused(&play))
+                ),
+                pressing(
+                    self.shows_press(&options),
+                    button(
+                        row![
+                            self.mark(look::Button::West),
+                            label(t::OPTIONS.get(), look::BODY_SIZE).font(typography::UI_MEDIUM),
+                        ]
+                        .spacing(look::TIGHT)
+                        .align_y(Alignment::Center),
+                    )
                     .height(look::PLAY_HEIGHT)
-                    .padding(look::PLAY_PADDING)
-                    .on_press(Message::Activate(play.clone()))
-                    .style(look::play(self.is_focused(&play))),
-                button(
-                    row![
-                        self.mark(look::Button::West),
-                        label(t::OPTIONS.get(), look::BODY_SIZE).font(typography::UI_MEDIUM),
-                    ]
-                    .spacing(look::TIGHT)
-                    .align_y(Alignment::Center),
-                )
-                .height(look::PLAY_HEIGHT)
-                .padding(look::ACTION_PADDING)
-                .on_press(Message::Activate(options.clone()))
-                .style(look::action(self.is_focused(&options))),
+                    .padding(look::ACTION_PADDING)
+                    .on_press(Message::Activate(options.clone())),
+                    look::action(self.is_focused(&options))
+                ),
             ]
             .spacing(look::TIGHT + 2.0)
             .into()
@@ -185,11 +196,14 @@ impl App {
             column![
                 title(heading, look::HERO_TITLE_SIZE),
                 muted(line, look::BODY_SIZE),
-                button(label(words.get(), look::PLAY_SIZE).font(typography::UI_SEMIBOLD))
-                    .height(look::PLAY_HEIGHT)
-                    .padding(look::PLAY_PADDING)
-                    .on_press(Message::Activate(target))
-                    .style(look::play(focused)),
+                pressing(
+                    self.shows_press(&target),
+                    button(label(words.get(), look::PLAY_SIZE).font(typography::UI_SEMIBOLD))
+                        .height(look::PLAY_HEIGHT)
+                        .padding(look::PLAY_PADDING)
+                        .on_press(Message::Activate(target)),
+                    look::play(focused)
+                ),
             ]
             .spacing(look::SMALL_GAP)
             .max_width(look::HERO_WORDS * 1.5),
@@ -261,28 +275,30 @@ impl App {
                         let target = Target::Launcher(key);
                         let focused = self.focus.row == line && self.focus.column == column;
                         let (name, note) = self.launcher_words(key, name);
-                        button(
-                            row![
-                                sherlock_ui::component::icon(
-                                    sherlock_ui::icon::Icon::Grid,
-                                    look::QUICK_ICON,
-                                    sherlock_ui::color::palette().text_primary,
-                                ),
-                                column![
-                                    label(name, look::BODY_SIZE).font(typography::UI_SEMIBOLD),
-                                    muted(note, look::META_SIZE),
+                        pressing(
+                            self.shows_press(&target),
+                            button(
+                                row![
+                                    sherlock_ui::component::icon(
+                                        sherlock_ui::icon::Icon::Grid,
+                                        look::QUICK_ICON,
+                                        sherlock_ui::color::palette().text_primary,
+                                    ),
+                                    column![
+                                        label(name, look::BODY_SIZE).font(typography::UI_SEMIBOLD),
+                                        muted(note, look::META_SIZE),
+                                    ]
+                                    .spacing(2),
                                 ]
-                                .spacing(2),
-                            ]
-                            .spacing(look::TIGHT + 4.0)
-                            .align_y(Alignment::Center),
+                                .spacing(look::TIGHT + 4.0)
+                                .align_y(Alignment::Center),
+                            )
+                            .padding(look::QUICK_CELL_PADDING)
+                            .width(look::TILE.0)
+                            .height(look::TILE.1)
+                            .on_press(Message::Activate(target)),
+                            look::row(focused),
                         )
-                        .padding(look::QUICK_CELL_PADDING)
-                        .width(look::TILE.0)
-                        .height(look::TILE.1)
-                        .on_press(Message::Activate(target))
-                        .style(look::row(focused))
-                        .into()
                     });
             lines.push(titled(
                 t::LAUNCHERS.get(),
@@ -325,18 +341,21 @@ impl App {
         } else {
             picture
         };
-        let picture = button(picture)
-            .padding(0)
-            .width(width)
-            .height(height)
-            .on_press(Message::Activate(Target::Open(game.id.clone())))
-            .style(look::cover(focused));
+        let picture = pressing(
+            self.shows_press(&Target::Open(game.id.clone())),
+            button(picture)
+                .padding(0)
+                .width(width)
+                .height(height)
+                .on_press(Message::Activate(Target::Open(game.id.clone()))),
+            look::cover(focused),
+        );
         // Focused, it grows over its neighbours with a glow, as the library's covers.
         let scale = self.motion.focus_scale();
         let picture: Part<'a> = if focused && scale > 1.0 && self.motion.entered() >= 1.0 {
             super::grown(picture, scale)
         } else {
-            picture.into()
+            picture
         };
         let mut words = column![
             sherlock_ui::component::ellipsis(game.name.as_str())

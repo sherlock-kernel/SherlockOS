@@ -4,11 +4,13 @@
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
+use std::time::Duration;
 
 use iced::futures::stream::{self, BoxStream};
 use iced::futures::{Stream, StreamExt};
 use iced::widget::svg;
 use sherlock_ui::notifications as ui;
+use sherlock_ui::rows::Rows;
 use zbus::Connection;
 
 /// Where the daemon serves the interface.
@@ -131,6 +133,45 @@ pub fn group(entries: Vec<Entry>) -> Vec<Group> {
         }
     }
     groups
+}
+
+/// The cards of the notification centre and the notifications of each, as rows that arrive
+/// and leave (lot UX-12b): a notification cleared folds, and a card with it once it was its
+/// last; one that comes while the centre is open opens its place. The list shown when the
+/// centre opens is there whole.
+#[derive(Debug, Default)]
+pub struct Shown {
+    pub cards: Rows<String, Group>,
+    /// The notifications of each card on the list; a card that leaves is drawn as it was.
+    pub entries: HashMap<String, Rows<u32, Entry>>,
+}
+
+impl Shown {
+    /// The centre lists `groups` at `now`.
+    pub fn sync(&mut self, groups: &[Group], now: Duration) {
+        let cards = groups.iter().map(|g| (g.app.clone(), g.clone()));
+        self.cards.sync(cards.collect(), now);
+        self.entries
+            .retain(|app, _| groups.iter().any(|g| &g.app == app));
+        for group in groups {
+            let entries = group.entries.iter().map(|e| (e.id, e.clone()));
+            self.entries
+                .entry(group.app.clone())
+                .or_default()
+                .sync(entries.collect(), now);
+        }
+    }
+
+    /// A card or a notification is on its way in or out: frames are needed.
+    pub fn moving(&self, now: Duration) -> bool {
+        self.cards.moving(now) || self.entries.values().any(|rows| rows.moving(now))
+    }
+
+    /// A frame: what arrived is in place, what left is forgotten.
+    pub fn tick(&mut self, now: Duration) {
+        self.cards.tick(now);
+        self.entries.values_mut().for_each(|rows| rows.tick(now));
+    }
 }
 
 /// The history, newest first.
@@ -263,6 +304,62 @@ mod tests {
             critical: false,
             when: String::new(),
         }
+    }
+
+    /// Lot UX-12b: the centre as it opens is there whole; a notification cleared folds where
+    /// it was, its card stays; the last of a card takes the card with it; one that comes
+    /// opens its place. With « Réduire les animations », nothing moves.
+    #[test]
+    fn what_is_cleared_folds_and_what_comes_opens_its_place() {
+        use sherlock_ui::motion::set_thread_still;
+        set_thread_still(Some(false));
+        let at = Duration::from_secs(10);
+        let later = at + Duration::from_secs(2);
+        let mut shown = Shown::default();
+        let first = group(vec![
+            entry(3, "Sherlock"),
+            entry(2, "Mises à jour"),
+            entry(1, "Sherlock"),
+        ]);
+        shown.sync(&first, at);
+        assert!(!shown.moving(at), "the centre opens whole");
+        // One of Sherlock's cleared: it leaves, its card stays.
+        let cleared = group(vec![entry(3, "Sherlock"), entry(2, "Mises à jour")]);
+        shown.sync(&cleared, at);
+        assert!(shown.moving(at));
+        assert!(!shown.cards.moving(at), "the card stays");
+        let sherlock = &cleared[0];
+        let drawn =
+            shown.entries["Sherlock"].drawn(sherlock.entries.iter().map(|e| (&e.id, e)), at);
+        let ids: Vec<(u32, bool)> = drawn.iter().map(|r| (*r.key, r.leaving)).collect();
+        assert_eq!(ids, [(3, false), (1, true)], "it folds where it was");
+        shown.tick(later);
+        assert!(!shown.moving(later));
+        // The updates' last one cleared: its card leaves; a new one comes.
+        let changed = group(vec![entry(4, "Inquiry"), entry(3, "Sherlock")]);
+        shown.sync(&changed, later);
+        let cards = shown
+            .cards
+            .drawn(changed.iter().map(|g| (&g.app, g)), later);
+        let cards: Vec<(&str, bool, bool)> = cards
+            .iter()
+            .map(|r| (r.key.as_str(), r.leaving, r.at_rest()))
+            .collect();
+        assert_eq!(
+            cards,
+            [
+                ("Inquiry", false, false),
+                ("Sherlock", false, true),
+                ("Mises à jour", true, false)
+            ]
+        );
+        // Still: nothing kept, nothing moves.
+        set_thread_still(Some(true));
+        let mut still = Shown::default();
+        still.sync(&first, at);
+        still.sync(&cleared, at);
+        assert!(!still.moving(at));
+        set_thread_still(None);
     }
 
     #[test]

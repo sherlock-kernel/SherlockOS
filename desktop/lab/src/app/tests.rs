@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use docker_engine::{Action, Engine, Failure, Paths, State};
 use iced::{Pixels, Settings};
 use iced_test::simulator::Simulator;
-use sandbox_engine::{Isolation, Readiness};
+use sandbox_engine::{Isolation, Readiness, Step};
 use sherlock_ui::color::{self, Theme};
 use sherlock_ui::{theme, typography};
 
@@ -138,8 +138,17 @@ fn settings() -> Settings {
     }
 }
 
+/// The window as it is once the page shown is in place: a page that just took another's
+/// place is drawn where it stays, not on its way in (lot UX-11).
+fn view_in_place(app: &App) -> iced::Element<'_, Message> {
+    sherlock_ui::motion::set_thread_still(Some(true));
+    let view = app.view();
+    sherlock_ui::motion::set_thread_still(None);
+    view
+}
+
 fn simulator(app: &App) -> Simulator<'_, Message> {
-    Simulator::with_size(settings(), sherlock_ui::lab::WINDOW, app.view())
+    Simulator::with_size(settings(), sherlock_ui::lab::WINDOW, view_in_place(app))
 }
 
 fn shows(app: &App, text: &str) -> bool {
@@ -148,7 +157,7 @@ fn shows(app: &App, text: &str) -> bool {
 
 /// Writes the window's capture to `target/tmp/lab-<name>-tiny-skia.png`.
 fn capture(app: &App, name: &str, size: (f32, f32)) {
-    let mut ui = Simulator::with_size(settings(), size, app.view());
+    let mut ui = Simulator::with_size(settings(), size, view_in_place(app));
     let snapshot = ui.snapshot(&theme::window_theme()).unwrap();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
     std::fs::create_dir_all(&dir).unwrap();
@@ -318,12 +327,45 @@ fn captures_of_the_lab() {
             (760.0, 520.0),
         );
         let _ = sandboxes.update(bac(Bac::NewFrom("agent")));
+        // The presets' images: Python's and the agent's there, Linux's prepared (lot L-21).
+        sandboxes.sandboxes.images = Some(vec![
+            "docker.io/library/python:3-slim".into(),
+            "docker.io/library/node:22".into(),
+        ]);
+        sandboxes.sandboxes.preparing = Some(("linux", 13 << 20, 30 << 20));
         let _ = sandboxes.update(bac(Bac::Timeline("essai".into())));
         let _ = sandboxes.update(bac(Bac::Snapshots("essai".into(), Ok(two_snapshots()))));
         capture(
             &sandboxes,
             &format!("sandboxes-{theme}-1080p"),
             (1920.0, 1080.0),
+        );
+        // A sandbox's page (lot L-23): its overview on a large screen, its settings in a small
+        // window.
+        let mut page = with_sandboxes();
+        page.now = 1_765_790_180;
+        let _ = page.update(bac(Bac::Open("agent-site".into())));
+        capture(
+            &page,
+            &format!("sandbox-page-{theme}-1080p"),
+            (1920.0, 1080.0),
+        );
+        let _ = page.update(bac(Bac::Tab(Tab::Files)));
+        let _ = page.update(bac(Bac::Listed(
+            "agent-site".into(),
+            "/projet".into(),
+            Ok(project_entries()),
+        )));
+        capture(
+            &page,
+            &format!("sandbox-files-{theme}-small"),
+            (760.0, 520.0),
+        );
+        let _ = page.update(bac(Bac::Tab(Tab::Settings)));
+        capture(
+            &page,
+            &format!("sandbox-settings-{theme}-small"),
+            (760.0, 520.0),
         );
         // The project made and a form on a large screen; the catalog alone in a small window.
         capture(
@@ -425,6 +467,105 @@ fn the_containers_are_listed_with_their_state_ports_and_uptime() {
             Message::Refresh,
         ] if *a == db && *b == front && *c == front
     ));
+}
+
+#[test]
+fn a_container_opens_in_the_terminal_shows_its_details_and_is_removed_once_asked() {
+    let (mut app, log) = shown();
+    let (front, db) = (id("f00d"), id("5a1e"));
+    let dir = folder("container-more");
+    // « Terminal », only on a running container: `docker exec` in Inquiry.
+    app.terminal = fake_program(&dir, "terminal");
+    let mut ui = simulator(&app);
+    ui.click("Terminal").unwrap();
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert!(matches!(&messages[..], [Message::ContainerShell(a)] if *a == front));
+    let _ = app.update(Message::ContainerShell(db.clone()));
+    let _ = app.update(Message::ContainerShell(front.clone()));
+    let args = ran(&dir, "terminal");
+    assert_eq!(args[1..6], ["-e", "docker", "exec", "-it", front.as_str()]);
+    app.terminal = dir.join("none").into_os_string();
+    let _ = app.update(Message::ContainerShell(front.clone()));
+    assert!(shows(&app, "Le terminal n'a pas pu s'ouvrir."));
+
+    // « Inspecter »: read once, shown under its row, its variables' values never.
+    let _ = app.update(Message::Details(front.clone()));
+    assert!(shows(&app, "Lecture des détails…"));
+    assert!(
+        log.lock()
+            .unwrap()
+            .iter()
+            .any(|l| l.contains(&format!("/containers/{front}/json")))
+    );
+    let inspect = docker_engine::inspect::of_json(
+        serde_json::json!({
+            "Created": "2026-12-09T06:59:58.5Z",
+            "Config": {"Image": "node:22-alpine", "Cmd": ["npm", "run", "dev"],
+                       "Env": ["API_TOKEN=abc", "NODE_ENV=development"]},
+            "State": {"Running": true},
+            "HostConfig": {"RestartPolicy": {"Name": "unless-stopped"}},
+            "Mounts": [{"Type": "bind", "Source": "/home/alex/shop", "Destination": "/app", "RW": true}],
+            "NetworkSettings": {"Networks": {"shop_default": {}}},
+        })
+        .to_string()
+        .as_bytes(),
+    )
+    .unwrap();
+    let _ = app.update(Message::DetailsRead(front.clone(), Ok(inspect)));
+    for line in [
+        "npm run dev",
+        "2026-12-09 06:59:58",
+        "Sauf s'il a été arrêté",
+        "/home/alex/shop → /app, en écriture",
+        "shop_default",
+        "API_TOKEN, NODE_ENV (valeurs cachées)",
+    ] {
+        assert!(shows(&app, line), "{line} missing");
+    }
+    assert!(!shows(&app, "abc"));
+    for (theme, said) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(theme);
+        capture(
+            &app,
+            &format!("container-details-{said}-small"),
+            (760.0, 620.0),
+        );
+    }
+    color::set_active(Theme::Dark);
+    assert!(
+        matches!(app.back(), Some(Message::Details(a)) if a == front),
+        "Échap closes them"
+    );
+    let _ = app.update(Message::Details(front.clone()));
+    assert!(app.details.is_none());
+
+    // « Supprimer » asks first; Docker deletes it, forced, its volumes kept.
+    let _ = app.update(Message::Act(db.clone(), Action::Remove));
+    assert_eq!(app.busy, None, "not without its confirmation");
+    let _ = app.update(Message::AskRemoveContainer(db.clone()));
+    assert!(shows(
+        &app,
+        "Supprimer le conteneur shop-db-1\u{a0}? Ses volumes sont gardés."
+    ));
+    assert!(matches!(app.back(), Some(Message::CancelRemoveContainer)));
+    let _ = app.update(Message::Act(db.clone(), Action::Remove));
+    assert_eq!(app.busy.as_deref(), Some(db.as_str()));
+    let _ = app.update(Message::Acted(db.clone(), Ok(())));
+    assert!(app.remove_ask.is_none() && app.busy.is_none());
+
+    let socket = dir.join("docker.sock");
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    fake_docker(
+        &socket,
+        vec![(format!("/containers/{db}?force=true"), 204, String::new())],
+        asked.clone(),
+    );
+    assert_eq!(docker_engine::act(&socket, &db, Action::Remove), Ok(()));
+    assert_eq!(
+        asked.lock().unwrap()[..],
+        [format!("DELETE /v1.41/containers/{db}?force=true HTTP/1.1")]
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -918,7 +1059,7 @@ fn a_running_container_shows_its_processor_and_memory() {
     )])));
     assert!(shows(&app, "Mémoire 200 Mio sur 2 Gio"));
     let _ = app.update(dock(Dock::Stats(vec![(front, stats(1_250, 12_000))])));
-    assert!(shows(&app, "Processeur 50\u{a0}% · 200 Mio sur 2 Gio"));
+    assert!(shows(&app, "Processeur 50\u{202F}% · 200 Mio sur 2 Gio"));
 }
 
 #[test]
@@ -991,6 +1132,7 @@ fn four_sandboxes() -> Vec<sandbox_engine::Sandbox> {
     agent.folder = Some(Folder {
         host: "/home/alex/Projets/site".into(),
         writable: true,
+        git_read_only: false,
     });
     let browser = preset("browser").unwrap().spec("navigateur");
     let mut linux = preset("linux").unwrap().spec("essai");
@@ -1028,6 +1170,7 @@ pub(super) fn with_sandboxes() -> App {
             list: Ok(four_sandboxes()),
             usage: vec![("agent-site".into(), usage)],
             full: Vec::new(),
+            cgroups: Default::default(),
         }))));
     }
     app
@@ -1055,15 +1198,17 @@ fn the_sandboxes_show_their_state_isolation_network_and_usage() {
         "en marche",
         "figé",
         "arrêté",
-        "Processeur 12\u{a0}% · 340 Mio sur 4 Gio",
+        "Processeur 12\u{202F}% · 340 Mio sur 4 Gio",
         "Réseau limité à 10 domaines",
         "~/Projets/site partagé en écriture",
         "5800 → 127.0.0.1:41234",
-        "Installer Claude Code",
-        "Installer Codex",
     ] {
         assert!(shows(&app, line), "{line} missing");
     }
+    assert!(
+        simulator(&app).find("Installer Codex").is_err(),
+        "the installs are on the sandbox's page"
+    );
     assert!(
         simulator(&app).find("7070 → 127.0.0.1:40002").is_err(),
         "the guest's port is not offered"
@@ -1073,7 +1218,7 @@ fn the_sandboxes_show_their_state_isolation_network_and_usage() {
         "Ouvrir dans le navigateur",
         "Reprendre",
         "Démarrer",
-        "Installer Codex",
+        "Détails",
     ] {
         ui.click(button).unwrap();
     }
@@ -1085,7 +1230,7 @@ fn the_sandboxes_show_their_state_isolation_network_and_usage() {
                 Message::Sandbox(Bac::Browse(41_234)),
                 Message::Sandbox(Bac::Do(a, Act::Thaw)),
                 Message::Sandbox(Bac::Do(b, Act::Start)),
-                Message::Sandbox(Bac::Install(c, "codex")),
+                Message::Sandbox(Bac::Open(c)),
             ] if a == "essai" && b == "facture-pdf" && c == "agent-site"
         ),
         "{messages:?}"
@@ -1103,6 +1248,7 @@ fn what_the_engine_lacks_is_said_with_what_to_do() {
             list: Ok(Vec::new()),
             usage: Vec::new(),
             full: Vec::new(),
+            cgroups: Default::default(),
         })))
     };
     let _ = app.update(read(Readiness::NoPodman));
@@ -1182,6 +1328,20 @@ fn a_new_sandbox_takes_its_preset_then_what_is_changed() {
         sandbox_engine::spec::Network::Allow { .. }
     ));
 
+    // An image of one's own (lot L-31), named as Docker names it; its program started.
+    assert!(
+        shows(&app, "docker.io/library/node:22"),
+        "the preset's image"
+    );
+    let _ = app.update(bac(Bac::Image("postgres:16".into())));
+    let made = app.sandboxes.form.as_ref().unwrap().spec().unwrap();
+    assert_eq!(made.image, "docker.io/library/postgres:16");
+    assert!(made.run_image_command && made.base.is_none());
+    assert_eq!(made.cpus, 4, "the rest of the form kept");
+    let _ = app.update(bac(Bac::Image(String::new())));
+    let made = app.sandboxes.form.as_ref().unwrap().spec().unwrap();
+    assert_eq!(made.image, "docker.io/library/node:22");
+
     let _ = app.update(bac(Bac::Name("agent-site".into())));
     let _ = app.update(bac(Bac::Create));
     let failed = app.sandboxes.form.as_ref().unwrap().failed.clone().unwrap();
@@ -1209,6 +1369,624 @@ fn a_new_sandbox_takes_its_preset_then_what_is_changed() {
     assert!(shows(&app, "Podman a refusé. no space left on device"));
     let _ = app.update(bac(Bac::Created("agent-2".into(), Ok(()))));
     assert!(app.sandboxes.form.is_none());
+}
+
+#[test]
+fn a_sandbox_s_page_shows_what_it_is_and_uses_in_its_tabs() {
+    let mut app = with_sandboxes();
+    let _ = app.update(bac(Bac::Open("agent-site".into())));
+    for line in [
+        "agent-site",
+        "Agent IA · docker.io/library/node:22",
+        "Retour",
+        "Vue d'ensemble",
+        "Instantanés",
+        "Réglages",
+        "Terminal",
+        "Redémarrer",
+        "Installer Claude Code",
+        "Supprimer",
+        "Machine virtuelle (krun), son propre noyau",
+        "12\u{202F}% d'un processeur",
+        "340 Mio sur 4 Gio",
+        "~/Projets/site partagé en écriture",
+        "Aucun port publié.",
+    ] {
+        assert!(shows(&app, line), "{line} missing");
+    }
+    // The snapshots are a tab: read as it opens.
+    let _ = app.update(bac(Bac::Tab(Tab::Snapshots)));
+    assert_eq!(app.sandboxes.timeline.as_deref(), Some("agent-site"));
+    assert!(shows(&app, "Prendre un instantané"));
+    // A stopped one: « Terminal » starts it, then opens its shell.
+    let _ = app.update(bac(Bac::Open("facture-pdf".into())));
+    assert!(app.sandboxes.timeline.is_none());
+    assert!(shows(&app, "Arrêté\u{a0}: il n'utilise rien."));
+    let _ = app.update(bac(Bac::Shell("facture-pdf".into())));
+    assert_eq!(app.sandboxes.busy, Some(("facture-pdf".into(), Act::Start)));
+    assert_eq!(app.sandboxes.shell_after.as_deref(), Some("facture-pdf"));
+    assert!(shows(&app, "Démarrage…"));
+    let dir = folder("bac-page-shell");
+    app.terminal = fake_program(&dir, "terminal");
+    let _ = app.update(bac(Bac::Done("facture-pdf".into(), Ok(()))));
+    assert_eq!(ran(&dir, "terminal")[1..3], ["--sandbox", "facture-pdf"]);
+    assert_eq!(app.sandboxes.shell_after, None);
+    let _ = std::fs::remove_dir_all(&dir);
+    // Escape goes back to the list.
+    assert!(matches!(app.back(), Some(Message::Sandbox(Bac::Close))));
+    let _ = app.update(Message::Back);
+    assert_eq!(app.sandboxes.page, None);
+    assert!(shows(&app, "Nouveau bac à sable"));
+}
+
+/// The entries of `/projet`, as the engine reads them.
+fn project_entries() -> Vec<sandbox_engine::files::Entry> {
+    sandbox_engine::files::parse(
+        "directory\t4096\t1765700000\tsrc\n\
+         regular file\t2048\t1765790000\tnotes.txt\n\
+         regular file\t180\t1765780000\tpackage.json\n",
+    )
+}
+
+#[test]
+fn a_sandbox_s_files_are_browsed_sent_and_downloaded() {
+    let mut app = with_sandboxes();
+    app.now = 1_765_790_180;
+    let _ = app.update(bac(Bac::Open("agent-site".into())));
+    let _ = app.update(bac(Bac::Tab(Tab::Files)));
+    let files = app.sandboxes.page.as_ref().unwrap().files.clone().unwrap();
+    assert_eq!(files.dir, "/projet", "its shared folder first");
+    assert!(shows(&app, "Lecture du dossier…"));
+    let listed = |dir: &str| {
+        bac(Bac::Listed(
+            "agent-site".into(),
+            dir.into(),
+            Ok(project_entries()),
+        ))
+    };
+    // A late answer for another folder is dropped.
+    let _ = app.update(listed("/ailleurs"));
+    assert!(shows(&app, "Lecture du dossier…"));
+    let _ = app.update(listed("/projet"));
+    for line in [
+        "/projet",
+        "src",
+        "Dossier",
+        "notes.txt",
+        "Il y a 3 min · 2 Ko",
+    ] {
+        assert!(shows(&app, line), "{line} missing");
+    }
+    let mut ui = simulator(&app);
+    ui.click("src").unwrap();
+    ui.click("Dossier parent").unwrap();
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert!(
+        matches!(
+            &messages[..],
+            [Message::Sandbox(Bac::Dir(a)), Message::Sandbox(Bac::Dir(b))]
+                if a == "/projet/src" && b == "/"
+        ),
+        "{messages:?}"
+    );
+    // A download: one at a time, said once done.
+    let _ = app.update(bac(Bac::Download("/projet/notes.txt".into())));
+    assert!(shows(&app, "Copie…"));
+    let _ = app.update(bac(Bac::Download("/projet/package.json".into())));
+    let _ = app.update(bac(Bac::Downloaded(Ok(
+        "/home/alex/Téléchargements/notes.txt".into(),
+    ))));
+    assert!(shows(&app, "Copié dans ~/Téléchargements/notes.txt."));
+    // A file sent: said, the folder read again; a refusal said.
+    let _ = app.update(bac(Bac::SendChosen(Ok(Some("/home/alex/a.txt".into())))));
+    assert!(shows(&app, "Envoi…"));
+    let _ = app.update(bac(Bac::Sent(Ok("/projet/a.txt".into()))));
+    assert!(shows(&app, "Envoyé dans /projet/a.txt."));
+    assert!(shows(&app, "Lecture du dossier…"));
+    let _ = app.update(bac(Bac::SendChosen(Ok(Some("/home/alex/b.txt".into())))));
+    let _ = app.update(bac(Bac::Sent(Err(sandbox_engine::Failure::Refused(
+        "no space left on device".into(),
+    )))));
+    assert!(shows(&app, "Podman a refusé. no space left on device"));
+    // Files dropped from Evidence (lot L-33): said under the bar, taken while the folder shows
+    // and no copy is under way, sent one after the other, how many said.
+    assert!(shows(
+        &app,
+        "Ou glisse des fichiers ici depuis Evidence\u{a0}: ils sont copiés dans ce dossier."
+    ));
+    assert!(app.takes_files());
+    let dropped = vec!["/home/alex/a.txt".into(), "/home/alex/projet".into()];
+    let _ = app.update(bac(Bac::Dropped(dropped.clone())));
+    assert!(shows(&app, "Envoi…"));
+    assert!(!app.takes_files(), "one copy at a time");
+    let _ = app.update(bac(Bac::SentMany(Ok(2))));
+    assert!(shows(&app, "2 fichiers envoyés dans ce dossier."));
+    // Elsewhere than « Fichiers », a drop goes nowhere.
+    let _ = app.update(listed("/projet"));
+    let _ = app.update(bac(Bac::Tab(Tab::Overview)));
+    assert!(!app.takes_files());
+    let _ = app.update(bac(Bac::Dropped(dropped)));
+    let _ = app.update(bac(Bac::Tab(Tab::Files)));
+    assert!(!shows(&app, "Envoi…"));
+    // A stopped sandbox is started first.
+    let _ = app.update(bac(Bac::Open("facture-pdf".into())));
+    let _ = app.update(bac(Bac::Tab(Tab::Files)));
+    assert!(shows(
+        &app,
+        "Démarre le bac à sable pour parcourir ses fichiers."
+    ));
+}
+
+#[test]
+fn a_sandbox_s_journal_is_read_live_and_it_can_be_duplicated() {
+    use sandbox_engine::logs::Line;
+    let mut app = with_sandboxes();
+    let _ = app.update(bac(Bac::Open("navigateur".into())));
+    let _ = app.update(bac(Bac::Tab(Tab::Logs)));
+    assert!(shows(&app, "Lecture des journaux…"));
+    let line = |at: &str, text: &str, error| Line {
+        at: at.into(),
+        text: text.into(),
+        error,
+    };
+    let _ = app.update(bac(Bac::Logs(
+        "navigateur".into(),
+        Ok(vec![
+            line("22:01:02", "[app] Firefox prêt", false),
+            line("22:01:03", "avertissement : GPU absent", true),
+        ]),
+    )));
+    for said in [
+        "22:01:02",
+        "[app] Firefox prêt",
+        "avertissement : GPU absent",
+    ] {
+        assert!(shows(&app, said), "{said} missing");
+    }
+    // Another sandbox's answer is not this page's.
+    let _ = app.update(bac(Bac::Logs("essai".into(), Ok(Vec::new()))));
+    assert!(shows(&app, "[app] Firefox prêt"));
+    let _ = app.update(bac(Bac::Logs("navigateur".into(), Ok(Vec::new()))));
+    assert!(shows(&app, "Rien n'a été écrit pour l'instant."));
+    // « Dupliquer »: a copy under a free name, from its disk now.
+    let mut ui = simulator(&app);
+    ui.click("Dupliquer").unwrap();
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    assert_eq!(
+        app.sandboxes.busy,
+        Some(("navigateur".into(), Act::Duplicate))
+    );
+    assert!(shows(&app, "Duplication…"));
+}
+
+#[test]
+fn a_sandbox_is_exported_to_the_downloads_and_an_export_imported() {
+    let mut app = with_sandboxes();
+    let home = app.sandboxes.engine.home.clone();
+    let _ = app.update(bac(Bac::Open("navigateur".into())));
+    let mut ui = simulator(&app);
+    ui.click("Exporter").unwrap();
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    assert_eq!(app.sandboxes.busy, Some(("navigateur".into(), Act::Export)));
+    assert!(shows(&app, "Exportation…"));
+    let _ = app.update(bac(Bac::Export("essai".into())));
+    assert_eq!(
+        app.sandboxes.busy,
+        Some(("navigateur".into(), Act::Export)),
+        "one at a time"
+    );
+    let _ = app.update(bac(Bac::Exported(
+        "navigateur".into(),
+        Ok(home.join("Téléchargements/navigateur.sandbox.tar")),
+    )));
+    assert_eq!(app.sandboxes.busy, None);
+    let _ = app.update(bac(Bac::Close));
+    assert!(shows(
+        &app,
+        "Exporté dans ~/Téléchargements/navigateur.sandbox.tar. Ce fichier refait le bac à sable sur un autre ordinateur avec «\u{a0}Importer…\u{a0}»."
+    ));
+    // « Importer… » beside « Nouveau bac à sable »: the portal, then the engine.
+    let mut ui = simulator(&app);
+    ui.click("Importer…").unwrap();
+    assert!(matches!(
+        ui.into_messages().collect::<Vec<_>>()[..],
+        [Message::Sandbox(Bac::Import)]
+    ));
+    let _ = app.update(bac(Bac::ImportChosen(Ok(Some(
+        home.join("site.sandbox.tar"),
+    )))));
+    assert!(app.sandboxes.importing);
+    assert!(shows(&app, "Importation du bac à sable…"));
+    let _ = app.update(bac(Bac::Imported(Ok("site-2".into()))));
+    assert!(!app.sandboxes.importing);
+    assert!(shows(&app, "Bac à sable «\u{a0}site-2\u{a0}» importé."));
+    let _ = app.update(bac(Bac::Imported(Err(sandbox_engine::Failure::NotExport))));
+    assert!(shows(&app, "Ce fichier n'est pas un bac à sable exporté."));
+}
+
+#[test]
+fn a_sandbox_is_kept_as_a_model_and_a_sandbox_made_from_it() {
+    let mut app = with_sandboxes();
+    let _ = app.update(bac(Bac::Open("agent-site".into())));
+    let mut ui = simulator(&app);
+    ui.click("Enregistrer comme modèle").unwrap();
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    // Its name first, the sandbox's by default.
+    assert_eq!(
+        app.sandboxes.page.as_ref().unwrap().model_name.as_deref(),
+        Some("agent-site")
+    );
+    assert!(shows(
+        &app,
+        "Le modèle garde son disque tel qu'il est et ses réglages\u{a0}: chaque bac à sable fait depuis lui part de là."
+    ));
+    let _ = app.update(bac(Bac::ModelName("Mon agent".into())));
+    let _ = app.update(bac(Bac::SaveModel));
+    assert_eq!(
+        app.sandboxes.busy,
+        Some(("agent-site".into(), Act::SaveModel))
+    );
+    assert!(shows(&app, "Enregistrement du modèle…"));
+    let sandbox = app.sandboxes.get("agent-site").unwrap().clone();
+    let model = sandbox_engine::models::Model {
+        id: "mon-agent".into(),
+        name: "Mon agent".into(),
+        spec: sandbox_engine::spec::Spec {
+            image: "localhost/sherlockos-model/mon-agent:1".into(),
+            base: None,
+            ..sandbox.spec.clone()
+        },
+        made: 0,
+    };
+    let _ = app.update(bac(Bac::ModelSaved(
+        "agent-site".into(),
+        Box::new(Ok(model.clone())),
+    )));
+    assert_eq!(app.sandboxes.busy, None);
+    assert!(shows(
+        &app,
+        "Modèle «\u{a0}Mon agent\u{a0}» enregistré\u{a0}: il est parmi les modèles de «\u{a0}Nouveau bac à sable\u{a0}»."
+    ));
+    // Among the presets, « Mon modèle »: a sandbox from it starts from its image and settings.
+    let _ = app.update(bac(Bac::Close));
+    let _ = app.update(bac(Bac::New));
+    assert!(shows(&app, "Mon modèle"));
+    let _ = app.update(bac(Bac::FromModel("mon-agent".into())));
+    let form = app.sandboxes.form.as_ref().unwrap();
+    assert_eq!(form.name, "mon-agent");
+    let made = form.spec().unwrap();
+    assert_eq!(made.image, "localhost/sherlockos-model/mon-agent:1");
+    assert_eq!(
+        (made.memory_mib, made.network.clone()),
+        (sandbox.spec.memory_mib, sandbox.spec.network.clone())
+    );
+    for (theme, said) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(theme);
+        capture(
+            &app,
+            &format!("sandbox-models-{said}-1080p"),
+            (1920.0, 1080.0),
+        );
+    }
+    color::set_active(Theme::Dark);
+    // « Retirer ce modèle »: gone from the presets, the form closed.
+    let _ = app.update(bac(Bac::RemoveModel("mon-agent".into())));
+    assert!(app.sandboxes.models.is_empty() && app.sandboxes.form.is_none());
+}
+
+#[test]
+fn a_model_is_built_from_a_dockerfile_each_step_said_and_a_failure_explained() {
+    use sandbox_engine::build::{BuildError, BuildStep};
+    let mut app = with_sandboxes();
+    let _ = app.update(bac(Bac::New));
+    assert!(shows(&app, "Depuis un Dockerfile…"));
+    let mut ui = simulator(&app);
+    ui.click("Depuis un Dockerfile…").unwrap();
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert!(
+        matches!(&messages[..], [Message::Sandbox(Bac::Dockerfile)]),
+        "{messages:?}"
+    );
+    // The file chosen: built under its folder's name, each step said as it starts.
+    let _ = app.update(bac(Bac::DockerfileChosen(Ok(Some(
+        "/home/alex/Projets/api/Dockerfile".into(),
+    )))));
+    assert_eq!(app.sandboxes.building.as_ref().unwrap().name, "api");
+    assert!(shows(&app, "Préparation de la construction…"));
+    let _ = app.update(bac(Bac::BuildStep(BuildStep {
+        step: 2,
+        total: 5,
+        instruction: "RUN apt-get install -y python3".into(),
+    })));
+    assert!(shows(
+        &app,
+        "Étape 2 sur 5\u{a0}: RUN apt-get install -y python3"
+    ));
+    for (theme, said) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(theme);
+        capture(
+            &app,
+            &format!("sandbox-dockerfile-{said}-1080p"),
+            (1920.0, 1080.0),
+        );
+    }
+    color::set_active(Theme::Dark);
+    // A step that failed: what to do, its last lines.
+    let _ = app.update(bac(Bac::Built(Box::new(Err(
+        sandbox_engine::Failure::Build(BuildError::Step {
+            step: 2,
+            instruction: "RUN apt-get install -y pyton3".into(),
+            code: Some(100),
+            last: vec!["E: Unable to locate package pyton3".into()],
+        }),
+    )))));
+    assert!(app.sandboxes.building.is_none());
+    assert!(shows(
+        &app,
+        "L'étape 2 a échoué (code 100)\u{a0}: RUN apt-get install -y pyton3. Ses dernières lignes\u{a0}:"
+    ));
+    assert!(shows(&app, "E: Unable to locate package pyton3"));
+    // Built: among the presets, chosen in the open form.
+    let _ = app.update(bac(Bac::DockerfileChosen(Ok(Some(
+        "/home/alex/Projets/api/Dockerfile".into(),
+    )))));
+    let sandbox = app.sandboxes.get("agent-site").unwrap().clone();
+    let model = sandbox_engine::models::Model {
+        id: "api".into(),
+        name: "api".into(),
+        spec: sandbox_engine::spec::Spec {
+            image: "localhost/sherlockos-model/api:1".into(),
+            base: None,
+            ..sandbox.spec.clone()
+        },
+        made: 0,
+    };
+    let _ = app.update(bac(Bac::Built(Box::new(Ok(model)))));
+    assert!(app.sandboxes.build_failed.is_none());
+    assert!(shows(
+        &app,
+        "Modèle «\u{a0}api\u{a0}» construit\u{a0}: il est parmi les modèles de «\u{a0}Nouveau bac à sable\u{a0}»."
+    ));
+    let form = app.sandboxes.form.as_ref().unwrap();
+    assert_eq!(form.model.as_ref().map(|m| m.id.as_str()), Some("api"));
+}
+
+#[test]
+fn the_downloads_folder_is_the_user_s() {
+    let home = folder("downloads");
+    assert_eq!(sandboxes::downloads(&home), home, "none: the home folder");
+    std::fs::create_dir_all(home.join("Downloads")).unwrap();
+    assert_eq!(sandboxes::downloads(&home), home.join("Downloads"));
+    std::fs::create_dir_all(home.join(".config")).unwrap();
+    std::fs::create_dir_all(home.join("Téléchargements")).unwrap();
+    std::fs::write(
+        home.join(".config/user-dirs.dirs"),
+        "XDG_DOWNLOAD_DIR=\"$HOME/Téléchargements\"\n",
+    )
+    .unwrap();
+    if std::env::var_os("XDG_CONFIG_HOME").is_none() {
+        assert_eq!(sandboxes::downloads(&home), home.join("Téléchargements"));
+    }
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn a_sandbox_s_settings_are_applied_by_making_it_again() {
+    let mut app = with_sandboxes();
+    let _ = app.update(bac(Bac::Open("agent-site".into())));
+    let _ = app.update(bac(Bac::Tab(Tab::Settings)));
+    let settings = app
+        .sandboxes
+        .page
+        .as_ref()
+        .unwrap()
+        .settings
+        .clone()
+        .unwrap();
+    assert_eq!(settings.memory, 4096);
+    assert_eq!(settings.network, sandboxes::NetworkChoice::Allow);
+    assert!(settings.writable);
+    // Nothing changed: nothing to apply.
+    let _ = app.update(bac(Bac::Apply));
+    assert_eq!(app.sandboxes.busy, None);
+    assert!(shows(&app, "Rien n'a changé."));
+    // A wrong port is said; the form's fields are the page's while it is open.
+    let _ = app.update(bac(Bac::Ports("80, abc".into())));
+    let _ = app.update(bac(Bac::Apply));
+    assert_eq!(app.sandboxes.busy, None);
+    assert!(app.sandboxes.form.is_none(), "the list's form is untouched");
+    let _ = app.update(bac(Bac::Revert));
+    let _ = app.update(bac(Bac::Cpus(8)));
+    let _ = app.update(bac(Bac::Memory(sandboxes::Mib(8192))));
+    let mut ui = simulator(&app);
+    ui.click("Appliquer").unwrap();
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    assert_eq!(app.sandboxes.busy, Some(("agent-site".into(), Act::Change)));
+    assert!(shows(&app, "Application des réglages…"));
+    // Refused: said under the settings, kept as typed.
+    let _ = app.update(bac(Bac::Done(
+        "agent-site".into(),
+        Err(sandbox_engine::Failure::Refused(
+            "no space left on device".into(),
+        )),
+    )));
+    let settings = app
+        .sandboxes
+        .page
+        .as_ref()
+        .unwrap()
+        .settings
+        .as_ref()
+        .unwrap();
+    assert_eq!((settings.cpus, settings.memory), (8, 8192));
+    assert!(shows(&app, "Podman a refusé. no space left on device"));
+    // Applied: read again from the sandbox at the next read.
+    app.sandboxes.busy = Some(("agent-site".into(), Act::Change));
+    let _ = app.update(bac(Bac::Done("agent-site".into(), Ok(()))));
+    assert_eq!(app.sandboxes.page.as_ref().unwrap().settings, None);
+}
+
+#[test]
+fn a_sandbox_s_variables_and_start_command_are_set_in_its_settings() {
+    let mut app = with_sandboxes();
+    let _ = app.update(bac(Bac::Open("agent-site".into())));
+    let _ = app.update(bac(Bac::Tab(Tab::Settings)));
+    for line in [
+        "Variables d'environnement",
+        "Ajouter une variable",
+        "Commande de démarrage",
+    ] {
+        assert!(shows(&app, line), "{line} missing");
+    }
+    // The variables are under the sizes and the network, beyond the window's edge: the wheel
+    // brings « Ajouter une variable » into sight first, as a person would (lot L-38).
+    let mut ui = simulator(&app);
+    assert!(
+        ui.click("Ajouter une variable").is_err(),
+        "out of sight at first"
+    );
+    sherlock_ui::probe::click_seen(&mut ui, "Ajouter une variable", sherlock_ui::lab::WINDOW)
+        .unwrap();
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    let _ = app.update(bac(Bac::AddVariable));
+    let _ = app.update(bac(Bac::Variable(
+        0,
+        "DATABASE_URL=postgres://db/app".into(),
+    )));
+    let _ = app.update(bac(Bac::Variable(1, "HTTP_PROXY=http://ailleurs".into())));
+    let _ = app.update(bac(Bac::Command("  npm run dev ".into())));
+    let form = |app: &App| {
+        app.sandboxes
+            .page
+            .as_ref()
+            .unwrap()
+            .settings
+            .clone()
+            .unwrap()
+    };
+    let sandbox = app
+        .sandboxes
+        .listed()
+        .unwrap()
+        .iter()
+        .find(|s| s.spec.name == "agent-site")
+        .unwrap()
+        .clone();
+    // The engine's own proxy variable is refused before Podman hears of it.
+    assert_eq!(
+        form(&app).apply(sandbox.spec.clone()),
+        Err(sandbox_engine::text::invalid(
+            sandbox_engine::spec::Invalid::Variables
+        ))
+    );
+    let _ = app.update(bac(Bac::RemoveVariable(1)));
+    let _ = app.update(bac(Bac::AddVariable));
+    let made = form(&app).apply(sandbox.spec.clone()).unwrap();
+    assert_eq!(
+        made.env,
+        ["DATABASE_URL=postgres://db/app"],
+        "an empty one is dropped"
+    );
+    assert_eq!(made.command.as_deref(), Some("npm run dev"));
+    // Read back from a sandbox made with them.
+    let mut sandbox = sandbox;
+    sandbox.spec.env = made.env.clone();
+    sandbox.spec.command = made.command.clone();
+    let back = sandboxes::Form::of(&sandbox);
+    assert_eq!(back.variables, ["DATABASE_URL=postgres://db/app"]);
+    assert_eq!(back.command, "npm run dev");
+    for (theme, said) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(theme);
+        // Tall enough for the variables and the start command, under the sizes and the
+        // network (lot L-37): a small window showed only the top of « Réglages ».
+        capture(
+            &app,
+            &format!("sandbox-variables-{said}-tall"),
+            (900.0, 1150.0),
+        );
+    }
+    color::set_active(Theme::Dark);
+}
+
+#[test]
+fn a_creation_shows_its_steps_and_the_download_s_share() {
+    let mut app = with_sandboxes();
+    let _ = app.update(bac(Bac::NewFrom("python")));
+    let _ = app.update(bac(Bac::Create));
+    assert!(app.sandboxes.form.as_ref().unwrap().creating);
+    // Before the first step: the download is said, its share not known yet.
+    assert!(shows(&app, "Téléchargement de l'image…"));
+    let step = |done, total| bac(Bac::Step("python".into(), Step::Pulling { done, total }));
+    let _ = app.update(step(43, 100));
+    assert!(shows(&app, "Téléchargement de l'image… 43\u{202F}%"));
+    // Another sandbox's step is not this form's.
+    let _ = app.update(bac(Bac::Step("autre".into(), Step::Starting)));
+    assert!(shows(&app, "Téléchargement de l'image… 43\u{202F}%"));
+    let _ = app.update(bac(Bac::Step("python".into(), Step::Starting)));
+    assert!(shows(&app, "Démarrage de la machine virtuelle…"));
+    let _ = app.update(bac(Bac::Created("python".into(), Ok(()))));
+    assert!(app.sandboxes.form.is_none());
+}
+
+#[test]
+fn the_presets_images_are_prepared_ahead_and_said_on_their_tiles() {
+    let mut app = with_sandboxes();
+    let data = folder("prepared");
+    app.sandboxes.engine.data = data.clone();
+    // No Podman here: a preparation that ran would fail, said; none runs in this test.
+    app.sandboxes.engine.podman.program = data.join("no-podman");
+    let _ = app.update(bac(Bac::New));
+    // Python's image there, the others not: the light presets queued, the first prepared.
+    let _ = app.update(bac(Bac::Images(Ok(vec![
+        "docker.io/library/python:3-slim".into(),
+    ]))));
+    let s = &app.sandboxes;
+    assert_eq!(s.preparing, Some(("linux", 0, 0)));
+    let queued: Vec<&str> = s.queue.iter().map(|p| p.id).collect();
+    assert_eq!(queued, ["python", "node"], "never prepared at its version");
+    assert!(shows(&app, "Prête"), "Python's tile");
+    assert!(shows(&app, "À télécharger"), "Rust's tile");
+    let _ = app.update(bac(Bac::Preparing("linux", 43, 100)));
+    assert!(shows(&app, "43\u{202F}%"));
+    // A creation of the image being prepared shows the preparation's share.
+    let _ = app.update(bac(Bac::Preset("linux")));
+    let _ = app.update(bac(Bac::Create));
+    assert!(shows(&app, "Téléchargement de l'image… 43\u{202F}%"));
+    let _ = app.update(bac(Bac::Created("linux".into(), Ok(()))));
+    // Done: the next one; a failure said with the preset's name.
+    let _ = app.update(bac(Bac::Prepared("linux", Ok(()))));
+    assert_eq!(app.sandboxes.preparing, Some(("python", 0, 0)));
+    let _ = app.update(bac(Bac::Prepared(
+        "python",
+        Err(sandbox_engine::Failure::Refused("manifest unknown".into())),
+    )));
+    assert_eq!(app.sandboxes.preparing, Some(("node", 0, 0)));
+    let _ = app.update(bac(Bac::Prepared("node", Ok(()))));
+    assert_eq!(app.sandboxes.preparing, None);
+    let _ = app.update(bac(Bac::New));
+    assert!(shows(
+        &app,
+        "L'image de «\u{a0}Python\u{a0}» n'a pas pu être téléchargée. Podman a refusé. manifest unknown"
+    ));
+    // The others, when asked.
+    let _ = app.update(bac(Bac::Images(Ok(vec![
+        "docker.io/library/python:3-slim".into(),
+    ]))));
+    let _ = app.update(bac(Bac::PrepareAll));
+    assert_eq!(app.sandboxes.preparing.map(|(id, _, _)| id), Some("linux"));
+    let queued: Vec<&str> = app.sandboxes.queue.iter().map(|p| p.id).collect();
+    assert_eq!(queued, ["python", "node", "rust", "go", "agent", "browser"]);
+    std::fs::remove_dir_all(data).unwrap();
 }
 
 #[test]
@@ -1265,7 +2043,7 @@ fn an_action_fits_the_state_and_waits_for_the_engine() {
     ));
     let _ = app.update(bac(Bac::Do("essai".into(), Act::Remove)));
     assert_eq!(app.sandboxes.busy, Some(("essai".into(), Act::Remove)));
-    assert!(shows(&app, "En cours…"));
+    assert!(shows(&app, "Suppression…"));
     let _ = app.update(bac(Bac::Do("navigateur".into(), Act::Freeze)));
     assert_eq!(
         app.sandboxes.busy,
@@ -1387,6 +2165,7 @@ fn a_gone_sandbox_takes_its_timeline_and_names_stay_free() {
         list: Ok(Vec::new()),
         usage: Vec::new(),
         full: Vec::new(),
+        cgroups: Default::default(),
     }))));
     assert_eq!(app.sandboxes.timeline, None);
     assert!(app.sandboxes.live.is_empty());
@@ -1405,7 +2184,7 @@ fn the_sandboxes_speak_english_too() {
         "AI agent",
         "throwaway",
         "Open in the browser",
-        "Snapshots",
+        "Details",
         "Delete",
     ] {
         assert!(shows(&app, line), "{line} missing");
@@ -1774,6 +2553,53 @@ fn a_project_is_named_placed_and_never_written_over() {
     assert!(app.projects.form.is_some(), "the form stays, to rename");
     let _ = app.update(Message::CancelProject);
     assert!(app.projects.form.is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_project_made_opens_in_a_sandbox_of_its_language() {
+    let dir = folder("project-sandbox");
+    let mut app = with_sandboxes();
+    app.section = Section::Templates;
+    app.sandboxes.engine.home = dir.clone();
+    let project = dir.join("Projets/api_go");
+    std::fs::create_dir_all(&project).unwrap();
+    app.projects.made = Some(crate::templates::Made {
+        template: "go",
+        name: "api_go".into(),
+        folder: project.clone(),
+        git: crate::templates::Git::Done,
+    });
+    let mut ui = simulator(&app);
+    ui.click("Ouvrir dans un bac à sable").unwrap();
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    // « Bacs à sable » shown, Go's form made at once with the project's folder writable.
+    assert_eq!(app.section, Section::Sandboxes);
+    let form = app.sandboxes.form.as_ref().unwrap();
+    assert_eq!(form.preset.id, "go");
+    assert_eq!(form.name, "api-go");
+    assert_eq!(form.folder.as_deref(), Some(project.as_path()));
+    assert!(form.writable && form.creating);
+    assert!(shows(&app, "Téléchargement de l'image…"));
+    // Made: its terminal opens in the project's folder.
+    app.terminal = fake_program(&dir, "terminal");
+    let _ = app.update(bac(Bac::Created("api-go".into(), Ok(()))));
+    let args = ran(&dir, "terminal");
+    assert_eq!(args[1..3], ["--sandbox", "api-go"]);
+    assert!(args.last().unwrap().starts_with("cd /projet;"), "{args:?}");
+    assert!(!app.sandboxes.open_made);
+    // Java's project has no preset: no button.
+    app.section = Section::Templates;
+    app.projects.made.as_mut().unwrap().template = "java";
+    assert!(
+        simulator(&app).click("Ouvrir dans un bac à sable").is_err() || {
+            let mut ui = simulator(&app);
+            let _ = ui.click("Ouvrir dans un bac à sable");
+            ui.into_messages().next().is_none()
+        }
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -2382,4 +3208,38 @@ fn the_tools_speak_english_too() {
     }
     sherlock_ui::i18n::set_thread_language(None);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Lot UX-11: a section that opens arrives as every page of the desktop does: it rises into
+/// place while it fades in, frames coming until it is there. The same section asked again
+/// does not move; under « Réduire les animations » it is there at once.
+#[test]
+fn a_section_that_opens_arrives() {
+    use sherlock_ui::motion::{Appear, Pose, set_thread_still};
+    set_thread_still(Some(false));
+    let mut app = lab(Paths::default());
+    assert_eq!(app.page_pose(), Pose::REST);
+    assert!(!app.page_arriving());
+
+    let _ = app.update(Message::Open(Section::Templates));
+    let first = app.page_pose();
+    assert_eq!((first.opacity, first.offset), (0.0, Appear::PAGE.rise));
+    assert!(app.page_arriving(), "frames come");
+    let start = std::time::Instant::now();
+    let _ = app.update(Message::Frame(start + Appear::PAGE.enter / 2));
+    let half = app.page_pose();
+    assert!(half.opacity > 0.0 && half.opacity < 1.0, "{half:?}");
+    assert!(half.offset > 0.0 && half.offset < Appear::PAGE.rise);
+    // The same section again: nothing starts again.
+    let _ = app.update(Message::Open(Section::Templates));
+    assert_eq!(app.page_pose(), half);
+    let _ = app.update(Message::Frame(start + Appear::PAGE.enter * 2));
+    assert_eq!(app.page_pose(), Pose::REST);
+    assert!(!app.page_arriving(), "no frame at rest");
+
+    set_thread_still(Some(true));
+    let _ = app.update(Message::Open(Section::Sandboxes));
+    assert_eq!(app.page_pose(), Pose::REST);
+    assert!(!app.page_arriving());
+    set_thread_still(None);
 }

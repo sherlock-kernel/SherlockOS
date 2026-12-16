@@ -38,7 +38,9 @@ golden range) or `high` (−10 dB). A wrong line is left out and logged, the res
   - The channel's errors are sorted by the kernel's errors: `EACCES` and `EBADE` mean the bond
     was forgotten; `ENETDOWN` and `ENODEV` mean no adapter; anything else means away.
 - `bluez` (lot DL-03a): the adapter and the phone, read with `system_services::bluetooth` at
-  each of BlueZ's signals and every 5 s. Also `Device1.Disconnected`'s reason:
+  each of BlueZ's signals, when BlueZ's name changes hands (it starts or stops), and every 5 s.
+  The first read waits until the bus sends both to the watcher (Q-301): a link that ends just
+  after the phone was seen is never missed. Also `Device1.Disconnected`'s reason:
   - `Local` while the service held its channel is the user's « Déconnecter »;
   - `Authentication` is a forgotten bond;
   - `Suspend` is the sleep;
