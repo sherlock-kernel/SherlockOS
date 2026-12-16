@@ -1562,7 +1562,7 @@ fn the_presets_images_are_prepared_ahead_and_said_on_their_tiles() {
     let _ = app.update(bac(Bac::PrepareAll));
     assert_eq!(app.sandboxes.preparing.map(|(id, _, _)| id), Some("linux"));
     let queued: Vec<&str> = app.sandboxes.queue.iter().map(|p| p.id).collect();
-    assert_eq!(queued, ["python", "node", "rust", "agent", "browser"]);
+    assert_eq!(queued, ["python", "node", "rust", "go", "agent", "browser"]);
     std::fs::remove_dir_all(data).unwrap();
 }
 
@@ -2130,6 +2130,53 @@ fn a_project_is_named_placed_and_never_written_over() {
     assert!(app.projects.form.is_some(), "the form stays, to rename");
     let _ = app.update(Message::CancelProject);
     assert!(app.projects.form.is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_project_made_opens_in_a_sandbox_of_its_language() {
+    let dir = folder("project-sandbox");
+    let mut app = with_sandboxes();
+    app.section = Section::Templates;
+    app.sandboxes.engine.home = dir.clone();
+    let project = dir.join("Projets/api_go");
+    std::fs::create_dir_all(&project).unwrap();
+    app.projects.made = Some(crate::templates::Made {
+        template: "go",
+        name: "api_go".into(),
+        folder: project.clone(),
+        git: crate::templates::Git::Done,
+    });
+    let mut ui = simulator(&app);
+    ui.click("Ouvrir dans un bac à sable").unwrap();
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    // « Bacs à sable » shown, Go's form made at once with the project's folder writable.
+    assert_eq!(app.section, Section::Sandboxes);
+    let form = app.sandboxes.form.as_ref().unwrap();
+    assert_eq!(form.preset.id, "go");
+    assert_eq!(form.name, "api-go");
+    assert_eq!(form.folder.as_deref(), Some(project.as_path()));
+    assert!(form.writable && form.creating);
+    assert!(shows(&app, "Téléchargement de l'image…"));
+    // Made: its terminal opens in the project's folder.
+    app.terminal = fake_program(&dir, "terminal");
+    let _ = app.update(bac(Bac::Created("api-go".into(), Ok(()))));
+    let args = ran(&dir, "terminal");
+    assert_eq!(args[1..3], ["--sandbox", "api-go"]);
+    assert!(args.last().unwrap().starts_with("cd /projet;"), "{args:?}");
+    assert!(!app.sandboxes.open_made);
+    // Java's project has no preset: no button.
+    app.section = Section::Templates;
+    app.projects.made.as_mut().unwrap().template = "java";
+    assert!(
+        simulator(&app).click("Ouvrir dans un bac à sable").is_err() || {
+            let mut ui = simulator(&app);
+            let _ = ui.click("Ouvrir dans un bac à sable");
+            ui.into_messages().next().is_none()
+        }
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

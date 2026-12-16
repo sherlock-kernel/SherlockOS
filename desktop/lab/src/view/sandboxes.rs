@@ -822,7 +822,7 @@ pub(super) fn network_line(network: &sandbox_engine::spec::Network) -> String {
 }
 
 /// The presets of `sandbox-engine` (`sandbox.ftl`): each its name and line.
-const PRESET_TEXTS: [(&str, Tr, Tr); 7] = [
+const PRESET_TEXTS: [(&str, Tr, Tr); 8] = [
     (
         "linux",
         Tr("sandbox-preset-linux"),
@@ -843,6 +843,7 @@ const PRESET_TEXTS: [(&str, Tr, Tr); 7] = [
         Tr("sandbox-preset-rust"),
         Tr("sandbox-preset-rust-line"),
     ),
+    ("go", Tr("sandbox-preset-go"), Tr("sandbox-preset-go-line")),
     (
         "agent",
         Tr("sandbox-preset-agent"),

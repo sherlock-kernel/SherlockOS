@@ -219,6 +219,14 @@ const RUST: &[&str] = &[
     "github.com",
     "githubusercontent.com",
 ];
+const GO: &[&str] = &[
+    "proxy.golang.org",
+    "sum.golang.org",
+    "storage.googleapis.com",
+    "go.dev",
+    "github.com",
+    "githubusercontent.com",
+];
 const AGENT: &[&str] = &[
     "anthropic.com",
     "claude.ai",
@@ -235,7 +243,7 @@ const AGENT: &[&str] = &[
 /// The image the disposable browser runs: Firefox drawn in a web page (noVNC), port 5800.
 pub const BROWSER_IMAGE: &str = "docker.io/jlesage/firefox:latest";
 
-pub const PRESETS: [Preset; 7] = [
+pub const PRESETS: [Preset; 8] = [
     Preset {
         id: "linux",
         image: "docker.io/library/debian:stable-slim",
@@ -290,6 +298,22 @@ pub const PRESETS: [Preset; 7] = [
         throwaway: false,
         folder: Some(true),
         ports: &[],
+        run_image_command: false,
+        takes_file: false,
+        installs: &[],
+        light: false,
+        version: 1,
+    },
+    // Go (lot L-26): its module proxy and checksums, GitHub for the modules not proxied.
+    Preset {
+        id: "go",
+        image: "docker.io/library/golang:1",
+        network: PresetNetwork::Allow(GO),
+        cpus: 4,
+        memory_mib: 4096,
+        throwaway: false,
+        folder: Some(true),
+        ports: &[8080],
         run_image_command: false,
         takes_file: false,
         installs: &[],
