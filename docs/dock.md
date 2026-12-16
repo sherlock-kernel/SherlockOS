@@ -848,6 +848,15 @@ never `_NET_WM_PID`, which a Flatpak gives in its own namespace; asked once per 
    interpreter or a runtime many applications share (`python*`, `electron*`, `java*`, shells,
    `flatpak`, `wine`…); an interpreter's window is its script's.
 
+**A dialog is its owner's** (lot Q-316). The file picker Evidence draws for Firefox ran in
+Evidence's process, so rule 7 gave it an Evidence icon of its own beside Firefox's. The
+compositor now tells a dialog that belongs to another window (its parent through xdg-foreign or
+its own program, its X11 `WM_TRANSIENT_FOR`, or the portal's claim) with that window's
+`app_id`, instance and process (`docs/compositor.md`, « Dialogs over their parent »): the dock
+changes nothing, the picker lands under the application's icon, in its count of windows and its
+previews, as on macOS (a sheet is its window's) and Windows (an owned window has no taskbar
+button of its own).
+
 `identity::Identities` keeps the answers by window (its names and pid), 256 at most, and starts
 again with each new catalog. Every question about a window asks it: which icon owns it, its dots,
 the clicks and the requests that bring it forward or close it, the attention bounce, the

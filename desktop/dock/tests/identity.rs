@@ -185,3 +185,59 @@ fn an_open_application_without_entry_gets_one_when_kept() {
     assert!(!dock.abilities(other).keep);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_file_picker_is_under_the_icon_of_the_application_that_asked() {
+    let root = scratch("picker");
+    for (id, name, exec) in [
+        ("org.example.Notes", "Notes", "/usr/bin/notes"),
+        ("evidence", "Evidence", "/usr/lib/sherlockos/evidence"),
+    ] {
+        let entry = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\n");
+        std::fs::write(root.join(format!("data/applications/{id}.desktop")), entry).expect("entry");
+    }
+    process(&root, 900, "app.slice", &["/usr/bin/notes"], &[]);
+    process(
+        &root,
+        901,
+        "app.slice",
+        &["/usr/lib/sherlockos/evidence", "--choose"],
+        &[],
+    );
+    let mut dock = dock_over(&root);
+    let notes = Window {
+        pid: Some(900),
+        title: String::from("Notes"),
+        ..Window::new(1, "org.example.Notes", false)
+    };
+    // The picker as the compositor tells it since lot Q-316: a dialog of the window it was
+    // opened for, with that window's app_id and process (`compositor::foreign`).
+    let picker = Window {
+        pid: Some(900),
+        title: String::from("Ouvrir un fichier"),
+        ..Window::new(2, "org.example.Notes", true)
+    };
+    let windows = Windows {
+        list: vec![notes.clone(), picker],
+        controllable: true,
+        ..Windows::default()
+    };
+    let _ = dock.update(Message::Windows(windows));
+    // One icon, holding both windows, its dot lit: no Evidence of its own.
+    assert_eq!(names(&dock), ["Notes"]);
+    assert_eq!(dock.open_windows(0), Some((2, true)));
+    // What the compositor told before: Evidence's own window, under an Evidence icon.
+    let alone = Window {
+        pid: Some(901),
+        title: String::from("Ouvrir un fichier"),
+        ..Window::new(2, "evidence-picker", true)
+    };
+    let windows = Windows {
+        list: vec![notes, alone],
+        controllable: true,
+        ..Windows::default()
+    };
+    let _ = dock.update(Message::Windows(windows));
+    assert_eq!(names(&dock), ["Notes", "Evidence"]);
+    let _ = std::fs::remove_dir_all(&root);
+}
