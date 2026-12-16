@@ -123,15 +123,17 @@ pub async fn serve(
     let mut candidates = candidates.fuse();
     // The other families' devices (lot EB-08): Fast Pair's message streams.
     let mut others = others.fuse();
+    // The object first, then the name: a call that comes with the name finds the object.
+    session
+        .object_server()
+        .at(bus::PATH, Service(shared.clone()))
+        .await?;
+    system_services::bus::objects_listening(session).await?;
     let flags = RequestNameFlags::DoNotQueue.into();
     if session.request_name_with_flags(bus::NAME, flags).await? != RequestNameReply::PrimaryOwner {
         tracing::info!("another earbuds' service runs in this session");
         return Ok(());
     }
-    session
-        .object_server()
-        .at(bus::PATH, Service(shared.clone()))
-        .await?;
     let emitter = session
         .object_server()
         .interface::<_, Service>(bus::PATH)
@@ -237,11 +239,21 @@ pub async fn serve(
                         let pair = worn.entry(path.clone()).or_default();
                         let decision = pair.detection.change(before, after, Instant::now());
                         pair.last = Some(decision);
+                        let on = wearing.on();
+                        tracing::info!(
+                            device = %path,
+                            ?before,
+                            ?after,
+                            ?decision,
+                            pause_on_removal = on,
+                            "the earbuds' wear changed"
+                        );
                         match decision {
-                            Decision::Pause if wearing.on() => {
+                            Decision::Pause if on => {
                                 let address = known.iter().find(|c| c.path == path).map(|c| c.address.clone());
-                                if let Some(address) = address {
-                                    pause(&wearing, address, path.clone(), number, events.clone());
+                                match address {
+                                    Some(address) => pause(&wearing, address, path.clone(), number, events.clone()),
+                                    None => tracing::warn!(device = %path, "no address for the earbuds: nothing paused"),
                                 }
                             }
                             // Switched off: no pause, so nothing to resume.
@@ -313,6 +325,7 @@ fn pause(
 /// Resumes `players`, those still paused, on a thread of its own.
 fn resume(wearing: &Wearing, players: Vec<String>) {
     if players.is_empty() {
+        tracing::info!("the earbud is back: nothing was paused, nothing to resume");
         return;
     }
     let playback = wearing.playback.clone();

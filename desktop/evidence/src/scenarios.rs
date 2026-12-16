@@ -28,11 +28,22 @@ struct Bench {
 
 impl Bench {
     fn new(name: &str) -> Self {
-        let tmp = TempDir::new(name);
+        Self::in_folder(TempDir::new(name))
+    }
+
+    /// The bench in a folder whose path is the same at every run: for the captures that show
+    /// the path (the preview pane's « Emplacement »).
+    fn at_fixed_path(name: &str) -> Self {
+        Self::in_folder(TempDir::at_fixed_path(name))
+    }
+
+    fn in_folder(tmp: TempDir) -> Self {
         let project = tmp.path().join("projet");
         fs::create_dir_all(project.join("src")).expect("folders");
         fs::write(project.join("a.txt"), "contenu de a").expect("write");
         fs::write(project.join(".cache"), "").expect("write");
+        // No date of the run in a listing: a capture would not hold still.
+        crate::testing::still(tmp.path());
         let config = Config {
             home: tmp.path().to_path_buf(),
             start: project,
@@ -58,6 +69,13 @@ impl Bench {
 
     fn path(&self, relative: &str) -> PathBuf {
         self.tmp.path().join(relative)
+    }
+
+    /// Dates what the scenario wrote since of the fixed day, and reads the folder again: what
+    /// is captured next holds still.
+    fn still(&mut self) {
+        crate::testing::still(self.tmp.path());
+        self.press(Named::F5);
     }
 
     fn key(&mut self, key: Key, modifiers: Modifiers) {
@@ -423,6 +441,8 @@ fn mockup_folder() -> (TempDir, PathBuf) {
     fs::write(dir.join("target/sortie"), "").expect("write");
     let docker = "FROM rust:1 AS build\nWORKDIR /src\nCOPY . .\nRUN cargo build --release\n";
     fs::write(dir.join("Dockerfile"), docker).expect("write");
+    // After git: what it reads of the folder is the same, whatever the items' dates.
+    crate::testing::still(&dir);
     (tmp, dir)
 }
 
@@ -476,6 +496,7 @@ fn window_renders_headless() {
         default_text_size: Pixels(typography::UI_SIZE),
         ..Settings::default()
     };
+    still_or_stop(&app, "evidence");
     let mut ui = simulator::Simulator::with_size(settings.clone(), (width, height), app.view());
     let snapshot = ui.snapshot(&theme::window_theme()).expect("capture");
     // Like `CARGO_TARGET_TMPDIR`, which Cargo only gives to integration tests.
@@ -956,6 +977,7 @@ fn bench_with_files(name: &str, n: usize) -> Bench {
     for i in 0..n {
         fs::write(bench.path(&format!("projet/f{i:02}.txt")), "x").expect("write");
     }
+    crate::testing::still(bench.tmp.path());
     bench.press(Named::F5);
     bench
 }
@@ -1618,6 +1640,21 @@ fn capture(app: &App, name: &str) -> (::image::RgbImage, f32) {
     capture_at(app, name, metrics::REFERENCE_WINDOW)
 }
 
+/// Refuses a capture whose listing holds an item dated of the run: its row would read
+/// « aujourd'hui, 14:07 », and no two runs would draw the same picture. The scenario dates
+/// what it writes with `testing::still` before the application reads it.
+fn still_or_stop(app: &App, name: &str) {
+    let side = app.side.as_ref().map_or(&[][..], |side| &side.entries);
+    for entries in [&app.entries[..], side] {
+        if let Some(item) = crate::testing::dated_of_the_run(entries) {
+            panic!(
+                "the capture {name} lists « {item} », dated of the run: date the items with \
+                 testing::still before the application reads them"
+            );
+        }
+    }
+}
+
 /// `capture` in a window of `size`.
 pub(crate) fn capture_at(app: &App, name: &str, size: (f32, f32)) -> (::image::RgbImage, f32) {
     let settings = Settings {
@@ -1626,6 +1663,7 @@ pub(crate) fn capture_at(app: &App, name: &str, size: (f32, f32)) -> (::image::R
         default_text_size: Pixels(typography::UI_SIZE),
         ..Settings::default()
     };
+    still_or_stop(app, name);
     let (width, height) = size;
     let mut ui = simulator::Simulator::with_size(settings, (width, height), app.view());
     let snapshot = ui.snapshot(&theme::window_theme()).expect("capture");
@@ -1846,6 +1884,7 @@ fn bench_with_apps(name: &str, names: &[String]) -> Bench {
     let project = tmp.path().join("projet");
     fs::create_dir_all(&project).expect("folder");
     fs::write(project.join("notes.txt"), "notes").expect("write");
+    crate::testing::still(tmp.path());
     let config = Config {
         home: tmp.path().to_path_buf(),
         start: project,
@@ -2894,7 +2933,8 @@ fn properties_show_an_item_and_change_its_permissions() {
 fn archives_are_extracted_compressed_and_ask_their_password() {
     use crate::app::Command;
     use sherlock_ui::texts::evidence as t;
-    let mut bench = Bench::new("archives");
+    // The captures show the folder's path beside the sheet: the same at every run.
+    let mut bench = Bench::at_fixed_path("archives");
     bench.select("a.txt");
     bench.send(Message::Run(Command::Compress));
     let zip = bench.path("projet/a.txt.zip");
@@ -2924,7 +2964,7 @@ fn archives_are_extracted_compressed_and_ask_their_password() {
         .expect("bsdtar");
     assert!(status.success());
     fs::remove_file(bench.path("projet/secret.txt")).expect("remove");
-    bench.press(Named::F5);
+    bench.still();
     bench.select("coffre.zip");
     bench.send(Message::Run(Command::ExtractHere));
     assert!(bench.app.ask_password.as_ref().is_some_and(|a| !a.wrong));
@@ -2989,7 +3029,7 @@ fn the_names_stay_at_every_width() {
         "x",
     )
     .expect("write");
-    bench.press(Named::F5);
+    bench.still();
     bench.select("a.txt");
     for (width, height) in [
         (720.0, 460.0),
@@ -3249,6 +3289,7 @@ fn views_bench(name: &str, count: usize) -> Bench {
     for i in 0..count {
         fs::write(project.join(format!("fichier-{i:02}.txt")), "x").expect("write");
     }
+    crate::testing::still(tmp.path());
     let config = Config {
         home: tmp.path().to_path_buf(),
         start: project,
@@ -4148,6 +4189,7 @@ fn the_folders_are_filled_with_their_face() {
         fs::create_dir_all(bench.path(name.get())).expect("folder");
     }
     fs::write(bench.path("note.txt"), "x").expect("write");
+    crate::testing::still(bench.tmp.path());
     let faces = &bench.app.config.faces;
     assert_eq!(places::face(faces, &bench.path("Musique")), Folder::Music);
     assert_eq!(places::face(faces, &bench.path("projet")), Folder::Plain);
@@ -4262,6 +4304,7 @@ fn the_files_show_the_icon_of_their_type() {
     ] {
         fs::write(bench.path(&format!("projet/{name}")), content).expect("write");
     }
+    crate::testing::still(bench.tmp.path());
     // The catalog read again with the data in place, then the folder.
     bench.send(Message::DefaultSet(true));
     bench.send(Message::Go(Location::Folder(
@@ -4410,6 +4453,7 @@ fn the_tags_are_searched_filtered_and_renamed() {
     let mut bench = views_bench("tags-search", 3);
     fs::create_dir_all(bench.path("projet/dossier/loin")).expect("folder");
     fs::write(bench.path("projet/dossier/loin/note.md"), "x").expect("write");
+    crate::testing::still(bench.tmp.path());
     let red = bench.app.tag_names.0[0].clone();
     crate::tags::write(
         &bench.path("projet/dossier/loin/note.md"),
@@ -5150,6 +5194,7 @@ fn a_saved_servers_folders_are_kept_as_bookmarks() {
     let root = gvfs.join("sftp:host=nas.local,port=2222,user=ada");
     fs::create_dir_all(root.join("srv/www")).expect("folders");
     fs::create_dir_all(root.join("sauvegardes")).expect("folders");
+    crate::testing::still(bench.tmp.path());
     let address = crate::remote::Address::parse("sftp://ada@nas.local:2222/")
         .expect("an address")
         .0;
@@ -5507,6 +5552,8 @@ fn transfers_wait_their_turn_and_a_failed_one_is_tried_again() {
     assert!(running.progress.paused());
     bench.send(Message::Transfers(TransferMessage::Pause(under_way, false)));
     assert!(!running.progress.paused());
+    // The copies above wrote in « src » and beside it: their dates are the run's.
+    bench.still();
     bench.send(Message::Transfers(TransferMessage::Toggle));
     for (which, theme, size) in [
         (Theme::Dark, "dark", (1366.0, 768.0)),
@@ -5528,6 +5575,159 @@ fn transfers_wait_their_turn_and_a_failed_one_is_tried_again() {
     bench.send(Message::Transfers(TransferMessage::Remove(done)));
     let left: Vec<u64> = bench.app.queue.jobs.iter().map(|j| j.id).collect();
     assert_eq!(left, [under_way]);
+}
+
+/// Lot E-44: a move called off partway goes on without the items it moved, where it failed
+/// on them with « Ce fichier n'existe plus. »; a move on one disk says it is instant, without
+/// « Pause »; the transfers left when Evidence closes are kept in their file and offered again
+/// at the next start, resumed (the half-written item to the trash) or given up.
+#[test]
+fn transfers_go_on_after_what_they_did_and_outlive_the_window() {
+    use crate::app::TransferMessage;
+    use crate::transfer_job::Taken;
+    use crate::transfer_queue::State;
+
+    let mut bench = Bench::new("transfers-resume");
+    let (project, src) = (bench.path("projet"), bench.path("projet/src"));
+    let names = ["un.txt", "deux.txt", "trois.txt"];
+    for name in names {
+        fs::write(project.join(name), name).expect("write");
+    }
+    let sources: Vec<PathBuf> = names.iter().map(|n| project.join(n)).collect();
+    // Called off after its first item. In the queue directly: the move here ends before it
+    // could be called off.
+    let id = bench
+        .app
+        .queue
+        .push(sources.clone(), src.clone(), true, Taken::KeepBoth);
+    let job = bench.app.queue.start_next().expect("started");
+    fs::rename(&sources[0], src.join("un.txt")).expect("moved");
+    job.progress.stop();
+    bench.send(Message::Transfers(TransferMessage::Over(
+        id,
+        Err("Interrompu".into()),
+        None,
+    )));
+    assert_eq!(
+        bench.app.queue.get(id).map(|j| j.state.clone()),
+        Some(State::Stopped)
+    );
+    bench.send(Message::Transfers(TransferMessage::Retry(id)));
+    assert_eq!(
+        bench.app.queue.get(id).map(|j| j.state.clone()),
+        Some(State::Done)
+    );
+    for name in names {
+        assert_eq!(read(&src.join(name)), name);
+    }
+    assert!(!src.join("un (copie).txt").exists());
+
+    // Back on the same disk: a rename, said instant.
+    bench.send(Message::Taken(
+        vec![src.join("un.txt")],
+        project.clone(),
+        true,
+        Vec::new(),
+    ));
+    let back = bench.app.queue.jobs.last().expect("the move");
+    assert!(back.instant && back.state == State::Done);
+    bench.send(Message::Transfers(TransferMessage::ClearFinished));
+
+    // Evidence closes while a copy writes a.txt, another copy waiting: both kept.
+    let file = bench.path("state/sherlockos/evidence-transfers");
+    bench.app.transfers_file = Some(file.clone());
+    let a = project.join("a.txt");
+    let local = bench
+        .app
+        .queue
+        .push(vec![a.clone()], src.clone(), false, Taken::KeepBoth);
+    let photos: Vec<PathBuf> = ["vacances.jpg", "plage.jpg", "port.jpg"]
+        .iter()
+        .map(|n| PathBuf::from("/home/moi/Images").join(n))
+        .collect();
+    let nas = PathBuf::from("/run/user/1000/gvfs/sftp:host=nas/srv/photos");
+    bench
+        .app
+        .queue
+        .push(photos.clone(), nas.clone(), false, Taken::KeepBoth);
+    let running = bench.app.queue.start_next().expect("the copy");
+    assert_eq!(running.id, local);
+    fs::write(src.join("a.txt"), "cont").expect("half-written");
+    running.progress.writing_for_tests(Some(&src.join("a.txt")));
+    // Kept when the queue changes, and while a transfer runs.
+    bench.send(Message::Frame(std::time::Instant::now()));
+    let kept = crate::transfer_saved::read(&file);
+    assert_eq!(kept.len(), 2);
+    assert_eq!(
+        kept[0].partial.as_deref(),
+        Some(src.join("a.txt").as_path())
+    );
+    assert_eq!(kept[1].sources, photos);
+
+    // The next start: both offered, the list open; a move on one disk under way beside.
+    let mut next = Bench::new("transfers-next");
+    next.app.restore_transfers(file.clone());
+    assert!(next.app.transfers_open);
+    let left: Vec<State> = next
+        .app
+        .queue
+        .jobs
+        .iter()
+        .map(|j| j.state.clone())
+        .collect();
+    assert_eq!(left, [State::Interrupted, State::Interrupted]);
+    let (resumed, dropped) = (next.app.queue.jobs[0].id, next.app.queue.jobs[1].id);
+    let report = PathBuf::from("/home/moi/Documents/rapport annuel.pdf");
+    let renaming = next.app.queue.push(
+        vec![report],
+        PathBuf::from("/home/moi/Archives"),
+        true,
+        Taken::KeepBoth,
+    );
+    next.app.queue.get_mut(renaming).expect("there").instant = true;
+    let moving = next.app.queue.start_next().expect("the move");
+    next.app.progress = Some(moving.progress.clone());
+    for (which, theme, size) in [
+        (Theme::Dark, "dark", (1366.0, 768.0)),
+        (Theme::Light, "light", (720.0, 460.0)),
+    ] {
+        let _theme = crate::testing::in_theme(which);
+        next.send(Message::Resized(iced::Size::new(size.0, size.1)));
+        next.app.settle();
+        let _ = capture_at(
+            &next.app,
+            &format!("evidence-transfers-resume-{theme}-{}", size.0),
+            size,
+        );
+    }
+    // The move on one disk: no « Pause » to press.
+    let settings = Settings {
+        fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
+        default_font: typography::UI,
+        default_text_size: Pixels(typography::UI_SIZE),
+        ..Settings::default()
+    };
+    let view = next.app.transfers_layer().expect("open");
+    let mut ui = simulator::Simulator::with_size(settings, (720.0, 460.0), view);
+    use sherlock_ui::texts::evidence as t;
+    assert!(ui.find(t::TRANSFER_INSTANT.get()).is_ok());
+    assert!(ui.find(t::ABANDON.get()).is_ok());
+    assert!(ui.find(t::PAUSE.get()).is_err(), "nothing to pause");
+    drop(ui);
+    next.app.queue.finish(renaming, Ok(()));
+    next.app.progress = None;
+    // « Reprendre »: the half-written a.txt to the trash, the copy whole, under its name.
+    next.send(Message::Transfers(TransferMessage::Retry(resumed)));
+    assert_eq!(
+        next.app.queue.get(resumed).map(|j| j.state.clone()),
+        Some(State::Done)
+    );
+    assert_eq!(read(&src.join("a.txt")), "contenu de a");
+    assert!(!src.join("a (copie).txt").exists());
+    // « Abandonner »: nothing left, the file goes.
+    next.send(Message::Transfers(TransferMessage::Remove(dropped)));
+    assert!(next.app.queue.get(dropped).is_none());
+    assert!(!file.exists());
 }
 
 /// Lot E-43: a saved server changed, starred and removed from « Serveurs », in the vault and
