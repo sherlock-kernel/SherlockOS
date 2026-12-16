@@ -108,6 +108,26 @@ subvolume `@swap` of btrfs, or when the disk has less than 64 GiB free; it says 
 `distro/packages/sherlockos/swap/tests/test-swapfile.sh` tests it, `findmnt`, `df`, `btrfs` and
 `swapon` stood in for.
 
+**The file fstab names is always there** (lot Q-310). fstab lives in `@`, which snapshots and
+rollbacks take back in time, and the file in `@swap`, which they never touch: the two can
+disagree, and a line without its file made `swap-swapfile.swap` fail at every start
+(« swapon: impossible d'ouvrir /swap/swapfile »), with nothing to make the file again, as
+`sherlockos-swapfile` only saw the line. It now checks the file a line names before anything
+else: one that is on, or holds a swap's signature (`SWAPSPACE2` at the end of its first page), is
+left; one that is not there, or is not a swap, is made again under its line, by the same rules;
+when a rule forbids it (`/swap` not `@swap`, less than 64 GiB free), the line and its comment are
+removed instead, so that no start looks for the file again; a folder or a link in its place is
+left, and its line removed. A file that cannot be made or turned on leaves neither itself nor its
+line. `--repair` does that check alone, and never makes a file where fstab names none.
+
+`sherlockos-swapfile.service` runs `sherlockos-swapfile --repair` at each start, between the mount
+of `/swap` and the swap unit of the file, which wants it through a drop-in
+(`swap-swapfile.swap.d/50-sherlockos-swapfile.conf`): it exists only when fstab names the file, so
+a system without one never runs it. The migration `0019-swapfile` does the same at once on a
+system updated (`docs/updates.md`). The migration `0016-swap` mounts `/swap` before making the
+file whenever fstab's line of `@swap` is there and `/swap` is not mounted, also on a run again,
+where it used to find `/swap` unmounted and make no file.
+
 The disk of this page has `@swap` and its fstab line, but no swap file: it is built from folders,
 not on a mounted btrfs. The installer makes it for the machine.
 

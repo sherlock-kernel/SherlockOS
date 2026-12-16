@@ -76,3 +76,9 @@ are the place to change them (`docs/disk.md`).
 - Lot K-03 adds what this decision missed: Arch's kernels turn zswap on, which in front of zram
   compresses the same pages twice; it is turned off before zram's swap comes on, and only then
   (`docs/disk.md`).
+- Lot Q-310 adds what this decision missed: `@swap` surviving a rollback also means fstab, in `@`,
+  can go back to a state that names a file `@swap` does not hold (or the reverse), and a line
+  without its file failed at every start. `sherlockos-swapfile` checks the file fstab names first,
+  makes it again or removes the line by the same rules, and runs at each start before the swap unit
+  (`sherlockos-swapfile.service`); the migration `0019-swapfile` repairs the systems already in that
+  state.
