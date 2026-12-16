@@ -83,6 +83,17 @@ pub mod text {
     pub const START_REFUSED: Tr = Tr("lab-start-refused");
     /// The containers (lot L-11): the list, a container's state and actions, its logs.
     pub const REFRESH: Tr = Tr("lab-refresh");
+    /// The shortcuts, in the tooltips of the buttons they double (lot L-38).
+    pub const KEY_SECTIONS: [Tr; 4] = [
+        Tr("lab-key-section-1"),
+        Tr("lab-key-section-2"),
+        Tr("lab-key-section-3"),
+        Tr("lab-key-section-4"),
+    ];
+    pub const KEY_NEW: Tr = Tr("lab-key-new");
+    pub const KEY_TERMINAL: Tr = Tr("lab-key-terminal");
+    pub const KEY_REFRESH: Tr = Tr("lab-key-refresh");
+    pub const KEY_TABS: Tr = Tr("lab-key-tabs");
     pub const NO_CONTAINER: Tr = Tr("lab-no-container");
     pub const CONTAINER_RUNNING: Tr = Tr("lab-container-running");
     pub const CONTAINER_PAUSED: Tr = Tr("lab-container-paused");
@@ -217,6 +228,8 @@ pub mod text {
     pub const SBX_UP: Tr = Tr("lab-sbx-up");
     pub const SBX_SEND: Tr = Tr("lab-sbx-send");
     pub const SBX_SEND_TITLE: Tr = Tr("lab-sbx-send-title");
+    /// Under « Fichiers »'s bar: files dragged from Evidence are taken (lot L-33).
+    pub const SBX_DROP_HINT: Tr = Tr("lab-sbx-drop-hint");
     pub const SBX_DOWNLOAD: Tr = Tr("lab-sbx-download");
     pub const SBX_SENDING: Tr = Tr("lab-sbx-sending");
     pub const SBX_DOWNLOADING: Tr = Tr("lab-sbx-downloading");
@@ -307,6 +320,11 @@ pub mod text {
     /// « Envoyé dans /projet/notes.txt. »
     pub fn sbx_sent(path: &str) -> String {
         crate::t!("lab-sbx-sent", path = path)
+    }
+
+    /// « 3 fichiers envoyés dans ce dossier. »: files dropped from Evidence (lot L-33).
+    pub fn sbx_sent_many(count: usize) -> String {
+        crate::t!("lab-sbx-sent-many", count = count)
     }
 
     /// « Copié dans ~/Téléchargements/notes.txt. »

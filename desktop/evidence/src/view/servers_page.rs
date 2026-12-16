@@ -3,7 +3,7 @@
 //! Transmit's favourites. Shown in place of the files, from the sidebar's « Tous les
 //! serveurs », « Aller › Serveurs » and Ctrl+Maj+K.
 
-use iced::widget::{Column, Row, button, column, container, row, space};
+use iced::widget::{Column, Row, button, column, container, mouse_area, row, space};
 use iced::{Alignment, Element, Length, Padding};
 use sherlock_ui::color::{self, Color};
 use sherlock_ui::component as ui;
@@ -12,11 +12,17 @@ use sherlock_ui::icon::Icon;
 use sherlock_ui::texts::evidence as t;
 use sherlock_ui::{metrics, theme, typography};
 
-use crate::app::{App, Message, SERVERS_CARDS, SERVERS_SEARCH, Section, ServerMessage, ServerRow};
+use crate::app::{
+    App, HostMessage, Message, SERVERS_CARDS, SERVERS_SEARCH, Section, ServerMessage, ServerRow,
+};
 use crate::remote::Protocol;
 
 fn send(message: ServerMessage) -> Message {
     Message::Server(message)
+}
+
+fn send_host(message: HostMessage) -> Message {
+    Message::Host(message)
 }
 
 /// The glyph of a protocol on its square, and its tint.
@@ -191,6 +197,24 @@ fn bookmark_chips(server: &ServerRow) -> Element<'static, Message> {
         .into()
 }
 
+/// The star of a saved server's card, amber when it is a favourite; its words on hover.
+fn star_button(label: &'static str, tint: Color, press: Message) -> Element<'static, Message> {
+    let star = button(
+        container(ui::icon(Icon::Star, metrics::ICON_SIZE, tint)).center(metrics::ICON_BUTTON),
+    )
+    .padding(0)
+    .style(theme::icon_button)
+    .on_press(press);
+    iced::widget::tooltip(
+        star,
+        container(ui::body(label))
+            .padding(metrics::MENU_PADDING)
+            .style(theme::tooltip),
+        iced::widget::tooltip::Position::Bottom,
+    )
+    .into()
+}
+
 /// A server's card: its protocol's square, its name and machine, its protocol's badge; under
 /// them its bookmarks (`marked`: one card of the page has some), then whether it is connected,
 /// with « Ouvrir » and « Déconnecter » when it is. A click connects it if needed and shows its
@@ -211,13 +235,25 @@ fn server_card(server: ServerRow, chosen: bool, marked: bool) -> Element<'static
     ]
     .spacing(2.0)
     .width(Length::Fill);
-    let top = row![
+    let mut top = row![
         square,
         names,
         ui::badge(protocol.short_label(), theme::Tone::Neutral, false)
     ]
     .spacing(metrics::GAP_ICON)
     .align_y(Alignment::Center);
+    // A saved server's star: a favourite at a click, in Inquiry too (lot E-43).
+    if let Some(alias) = &server.alias {
+        let (label, tint) = match server.favourite {
+            true => (t::REMOVE_FAVOURITE.get(), p.amber_text),
+            false => (t::ADD_FAVOURITE.get(), p.text_tertiary),
+        };
+        top = top.push(star_button(
+            label,
+            tint,
+            send_host(HostMessage::Star(alias.clone(), !server.favourite)),
+        ));
+    }
     let state: Element<'static, Message> = match &server.connected {
         Some(connected) => row![
             container(space())
@@ -252,11 +288,17 @@ fn server_card(server: ServerRow, chosen: bool, marked: bool) -> Element<'static
         height += look::CARD_BOOKMARKS_HEIGHT + metrics::GAP_ICON;
     }
     let content = content.push(space::vertical()).push(state);
-    button(content)
+    let card = button(content)
         .width(look::SERVER_CARD_WIDTH)
         .height(height)
         .padding(look::SERVER_CARD_PADDING)
         .on_press(send(ServerMessage::Go(server.address)))
-        .style(look::server_card(chosen))
-        .into()
+        .style(look::server_card(chosen));
+    // A saved server's menu: « Modifier… », its star, « Supprimer… » (lot E-43).
+    match server.alias {
+        Some(alias) => mouse_area(card)
+            .on_right_press(send_host(HostMessage::Menu(alias)))
+            .into(),
+        None => card.into(),
+    }
 }
