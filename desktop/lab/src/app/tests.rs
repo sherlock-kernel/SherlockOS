@@ -1478,6 +1478,26 @@ fn a_sandbox_s_files_are_browsed_sent_and_downloaded() {
         "no space left on device".into(),
     )))));
     assert!(shows(&app, "Podman a refusé. no space left on device"));
+    // Files dropped from Evidence (lot L-33): said under the bar, taken while the folder shows
+    // and no copy is under way, sent one after the other, how many said.
+    assert!(shows(
+        &app,
+        "Ou glisse des fichiers ici depuis Evidence\u{a0}: ils sont copiés dans ce dossier."
+    ));
+    assert!(app.takes_files());
+    let dropped = vec!["/home/alex/a.txt".into(), "/home/alex/projet".into()];
+    let _ = app.update(bac(Bac::Dropped(dropped.clone())));
+    assert!(shows(&app, "Envoi…"));
+    assert!(!app.takes_files(), "one copy at a time");
+    let _ = app.update(bac(Bac::SentMany(Ok(2))));
+    assert!(shows(&app, "2 fichiers envoyés dans ce dossier."));
+    // Elsewhere than « Fichiers », a drop goes nowhere.
+    let _ = app.update(listed("/projet"));
+    let _ = app.update(bac(Bac::Tab(Tab::Overview)));
+    assert!(!app.takes_files());
+    let _ = app.update(bac(Bac::Dropped(dropped)));
+    let _ = app.update(bac(Bac::Tab(Tab::Files)));
+    assert!(!shows(&app, "Envoi…"));
     // A stopped sandbox is started first.
     let _ = app.update(bac(Bac::Open("facture-pdf".into())));
     let _ = app.update(bac(Bac::Tab(Tab::Files)));
