@@ -243,6 +243,48 @@ pub mod evidence {
     pub fn servers_no_match(query: &str) -> String {
         crate::t!("evidence-servers-no-match", query = query)
     }
+    /// The two panes (lot E-39).
+    pub const TWO_PANES: Tr = Tr("evidence-two-panes");
+    pub const COPY_ACROSS: Tr = Tr("evidence-copy-across");
+    pub const SIDE_UNREADABLE: Tr = Tr("evidence-side-unreadable");
+    pub const SIDE_KEYS: Tr = Tr("evidence-side-keys");
+    /// A server's folder (lot E-41).
+    pub const ADD_BOOKMARK: Tr = Tr("evidence-add-bookmark");
+    pub const REMOVE_BOOKMARK: Tr = Tr("evidence-remove-bookmark");
+    pub const OPEN_TERMINAL_HERE: Tr = Tr("evidence-open-terminal-here");
+    pub fn bookmarks_more(count: usize) -> String {
+        crate::t!("evidence-bookmarks-more", count = count)
+    }
+    /// The queue of transfers (lot E-40).
+    pub const TRANSFERS: Tr = Tr("evidence-transfers");
+    pub const TRANSFERS_NONE: Tr = Tr("evidence-transfers-none");
+    /// « Copie de 3 éléments vers « Documents » »: `what`, the items' count or the one's name.
+    pub fn transfer(moving: bool, what: &str, folder: &str) -> String {
+        match moving {
+            true => crate::t!("evidence-transfer-move", what = what, folder = folder),
+            false => crate::t!("evidence-transfer-copy", what = what, folder = folder),
+        }
+    }
+    /// « 12 Mo sur 40 Mo ».
+    pub fn transfer_bytes(done: u64, total: u64) -> String {
+        crate::t!(
+            "evidence-transfer-bytes",
+            done = super::size(done),
+            total = super::size(total)
+        )
+    }
+    pub const TRANSFER_WAITING: Tr = Tr("evidence-transfer-waiting");
+    pub const TRANSFER_PAUSED: Tr = Tr("evidence-transfer-paused");
+    pub const TRANSFER_DONE: Tr = Tr("evidence-transfer-done");
+    pub const TRANSFER_STOPPED: Tr = Tr("evidence-transfer-stopped");
+    pub const TRANSFER_FAILED: Tr = Tr("evidence-transfer-failed");
+    pub const PAUSE: Tr = Tr("evidence-pause");
+    pub const RESUME: Tr = Tr("evidence-resume");
+    pub const RETRY: Tr = Tr("evidence-retry");
+    pub const REMOVE_TRANSFER: Tr = Tr("evidence-remove-transfer");
+    pub const CLEAR_FINISHED: Tr = Tr("evidence-clear-finished");
+    /// A server gone in the middle of a transfer: gvfs answers « not connected ».
+    pub const SERVER_LOST: Tr = Tr("evidence-server-lost");
     /// Archives (lot E-28): the menu's entries, the preview's button, the work, the password.
     pub const EXTRACT: Tr = Tr("evidence-extract");
     pub const EXTRACT_HERE: Tr = Tr("evidence-extract-here");

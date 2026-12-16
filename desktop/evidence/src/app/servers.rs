@@ -197,6 +197,8 @@ pub struct Servers {
     pub places: Option<Places>,
     /// The « Serveurs » page, when it is shown in place of the files (lot E-38).
     pub page: Option<ServersPage>,
+    /// A server opened from the page: its folder comes with the local pane beside (lot E-39).
+    pub two_panes: bool,
 }
 
 /// The « Serveurs » page: what is searched, and the card the keyboard chose.
@@ -229,6 +231,8 @@ pub struct ServerRow {
     /// Its group in the vault, and whether it is a favourite.
     pub group: Option<String>,
     pub favourite: bool,
+    /// Its bookmarks: each name, and the address a click connects to (lot E-41).
+    pub bookmarks: Vec<(String, Address)>,
 }
 
 impl ServerRow {
@@ -278,6 +282,11 @@ impl Servers {
                 target: host.target.clone(),
                 group: host.group.clone(),
                 favourite: host.favourite,
+                bookmarks: host
+                    .bookmarks
+                    .iter()
+                    .map(|b| (b.name.clone(), host.at(b)))
+                    .collect(),
             });
         }
         for (connected, taken) in self.connected.iter().zip(taken) {
@@ -290,6 +299,7 @@ impl Servers {
                     target: connected.address.clone(),
                     group: None,
                     favourite: false,
+                    bookmarks: Vec::new(),
                 });
             }
         }
@@ -340,7 +350,11 @@ impl App {
             ServerMessage::Mounted(address, result) => {
                 return self.server_connected(address, result);
             }
-            ServerMessage::Go(address) => return self.connect_address(address),
+            ServerMessage::Go(address) => {
+                // Opened from the page, it comes with the local pane beside (lot E-39).
+                self.remote.two_panes = self.remote.page.is_some();
+                return self.connect_address(address);
+            }
             ServerMessage::Disconnect(address) => return self.disconnect(&address),
             ServerMessage::Forget => return self.forget_server(),
             ServerMessage::Mounts(mounts) => {
@@ -499,20 +513,16 @@ impl App {
 
     /// Connects a saved server, or one of the network: the keyring's password, else the sheet.
     pub(super) fn connect_address(&mut self, address: Address) -> Task<Message> {
-        if let Some(connected) = self
-            .remote
-            .connected
-            .iter()
-            .find(|c| c.address.same_server(&address))
+        // A saved SSH host is reached by its alias, its connection named after its machine:
+        // the same server (lot E-41), never mounted twice.
+        let saved = self.remote.hosts.iter().find(|h| h.is(&address));
+        if let Some(connected) =
+            self.remote.connected.iter().find(|c| {
+                c.address.same_server(&address) || saved.is_some_and(|h| h.is(&c.address))
+            })
         {
-            let root = connected.root.clone();
-            let below = address.path.trim_start_matches('/');
-            let folder = root.join(below);
-            return self.go(Location::Folder(if folder.is_dir() {
-                folder
-            } else {
-                root
-            }));
+            let folder = remote::folder_below(&address, &connected.root);
+            return self.show_server_folder(folder);
         }
         self.busy += 1;
         self.notice = Some(Notice {
@@ -558,10 +568,11 @@ impl App {
                     address: server,
                     root: mounted.root,
                 });
-                Task::batch([reread, self.go(Location::Folder(mounted.folder))])
+                Task::batch([reread, self.show_server_folder(mounted.folder)])
             }
             Err(error) => {
                 self.notice = None;
+                self.remote.two_panes = false;
                 if self.remote.sheet.is_none() {
                     // A saved server or one of the network: the sheet comes, filled.
                     let _ = self.open_connect(Some(&address));
@@ -694,7 +705,10 @@ impl App {
             .and_then(|p| p.chosen)
             .unwrap_or(0);
         match self.remote.page_rows().into_iter().nth(chosen) {
-            Some(row) => self.connect_address(row.address),
+            Some(row) => {
+                self.remote.two_panes = true;
+                self.connect_address(row.address)
+            }
             None => Task::none(),
         }
     }

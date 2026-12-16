@@ -331,6 +331,33 @@ fn captures_of_the_lab() {
             &format!("sandboxes-{theme}-1080p"),
             (1920.0, 1080.0),
         );
+        // A sandbox's page (lot L-23): its overview on a large screen, its settings in a small
+        // window.
+        let mut page = with_sandboxes();
+        page.now = 1_765_790_180;
+        let _ = page.update(bac(Bac::Open("agent-site".into())));
+        capture(
+            &page,
+            &format!("sandbox-page-{theme}-1080p"),
+            (1920.0, 1080.0),
+        );
+        let _ = page.update(bac(Bac::Tab(Tab::Files)));
+        let _ = page.update(bac(Bac::Listed(
+            "agent-site".into(),
+            "/projet".into(),
+            Ok(project_entries()),
+        )));
+        capture(
+            &page,
+            &format!("sandbox-files-{theme}-small"),
+            (760.0, 520.0),
+        );
+        let _ = page.update(bac(Bac::Tab(Tab::Settings)));
+        capture(
+            &page,
+            &format!("sandbox-settings-{theme}-small"),
+            (760.0, 520.0),
+        );
         // The project made and a form on a large screen; the catalog alone in a small window.
         capture(
             &with_made_and_form(),
@@ -431,6 +458,105 @@ fn the_containers_are_listed_with_their_state_ports_and_uptime() {
             Message::Refresh,
         ] if *a == db && *b == front && *c == front
     ));
+}
+
+#[test]
+fn a_container_opens_in_the_terminal_shows_its_details_and_is_removed_once_asked() {
+    let (mut app, log) = shown();
+    let (front, db) = (id("f00d"), id("5a1e"));
+    let dir = folder("container-more");
+    // « Terminal », only on a running container: `docker exec` in Inquiry.
+    app.terminal = fake_program(&dir, "terminal");
+    let mut ui = simulator(&app);
+    ui.click("Terminal").unwrap();
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert!(matches!(&messages[..], [Message::ContainerShell(a)] if *a == front));
+    let _ = app.update(Message::ContainerShell(db.clone()));
+    let _ = app.update(Message::ContainerShell(front.clone()));
+    let args = ran(&dir, "terminal");
+    assert_eq!(args[1..6], ["-e", "docker", "exec", "-it", front.as_str()]);
+    app.terminal = dir.join("none").into_os_string();
+    let _ = app.update(Message::ContainerShell(front.clone()));
+    assert!(shows(&app, "Le terminal n'a pas pu s'ouvrir."));
+
+    // « Inspecter »: read once, shown under its row, its variables' values never.
+    let _ = app.update(Message::Details(front.clone()));
+    assert!(shows(&app, "Lecture des détails…"));
+    assert!(
+        log.lock()
+            .unwrap()
+            .iter()
+            .any(|l| l.contains(&format!("/containers/{front}/json")))
+    );
+    let inspect = docker_engine::inspect::of_json(
+        serde_json::json!({
+            "Created": "2026-12-09T06:59:58.5Z",
+            "Config": {"Image": "node:22-alpine", "Cmd": ["npm", "run", "dev"],
+                       "Env": ["API_TOKEN=abc", "NODE_ENV=development"]},
+            "State": {"Running": true},
+            "HostConfig": {"RestartPolicy": {"Name": "unless-stopped"}},
+            "Mounts": [{"Type": "bind", "Source": "/home/alex/shop", "Destination": "/app", "RW": true}],
+            "NetworkSettings": {"Networks": {"shop_default": {}}},
+        })
+        .to_string()
+        .as_bytes(),
+    )
+    .unwrap();
+    let _ = app.update(Message::DetailsRead(front.clone(), Ok(inspect)));
+    for line in [
+        "npm run dev",
+        "2026-12-09 06:59:58",
+        "Sauf s'il a été arrêté",
+        "/home/alex/shop → /app, en écriture",
+        "shop_default",
+        "API_TOKEN, NODE_ENV (valeurs cachées)",
+    ] {
+        assert!(shows(&app, line), "{line} missing");
+    }
+    assert!(!shows(&app, "abc"));
+    for (theme, said) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(theme);
+        capture(
+            &app,
+            &format!("container-details-{said}-small"),
+            (760.0, 620.0),
+        );
+    }
+    color::set_active(Theme::Dark);
+    assert!(
+        matches!(app.back(), Some(Message::Details(a)) if a == front),
+        "Échap closes them"
+    );
+    let _ = app.update(Message::Details(front.clone()));
+    assert!(app.details.is_none());
+
+    // « Supprimer » asks first; Docker deletes it, forced, its volumes kept.
+    let _ = app.update(Message::Act(db.clone(), Action::Remove));
+    assert_eq!(app.busy, None, "not without its confirmation");
+    let _ = app.update(Message::AskRemoveContainer(db.clone()));
+    assert!(shows(
+        &app,
+        "Supprimer le conteneur shop-db-1\u{a0}? Ses volumes sont gardés."
+    ));
+    assert!(matches!(app.back(), Some(Message::CancelRemoveContainer)));
+    let _ = app.update(Message::Act(db.clone(), Action::Remove));
+    assert_eq!(app.busy.as_deref(), Some(db.as_str()));
+    let _ = app.update(Message::Acted(db.clone(), Ok(())));
+    assert!(app.remove_ask.is_none() && app.busy.is_none());
+
+    let socket = dir.join("docker.sock");
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    fake_docker(
+        &socket,
+        vec![(format!("/containers/{db}?force=true"), 204, String::new())],
+        asked.clone(),
+    );
+    assert_eq!(docker_engine::act(&socket, &db, Action::Remove), Ok(()));
+    assert_eq!(
+        asked.lock().unwrap()[..],
+        [format!("DELETE /v1.41/containers/{db}?force=true HTTP/1.1")]
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -1066,11 +1192,13 @@ fn the_sandboxes_show_their_state_isolation_network_and_usage() {
         "Réseau limité à 10 domaines",
         "~/Projets/site partagé en écriture",
         "5800 → 127.0.0.1:41234",
-        "Installer Claude Code",
-        "Installer Codex",
     ] {
         assert!(shows(&app, line), "{line} missing");
     }
+    assert!(
+        simulator(&app).find("Installer Codex").is_err(),
+        "the installs are on the sandbox's page"
+    );
     assert!(
         simulator(&app).find("7070 → 127.0.0.1:40002").is_err(),
         "the guest's port is not offered"
@@ -1080,7 +1208,7 @@ fn the_sandboxes_show_their_state_isolation_network_and_usage() {
         "Ouvrir dans le navigateur",
         "Reprendre",
         "Démarrer",
-        "Installer Codex",
+        "Détails",
     ] {
         ui.click(button).unwrap();
     }
@@ -1092,7 +1220,7 @@ fn the_sandboxes_show_their_state_isolation_network_and_usage() {
                 Message::Sandbox(Bac::Browse(41_234)),
                 Message::Sandbox(Bac::Do(a, Act::Thaw)),
                 Message::Sandbox(Bac::Do(b, Act::Start)),
-                Message::Sandbox(Bac::Install(c, "codex")),
+                Message::Sandbox(Bac::Open(c)),
             ] if a == "essai" && b == "facture-pdf" && c == "agent-site"
         ),
         "{messages:?}"
@@ -1220,6 +1348,253 @@ fn a_new_sandbox_takes_its_preset_then_what_is_changed() {
 }
 
 #[test]
+fn a_sandbox_s_page_shows_what_it_is_and_uses_in_its_tabs() {
+    let mut app = with_sandboxes();
+    let _ = app.update(bac(Bac::Open("agent-site".into())));
+    for line in [
+        "agent-site",
+        "Agent IA · docker.io/library/node:22",
+        "Retour",
+        "Vue d'ensemble",
+        "Instantanés",
+        "Réglages",
+        "Terminal",
+        "Redémarrer",
+        "Installer Claude Code",
+        "Supprimer",
+        "Machine virtuelle (krun), son propre noyau",
+        "12\u{a0}% d'un processeur",
+        "340 Mio sur 4 Gio",
+        "~/Projets/site partagé en écriture",
+        "Aucun port publié.",
+    ] {
+        assert!(shows(&app, line), "{line} missing");
+    }
+    // The snapshots are a tab: read as it opens.
+    let _ = app.update(bac(Bac::Tab(Tab::Snapshots)));
+    assert_eq!(app.sandboxes.timeline.as_deref(), Some("agent-site"));
+    assert!(shows(&app, "Prendre un instantané"));
+    // A stopped one: « Terminal » starts it, then opens its shell.
+    let _ = app.update(bac(Bac::Open("facture-pdf".into())));
+    assert!(app.sandboxes.timeline.is_none());
+    assert!(shows(&app, "Arrêté\u{a0}: il n'utilise rien."));
+    let _ = app.update(bac(Bac::Shell("facture-pdf".into())));
+    assert_eq!(app.sandboxes.busy, Some(("facture-pdf".into(), Act::Start)));
+    assert_eq!(app.sandboxes.shell_after.as_deref(), Some("facture-pdf"));
+    assert!(shows(&app, "Démarrage…"));
+    let dir = folder("bac-page-shell");
+    app.terminal = fake_program(&dir, "terminal");
+    let _ = app.update(bac(Bac::Done("facture-pdf".into(), Ok(()))));
+    assert_eq!(ran(&dir, "terminal")[1..3], ["--sandbox", "facture-pdf"]);
+    assert_eq!(app.sandboxes.shell_after, None);
+    let _ = std::fs::remove_dir_all(&dir);
+    // Escape goes back to the list.
+    assert!(matches!(app.back(), Some(Message::Sandbox(Bac::Close))));
+    let _ = app.update(Message::Back);
+    assert_eq!(app.sandboxes.page, None);
+    assert!(shows(&app, "Nouveau bac à sable"));
+}
+
+/// The entries of `/projet`, as the engine reads them.
+fn project_entries() -> Vec<sandbox_engine::files::Entry> {
+    sandbox_engine::files::parse(
+        "directory\t4096\t1765700000\tsrc\n\
+         regular file\t2048\t1765790000\tnotes.txt\n\
+         regular file\t180\t1765780000\tpackage.json\n",
+    )
+}
+
+#[test]
+fn a_sandbox_s_files_are_browsed_sent_and_downloaded() {
+    let mut app = with_sandboxes();
+    app.now = 1_765_790_180;
+    let _ = app.update(bac(Bac::Open("agent-site".into())));
+    let _ = app.update(bac(Bac::Tab(Tab::Files)));
+    let files = app.sandboxes.page.as_ref().unwrap().files.clone().unwrap();
+    assert_eq!(files.dir, "/projet", "its shared folder first");
+    assert!(shows(&app, "Lecture du dossier…"));
+    let listed = |dir: &str| {
+        bac(Bac::Listed(
+            "agent-site".into(),
+            dir.into(),
+            Ok(project_entries()),
+        ))
+    };
+    // A late answer for another folder is dropped.
+    let _ = app.update(listed("/ailleurs"));
+    assert!(shows(&app, "Lecture du dossier…"));
+    let _ = app.update(listed("/projet"));
+    for line in [
+        "/projet",
+        "src",
+        "Dossier",
+        "notes.txt",
+        "Il y a 3 min · 2 Ko",
+    ] {
+        assert!(shows(&app, line), "{line} missing");
+    }
+    let mut ui = simulator(&app);
+    ui.click("src").unwrap();
+    ui.click("Dossier parent").unwrap();
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert!(
+        matches!(
+            &messages[..],
+            [Message::Sandbox(Bac::Dir(a)), Message::Sandbox(Bac::Dir(b))]
+                if a == "/projet/src" && b == "/"
+        ),
+        "{messages:?}"
+    );
+    // A download: one at a time, said once done.
+    let _ = app.update(bac(Bac::Download("/projet/notes.txt".into())));
+    assert!(shows(&app, "Copie…"));
+    let _ = app.update(bac(Bac::Download("/projet/package.json".into())));
+    let _ = app.update(bac(Bac::Downloaded(Ok(
+        "/home/alex/Téléchargements/notes.txt".into(),
+    ))));
+    assert!(shows(&app, "Copié dans ~/Téléchargements/notes.txt."));
+    // A file sent: said, the folder read again; a refusal said.
+    let _ = app.update(bac(Bac::SendChosen(Ok(Some("/home/alex/a.txt".into())))));
+    assert!(shows(&app, "Envoi…"));
+    let _ = app.update(bac(Bac::Sent(Ok("/projet/a.txt".into()))));
+    assert!(shows(&app, "Envoyé dans /projet/a.txt."));
+    assert!(shows(&app, "Lecture du dossier…"));
+    let _ = app.update(bac(Bac::SendChosen(Ok(Some("/home/alex/b.txt".into())))));
+    let _ = app.update(bac(Bac::Sent(Err(sandbox_engine::Failure::Refused(
+        "no space left on device".into(),
+    )))));
+    assert!(shows(&app, "Podman a refusé. no space left on device"));
+    // A stopped sandbox is started first.
+    let _ = app.update(bac(Bac::Open("facture-pdf".into())));
+    let _ = app.update(bac(Bac::Tab(Tab::Files)));
+    assert!(shows(
+        &app,
+        "Démarre le bac à sable pour parcourir ses fichiers."
+    ));
+}
+
+#[test]
+fn a_sandbox_s_journal_is_read_live_and_it_can_be_duplicated() {
+    use sandbox_engine::logs::Line;
+    let mut app = with_sandboxes();
+    let _ = app.update(bac(Bac::Open("navigateur".into())));
+    let _ = app.update(bac(Bac::Tab(Tab::Logs)));
+    assert!(shows(&app, "Lecture des journaux…"));
+    let line = |at: &str, text: &str, error| Line {
+        at: at.into(),
+        text: text.into(),
+        error,
+    };
+    let _ = app.update(bac(Bac::Logs(
+        "navigateur".into(),
+        Ok(vec![
+            line("22:01:02", "[app] Firefox prêt", false),
+            line("22:01:03", "avertissement : GPU absent", true),
+        ]),
+    )));
+    for said in [
+        "22:01:02",
+        "[app] Firefox prêt",
+        "avertissement : GPU absent",
+    ] {
+        assert!(shows(&app, said), "{said} missing");
+    }
+    // Another sandbox's answer is not this page's.
+    let _ = app.update(bac(Bac::Logs("essai".into(), Ok(Vec::new()))));
+    assert!(shows(&app, "[app] Firefox prêt"));
+    let _ = app.update(bac(Bac::Logs("navigateur".into(), Ok(Vec::new()))));
+    assert!(shows(&app, "Rien n'a été écrit pour l'instant."));
+    // « Dupliquer »: a copy under a free name, from its disk now.
+    let mut ui = simulator(&app);
+    ui.click("Dupliquer").unwrap();
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    assert_eq!(
+        app.sandboxes.busy,
+        Some(("navigateur".into(), Act::Duplicate))
+    );
+    assert!(shows(&app, "Duplication…"));
+}
+
+#[test]
+fn the_downloads_folder_is_the_user_s() {
+    let home = folder("downloads");
+    assert_eq!(sandboxes::downloads(&home), home, "none: the home folder");
+    std::fs::create_dir_all(home.join("Downloads")).unwrap();
+    assert_eq!(sandboxes::downloads(&home), home.join("Downloads"));
+    std::fs::create_dir_all(home.join(".config")).unwrap();
+    std::fs::create_dir_all(home.join("Téléchargements")).unwrap();
+    std::fs::write(
+        home.join(".config/user-dirs.dirs"),
+        "XDG_DOWNLOAD_DIR=\"$HOME/Téléchargements\"\n",
+    )
+    .unwrap();
+    if std::env::var_os("XDG_CONFIG_HOME").is_none() {
+        assert_eq!(sandboxes::downloads(&home), home.join("Téléchargements"));
+    }
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn a_sandbox_s_settings_are_applied_by_making_it_again() {
+    let mut app = with_sandboxes();
+    let _ = app.update(bac(Bac::Open("agent-site".into())));
+    let _ = app.update(bac(Bac::Tab(Tab::Settings)));
+    let settings = app
+        .sandboxes
+        .page
+        .as_ref()
+        .unwrap()
+        .settings
+        .clone()
+        .unwrap();
+    assert_eq!(settings.memory, 4096);
+    assert_eq!(settings.network, sandboxes::NetworkChoice::Allow);
+    assert!(settings.writable);
+    // Nothing changed: nothing to apply.
+    let _ = app.update(bac(Bac::Apply));
+    assert_eq!(app.sandboxes.busy, None);
+    assert!(shows(&app, "Rien n'a changé."));
+    // A wrong port is said; the form's fields are the page's while it is open.
+    let _ = app.update(bac(Bac::Ports("80, abc".into())));
+    let _ = app.update(bac(Bac::Apply));
+    assert_eq!(app.sandboxes.busy, None);
+    assert!(app.sandboxes.form.is_none(), "the list's form is untouched");
+    let _ = app.update(bac(Bac::Revert));
+    let _ = app.update(bac(Bac::Cpus(8)));
+    let _ = app.update(bac(Bac::Memory(sandboxes::Mib(8192))));
+    let mut ui = simulator(&app);
+    ui.click("Appliquer").unwrap();
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    assert_eq!(app.sandboxes.busy, Some(("agent-site".into(), Act::Change)));
+    assert!(shows(&app, "Application des réglages…"));
+    // Refused: said under the settings, kept as typed.
+    let _ = app.update(bac(Bac::Done(
+        "agent-site".into(),
+        Err(sandbox_engine::Failure::Refused(
+            "no space left on device".into(),
+        )),
+    )));
+    let settings = app
+        .sandboxes
+        .page
+        .as_ref()
+        .unwrap()
+        .settings
+        .as_ref()
+        .unwrap();
+    assert_eq!((settings.cpus, settings.memory), (8, 8192));
+    assert!(shows(&app, "Podman a refusé. no space left on device"));
+    // Applied: read again from the sandbox at the next read.
+    app.sandboxes.busy = Some(("agent-site".into(), Act::Change));
+    let _ = app.update(bac(Bac::Done("agent-site".into(), Ok(()))));
+    assert_eq!(app.sandboxes.page.as_ref().unwrap().settings, None);
+}
+
+#[test]
 fn a_creation_shows_its_steps_and_the_download_s_share() {
     let mut app = with_sandboxes();
     let _ = app.update(bac(Bac::NewFrom("python")));
@@ -1286,7 +1661,7 @@ fn the_presets_images_are_prepared_ahead_and_said_on_their_tiles() {
     let _ = app.update(bac(Bac::PrepareAll));
     assert_eq!(app.sandboxes.preparing.map(|(id, _, _)| id), Some("linux"));
     let queued: Vec<&str> = app.sandboxes.queue.iter().map(|p| p.id).collect();
-    assert_eq!(queued, ["python", "node", "rust", "agent", "browser"]);
+    assert_eq!(queued, ["python", "node", "rust", "go", "agent", "browser"]);
     std::fs::remove_dir_all(data).unwrap();
 }
 
@@ -1485,7 +1860,7 @@ fn the_sandboxes_speak_english_too() {
         "AI agent",
         "throwaway",
         "Open in the browser",
-        "Snapshots",
+        "Details",
         "Delete",
     ] {
         assert!(shows(&app, line), "{line} missing");
@@ -1854,6 +2229,53 @@ fn a_project_is_named_placed_and_never_written_over() {
     assert!(app.projects.form.is_some(), "the form stays, to rename");
     let _ = app.update(Message::CancelProject);
     assert!(app.projects.form.is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_project_made_opens_in_a_sandbox_of_its_language() {
+    let dir = folder("project-sandbox");
+    let mut app = with_sandboxes();
+    app.section = Section::Templates;
+    app.sandboxes.engine.home = dir.clone();
+    let project = dir.join("Projets/api_go");
+    std::fs::create_dir_all(&project).unwrap();
+    app.projects.made = Some(crate::templates::Made {
+        template: "go",
+        name: "api_go".into(),
+        folder: project.clone(),
+        git: crate::templates::Git::Done,
+    });
+    let mut ui = simulator(&app);
+    ui.click("Ouvrir dans un bac à sable").unwrap();
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    // « Bacs à sable » shown, Go's form made at once with the project's folder writable.
+    assert_eq!(app.section, Section::Sandboxes);
+    let form = app.sandboxes.form.as_ref().unwrap();
+    assert_eq!(form.preset.id, "go");
+    assert_eq!(form.name, "api-go");
+    assert_eq!(form.folder.as_deref(), Some(project.as_path()));
+    assert!(form.writable && form.creating);
+    assert!(shows(&app, "Téléchargement de l'image…"));
+    // Made: its terminal opens in the project's folder.
+    app.terminal = fake_program(&dir, "terminal");
+    let _ = app.update(bac(Bac::Created("api-go".into(), Ok(()))));
+    let args = ran(&dir, "terminal");
+    assert_eq!(args[1..3], ["--sandbox", "api-go"]);
+    assert!(args.last().unwrap().starts_with("cd /projet;"), "{args:?}");
+    assert!(!app.sandboxes.open_made);
+    // Java's project has no preset: no button.
+    app.section = Section::Templates;
+    app.projects.made.as_mut().unwrap().template = "java";
+    assert!(
+        simulator(&app).click("Ouvrir dans un bac à sable").is_err() || {
+            let mut ui = simulator(&app);
+            let _ = ui.click("Ouvrir dans un bac à sable");
+            ui.into_messages().next().is_none()
+        }
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

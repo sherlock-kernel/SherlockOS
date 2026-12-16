@@ -412,6 +412,39 @@ evidence-servers-count = { $count ->
 }
 evidence-servers-no-match = No server matches “{ $query }”.
 
+# The two panes (lot E-39): a local folder beside a server's.
+evidence-two-panes = Two Panes
+evidence-copy-across = Copy to the Other Pane
+evidence-side-unreadable = This folder can't be read.
+evidence-side-keys = Tab to switch panes, F6 to copy to the other one
+
+# A server's folder (lot E-41): its bookmarks, a terminal there.
+evidence-add-bookmark = Add to Bookmarks
+evidence-remove-bookmark = Remove from Bookmarks
+evidence-open-terminal-here = Open a Terminal Here
+evidence-bookmarks-more = { $count ->
+    [one] and { $count } more
+   *[other] and { $count } more
+}
+
+# The queue of transfers (lot E-40): copies and moves one at a time, paused, called off, retried.
+evidence-transfers = Transfers
+evidence-transfers-none = No transfers.
+evidence-transfer-copy = Copy of { $what } to “{ $folder }”
+evidence-transfer-move = Move of { $what } to “{ $folder }”
+evidence-transfer-bytes = { $done } of { $total }
+evidence-transfer-waiting = Waiting
+evidence-transfer-paused = Paused
+evidence-transfer-done = Done
+evidence-transfer-stopped = Canceled
+evidence-transfer-failed = Failed
+evidence-pause = Pause
+evidence-resume = Resume
+evidence-retry = Try Again
+evidence-remove-transfer = Remove
+evidence-clear-finished = Clear Finished
+evidence-server-lost = The server stopped answering.
+
 # The file picker of the portal (lot D-75): Evidence when an application opens or saves a file.
 evidence-pick-open-title = Open a file
 evidence-pick-open-many-title = Open files

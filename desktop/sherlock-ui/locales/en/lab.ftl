@@ -154,6 +154,85 @@ lab-sbx-restoring = Restoring…
 lab-sbx-cloning = Cloning…
 lab-percent = { $percent }%
 
+# A sandbox's page (lot L-23): its tabs, its facts, its settings.
+lab-sbx-details = Details
+lab-sbx-tab-overview = Overview
+lab-sbx-tab-settings = Settings
+lab-sbx-restart = Restart
+lab-sbx-restarting = Restarting…
+lab-sbx-applying = Applying the settings…
+lab-sbx-apply = Apply
+lab-sbx-revert = Undo the changes
+lab-sbx-settings-line = The sandbox is made again with these settings: its disk is kept, and it starts again if it was running.
+lab-sbx-settings-same = Nothing changed.
+lab-sbx-fact-state = State
+lab-sbx-fact-isolation = Isolation
+lab-sbx-fact-cpu = Processor
+lab-sbx-fact-memory = Memory
+lab-sbx-fact-disk = Disk
+lab-sbx-fact-network = Network
+lab-sbx-fact-ports = Ports
+lab-sbx-fact-image = Image
+lab-sbx-fact-made = Made
+lab-sbx-cpus-count = { $count ->
+    [one] 1 processor
+   *[other] { $count } processors
+}
+lab-sbx-cpu-now = { $cpu }% of one processor
+lab-sbx-memory-of = { $memory } of { $total }
+lab-sbx-disk-of = { $used } written, { $total } at most
+lab-sbx-disk-max = { $total } at most
+lab-sbx-made-ago = { $age } ago
+lab-sbx-no-port = No port published.
+lab-sbx-stopped-usage = Stopped: it uses nothing.
+lab-sbx-isolation-microvm = Virtual machine (krun), its own kernel
+lab-sbx-isolation-container = Container: reduced isolation
+
+# A sandbox's files (lot L-24).
+lab-sbx-tab-files = Files
+lab-sbx-files-stopped = Start the sandbox to browse its files.
+lab-sbx-files-reading = Reading the folder…
+lab-sbx-files-empty = This folder is empty.
+lab-sbx-files-more = And { $count } more, not shown.
+lab-sbx-up = Parent folder
+lab-sbx-send = Send a file…
+lab-sbx-send-title = File to send into the sandbox
+lab-sbx-download = Download
+lab-sbx-sending = Sending…
+lab-sbx-downloading = Copying…
+lab-sbx-sent = Sent to { $path }.
+lab-sbx-downloaded = Copied to { $path }.
+lab-sbx-folder-entry = Folder
+
+# A sandbox's journal and its copy (lot L-25).
+lab-sbx-tab-logs = Logs
+lab-sbx-logs-reading = Reading the logs…
+lab-sbx-logs-empty = Nothing written yet.
+lab-sbx-logs-line = What the virtual machine and the image's program write: the last 200 lines, read again every 3 seconds. Errors in red.
+lab-sbx-duplicate = Duplicate
+lab-sbx-duplicating = Duplicating…
+
+# A container's terminal, details and removal (lot L-27).
+lab-ct-remove-ask = Delete the container { $name }? Its volumes are kept.
+lab-ct-inspect = Inspect
+lab-ct-details-reading = Reading the details…
+lab-ct-image = Image
+lab-ct-command = Command
+lab-ct-created = Made
+lab-ct-exit = Exit code
+lab-ct-restart = Automatic restart
+lab-ct-mounts = Mounts
+lab-ct-networks = Networks
+lab-ct-variables = Variables
+lab-ct-variables-hidden = { $names } (values hidden)
+lab-ct-mount-rw = { $from } → { $to }, writable
+lab-ct-mount-ro = { $from } → { $to }, read only
+lab-ct-none = None
+lab-ct-restart-no = No
+lab-ct-restart-always = Always
+lab-ct-restart-unless-stopped = Unless it was stopped
+lab-ct-restart-on-failure = On failure
+
 # What Docker keeps besides the containers (lot L-20).
 lab-dk-containers = Containers
 lab-dk-images = Images
@@ -218,6 +297,10 @@ lab-template-python-folder = python-script
 lab-template-node = Node.js app in TypeScript
 lab-template-node-line = A package.json, a tsconfig.json and src/index.ts; npm install does the rest.
 lab-template-node-folder = node-app
+lab-template-go = Go program
+lab-template-go-line = A go.mod and its main.go, to run with go run.
+lab-template-go-folder = go-program
+lab-open-sandbox = Open in a sandbox
 lab-template-web = Static web page
 lab-template-web-line = An index.html, its style sheet and its script, nothing to install.
 lab-template-web-folder = web-page

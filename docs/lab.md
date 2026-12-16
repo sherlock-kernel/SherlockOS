@@ -67,7 +67,7 @@ the read every 3 s. Each row holds:
 | Name | The container's name in the code font, its image and its Compose project under it |
 | State | A dot and the state: « En marche depuis 3 h » (green: when it started, asked of Docker with `GET /containers/{id}/json` for the running ones only, said in its largest whole unit), « En pause », « Redémarrage » (amber), « Arrêté », « Créé » (grey) |
 | Ports | As `docker ps` writes them: `3000→3000/tcp` when published on the host, `9229/tcp` when only exposed; a port Docker lists for IPv4 and IPv6 once |
-| Actions | « Arrêter » and « Redémarrer » while it runs, « Démarrer » otherwise, « Journal » always. While Docker acts on one container, its buttons give way to « En cours… » and no other action can be pressed; the list is read again once Docker answers |
+| Actions | « Terminal », « Arrêter » and « Redémarrer » while it runs, « Démarrer » otherwise, « Journal », « Inspecter » and « Supprimer » always (lot L-27). While Docker acts on one container, its buttons give way to « En cours… » and no other action can be pressed; the list is read again once Docker answers |
 
 Under 820 px of list, the actions go under the name and the state. Docker's refusal of an action
 is said under its row: « Ce conteneur n'existe plus. » (404), what Docker's own message
@@ -79,6 +79,18 @@ the keyboard reaches; the same under a Compose project and under the shelf of im
 volumes and networks), « Docker n'a pas répondu à temps. » (the
 socket silent, 40 s at most for an action; a stop or a restart gives the container 10 s before
 Docker kills it).
+
+**A container's terminal, details and removal (lot L-27).** « Terminal » opens Inquiry on
+`docker exec -it <id>` with its bash, else its sh (`-e`, in a process group of its own, as a
+sandbox's terminal); « Le terminal n'a pas pu s'ouvrir. » under its row when Inquiry did not
+start. « Inspecter » reads `GET /containers/{id}/json` (`docker-engine/src/inspect.rs`) and shows
+under its row its image, entrypoint and command, when it was made, its exit code once stopped,
+its restart policy said in words, its mounts (a volume's name or the folder, where it is seen,
+writable or not), its networks and its variables' **names only**: their values, often a
+password, are never read into the Lab. « Inspecter » again, or Escape, closes them. « Supprimer »
+asks first on its row (« Supprimer le conteneur shop-db-1 ? Ses volumes sont gardés. »,
+« Annuler » or Escape), then `DELETE /containers/{id}?force=true`, stopped first when it runs,
+its volumes kept (`v` is not given).
 
 **« Journal »** opens the container's logs in place of the list: its last 500 lines of standard
 output and error (`/containers/{id}/logs?stdout=1&stderr=1&tail=500`), in the code font,
@@ -119,7 +131,7 @@ side (`/containers/{id}/stats?stream=false&one-shot=true`): their row says « Pr
 340 Mio sur 2 Gio » once read twice, the memory without the page cache that can be dropped, as
 `docker stats`.
 
-## The sandboxes (lots L-12, L-18, L-22)
+## The sandboxes (lots L-12, L-18, L-22 to L-25)
 
 Since lot L-18, « Bacs à sable » shows the sandboxes of `sandbox-engine` (ADR 0069,
 `docs/sandboxes.md`): microVMs made by rootless Podman with `krun`, from any OCI image. The view
@@ -183,6 +195,42 @@ sizes are not read while an image comes down.
   « Arrêt… », « Suppression… »); the engine's refusal under it.
   A sandbox stopped for its disk says so.
 
+**A sandbox's page** (lot L-23): « Détails » on its card opens it, « Retour » or Escape
+closes it. Its title is the sandbox's name, its preset and image; a card says its isolation,
+kind and state (« En marche depuis 3 h ») with its actions: « Terminal » always, which starts a
+stopped sandbox (or thaws a frozen one) and opens its shell once it runs; « Figer » or
+« Reprendre », « Redémarrer », « Arrêter » or « Démarrer », an agent's installs, « Dupliquer »
+(lot L-25: a new sandbox, `<name>-2`, from its disk now), « Supprimer ».
+The list's cards keep the first actions and « Détails »; the installs and the snapshots are on
+the page. Three tabs:
+
+- « Vue d'ensemble »: a line per fact. Isolation (« Machine virtuelle (krun), son propre
+  noyau », or the container's reason); processor (« 12 % d'un processeur », its bar against
+  all its processors) and memory (« 340 Mio sur 4 Gio », its bar), live while it runs, « Arrêté :
+  il n'utilise rien » otherwise; disk (what it wrote once read, its limit); network and its
+  domains; shared folder; ports, each with « Ouvrir dans le navigateur » while it runs, or
+  « Aucun port publié. »; image; when it was made.
+- « Fichiers » (lot L-24): the sandbox's files, its shared folder first (`/projet`), else
+  `/root`. The folder's path, « Dossier parent », « Envoyer un fichier… » (the portal's
+  chooser; `podman cp` into the folder, then read again); its entries, folders first, each its
+  second line (« Dossier », « Il y a 3 min · 2 Ko »): a folder opens on a click, a file or a
+  folder is copied to the downloads folder (`XDG_DOWNLOAD_DIR`, else `~/Downloads`, else the
+  home folder) by « Télécharger » or a click, under a name no file has there (« notes (2).txt
+  »). One copy at a time, a spinner meanwhile (« Envoi… », « Copie… »), then « Copié dans
+  ~/Téléchargements/notes.txt. » or the refusal. The guest lists the folder with the image's
+  `stat` (`Engine::files`, 2000 entries at most, 300 shown); a stopped sandbox says « Démarre
+  le bac à sable pour parcourir ses fichiers. » with « Démarrer ».
+- « Journaux » (lot L-25): what the VM and the image's program wrote (`Engine::logs`: `podman
+  logs --timestamps`, its output and errors put back in order), the last 200 lines in the code
+  font, each its time, the errors in red; read again with each read of the engine, every 3 s,
+  while the tab is open.
+- « Instantanés »: the timeline below, read as the tab opens.
+- « Réglages »: the folder and the advanced panel of the form, filled from the sandbox. The
+  fields are the form's own messages, taken by the page while it is open. « Appliquer » and
+  « Annuler les changements » once something changed; « Appliquer » checks the spec as the
+  form does, then `Engine::change` makes the sandbox again from its disk, started again if it
+  ran (« Application des réglages… »); a refusal is said under the settings, kept as typed.
+
 **« Terminal »** opens `sherlockos-terminal --sandbox <name> -e sherlockos-sandbox shell <name>`:
 Inquiry's tab tinted as a sandbox's, the shell in the VM through its guest. An agent's install
 opens the same with `-- /bin/sh -c "<install>; exec bash -l"`: the install shown, then a shell
@@ -207,6 +255,7 @@ container, then « Nom et dossier… » and « Créer ».
 | « Outil Rust en ligne de commande » (`outil-rust`) | `Cargo.toml`, `src/main.rs`, `README.md`, `.gitignore`, `rust-toolchain.toml` (`stable`) | `rust:1` |
 | « Script Python » (`script-python`) | `main.py`, `requirements.txt` (empty), `README.md` (the venv's commands), `.gitignore`, `.tool-versions` (`python 3.13`) | `python:3-slim` |
 | « App Node.js en TypeScript » (`app-node`) | `package.json`, `tsconfig.json`, `src/index.ts`, `README.md`, `.gitignore`, `.tool-versions` (`node 22`) | `node:22-slim` |
+| « Programme Go » (`programme-go`, lot L-26) | `go.mod` (`go 1.23`), `main.go`, `README.md` (`go run .`), `.gitignore` (the binary) | `golang:1` |
 | « Page web statique » (`page-web`) | `index.html`, `style.css`, `script.js`, `README.md` | None |
 | « Application Java avec Maven » (`app-java`) | `pom.xml` (Java 21), `src/main/java/app/App.java`, `README.md`, `.gitignore`, `.tool-versions` (`java temurin-21`) | `maven:3-eclipse-temurin-21` |
 | « API Spring Boot avec PostgreSQL » (`api-spring`, lot L-14b) | `pom.xml` (Spring Boot 4.2, Java 21: web MVC, JDBC, the PostgreSQL driver, the test starter), `src/main/java/app/App.java` (`GET /` answers with the database's `select version()`), `src/main/resources/application.properties`, `src/test/java/app/AppTest.java`, `compose.yaml`, `Makefile`, `README.md`, `.gitignore`, `.tool-versions` (`java temurin-21`) | `maven:3-eclipse-temurin-21` |
@@ -236,6 +285,7 @@ whether git made its repository, and:
 | --- | --- |
 | « Ouvrir dans le terminal » | `sherlockos-terminal --working-directory <folder>` (`docs/terminal.md`) |
 | « Ouvrir le dossier » | `evidence <folder>`, the file manager |
+| « Ouvrir dans un bac à sable » (lot L-26) | « Bacs à sable » shown, the form of its language's preset (Rust, Python, Go; Node for Node, the web page and Node with PostgreSQL; none for Java) filled with the project's name (`api_go` → `api-go`) and its folder writable, then made at once, its progress shown; once it runs, Inquiry opens its shell in `/projet` |
 | « Fermer » | Nothing: the card goes |
 
 **The two templates with a database (lot L-14b)** keep the app on the machine and put
