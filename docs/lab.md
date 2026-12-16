@@ -24,8 +24,22 @@ install that runs is never cancelled by Escape: « Annuler » stays a choice mad
 Tests (`app/keyboard_tests.rs`, on `sherlock_ui::probe`):
 `everything_the_pointer_presses_the_keyboard_presses_too` in the four sections and their
 open states, `tab_walks_every_stop_once_and_shift_tab_walks_back`,
-`escape_closes_what_is_open_one_thing_at_a_time`. The dropdowns of the sandbox's form open
-with the pointer only until the kit's dropdown takes the keyboard (the rest of UX-09).
+`escape_closes_what_is_open_one_thing_at_a_time`. The dropdowns are stops of Tab whose
+choice the arrows change in place.
+
+Shortcuts (lot L-38), each the key of a button, said in its tooltip: Ctrl + 1 to 4 open the
+sections (the keys of the row of digits, whatever the layout writes on them, AZERTY's
+included); Ctrl + N is « Nouveau bac à sable » from any section, a sandbox's page closed first;
+on a sandbox's page, Ctrl + T is its « Terminal » and Ctrl + Page Down or Up (or Ctrl + Tab and
+Ctrl + Shift + Tab) go round its tabs; F5 or Ctrl + R read everything again, as « Actualiser ».
+A key does nothing where its button is not shown or waits (`App::shortcut`). Tests: the pages
+of a sandbox, its files, a model's name asked and the advanced form, a container's details
+and its removal asked are reached whole at the keyboard
+(`every_page_of_a_sandbox_is_reached_at_the_keyboard`,
+`a_container_s_details_are_reached_at_the_keyboard`); in a window 900 by 600, every stop of
+every page, once focused, is scrolled whole into view with its ring, and Tab goes down a page
+as it reads (`on_every_page_the_focus_goes_down_as_it_reads_and_is_seen`);
+`the_shortcuts_do_what_their_buttons_do`.
 
 | Part | What it shows |
 | --- | --- |

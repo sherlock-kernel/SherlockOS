@@ -1,6 +1,6 @@
 //! The sheet « Se connecter à un serveur… » and the sidebar's « Serveurs » (lot E-33).
 
-use iced::widget::{Column, column, container, opaque, row, space};
+use iced::widget::{Column, column, container, mouse_area, opaque, row, space};
 use iced::{Alignment, Element, Length, Padding};
 use sherlock_ui::animated::reveal;
 use sherlock_ui::component as ui;
@@ -11,8 +11,8 @@ use sherlock_ui::theme;
 use sherlock_ui::{color, metrics, typography};
 
 use crate::app::{
-    App, CONNECT_ADDRESS_FIELD, CONNECT_PASSWORD_FIELD, ConnectSheet, Location, Message,
-    ServerField, ServerMessage,
+    App, CONNECT_ADDRESS_FIELD, CONNECT_PASSWORD_FIELD, ConnectSheet, HostMessage, Location,
+    Message, ServerField, ServerMessage,
 };
 use crate::remote::Protocol;
 
@@ -238,6 +238,13 @@ impl App {
                 None => Message::Server(ServerMessage::Go(row.address.clone())),
             };
             let item = ui::nav_item_owned(Icon::Network, row.name, state, active, Some(open));
+            // A saved server's menu: « Modifier… », its star, « Supprimer… » (lot E-43).
+            let item: Element<'_, Message> = match row.alias.clone() {
+                Some(alias) => mouse_area(item)
+                    .on_right_press(Message::Host(HostMessage::Menu(alias)))
+                    .into(),
+                None => item.into(),
+            };
             let mut line = row![container(item).width(Length::Fill)].align_y(Alignment::Center);
             if let Some(connected) = row.connected {
                 line = line.push(ui::icon_button(
