@@ -59,6 +59,12 @@ pub struct State {
     pub tab_bar: bool,
     pub restore_tabs: bool,
     pub folder_selected: bool,
+    /// The two panes are shown (lot E-39).
+    pub dual: bool,
+    /// The folder here is on an SSH server; on a saved server, whether it is a bookmark
+    /// already (lot E-41).
+    pub ssh_here: bool,
+    pub bookmark: Option<bool>,
 }
 
 /// One entry of the tree.
@@ -160,11 +166,27 @@ pub fn tree(state: &State) -> Node {
             usable(
                 entry(
                     12,
-                    texts::TERMINAL_HERE.get(),
+                    // On an SSH server, a shell there (lot E-41).
+                    match state.ssh_here {
+                        true => texts::OPEN_TERMINAL_HERE.get(),
+                        false => texts::TERMINAL_HERE.get(),
+                    },
                     run(Command::OpenTerminal),
                     &[],
                 ),
                 folder,
+            ),
+            usable(
+                entry(
+                    25,
+                    match state.bookmark {
+                        Some(true) => texts::REMOVE_BOOKMARK.get(),
+                        _ => texts::ADD_BOOKMARK.get(),
+                    },
+                    run(Command::ToggleBookmark),
+                    &["Control", "Shift", "b"],
+                ),
+                state.bookmark.is_some(),
             ),
             separator(13),
             usable(
@@ -282,6 +304,25 @@ pub fn tree(state: &State) -> Node {
                 ),
                 state.show_preview,
             ),
+            // A local folder beside a server's (lot E-39).
+            checked(
+                entry(
+                    46,
+                    texts::TWO_PANES.get(),
+                    run(Command::ToggleDual),
+                    &["Control", "Shift", "d"],
+                ),
+                state.dual,
+            ),
+            usable(
+                entry(
+                    47,
+                    texts::COPY_ACROSS.get(),
+                    run(Command::CopyAcross),
+                    &["F6"],
+                ),
+                state.dual,
+            ),
             separator(44),
             // Its words say what it does, as in the Finder (lot E-37).
             entry(
@@ -318,6 +359,13 @@ pub fn tree(state: &State) -> Node {
             texts::CONNECT_SERVER.get(),
             Action::Run(Command::ConnectServer),
             &["Control", "k"],
+        ),
+        // The page of the servers, Transmit's favourites (lot E-38).
+        entry(
+            56,
+            texts::SERVERS.get(),
+            Action::Run(Command::ShowServers),
+            &["Control", "Shift", "k"],
         ),
         separator(53),
     ];
@@ -679,6 +727,7 @@ mod tests {
         assert!(!root.find(31).unwrap().enabled);
         assert!(root.find(32).unwrap().enabled && root.find(10).unwrap().enabled);
         assert!(!root.find(50).unwrap().enabled, "no history");
+        assert_eq!(root.find(56).unwrap().label, "Serveurs");
         state.selection = true;
         state.show_hidden = true;
         state.can_back = true;
@@ -704,8 +753,9 @@ mod tests {
             properties["label"],
             Value::from("Présentation").try_to_owned().unwrap()
         );
-        // Hidden files, the preview, the tab bar (lot E-37), refresh, and two separators.
-        assert_eq!(children.len(), 6);
+        // Hidden files, the preview, the two panes and their copy (lot E-39), the tab bar (lot
+        // E-37), refresh, and two separators.
+        assert_eq!(children.len(), 8);
         let (_, hidden, _): Layout = children[0].try_clone().unwrap().try_into().unwrap();
         assert_eq!(
             hidden["toggle-state"],
@@ -714,6 +764,42 @@ mod tests {
         let shortcut: Vec<Vec<String>> =
             hidden["shortcut"].try_clone().unwrap().try_into().unwrap();
         assert_eq!(shortcut, [["Control", "h"]]);
+    }
+
+    /// Lot E-41: a server's folder offers its bookmark and a shell there.
+    #[test]
+    fn a_servers_folder_has_its_bookmark_and_terminal() {
+        let mut state = State::default();
+        let root = tree(&state);
+        assert!(!root.find(25).unwrap().enabled);
+        assert_eq!(
+            root.find(25).unwrap().keys.to_vec(),
+            ["Control", "Shift", "b"]
+        );
+        assert_eq!(root.find(12).unwrap().label, "Terminal, dans ce dossier");
+        state.ssh_here = true;
+        state.bookmark = Some(true);
+        let root = tree(&state);
+        let mark = root.find(25).unwrap();
+        assert!(mark.enabled && mark.label == "Retirer des signets");
+        assert_eq!(root.find(12).unwrap().label, "Ouvrir un terminal ici");
+    }
+
+    /// Lot E-39: « Deux volets » with Ctrl+Maj+D, and its copy across with F6 while shown.
+    #[test]
+    fn the_two_panes_have_their_entries() {
+        let mut state = State::default();
+        let root = tree(&state);
+        let two = root.find(46).unwrap();
+        assert_eq!((two.label, two.check), ("Deux volets", Some(false)));
+        assert_eq!(two.keys.to_vec(), ["Control", "Shift", "d"]);
+        assert!(!root.find(47).unwrap().enabled);
+        state.dual = true;
+        let root = tree(&state);
+        assert_eq!(root.find(46).unwrap().check, Some(true));
+        let across = root.find(47).unwrap();
+        assert!(across.enabled && across.keys.to_vec() == ["F6"]);
+        assert_eq!(across.action, Some(Action::Run(Command::CopyAcross)));
     }
 
     /// Lot E-37: the tabs in « Fichier », « Présentation » and « Fenêtre », with their

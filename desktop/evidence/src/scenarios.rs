@@ -49,6 +49,7 @@ impl Bench {
             locales: Vec::new(),
             thumbnails: None,
             open: None,
+            server: None,
         };
         let (mut app, task) = App::new(config);
         drain(&mut app, task);
@@ -442,6 +443,7 @@ fn window_renders_headless() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     };
     let (mut app, task) = App::new(config);
     drain(&mut app, task);
@@ -658,6 +660,7 @@ fn frame_cost() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     };
     let (mut app, task) = App::new(config);
     drain(&mut app, task);
@@ -747,6 +750,7 @@ fn devices_mount_open_unmount_and_eject_through_their_source() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     };
     let (app, task) = App::new(config);
     let mut bench = Bench { tmp, app };
@@ -858,6 +862,7 @@ fn open_with_lists_installed_applications_and_remembers_a_default() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     };
     let (app, task) = App::new(config);
     let mut bench = Bench { tmp, app };
@@ -1785,6 +1790,7 @@ fn a_silent_bus_never_delays_the_first_view() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     };
     let start = Instant::now();
     let (mut app, task) = App::new(config);
@@ -1855,6 +1861,7 @@ fn bench_with_apps(name: &str, names: &[String]) -> Bench {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     };
     let (app, task) = App::new(config);
     let mut bench = Bench { tmp, app };
@@ -3257,6 +3264,7 @@ fn views_bench(name: &str, count: usize) -> Bench {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     };
     let (app, task) = App::new(config);
     let mut bench = Bench { tmp, app };
@@ -3356,6 +3364,7 @@ fn the_grid_renders_headless() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     });
     let mut bench = Bench { tmp, app };
     drain(&mut bench.app, task);
@@ -3475,6 +3484,7 @@ fn the_columns_render_headless() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     });
     let mut bench = Bench { tmp, app };
     drain(&mut bench.app, task);
@@ -3574,6 +3584,7 @@ fn the_gallery_renders_headless() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     });
     let mut bench = Bench { tmp, app };
     drain(&mut bench.app, task);
@@ -3687,6 +3698,7 @@ fn the_unfolded_list_renders_headless() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     });
     let mut bench = Bench { tmp, app };
     drain(&mut bench.app, task);
@@ -3744,6 +3756,7 @@ fn the_grid_shows_the_thumbnails_of_what_is_in_sight() {
         locales: Vec::new(),
         thumbnails: Some(cache.clone()),
         open: None,
+        server: None,
     });
     let mut bench = Bench { tmp, app };
     drain(&mut bench.app, task);
@@ -4642,13 +4655,29 @@ fn saved_and_mounted_servers_show_with_their_state() {
         parse("sftp://ada@nas.local/srv"),
         parse("ftp://ftp.example.org/"),
     );
-    bench.app.remote.saved = vec![nas.clone(), ftp.clone()];
+    let saved = |address: &Address| crate::hosts::SavedHost {
+        address: address.clone(),
+        target: address.clone(),
+        name: address.display(),
+        alias: address.host.clone(),
+        group: None,
+        favourite: false,
+        bookmarks: Vec::new(),
+    };
     // An SSH host saved in Inquiry, mounted by its machine's address.
-    bench.app.remote.ssh = vec![crate::ssh_hosts::SshHost {
-        address: parse("sftp://pi/"),
-        target: parse("sftp://pi@pi.local:2222/"),
-        name: "Raspberry".into(),
-    }];
+    bench.app.remote.hosts = vec![
+        crate::hosts::SavedHost {
+            address: parse("sftp://pi/"),
+            target: parse("sftp://pi@pi.local:2222/"),
+            name: "Raspberry".into(),
+            alias: "pi".into(),
+            group: None,
+            favourite: false,
+            bookmarks: Vec::new(),
+        },
+        saved(&nas),
+        saved(&ftp),
+    ];
     let gvfs = bench.path("run/gvfs");
     crate::remote::set_test_root(&gvfs);
     let root = gvfs.join("sftp:host=nas.local,user=ada");
@@ -4685,7 +4714,532 @@ fn saved_and_mounted_servers_show_with_their_state() {
         ..crate::app::ConnectSheet::from_address(&ftp)
     });
     bench.send(Message::Server(ServerMessage::Forget));
-    assert_eq!(bench.app.remote.saved, [nas]);
+    let names: Vec<String> = bench
+        .app
+        .remote
+        .hosts
+        .iter()
+        .map(|h| h.name.clone())
+        .collect();
+    assert_eq!(names, ["Raspberry", "ada@nas.local"]);
+}
+
+/// Lot E-38: « Serveurs » as a page in place of the files. Empty, it says what it is for; with
+/// the vault, the cards come by section (the favourites, each group, the others), searched; the
+/// arrows choose a card, Enter opens it, Escape and any place leave the page. Captures, dark and
+/// light, at 1366 × 768 and 720 × 460: `target/tmp/evidence-servers-page-{dark,light}-{1366,720}`
+/// and `evidence-servers-empty-{dark-1366,light-720}`.
+#[test]
+fn the_servers_page_shows_the_vault_as_cards() {
+    use crate::app::{Section, ServerMessage};
+    use crate::hosts::SavedHost;
+    use crate::remote::Address;
+    let mut bench = Bench::new("servers-page");
+    let parse = |text: &str| Address::parse(text).expect("an address").0;
+    // Nothing saved: the sidebar's entry opens the page all the same, with its empty state.
+    bench.send(Message::Server(ServerMessage::ShowPage));
+    assert!(bench.app.remote.page.is_some());
+    assert!(bench.app.remote.page_rows().is_empty());
+    for (which, theme, size) in [
+        (Theme::Dark, "dark", (1366.0, 768.0)),
+        (Theme::Light, "light", (720.0, 460.0)),
+    ] {
+        let _theme = crate::testing::in_theme(which);
+        bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+        bench.app.settle();
+        let _ = capture_at(
+            &bench.app,
+            &format!("evidence-servers-empty-{theme}-{}", size.0),
+            size,
+        );
+    }
+    bench.press(Named::Escape);
+    assert!(bench.app.remote.page.is_none(), "Escape leaves the page");
+
+    let host = |name: &str, address: &str, group: Option<&str>, favourite: bool| {
+        let address = parse(address);
+        SavedHost {
+            target: address.clone(),
+            address,
+            name: name.into(),
+            alias: name.to_lowercase().replace(' ', "-"),
+            group: group.map(str::to_owned),
+            favourite,
+            bookmarks: Vec::new(),
+        }
+    };
+    bench.app.remote.hosts = vec![
+        host("Raspberry", "sftp://pi@pi.local/", Some("Maison"), false),
+        host(
+            "Imprimante",
+            "smb://scanner.local/scans",
+            Some("Maison"),
+            false,
+        ),
+        host(
+            "Freebox",
+            "ftp://freebox.local/Disque",
+            Some("Maison"),
+            false,
+        ),
+        host(
+            "NAS du salon",
+            "sftp://ada@nas.local:2222/",
+            Some("Maison"),
+            true,
+        ),
+        host(
+            "Site vitrine",
+            "ftps://lea@ftp.vitrine.example/www",
+            Some("Travail/Clients"),
+            false,
+        ),
+        host(
+            "Nextcloud",
+            "davs://cloud.example.org/",
+            Some("Travail"),
+            false,
+        ),
+        host("Photos", "smb://nas.local/photos", None, false),
+        host("Archives", "ftp://ftp.example.org/pub", None, false),
+    ];
+    let gvfs = bench.path("run/gvfs");
+    crate::remote::set_test_root(&gvfs);
+    let root = gvfs.join("sftp:host=nas.local,port=2222,user=ada");
+    fs::create_dir_all(&root).expect("folders");
+    bench.send(Message::Server(ServerMessage::Mounts(vec![(
+        parse("sftp://ada@nas.local:2222/"),
+        root.clone(),
+    )])));
+    // Ctrl+Maj+K, as « Aller › Serveurs ».
+    bench.key(
+        Key::Character("k".into()),
+        Modifiers::CTRL | Modifiers::SHIFT,
+    );
+    assert!(bench.app.remote.page.is_some());
+    let rows = bench.app.remote.page_rows();
+    let order: Vec<(&str, Section)> = rows
+        .iter()
+        .map(|r| (r.name.as_str(), r.section()))
+        .collect();
+    let group = |name: &str| Section::Group(name.into());
+    assert_eq!(
+        order,
+        [
+            ("NAS du salon", Section::Favourites),
+            ("Raspberry", group("Maison")),
+            ("Imprimante", group("Maison")),
+            ("Freebox", group("Maison")),
+            ("Nextcloud", group("Travail")),
+            ("Site vitrine", group("Travail/Clients")),
+            ("Photos", Section::Others),
+            ("Archives", Section::Others),
+        ]
+    );
+    // Each section starts a line of its own.
+    assert_eq!(
+        crate::app::card_places(&rows, 3),
+        [
+            (0, 0),
+            (1, 0),
+            (1, 1),
+            (1, 2),
+            (2, 0),
+            (3, 0),
+            (4, 0),
+            (4, 1)
+        ]
+    );
+    assert!(rows[0].connected.is_some() && rows[1].connected.is_none());
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        for size in [(1366.0, 768.0), (720.0, 460.0)] {
+            bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+            bench.app.settle();
+            let _ = capture_at(
+                &bench.app,
+                &format!("evidence-servers-page-{theme}-{}", size.0),
+                size,
+            );
+        }
+    }
+    // The search: by name, machine, protocol or group, each word.
+    bench.send(Message::Server(ServerMessage::Query("ftps".into())));
+    let found: Vec<String> = bench
+        .app
+        .remote
+        .page_rows()
+        .into_iter()
+        .map(|r| r.name)
+        .collect();
+    assert_eq!(found, ["Site vitrine"], "FTPS only, not SFTP");
+    bench.send(Message::Server(ServerMessage::Query("maison pi".into())));
+    let found: Vec<String> = bench
+        .app
+        .remote
+        .page_rows()
+        .into_iter()
+        .map(|r| r.name)
+        .collect();
+    assert_eq!(found, ["Raspberry"]);
+    bench.send(Message::Server(ServerMessage::Query("rien de tel".into())));
+    assert!(bench.app.remote.page_rows().is_empty());
+    bench.send(Message::Server(ServerMessage::Query(String::new())));
+    // The keyboard: down chooses the first card, then goes a line down, right the next card,
+    // left back; up from the first line goes back to the search; Enter opens the card chosen,
+    // connected already.
+    bench.send(Message::Resized(iced::Size::new(1366.0, 768.0)));
+    assert_eq!(bench.app.servers_columns(), 3);
+    let chosen = |bench: &Bench| bench.app.remote.page.as_ref().and_then(|p| p.chosen);
+    bench.press(Named::ArrowDown);
+    assert_eq!(chosen(&bench), Some(0));
+    bench.press(Named::ArrowRight);
+    bench.press(Named::ArrowDown);
+    bench.press(Named::ArrowDown);
+    bench.press(Named::ArrowDown);
+    assert_eq!(chosen(&bench), Some(6));
+    bench.press(Named::ArrowRight);
+    bench.press(Named::ArrowRight);
+    bench.press(Named::ArrowDown);
+    assert_eq!(chosen(&bench), Some(7), "the last card stays chosen");
+    bench.press(Named::ArrowUp);
+    assert_eq!(chosen(&bench), Some(5), "the shorter line's last card");
+    bench.press(Named::ArrowLeft);
+    bench.press(Named::ArrowUp);
+    bench.press(Named::ArrowUp);
+    assert_eq!(chosen(&bench), Some(0));
+    bench.press(Named::ArrowUp);
+    assert_eq!(chosen(&bench), None);
+    bench.press(Named::ArrowDown);
+    bench.press(Named::Enter);
+    assert!(
+        bench.app.remote.page.is_none(),
+        "the folder in place of the page"
+    );
+    assert_eq!(bench.app.location, Location::Folder(root.clone()));
+    // A card's click does the same; a place of the sidebar leaves the page, even the folder
+    // already shown under it.
+    bench.send(Message::Server(ServerMessage::ShowPage));
+    bench.send(Message::Server(ServerMessage::Go(rows[0].address.clone())));
+    assert!(bench.app.remote.page.is_none());
+    bench.send(Message::Server(ServerMessage::ShowPage));
+    bench.send(Message::Go(Location::Folder(root)));
+    assert!(bench.app.remote.page.is_none());
+}
+
+/// Lot E-39: a server opened from the « Serveurs » page comes with the local folder beside it,
+/// as in Transmit. Tab goes from one pane to the other, F6 copies what the active one chose
+/// into the other's folder, files dragged from one pane to the other are copied, and
+/// Ctrl+Maj+D (« Deux volets ») puts the local pane away or brings it back.
+#[test]
+fn a_server_opened_from_the_page_comes_with_the_local_pane() {
+    use crate::app::{DropPlace, ServerMessage};
+    use crate::dnd::{Action, Event as Dnd};
+    use crate::hosts::SavedHost;
+    use crate::remote::Address;
+    let mut bench = Bench::new("two-panes");
+    let address = Address::parse("sftp://ada@nas.local:2222/")
+        .expect("an address")
+        .0;
+    bench.app.remote.hosts = vec![SavedHost {
+        target: address.clone(),
+        address: address.clone(),
+        name: "NAS du salon".into(),
+        alias: "nas".into(),
+        group: None,
+        favourite: true,
+        bookmarks: Vec::new(),
+    }];
+    let gvfs = bench.path("run/gvfs");
+    crate::remote::set_test_root(&gvfs);
+    let root = gvfs.join("sftp:host=nas.local,port=2222,user=ada");
+    fs::create_dir_all(root.join("site")).expect("folders");
+    fs::write(root.join("index.html"), "<h1>Salon</h1>").expect("write");
+    fs::write(bench.path("projet/notes.md"), "# Notes").expect("write");
+    // The captures hold still: a fixed day of another year, never « aujourd'hui ».
+    let fixed = std::time::UNIX_EPOCH + Duration::from_secs(1_741_000_000);
+    for item in [
+        "projet/a.txt",
+        "projet/src",
+        "projet/notes.md",
+        "run/gvfs/sftp:host=nas.local,port=2222,user=ada/site",
+        "run/gvfs/sftp:host=nas.local,port=2222,user=ada/index.html",
+    ] {
+        fs::File::open(bench.path(item))
+            .and_then(|f| f.set_times(fs::FileTimes::new().set_modified(fixed)))
+            .expect("dates");
+    }
+    bench.press(Named::F5);
+    bench.send(Message::Server(ServerMessage::Mounts(vec![(
+        address.clone(),
+        root.clone(),
+    )])));
+    let project = bench.path("projet");
+    // From the sidebar, the server alone; from the page, with the local folder beside.
+    bench.send(Message::Server(ServerMessage::Go(address.clone())));
+    assert_eq!(bench.app.location, Location::Folder(root.clone()));
+    assert!(bench.app.side.is_none() && !bench.app.dual());
+    bench.send(Message::Go(Location::Folder(project.clone())));
+    bench.key(
+        Key::Character("k".into()),
+        Modifiers::CTRL | Modifiers::SHIFT,
+    );
+    bench.press(Named::Enter);
+    assert_eq!(bench.app.location, Location::Folder(root.clone()));
+    assert!(bench.app.dual(), "the two panes");
+    let side = |bench: &Bench| bench.app.side.clone().expect("the local pane");
+    let names = |bench: &Bench| -> Vec<String> {
+        side(bench).entries.iter().map(|e| e.name.clone()).collect()
+    };
+    assert_eq!(side(&bench).dir, project, "the folder shown before");
+    assert_eq!(names(&bench), ["src", "a.txt", "notes.md"], "folders first");
+    let panes = bench.app.panes();
+    assert!(panes.local > 0.0 && !panes.preview);
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        for size in [(1366.0, 768.0), (720.0, 460.0)] {
+            bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+            bench.app.settle();
+            let _ = capture_at(
+                &bench.app,
+                &format!("evidence-two-panes-{theme}-{}", size.0),
+                size,
+            );
+        }
+    }
+    bench.send(Message::Resized(iced::Size::new(1366.0, 768.0)));
+
+    // Tab: the local pane has the keyboard; the arrows choose, F6 copies to the server.
+    bench.press(Named::Tab);
+    assert!(side(&bench).active);
+    bench.press(Named::ArrowDown);
+    bench.press(Named::ArrowDown);
+    assert_eq!(side(&bench).chosen, Some(1));
+    bench.press(Named::F6);
+    assert_eq!(read(&root.join("a.txt")), "contenu de a");
+    assert!(bench.path("projet/a.txt").exists(), "copied, not moved");
+    // Enter opens a folder in the pane, Backspace comes back with it chosen.
+    bench.press(Named::Home);
+    bench.press(Named::Enter);
+    assert_eq!(side(&bench).dir, project.join("src"));
+    assert!(side(&bench).entries.is_empty());
+    bench.press(Named::Backspace);
+    assert_eq!(side(&bench).dir, project);
+    assert_eq!(side(&bench).chosen, Some(0));
+    // Tab again: the listing has it back; F6 copies its selection into the local folder.
+    bench.press(Named::Tab);
+    assert!(!side(&bench).active);
+    bench.select("index.html");
+    bench.press(Named::F6);
+    assert_eq!(read(&bench.path("projet/index.html")), "<h1>Salon</h1>");
+    assert!(
+        names(&bench).contains(&"index.html".to_owned()),
+        "read again"
+    );
+
+    // A row of the local pane dragged onto the listing: copied, even without Ctrl.
+    let sent = bench.app.dnd_for_tests();
+    let x = panes.sidebar_width() + metrics::LIST_PADDING + 40.0;
+    let notes = names(&bench)
+        .iter()
+        .position(|n| n == "notes.md")
+        .expect("notes");
+    let y = row_point(notes).1;
+    let down = || Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left));
+    through_widgets(&mut bench, (x, y), vec![down()]);
+    assert_eq!(side(&bench).chosen, Some(notes));
+    through_widgets(&mut bench, (x, y + 40.0), vec![]);
+    assert_eq!(dragged(&sent), Some(vec!["notes.md".to_owned()]));
+    let into_list = (panes.left_width() + 200.0, 600.0);
+    let notes_path = project.join("notes.md");
+    bench.send(Message::Dnd(Dnd::Dropped(
+        into_list.0,
+        into_list.1,
+        Action::Move,
+        vec![notes_path.clone()],
+    )));
+    assert!(notes_path.exists() && root.join("notes.md").exists());
+    let_go(&mut bench);
+    // And the server's folder dragged onto the local pane: copied into its folder.
+    let site = bench
+        .names()
+        .iter()
+        .position(|n| *n == "site")
+        .expect("site");
+    let at = (
+        panes.left_width() + metrics::LIST_PADDING + 40.0,
+        row_point(site).1,
+    );
+    through_widgets(&mut bench, at, vec![down()]);
+    through_widgets(&mut bench, (at.0, at.1 + 40.0), vec![]);
+    assert_eq!(dragged(&sent), Some(vec!["site".to_owned()]));
+    let pane = iced::Rectangle::new(
+        iced::Point::new(panes.sidebar_width(), 120.0),
+        iced::Size::new(panes.local, 600.0),
+    );
+    bench.send(Message::PlaceBounds(vec![(
+        DropPlace::Folder(project.clone()),
+        pane,
+    )]));
+    bench.send(Message::Dnd(Dnd::Dropped(
+        pane.x + 40.0,
+        pane.y + 40.0,
+        Action::Move,
+        vec![root.join("site")],
+    )));
+    assert!(root.join("site").is_dir() && project.join("site").is_dir());
+    let_go(&mut bench);
+
+    // « Deux volets »: away, then back at the last local folder.
+    bench.key(
+        Key::Character("d".into()),
+        Modifiers::CTRL | Modifiers::SHIFT,
+    );
+    assert!(bench.app.side.is_none());
+    assert_eq!(bench.app.panes().local, 0.0);
+    bench.key(
+        Key::Character("d".into()),
+        Modifiers::CTRL | Modifiers::SHIFT,
+    );
+    assert_eq!(side(&bench).dir, project);
+    assert_eq!(bench.app.location, Location::Folder(root));
+}
+
+/// Lot E-41: a saved server's folder is kept among its bookmarks (« Ajouter aux signets »,
+/// Ctrl+Maj+B), in the vault Inquiry reads; the page's card and the sidebar show them, a click
+/// connects and goes there, and the same entry takes one away. On an SSH server, the menu
+/// offers « Ouvrir un terminal ici ».
+#[test]
+fn a_saved_servers_folders_are_kept_as_bookmarks() {
+    use crate::app::{MenuItem, ServerMessage};
+    use remote_hosts::store::{Host, Store};
+    use sherlock_ui::texts::evidence as t;
+    let mut bench = Bench::new("bookmarks");
+    let places = crate::hosts::Places::new(&bench.path("config"), bench.tmp.path());
+    let mut store = Store::load(&places.store).expect("empty");
+    let mut nas = Host::new("nas.local");
+    nas.alias = "nas".into();
+    nas.name = "NAS du salon".into();
+    nas.port = Some(2222);
+    nas.user = Some("ada".into());
+    nas.favourite = true;
+    let mut freebox = Host::new("freebox.local");
+    freebox.alias = "freebox".into();
+    freebox.name = "Freebox".into();
+    freebox.protocol = remote_hosts::Protocol::Ftp;
+    for host in [nas, freebox] {
+        store.upsert(host, None, &[]).expect("saved");
+    }
+    store.save(&places.store).expect("written");
+    bench.app.remote.places = Some(places.clone());
+    bench.send(Message::Server(ServerMessage::Hosts(crate::hosts::read(
+        &places,
+    ))));
+    let gvfs = bench.path("run/gvfs");
+    crate::remote::set_test_root(&gvfs);
+    let root = gvfs.join("sftp:host=nas.local,port=2222,user=ada");
+    fs::create_dir_all(root.join("srv/www")).expect("folders");
+    fs::create_dir_all(root.join("sauvegardes")).expect("folders");
+    let address = crate::remote::Address::parse("sftp://ada@nas.local:2222/")
+        .expect("an address")
+        .0;
+    bench.send(Message::Server(ServerMessage::Mounts(vec![(
+        address,
+        root.clone(),
+    )])));
+    let labels = |bench: &Bench, on: bool| -> Vec<&'static str> {
+        bench
+            .app
+            .menu_items(on)
+            .into_iter()
+            .filter_map(|item| match item {
+                MenuItem::Action { label, .. } => Some(label),
+                _ => None,
+            })
+            .collect()
+    };
+    // Off a server: neither.
+    assert!(!labels(&bench, false).contains(&t::ADD_BOOKMARK.get()));
+    assert!(!labels(&bench, false).contains(&t::OPEN_TERMINAL_HERE.get()));
+    bench.send(Message::Go(Location::Folder(root.join("srv/www"))));
+    let shown = labels(&bench, false);
+    assert!(shown.contains(&t::ADD_BOOKMARK.get()) && shown.contains(&t::OPEN_TERMINAL_HERE.get()));
+    let (host, mark, kept) = bench.app.bookmark_here().expect("a saved server's folder");
+    assert_eq!(
+        (
+            host.alias.as_str(),
+            mark.path.as_str(),
+            mark.name.as_str(),
+            kept
+        ),
+        ("nas", "/srv/www", "www", false)
+    );
+    bench.key(
+        Key::Character("b".into()),
+        Modifiers::CTRL | Modifiers::SHIFT,
+    );
+    // A folder selected alone is the one kept.
+    bench.send(Message::Go(Location::Folder(root.clone())));
+    bench.select("sauvegardes");
+    assert!(labels(&bench, true).contains(&t::ADD_BOOKMARK.get()));
+    bench.key(
+        Key::Character("b".into()),
+        Modifiers::CTRL | Modifiers::SHIFT,
+    );
+    // In the vault, for Inquiry too.
+    let kept = Store::load(&places.store).expect("the vault");
+    let nas = kept
+        .hosts
+        .iter()
+        .find(|h| h.alias == "nas")
+        .expect("the host");
+    let paths: Vec<&str> = nas.bookmarks.iter().map(|b| b.path.as_str()).collect();
+    assert_eq!(paths, ["/srv/www", "/sauvegardes"]);
+    let rows = bench.app.remote.rows();
+    let marks: Vec<(String, String)> = rows[0]
+        .bookmarks
+        .iter()
+        .map(|(name, address)| (name.clone(), address.uri()))
+        .collect();
+    assert_eq!(
+        marks,
+        [
+            ("www".to_owned(), "sftp://nas/srv/www".to_owned()),
+            (
+                "sauvegardes".to_owned(),
+                "sftp://nas/sauvegardes".to_owned()
+            )
+        ]
+    );
+    bench.send(Message::Server(ServerMessage::ShowPage));
+    for (which, theme, size) in [
+        (Theme::Dark, "dark", (1366.0, 768.0)),
+        (Theme::Light, "light", (720.0, 460.0)),
+    ] {
+        let _theme = crate::testing::in_theme(which);
+        bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+        bench.app.settle();
+        let _ = capture_at(
+            &bench.app,
+            &format!("evidence-servers-bookmarks-{theme}-{}", size.0),
+            size,
+        );
+    }
+    // A bookmark's click: connected already, its folder shown.
+    bench.send(Message::Server(ServerMessage::Go(
+        rows[0].bookmarks[0].1.clone(),
+    )));
+    assert_eq!(bench.app.location, Location::Folder(root.join("srv/www")));
+    // The same entry takes it away.
+    let shown = labels(&bench, false);
+    assert!(shown.contains(&t::REMOVE_BOOKMARK.get()));
+    bench.key(
+        Key::Character("b".into()),
+        Modifiers::CTRL | Modifiers::SHIFT,
+    );
+    assert_eq!(bench.app.remote.rows()[0].bookmarks.len(), 1);
+    // The other server has none of them.
+    assert!(rows[1].bookmarks.is_empty());
 }
 
 /// Lot E-35: a network machine that announces SFTP. Only SFTP: a click opens the sheet filled
