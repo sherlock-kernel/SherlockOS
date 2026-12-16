@@ -105,7 +105,7 @@ sherlock-app-permissions-read = Sherlock lit sans rien te demander : fichiers d
 sherlock-app-permissions-act = Toute modification attend ton accord dans la fenêtre du système, jamais dans celle-ci. Le mode Expliquer ne fait que lire.
 sherlock-app-permissions-always = Ce que tu as choisi de « Toujours autoriser » se reprend dans Control Room.
 sherlock-app-about = À propos
-sherlock-app-about-line = Sherlock { $version }. Il répond avec Claude Code, connecté à ton compte ; il ne se connecte jamais à ta place.
+sherlock-app-about-line = Sherlock { $version }. Il répond avec Claude Code, connecté à ton compte ; il ne se connecte jamais à ta place.
 sherlock-app-no-settings = Impossible d'enregistrer le réglage de Sherlock.
 
 # The layout of lot SH-02: the list folded, the context panel and its sections.
