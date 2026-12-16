@@ -20,6 +20,17 @@ pub enum Role {
     Hunk,
 }
 
+/// Whether a block of `language` is a shell's: the ones Inquiry may offer to run (lot SH-09).
+/// A console's transcript (`console`, `shellsession`) is not, its lines start with a prompt.
+pub fn is_shell(language: Option<&str>) -> bool {
+    language.is_some_and(|l| {
+        matches!(
+            l.trim().to_ascii_lowercase().as_str(),
+            "sh" | "bash" | "zsh" | "fish" | "shell"
+        )
+    })
+}
+
 /// The languages told apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Language {

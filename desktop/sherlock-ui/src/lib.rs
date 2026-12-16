@@ -28,6 +28,7 @@ pub mod control_room;
 pub mod corner;
 pub mod cursor;
 pub mod decorations;
+pub mod desktop;
 pub mod dock;
 pub mod drag;
 pub mod dynamic_lock;

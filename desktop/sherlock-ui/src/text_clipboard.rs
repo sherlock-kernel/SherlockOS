@@ -10,13 +10,20 @@
 //! The thread sleeps until the compositor writes or a field asks (a pipe wakes it): the bar,
 //! which runs all session long, pays nothing while no one types.
 //!
+//! The thread never reads the socket (lot Q-313, as Evidence's since Q-297): the runtime reads
+//! it, and puts this thread's events in its queue, whose waker writes to the same pipe. Two
+//! readers of one connection lose events: the runtime looks at its queue, then waits on the
+//! socket; when the thread read the socket in between, the runtime's events lay in its queue
+//! while it waited on a socket with nothing more to say, and the window never came. The text the
+//! program copied itself is read back from the thread: the compositor's request to write it
+//! would come through the runtime's next read, while the runtime waits for that very text.
+//!
 //! The same thread takes files dropped on the window (lot L-33: the Lab's « Fichiers »), for a
 //! program that asks: winit, under iced, receives no drop on Wayland, and `iced_exwlshell`
 //! neither. The program says when its window takes files (`welcome_files`): a drag that carries
 //! a `text/uri-list` is then accepted as a copy, read when dropped (bounded, off this thread),
 //! and its local files handed to `dropped_files`. Otherwise the drag is refused, as before, and
-//! the compositor glides it back to where it came from. The thread still reads the socket only
-//! through `prepare_read`, as the runtime does: whichever reads, the events land in their queue.
+//! the compositor glides it back to where it came from.
 
 use std::ffi::OsString;
 use std::io::{PipeReader, PipeWriter, Read as _, Write as _};
@@ -24,13 +31,15 @@ use std::os::fd::{AsFd as _, AsRawFd as _, OwnedFd};
 use std::os::unix::ffi::OsStringExt as _;
 use std::path::{Component, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use std::task::{self, Wake, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use iced::advanced::clipboard::Kind;
 use iced::futures::channel::mpsc as stream;
 use wayland_client::protocol::{
+    wl_callback::{self, WlCallback},
     wl_data_device::{self, WlDataDevice},
     wl_data_device_manager::{DndAction, WlDataDeviceManager},
     wl_data_offer::{self, WlDataOffer},
@@ -41,7 +50,8 @@ use wayland_client::protocol::{
     wl_seat::{self, WlSeat},
 };
 use wayland_client::{
-    Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop, event_created_child,
+    Connection, Dispatch, DispatchError, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop,
+    event_created_child,
 };
 use wayland_protocols::wp::primary_selection::zv1::client::{
     zwp_primary_selection_device_manager_v1::ZwpPrimarySelectionDeviceManagerV1 as PrimaryManager,
@@ -220,6 +230,12 @@ struct Worker {
     reading: Vec<WlDataOffer>,
     /// Where the reading threads hand the lists, and the pipe that wakes this thread then.
     reads: Option<(mpsc::Sender<Read>, PipeWriter)>,
+    /// The text this thread put on the clipboard, and on the primary selection, while they are
+    /// still its own: read back without the compositor (`Command::Read`). The field waits for
+    /// that answer, and the compositor's request to write it would come through the runtime's
+    /// own reading of the socket (lot Q-313).
+    clipped: Option<(WlDataSource, String)>,
+    selected: Option<(PrimarySource, String)>,
 }
 
 /// A drop's list, read: its offer and its files (`None`: nothing could be read).
@@ -234,10 +250,17 @@ fn run(
     let mut queue = connection.new_event_queue();
     let qh = queue.handle();
     let mut worker = Worker::default();
+    // The runtime's reads wake the thread through the pipe its fields write to.
+    let Ok(queue_wake) = read_wake.try_clone() else {
+        tracing::warn!("no clipboard");
+        return;
+    };
+    let waker = Waker::from(Arc::new(Ring(queue_wake)));
+    let mut cx = task::Context::from_waker(&waker);
     let (reads, read) = mpsc::channel::<Read>();
     worker.reads = Some((reads, read_wake));
     let registry = connection.display().get_registry(&qh, ());
-    if let Err(error) = queue.roundtrip(&mut worker) {
+    if let Err(error) = roundtrip(connection, &mut queue, &mut cx, &mut worker, woken) {
         tracing::warn!(%error, "no clipboard");
         return;
     }
@@ -266,7 +289,7 @@ fn run(
         worker.primary_manager = Some(manager);
     }
     loop {
-        if let Err(error) = queue.dispatch_pending(&mut worker) {
+        if let Err(error) = dispatch(&mut queue, &mut cx, &mut worker) {
             tracing::warn!(%error, "clipboard stopped");
             return;
         }
@@ -283,20 +306,58 @@ fn run(
         if connection.flush().is_err() {
             return;
         }
-        if let Some(guard) = queue.prepare_read() {
-            // Asleep until the compositor writes, a field asks or a drop's list is read. The
-            // runtime's thread reads
-            // the same socket: whichever reads, the events of this queue land in it.
-            let (socket, asked) = wait(guard.connection_fd().as_raw_fd(), woken.as_raw_fd());
-            if socket {
-                let _ = guard.read();
-            }
-            if asked {
-                drain(woken);
-            }
-        } else {
-            thread::sleep(Duration::from_millis(1));
+        // Asleep until the runtime reads an event of this queue, a field asks or a drop's list
+        // is read: all three write to the pipe.
+        sleep(woken);
+    }
+}
+
+/// Wakes the thread when the runtime puts an event in its queue: a byte in its pipe.
+struct Ring(PipeWriter);
+
+impl Wake for Ring {
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        // A full pipe already wakes it.
+        let _ = (&self.0).write(&[1]);
+    }
+}
+
+/// Dispatches the events the runtime read for this queue, and asks to be woken by the next one.
+/// Never reads the socket: the runtime is its only reader (lot Q-313).
+fn dispatch(
+    queue: &mut EventQueue<Worker>,
+    cx: &mut task::Context,
+    worker: &mut Worker,
+) -> Result<(), DispatchError> {
+    match queue.poll_dispatch_pending(cx, worker) {
+        task::Poll::Ready(Err(error)) => Err(error),
+        task::Poll::Ready(Ok(never)) => match never {},
+        task::Poll::Pending => Ok(()),
+    }
+}
+
+/// The globals, read with a `wl_display.sync` whose answer the runtime reads: `wayland-client`'s
+/// `roundtrip` would read the socket itself.
+fn roundtrip(
+    connection: &Connection,
+    queue: &mut EventQueue<Worker>,
+    cx: &mut task::Context,
+    worker: &mut Worker,
+    woken: &PipeReader,
+) -> Result<(), DispatchError> {
+    let synced = Arc::new(AtomicBool::new(false));
+    connection.display().sync(&queue.handle(), synced.clone());
+    loop {
+        dispatch(queue, cx, worker)?;
+        if synced.load(Ordering::SeqCst) {
+            return Ok(());
         }
+        connection.flush()?;
+        sleep(woken);
     }
 }
 
@@ -392,11 +453,17 @@ impl Worker {
                 else {
                     return;
                 };
-                let source = manager.create_source(qh, Given(text));
+                let source = manager.create_source(qh, Given(text.clone()));
                 TEXTS.iter().for_each(|t| source.offer((*t).to_owned()));
                 device.set_selection(Some(&source), serial);
+                self.selected = Some((source, text));
             }
             Command::Read(Kind::Primary, reply) => {
+                // Its own text, without asking the compositor to have it written (`selected`).
+                if let Some((_, text)) = &self.selected {
+                    let _ = reply.send(Some(text.clone()));
+                    return;
+                }
                 let found = self.primary.as_ref().and_then(|offer| {
                     let types = self.primary_offers.iter().find(|o| o.0 == *offer)?;
                     Some((offer.clone(), text_type(&types.1)?))
@@ -415,11 +482,17 @@ impl Worker {
                     tracing::debug!(keyed = ?self.keyed, "nothing copied: no keyboard serial yet");
                     return;
                 };
-                let source = manager.create_data_source(qh, Given(text));
+                let source = manager.create_data_source(qh, Given(text.clone()));
                 TEXTS.iter().for_each(|t| source.offer((*t).to_owned()));
                 device.set_selection(Some(&source), serial);
+                self.clipped = Some((source, text));
             }
             Command::Read(Kind::Standard, reply) => {
+                // Its own text, as for the primary selection (`clipped`).
+                if let Some((_, text)) = &self.clipped {
+                    let _ = reply.send(Some(text.clone()));
+                    return;
+                }
                 let found = self.selection.as_ref().and_then(|offer| {
                     let types = self.offers.iter().find(|o| o.0 == *offer)?;
                     Some((offer.clone(), text_type(&types.1)?))
@@ -479,16 +552,11 @@ fn read_bounded(fd: OwnedFd, patience: Duration) -> Option<Vec<u8>> {
 /// The longest sleep of the thread, in case a wake-up went astray.
 const NAP: Duration = Duration::from_secs(1);
 
-/// Waits at most `NAP` for the socket or the pipe: which one is readable.
-fn wait(socket: i32, pipe: i32) -> (bool, bool) {
-    let mut polls = [libc_poll(socket), libc_poll(pipe)];
-    let ms = i32::try_from(NAP.as_millis()).unwrap_or(i32::MAX);
-    // SAFETY: two valid `pollfd`, on the stack, for the duration of the call.
-    if unsafe { libc::poll(polls.as_mut_ptr(), 2, ms) } <= 0 {
-        return (false, false);
+/// Waits at most `NAP` for the pipe, and empties it.
+fn sleep(woken: &PipeReader) {
+    if readable(woken.as_raw_fd(), NAP) {
+        drain(woken);
     }
-    let ready = |p: &libc::pollfd| p.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0;
-    (ready(&polls[0]), ready(&polls[1]))
 }
 
 /// Empties the wake-up pipe; the commands themselves are in the channel.
@@ -577,6 +645,22 @@ fn decoded(text: &str) -> Option<Vec<u8>> {
 
 /// The text a source of the thread holds.
 struct Given(String);
+
+/// The answer to `roundtrip`'s `wl_display.sync`.
+impl Dispatch<WlCallback, Arc<AtomicBool>> for Worker {
+    fn event(
+        _: &mut Self,
+        _: &WlCallback,
+        event: wl_callback::Event,
+        synced: &Arc<AtomicBool>,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_callback::Event::Done { .. } = event {
+            synced.store(true, Ordering::SeqCst);
+        }
+    }
+}
 
 impl Dispatch<WlRegistry, ()> for Worker {
     fn event(
@@ -720,7 +804,7 @@ impl Dispatch<WlDataOffer, ()> for Worker {
 
 impl Dispatch<WlDataSource, Given> for Worker {
     fn event(
-        _: &mut Self,
+        worker: &mut Self,
         source: &WlDataSource,
         event: wl_data_source::Event,
         given: &Given,
@@ -733,7 +817,17 @@ impl Dispatch<WlDataSource, Given> for Worker {
             {
                 write_off_thread(fd, given.0.clone());
             }
-            wl_data_source::Event::Cancelled => source.destroy(),
+            wl_data_source::Event::Cancelled => {
+                // Another selection replaced this one.
+                if worker
+                    .clipped
+                    .as_ref()
+                    .is_some_and(|(own, _)| own == source)
+                {
+                    worker.clipped = None;
+                }
+                source.destroy();
+            }
             _ => {}
         }
     }
@@ -805,7 +899,7 @@ impl Dispatch<PrimaryOffer, ()> for Worker {
 
 impl Dispatch<PrimarySource, Given> for Worker {
     fn event(
-        _: &mut Self,
+        worker: &mut Self,
         source: &PrimarySource,
         event: zwp_primary_selection_source_v1::Event,
         given: &Given,
@@ -818,7 +912,17 @@ impl Dispatch<PrimarySource, Given> for Worker {
             {
                 write_off_thread(fd, given.0.clone());
             }
-            zwp_primary_selection_source_v1::Event::Cancelled => source.destroy(),
+            zwp_primary_selection_source_v1::Event::Cancelled => {
+                // Another selection replaced this one.
+                if worker
+                    .selected
+                    .as_ref()
+                    .is_some_and(|(own, _)| own == source)
+                {
+                    worker.selected = None;
+                }
+                source.destroy();
+            }
             _ => {}
         }
     }
