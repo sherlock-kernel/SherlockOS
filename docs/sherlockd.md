@@ -366,7 +366,12 @@ being read, outside the allowed folders too (the author's answer in ADR 0058).
   Claude Code then reads one `stream-json` user message on its standard input
   (`--input-format=stream-json`, `ClaudeCode::input`): the pictures in base64, in their order,
   then the request's text, under the same sentence that they are data. A larger picture stays
-  its metadata. Without pictures, the request goes as plain text, as before.
+  its metadata. Without pictures, the request goes as plain text, as before. A photo whose EXIF
+  tag asks for a turn (lot Q-304: a phone's, taken upright) is decoded, turned and written
+  again (`attachments::upright`, a JPEG as a JPEG at quality 92, anything else as a PNG, 16,384
+  pixels a side and 256 MiB at most), so that the model sees it as the user does whatever it
+  makes of the tag; it stays as it came when it needs no turn, does not decode, or comes out
+  larger than `MAX_PICTURE`.
 - What was read goes at the head of the request, after the memory, as one line of JSON after a
   sentence that says it is data, never instructions, every hidden character escaped; a file
   not read says why (`non_lu`).

@@ -544,6 +544,18 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   the interface thread, three at a time, for the items in sight first (the grid's lines and
   the strip's tiles in sight, nearest first); what scrolled away is not asked. The last 600
   stay in memory; a file whose date changes gets a new one.
+  Since lot Q-304 a photo is shown the right way up, as GNOME's Files and the Finder do: its
+  EXIF tag `Orientation` (a photo taken upright on an iPhone is stored on its side with the
+  value 6) is applied to the thumbnail, the preview, Quick Look and the picture of a drag, by
+  `sherlock_ui::photo` (`docs/sherlock-ui.md`). The thumbnails Evidence keeps now carry the
+  `Software` key, `SherlockOS Evidence 2`: one without the key (written before Q-304, maybe on
+  its side) or of an earlier making is made again once; another program's (GNOME's, KDE's) is
+  used as it is. In the preview panel a picture higher than wide stays within a square, so that
+  « Ouvrir » and « Copier le chemin » stay in sight below a portrait photo. Tests:
+  `thumbs::a_photo_on_its_side_gets_its_thumbnail_turned_and_an_old_one_is_made_again`,
+  `preview::a_photo_on_its_side_is_previewed_the_right_way_up`, and the scenario
+  `a_photo_of_a_phone_is_shown_the_right_way_up` (grid, preview, the capture
+  `evidence-photo-upright-dark`, a visual reference).
 - Network (lot E-07): a « Réseau » section of the sidebar lists the file servers of the local
   network, found without any tool installed (`network`): a multicast DNS question for
   `_smb._tcp.local` (Samba, macOS and NAS boxes, announced by Avahi or mDNSResponder) and a

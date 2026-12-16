@@ -1081,7 +1081,12 @@ impl App {
                 };
                 let body: Element<'_, Message> = match &self.preview {
                     Preview::Text(lines) => ui::code_block(lines).into(),
-                    Preview::Image(handle) => image(handle.clone()).width(Length::Fill).into(),
+                    // A photo higher than wide stays within a square, its middle in the middle,
+                    // so that the buttons stay in sight, as in the Finder's preview (lot Q-304).
+                    Preview::Image(handle) => container(image(handle.clone()).width(Length::Fill))
+                        .width(Length::Fill)
+                        .max_height(metrics::PREVIEW_WIDTH - 2.0 * metrics::PREVIEW_PADDING)
+                        .into(),
                     Preview::Info => self.info(entry),
                 };
                 // The preview fades in: a veil of the panel background that fades away.

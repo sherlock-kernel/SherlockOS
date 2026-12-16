@@ -1481,3 +1481,58 @@ application and the launcher share: `settings(compact)`, `view(items, compact)` 
 The program says what a link and a code block do through `Actions`; the launcher copies no
 code block. `sherlock_app::conversation_row` is a row of the application's list, its title and a
 quiet second line, on the navigation's veils.
+
+## Photos the right way up (Q-304)
+
+A photo taken upright on an iPhone and received by AirDrop showed on its side in Evidence. A
+phone writes its pixels as its sensor read them and says how to turn them in the EXIF tag
+`Orientation`, one value of eight (1 as stored, 2 mirrored, 3 half a turn, 4 upside down, 5 and
+7 mirrored along a diagonal, 6 a quarter turn clockwise, 8 a quarter turn counterclockwise); an
+upright iPhone photo is stored on its side with the value 6. Every program decoded with
+`ImageReader::decode`, which reads the pixels alone, then gave iced the pixels (`Handle::from_rgba`),
+so the tag was lost everywhere. (iced turns a picture it decodes itself from a path or bytes,
+but no program of the desktop lets it.)
+
+**What others do.** GNOME's Loupe (glycin) and Files (the thumbnailers of gnome-desktop) always
+turn a photo as its tag says, and so do macOS's Finder, its Quick Look and its previews;
+browsers too, since `image-orientation: from-image` became the default. None offers to show the
+stored pixels. Their thumbnails in the shared cache are turned.
+
+**`sherlock_ui::photo`** (feature `photo`, `image` without any codec of its own: each program
+brings the formats it reads) is the one way the desktop decodes a photo:
+
+- `decode(reader, limits)`: the picture, decoded within `limits` (the picture's buffer reserved
+  against the allocation bound, as `ImageReader::decode` does), turned as the tag of its JPEG
+  (`APP1`), PNG (`eXIf`) or WebP (`EXIF`) says, with `image`'s own `ImageDecoder::orientation` and
+  `DynamicImage::apply_orientation`;
+- `decode_shrunk(reader, limits, shrink)`: the same, made smaller before it is turned (a
+  thumbnail turned costs less than a photo); `shrink` treats both sides alike;
+- `orientation(bytes)`: the tag from the header alone, nothing decoded; `swaps_sides`;
+- `unit_box_transform`: the SVG `transform` that turns a picture drawn in the box from 0 to 1,
+  for a program that draws a picture through an SVG document (the notifications);
+- `with_exif_orientation(jpeg, value)`: a JPEG given an EXIF segment holding the tag, what a
+  phone writes; the programs' tests make their turned photos with it instead of keeping
+  pictures in the repository.
+
+A tag that does not read, or a value outside 1 to 8, leaves the picture as stored, as those
+programs do. HEIF (`irot`, `imir`) is not handled: no program of the desktop decodes a HEIC
+(Evidence shows its icon), and the image has no HEIF decoder.
+
+**Where.** Evidence's thumbnails, preview and Quick Look (one decoded picture, `preview.rs`), and
+the picture under the pointer of a drag (`drag_image.rs`); the preview of an AirDrop request in
+`sherlockos-share`; a PNG of a notification (`picture::png_in_svg`, turned by the SVG document,
+resvg not reading the tag); the wallpaper of the compositor, the blurred backdrop of the
+Applications view, the picture behind the lock and login screens, the wallpapers' thumbnails of
+Control Room, the account's picture chosen in Control Room, and the variants of the wallpapers
+made when the image is built; the thumbnail and the size of a picture in the clipboard history;
+the picture of a track in the bar, the screenshots of the store, the pictures of the games;
+a photo attached to Sherlock (sherlockd, `docs/sherlockd.md`). The screenshot tool writes
+PNGs without a tag: nothing to turn. Application icons and the 3D model's textures are not
+photos and stay as they are.
+
+**Tests.** `photo`: a JPEG of four coloured quarters, the tag written in the test for each of the
+eight values, each quarter found where the EXIF specification says it is seen and the sides
+swapped by a quarter turn; no tag, 0 and 9 left as stored; a thumbnail turned like the photo;
+the allocation bound holds; the SVG transforms move each quarter where the pixels go. Each
+program has its own test with a photo on its side (`docs/evidence.md`, `docs/apple-devices.md`,
+`docs/notifications.md`, `docs/sherlockd.md`).
