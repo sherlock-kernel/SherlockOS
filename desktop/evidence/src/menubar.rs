@@ -391,6 +391,13 @@ pub fn tree(state: &State) -> Node {
                 Action::Window(WindowAction::Maximize),
                 &[],
             ),
+            // The list of transfers (lot E-40), as the browsers' downloads.
+            entry(
+                84,
+                texts::TRANSFERS.get(),
+                run(Command::ShowTransfers),
+                &["Control", "j"],
+            ),
             separator(82),
             usable(
                 entry(

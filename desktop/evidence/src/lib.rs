@@ -41,6 +41,7 @@ pub mod tags;
 pub mod thumbs;
 pub mod transfer;
 pub mod transfer_job;
+pub mod transfer_queue;
 pub mod trash;
 pub mod udisks;
 pub mod undo;

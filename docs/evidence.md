@@ -443,6 +443,21 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   done and an « Arrêter » button: the size is counted first (200 000 entries at most), the
   files are copied by chunks of 1 MB that count and check for a stop, and a copy stopped or
   failed leaves nothing half-written behind.
+- The queue of transfers (lot E-40, `transfer_queue`, `app/transfers.rs`): a paste, a drop or
+  F6 asked while a copy runs waits its turn; one transfer runs at a time, its bar in the status
+  bar as before. « Transferts » (the status bar's button from the first one asked,
+  « Fenêtre », Ctrl+J) opens their list over the bottom right corner, Escape or a press
+  outside closing it: each with what it carries and where (« Copie de 3 éléments vers
+  « photos » »), its bar and its bytes (« 20,2 Mo sur 48 Mo ») while under way, its state in
+  words (« En attente », « En pause », « Terminé », « Annulé », « Échec ») and its buttons.
+  « Pause » holds the copy in the middle of its file, between two chunks of 1 MB: Evidence
+  reads and writes the bytes itself, through the folder gvfs shows a server in, so a pause
+  needs no help from gvfs; « Reprendre » goes on where it was. « Annuler » takes a waiting one
+  out of the list, or stops the one under way (nothing half-written left). A failed one says
+  why under its title (« Le serveur ne répond plus. » for a server gone, « Ce fichier n'existe
+  plus. »…) and « Réessayer » puts it back in the queue, from the start; « Retirer » and
+  « Effacer les terminés » clear the list. A rename on the same disk is not paused: it is
+  instant. Captures: `evidence-transfers-{dark-1366,light-720}`.
 - Views (lot E-13a), as in the Finder: four buttons of icons in the toolbar, after back and
   forward (« Icônes », « Liste », « Colonnes », « Galerie », a thumb sliding to the one
   shown), the « Vue » submenu, and Ctrl+1 to Ctrl+4 choose how the folder shows. The grid of
