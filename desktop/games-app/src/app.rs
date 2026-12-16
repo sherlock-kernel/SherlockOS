@@ -1385,6 +1385,31 @@ impl App {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        let (sheet, notice) = (self.sheet, self.notice.clone());
+        let task = self.update_one(message);
+        self.arrivals(sheet, notice.as_deref());
+        task
+    }
+
+    /// After a message: a sheet that was not there, or a toast that says something else,
+    /// arrives from now (lot UX-11). The clock is brought to now first: at rest no frame
+    /// comes, and it is as old as the last one.
+    fn arrivals(&mut self, sheet: Option<Sheet>, notice: Option<&str>) {
+        let opened = self.sheet.is_some() && self.sheet != sheet;
+        let said = self.notice.is_some() && self.notice.as_deref() != notice;
+        if !(opened || said) {
+            return;
+        }
+        self.motion.now = self.motion.now.max(Instant::now());
+        if opened {
+            self.motion.sheet_opened();
+        }
+        if said {
+            self.motion.toast_shown();
+        }
+    }
+
+    fn update_one(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Loaded(full) => return self.loaded(*full),
             Message::Refreshed(quick) => return self.refreshed(*quick),
