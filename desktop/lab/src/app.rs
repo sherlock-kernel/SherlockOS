@@ -21,7 +21,9 @@ mod tools;
 
 pub use containers::{LOGS, Logs};
 pub use docker::{Dock, Docker, Said, Shelf};
-pub use sandboxes::{Act, Bac, Form, Gib, Mib, NetworkChoice, Sandboxes};
+pub use sandboxes::{
+    Act, Bac, Files, Form, Gib, Mib, NetworkChoice, Page, Sandboxes, Tab, Transfer,
+};
 pub use templates::{Opener, ProjectForm, Projects};
 pub use tools::{Run, Tools};
 
@@ -63,6 +65,8 @@ pub enum Message {
     /// « Démarrer », « Arrêter » or « Redémarrer » of a container, and Docker's answer.
     Act(String, Action),
     Acted(String, Result<(), Failure>),
+    /// « Détails » under a refusal of Docker: its own words, shown or hidden (lot UX-08).
+    FailureDetails,
     /// « Journal » of a container: its logs opened, read, followed, closed.
     Logs(String),
     LogsRead(String, Result<Vec<String>, Failure>),
@@ -145,6 +149,8 @@ pub struct App {
     pub busy: Option<String>,
     /// The container Docker did not act on last, and why: its row says so.
     pub failed: Option<(String, Failure)>,
+    /// Docker's own words are unfolded under that row (« Détails », lot UX-08).
+    pub failure_details: bool,
     /// The logs open in place of the list.
     pub logs: Option<Logs>,
     /// Docker's images, volumes and networks, the containers' usage, the Compose projects.
@@ -180,6 +186,7 @@ impl App {
             now: 0,
             busy: None,
             failed: None,
+            failure_details: false,
             logs: None,
             docker: Docker::new(),
             sandboxes: Sandboxes::new(sandbox_engine::Engine::system()),
@@ -253,6 +260,7 @@ impl App {
             Message::Docker(message) => return self.update_docker(message),
             Message::Act(..)
             | Message::Acted(..)
+            | Message::FailureDetails
             | Message::Logs(_)
             | Message::LogsRead(..)
             | Message::Follow(_)
@@ -325,7 +333,7 @@ impl App {
     }
 
     /// What Escape stands for: the button that closes the innermost thing open in the section
-    /// shown, one thing at a time. A confirmation before its form, a form before a timeline.
+    /// shown, one thing at a time. A confirmation first, then a sandbox's page, then the form.
     /// Nothing while nothing is open, and never the « Annuler » of an install that runs: a
     /// key pressed by habit does not throw away ten minutes of download.
     pub fn back(&self) -> Option<Message> {
@@ -336,11 +344,11 @@ impl App {
                 if s.confirm.is_some() {
                     return Some(Message::Sandbox(Bac::CancelRemove));
                 }
-                if s.form.is_some() {
-                    return Some(Message::Sandbox(Bac::Cancel));
+                // A sandbox's page closes back to the list; the form is the list's.
+                if s.page.is_some() {
+                    return Some(Message::Sandbox(Bac::Close));
                 }
-                let timeline = s.timeline.clone();
-                timeline.map(|name| Message::Sandbox(Bac::Timeline(name)))
+                s.form.as_ref().map(|_| Message::Sandbox(Bac::Cancel))
             }
             Section::Templates => {
                 let p = &self.projects;

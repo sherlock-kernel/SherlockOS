@@ -73,6 +73,8 @@ pub enum Field {
     Secret,
     Jump,
     Tags,
+    Group,
+    Startup,
 }
 
 /// What the hosts' palette, form and key card ask.
@@ -90,6 +92,13 @@ pub enum HostMsg {
     Auth(Auth),
     Color(Option<Color>),
     Favourite(bool),
+    /// The identity chosen in the form (lot T-18).
+    Identity(Option<String>),
+    /// A port forward of the form changed, one added (lot T-19).
+    Forward(usize, crate::forwards::RowEdit),
+    AddForward,
+    /// Opens the rule `usize` of the host alone, in a tunnel's tab, its key checked first.
+    Tunnel(String, usize),
     Save,
     Delete,
     CloseEditor,
@@ -124,6 +133,14 @@ pub struct Editor {
     pub error: Option<String>,
     /// ssh-keygen is running.
     pub generating: bool,
+    /// The host edited as it was: what the form does not show is kept (lot T-16).
+    pub base: Option<Host>,
+    /// The identity whose user and key it takes where it has none (lot T-18).
+    pub identity_id: Option<String>,
+    /// Its group (`Travail/Production`), startup command and port forwards (lot T-19).
+    pub group: String,
+    pub startup: String,
+    pub forwards: Vec<crate::forwards::ForwardRow>,
 }
 
 impl Editor {
@@ -148,6 +165,15 @@ impl Editor {
             favourite: host.favourite,
             error: None,
             generating: false,
+            base: Some(host.clone()),
+            identity_id: host.identity.clone(),
+            group: host.group.clone().unwrap_or_default(),
+            startup: host.startup.clone().unwrap_or_default(),
+            forwards: host
+                .forwards
+                .iter()
+                .map(crate::forwards::ForwardRow::of)
+                .collect(),
         }
     }
 
@@ -168,6 +194,17 @@ impl Editor {
         };
         let hostname = self.hostname.trim().to_owned();
         let name = trimmed(&self.name).unwrap_or_else(|| hostname.clone());
+        let base = self.base.clone().unwrap_or_else(|| Host::new(&hostname));
+        let mut forwards = Vec::new();
+        for row in &self.forwards {
+            let forward = row.forward().ok_or_else(|| {
+                sherlock_ui::t!(
+                    "terminal-host-invalid",
+                    field = crate::forwards::text::TITLE.get()
+                )
+            })?;
+            forwards.push(forward);
+        }
         let host = Host {
             alias,
             name,
@@ -186,8 +223,19 @@ impl Editor {
                 .collect(),
             color: self.color,
             favourite: self.favourite,
-            last_used: None,
+            last_used: base.last_used,
             origin: self.origin,
+            identity: self.identity_id.clone(),
+            group: trimmed(&self.group).map(|g| {
+                g.split('/')
+                    .map(str::trim)
+                    .filter(|p| !p.is_empty())
+                    .collect::<Vec<_>>()
+                    .join("/")
+            }),
+            startup: trimmed(&self.startup),
+            forwards,
+            ..base
         };
         host.check().map_err(|why| invalid(&why))?;
         Ok(host)
@@ -204,6 +252,11 @@ fn invalid(why: &remote_hosts::store::Invalid) -> String {
         Invalid::User => text::USER,
         Invalid::Jump => text::JUMP,
         Invalid::IdentityFile => text::KEY,
+        Invalid::Group => crate::forwards::text::GROUP,
+        Invalid::Startup => crate::forwards::text::STARTUP,
+        Invalid::Forward => crate::forwards::text::TITLE,
+        // Not in this form: kept from the host as it was read, which was checked then.
+        Invalid::Identity | Invalid::Env | Invalid::Bookmark | Invalid::FontSize => text::NAME,
     };
     sherlock_ui::t!("terminal-host-invalid", field = field.get())
 }
@@ -228,6 +281,8 @@ pub struct Hosts {
     loaded: bool,
     pub editor: Option<Editor>,
     pub prompt: Option<KeyPrompt>,
+    /// The rule to open alone once the host's key is checked, instead of a shell (lot T-19).
+    pub tunnel: Option<usize>,
 }
 
 impl Hosts {
@@ -265,7 +320,7 @@ impl Hosts {
     }
 
     /// Writes the file, then OpenSSH's managed file. False when it could not.
-    fn save(&self) -> bool {
+    pub(crate) fn save(&self) -> bool {
         let Some(path) = &self.path else {
             return false;
         };
@@ -280,6 +335,12 @@ impl Hosts {
             return false;
         }
         true
+    }
+
+    /// Writes the file and OpenSSH's, a failure in the log only: a detail learned (a host's
+    /// system).
+    pub fn save_quietly(&self) {
+        let _ = self.save();
     }
 
     /// The aliases written by hand in `~/.ssh/config`.
@@ -331,7 +392,7 @@ pub fn color_name(color: Color) -> &'static str {
 }
 
 /// `user@machine`, the comment of a new key.
-fn key_comment() -> String {
+pub(crate) fn key_comment() -> String {
     let user = std::env::var("USER").unwrap_or_else(|_| "user".into());
     let machine = std::fs::read_to_string("/etc/hostname")
         .map(|h| h.trim().to_owned())
@@ -420,7 +481,10 @@ impl App {
                     self.notice = Some(text::NOT_SAVED.get().to_owned());
                 }
             },
-            HostMsg::CancelPrompt => self.hosts.prompt = None,
+            HostMsg::CancelPrompt => {
+                self.hosts.prompt = None;
+                self.hosts.tunnel = None;
+            }
             HostMsg::Edit(alias) => {
                 self.palette = None;
                 let editor = match alias.and_then(|a| self.hosts.store.get(&a).cloned()) {
@@ -441,6 +505,8 @@ impl App {
                         Field::Secret => &mut editor.secret,
                         Field::Jump => &mut editor.jump,
                         Field::Tags => &mut editor.tags,
+                        Field::Group => &mut editor.group,
+                        Field::Startup => &mut editor.startup,
                     };
                     *slot = value;
                     editor.error = None;
@@ -454,6 +520,34 @@ impl App {
             HostMsg::Color(color) => {
                 if let Some(editor) = &mut self.hosts.editor {
                     editor.color = color;
+                }
+            }
+            HostMsg::Forward(index, edit) => {
+                if let Some(editor) = &mut self.hosts.editor
+                    && index < editor.forwards.len()
+                {
+                    if matches!(edit, crate::forwards::RowEdit::Remove) {
+                        editor.forwards.remove(index);
+                    } else {
+                        editor.forwards[index].apply(edit);
+                    }
+                    editor.error = None;
+                }
+            }
+            HostMsg::AddForward => {
+                if let Some(editor) = &mut self.hosts.editor
+                    && editor.forwards.len() < remote_hosts::vault::MAX_PER_HOST
+                {
+                    editor.forwards.push(crate::forwards::ForwardRow::default());
+                }
+            }
+            HostMsg::Tunnel(alias, index) => {
+                self.hosts.tunnel = Some(index);
+                return self.check_host(&alias);
+            }
+            HostMsg::Identity(id) => {
+                if let Some(editor) = &mut self.hosts.editor {
+                    editor.identity_id = id;
                 }
             }
             HostMsg::Favourite(on) => {
@@ -687,8 +781,10 @@ impl App {
                     }
                     _ => Verdict::Unknown,
                 };
-                let secret = crate::remote::secret_kind(&host)
-                    .is_some_and(|kind| keyring::find(&host.alias, kind).is_some());
+                // An identity's key: its passphrase is the identity's (lot T-18).
+                let alias = crate::remote::secret_alias(&store, &host);
+                let secret = crate::remote::secret_kind(&store.resolved(&host))
+                    .is_some_and(|kind| keyring::find(&alias, kind).is_some());
                 (verdict, secret)
             },
             move |(verdict, secret)| {
@@ -700,10 +796,25 @@ impl App {
     /// A new tab connected to `host`; `checked`, its key known; `secret`, ssh asks Inquiry.
     fn connect(&mut self, host: &Host, checked: bool, secret: bool) {
         let helper = secret.then(|| std::env::current_exe().ok()).flatten();
-        let launch = crate::remote::launch(host, checked, helper.as_deref());
+        let resolved = self.hosts.store.resolved(host);
+        let tunnel = self.hosts.tunnel.take().and_then(|index| {
+            crate::forwards::tunnel(&resolved, index, checked, helper.as_deref())
+        });
+        let mut launch =
+            tunnel.unwrap_or_else(|| crate::remote::launch(&resolved, checked, helper.as_deref()));
+        // The helper reads the identity's passphrase when the identity gives the key (lot T-18).
+        let secret_alias = crate::remote::secret_alias(&self.hosts.store, host);
+        if let Some(crate::pane::Inside::Remote(remote)) = &mut launch.inside {
+            for (name, value) in &mut remote.env {
+                if name == crate::remote::ASKPASS_HOST {
+                    value.clone_from(&secret_alias);
+                }
+            }
+        }
+        // In the history, shared with Evidence (lot T-17).
         self.hosts
             .store
-            .touch(&host.alias, remote_hosts::store::now());
+            .record(&host.alias, "inquiry", false, remote_hosts::store::now());
         if let Some(path) = &self.hosts.path
             && let Err(error) = self.hosts.store.save(path)
         {

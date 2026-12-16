@@ -261,7 +261,14 @@ evidence-tags-refused = { $count ->
     [one] Can't tag one item.
    *[other] Can't tag { $count } items.
 }
-evidence-network-failed = Can't connect: { $why }
+evidence-network-failed = The connection to the server failed.
+# What gio's line means, in our words (lot UX-08): the line itself goes to the journal.
+evidence-network-unreachable = This server cannot be reached. Check that it is on and on the same network.
+evidence-network-refused = This server refuses the connection: this kind of sharing may not be turned on there.
+evidence-network-unknown-host = No server has this name. Check the address.
+evidence-network-denied = This server refuses access to this folder.
+evidence-network-no-share = This shared folder does not exist on the server.
+evidence-network-unsupported = This kind of server is not supported on this computer.
 evidence-connecting = Connecting to { $server }…
 evidence-login-title = Connect to { $server }
 evidence-token = { $name }: { $chosen }
@@ -304,7 +311,14 @@ evidence-empty-trash-detail = { $count ->
 }
 evidence-in-git = { $size }, { $state } in git
 evidence-already-exists = “{ $name }” already exists here.
-evidence-system-error = The system refused the operation: { $detail }
+evidence-system-error = The operation failed.
+evidence-system-disk = The disk answered with an error. It may be damaged or badly plugged in.
+evidence-system-busy = This item is used by another program. Close it, then try again.
+evidence-system-name-long = This name is too long for this disk.
+evidence-system-not-empty = This folder is not empty.
+evidence-system-gone = The disk or the server no longer answers. Reconnect it, then try again.
+evidence-system-unsupported = This disk does not allow this operation.
+evidence-system-too-big = This file is too big for this disk.
 
 # Archives (lot E-28).
 evidence-extract = Extract
@@ -314,7 +328,10 @@ evidence-extracting = Extracting “{ $name }”…
 evidence-compressing = Compressing { $items }…
 evidence-archive-name = Archive
 evidence-archive-tool-missing = Archives cannot be opened: bsdtar is missing (libarchive package).
-evidence-archive-unreadable = This archive cannot be read: { $reason }
+evidence-archive-unreadable = This archive cannot be read.
+evidence-archive-format = This file is not an archive I can open.
+evidence-archive-damaged = This archive is damaged or incomplete.
+evidence-archive-unsupported = This archive uses a method I cannot read.
 evidence-archive-password-title = Password of “{ $name }”
 evidence-archive-password-detail = This archive is protected by a password.
 evidence-archive-password-wrong = Wrong password. Try again.
@@ -375,6 +392,31 @@ evidence-taken-detail-server = Your choice applies to every item. This server ha
 evidence-not-connected = Disconnected
 evidence-forget-server = Forget This Server
 evidence-connect-sftp = Connect over SFTP…
+
+# The servers page (lot E-38): the servers of the desktop's vault as cards.
+evidence-all-servers = All servers
+evidence-servers-hint = Inquiry sees the servers you save here too.
+evidence-servers-search = Search servers
+evidence-servers-favourites = Favourites
+evidence-servers-others = No group
+evidence-servers-connected = Connected
+evidence-servers-open = Open
+evidence-servers-disconnect = Disconnect
+evidence-servers-empty-title = No saved server
+evidence-servers-empty-line = Save an SFTP, FTP, WebDAV or SMB server when you connect to it: it waits for you here, and in Inquiry, which shares the same list.
+evidence-servers-keys = Arrows to choose, Enter to open, Escape to go back to the files
+evidence-servers-count = { $count ->
+    [0] No server
+    [one] { $count } server
+   *[other] { $count } servers
+}
+evidence-servers-no-match = No server matches “{ $query }”.
+
+# The two panes (lot E-39): a local folder beside a server's.
+evidence-two-panes = Two Panes
+evidence-copy-across = Copy to the Other Pane
+evidence-side-unreadable = This folder can't be read.
+evidence-side-keys = Tab to switch panes, F6 to copy to the other one
 
 # The file picker of the portal (lot D-75): Evidence when an application opens or saves a file.
 evidence-pick-open-title = Open a file

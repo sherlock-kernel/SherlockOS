@@ -1,10 +1,11 @@
 # remote-hosts: the saved SSH hosts
 
 Lot T-04. `desktop/remote-hosts`, a library crate without iced: the one list of SSH hosts of
-SherlockOS. Inquiry connects to them (lot T-05, `docs/terminal.md`); Evidence's SFTP reads the
-same list and saves its SFTP servers in it (lot E-35, `desktop/evidence/src/ssh_hosts.rs`): an
+SherlockOS. Inquiry connects to them (lot T-05, `docs/terminal.md`); Evidence reads the same
+list and saves its servers in it (lots E-35 and E-38, `desktop/evidence/src/hosts.rs`): an
 SFTP server saved in Evidence is a host Inquiry lists, under an alias made of its address
-(`ada-nas.local`), its password under that alias. A program that needs the hosts depends on the crate; a program in another language
+(`ada-nas.local`), its password under that alias; since E-38 its FTP, FTPS, WebDAV and SMB
+servers are hosts of their `protocol` too (below). A program that needs the hosts depends on the crate; a program in another language
 reads the file below, which is the contract.
 
 ## The file
@@ -50,10 +51,70 @@ mode 0600, written atomically (`mime_apps::file`), read with a bound of 4 MiB.
 Unknown fields are ignored; a file of a newer `version` is refused, never written over. A host
 whose values could not be written safely for OpenSSH (below) is left out when read.
 
+### Version 2 (lot T-16)
+
+The vault of Inquiry's and Evidence's « Serveurs » views (`docs/design/remote-workspace.md`).
+A file of version 1 is read as it is, every new field empty, and written as version 2 at its
+next change; fields left empty are not written, so a file of hosts alone stays as it was. New
+fields of a host:
+
+| Field | Meaning |
+| --- | --- |
+| `protocol` | `ssh` (absent), or Evidence's `ftp`, `ftps`, `webdav`, `webdavs`, `smb`: those are never written for OpenSSH |
+| `group` | Its group in the vault, `Travail/Production` for nested ones |
+| `os` | The system, from the SSH banner or `/etc/os-release` (`debian`, `ubuntu`, `raspbian`, `fedora`, `rhel`, `arch`, `alpine`, `opensuse`, `nixos`, `freebsd`, `openbsd`, `macos`, `windows`, `linux`); a name this version does not know is read as `other` |
+| `identity` | The `id` of an identity: its user and key where the host has none of its own |
+| `forwards` | Port forwarding rules: `kind` (`local`, `remote`, `dynamic`), `name`, `bind`, `port`, `to` (`host:port`, none for `dynamic`), `auto` (started with each connection). Passed to `ssh` as `-L`, `-R`, `-D` when started, never written in OpenSSH's file (an `sftp` would bind them too) |
+| `startup` | One line typed at the shell's first prompt |
+| `env` | `{name, value}` written as `SetEnv` (the server must `AcceptEnv` them) |
+| `agent_forwarding` | `ForwardAgent yes`: the server's administrators could use the agent while connected |
+| `font_size` | The terminal's text size for this host, 6 to 48 points |
+| `path` | The folder it opens on, or an SMB server's share |
+| `bookmarks` | `{name, path}`: folders of the server kept to go back to |
+
+Beside `hosts`:
+
+| Field | Meaning |
+| --- | --- |
+| `identities` | `{id, name, user, key_file}`: logins apart from hosts (Termius's identities); their secrets in the keyring under `@<id>`, which no alias can be |
+| `snippets` | `{name, command, tags, hosts}`: commands kept, pasted or run on one pane or several; `hosts` are the ones last chosen |
+| `history` | `{alias, at, by, failed}`: the last 200 connections, by `inquiry` or `evidence` |
+
+Every value is checked as the others: a group, a rule, a variable or a startup command with a
+line end, a quote or a leading `-` is refused (`Host::check`), so none can write an option into
+OpenSSH's file nor onto `ssh`'s command line.
+
+**Evidence's protocols in the store** (lot E-38). Evidence saves every server it connects to
+here, with its `protocol`: `ssh` for SFTP, `ftp`, `ftps`, `webdav` (gvfs's `dav://`),
+`webdavs` (`davs://`), `smb`. Such a host has its `hostname`, `port` (absent for the
+protocol's own: 21, 80, 443, 445), `user`, and `path`, the folder it opens on (an SMB server's
+share: `/photos`). An SMB login in a Windows domain is written `DOMAINE;ada`, as gvfs does;
+the `user` of a host that is not SSH may hold an `@` (an FTP login is often an e-mail
+address), which an SSH host's may not. Their alias is made of the scheme and the address
+(`ftp-lea-ftp.example.org`), free among the saved and hand-written aliases; they are never
+written for OpenSSH, and Inquiry opens a terminal only on SSH hosts (`Protocol::has_shell`).
+Their passwords are not under `org.sherlockos.RemoteHost` but under gvfs's own schema
+(`org.gnome.keyring.NetworkPassword`: protocol, server, port, user, domain), which gvfs reads
+when it mounts them (`docs/evidence.md`).
+
+**Evidence's old file, folded once** (lot E-38). Before E-38, Evidence kept the servers that
+were not SFTP in `$XDG_CONFIG_HOME/evidence/servers`, one address per line. At its start, off
+the window's thread, Evidence adds each of them to this file as a host of its protocol, unless
+a host already reaches that server as that user; then it renames its file `servers.migrated`
+(kept, never deleted). Without the file nothing happens, so the step is idempotent; a store a
+newer SherlockOS wrote is not touched and the old file stays.
+
+**Whether a host answers** (`probe::probe`): a TCP connection to its port within a timeout, and
+for SSH the first line the server sends, which often names the system
+(`SSH-2.0-OpenSSH_9.2p1 Debian-2+deb12u3`). No login is tried, nothing else is sent; a host
+behind a jump host is not tried from here.
+
 ## With OpenSSH
 
 - **Saved hosts** are written in `~/.ssh/sherlockos-hosts` (0600), one `Host` block each
-  (`HostName`, `Port`, `User`, `IdentityFile` with `IdentitiesOnly yes`, `ProxyJump`). Only
+  (`HostName`, `Port`, `User`, `IdentityFile` with `IdentitiesOnly yes`, `ProxyJump`, and
+  since version 2 `ForwardAgent` and `SetEnv`; the user and key of its identity when it has
+  none of its own). Only SSH hosts. Only
   SherlockOS writes this file; it says so at its top.
 - **`~/.ssh/config`** gets one line at its top, once: `Include sherlockos-hosts` (an `Include`
   under a `Host` line would apply to that host only). Nothing else in it is ever changed; a
@@ -78,6 +139,10 @@ never in a file nor on a command line (`keyring`): schema `org.sherlockos.Remote
 attributes `alias` and `kind` (`password` or `passphrase`). Without a keyring, or with a locked
 one, nothing is kept and ssh asks in the terminal.
 
+An identity's passphrase (lot T-18) is kept under the alias `@<id>` (`Identity::keyring_alias`),
+which no host can take: a host whose key comes from its identity asks that one
+(`terminal::remote::secret_alias`), so changing it once serves every host that shares it.
+
 ## Host keys
 
 `known_hosts::check(hostname, port, file)` reads the server's keys with `ssh-keyscan` and
@@ -95,6 +160,14 @@ in `/proc` to every program of the machine). `keygen::free_path` names it
 `~/.ssh/id_ed25519_<alias>`; `keygen::public_key` reads the line to copy;
 `keygen::copy_id_command` is the `ssh-copy-id` that installs it on the server, run in a terminal
 where it asks the password once.
+
+`inventory` (lot T-18) lists what `~/.ssh` holds, for « Serveurs »: `keys(dir)`, each `.pub`
+whose private key lies beside it, with its kind and comment; `read_known_hosts(file)`, each line
+of `known_hosts` with its names (none when hashed), its marker (`@cert-authority`, `@revoked`)
+and kind. Fingerprints are computed as OpenSSH writes them (`SHA256:` and the base64 of the
+blob's SHA-256, without padding), not by a program per line. `remove_known_host(file, entry)`
+takes one line out, only if it is still the same, and keeps the file as it was in
+`known_hosts.old`, as `ssh-keygen -R` does.
 
 ## API
 
@@ -123,3 +196,13 @@ aliases a line and of `known_hosts` (hashed names and markers left out), the man
 `Include` added once at the top of a config that stays as it was; with OpenSSH installed, a key
 made with a passphrase typed on a pseudo-terminal (it opens it, the empty one does not), a key
 trusted then found again (`ssh-keygen -F`) and replaced as changed.
+
+Since version 2: a file of version 1 read and written back as version 2 without its empty
+fields; an identity's user and key given to its hosts, its rename followed, its removal
+leaving them; the history bounded; groups listed once, parents first; a startup command with a
+line end refused; forwarding rules as one option for `ssh` (`-L 5432:db:5432`), an injected
+one refused; variables, bookmarks, snippets and identities checked; the system read from a
+banner and from `os-release`, an unknown one kept as `other`; the managed file with an
+identity's user and key, `ForwardAgent` and `SetEnv`, without the servers of other protocols;
+a probe of a local server that sends a Debian banner, of the closed port, and of a host behind
+a jump host.

@@ -97,6 +97,7 @@ impl App {
             self.card(Some(t::ALERTS.get()), rows),
             self.memory_card(),
             self.mcp_card(),
+            self.allowed_card(),
         ]
     }
 
@@ -229,6 +230,47 @@ impl App {
 }
 
 impl App {
+    /// « Toujours autorisées » (lot A-59): each action Sherlock runs without asking, by its
+    /// tool's name, taken back with « Retirer ».
+    fn allowed_card(&self) -> Element<'_, Message> {
+        use iced::widget::{row, text};
+        use iced::{Alignment, Length};
+        use sherlock_ui::{metrics, typography};
+        let card = &self.allowed;
+        let mut rows: Vec<Element<'_, Message>> = vec![ui::description(t::ALLOWED_ABOUT).into()];
+        match &card.tools {
+            None => {}
+            Some(tools) if tools.is_empty() => rows.push(ui::body(t::ALLOWED_EMPTY).into()),
+            Some(tools) => {
+                for tool in tools {
+                    rows.push(ui::divider());
+                    let words = ui::body(tool.as_str()).width(Length::Fill);
+                    let revoke = ui::secondary_button(
+                        t::ALLOWED_REVOKE.get(),
+                        Some(Message::Allowed(crate::allowed::Change::Revoke(
+                            tool.clone(),
+                        ))),
+                    );
+                    rows.push(
+                        row![words, revoke]
+                            .spacing(metrics::GAP_ICON)
+                            .align_y(Alignment::Center)
+                            .into(),
+                    );
+                }
+            }
+        }
+        if card.problem {
+            rows.push(
+                text(t::ALLOWED_PROBLEM.get())
+                    .size(typography::SMALL_SIZE)
+                    .style(sherlock_ui::panels::error_text)
+                    .into(),
+            );
+        }
+        self.card(Some(t::ALLOWED.get()), rows)
+    }
+
     /// « Serveurs MCP » (lot A-44, ADR 0070): the user's servers, each switched, checked, its
     /// tools switched one by one and its log read; a form to add one; Claude Desktop's servers
     /// imported; the file opened.

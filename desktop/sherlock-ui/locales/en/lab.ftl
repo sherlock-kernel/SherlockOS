@@ -46,7 +46,15 @@ lab-restart = Restart
 lab-logs = Logs
 lab-working = Working…
 lab-failed-gone = This container no longer exists.
-lab-failed-refused = Docker refused: { $message }
+lab-failed-refused = Docker refused this action.
+# What Docker's line means, in our words (lot UX-08): its line is under "Details".
+lab-failed-port = Another program already uses a port of this container. Stop it, then try again.
+lab-failed-name = Another container already has this name.
+lab-failed-image = The image of this container cannot be found.
+lab-failed-full = There is no room left on the disk for Docker.
+lab-failed-running = This container is still running. Stop it first.
+lab-failed-denied = Your account has no access to Docker.
+lab-failed-network = Docker could not reach the network. Check your connection, then try again.
 lab-failed-silent = Docker did not answer in time. Try again in a moment.
 lab-logs-title = Logs of { $name }
 lab-logs-line = The last { $count } lines of its output.
@@ -75,7 +83,7 @@ lab-sbx-presets = Preset
 lab-sbx-name = Sandbox name
 lab-sbx-create = Create and start
 lab-sbx-form-line = The image is downloaded if missing, then the virtual machine starts.
-lab-sbx-creating-line = Downloading the image and starting the virtual machine. The first time can take a few minutes.
+lab-sbx-creating-line = The first time, the image is downloaded. Then a sandbox starts in a second.
 lab-sbx-advanced = Advanced options
 lab-sbx-cpus = Processors
 lab-sbx-memory = Memory
@@ -131,6 +139,70 @@ lab-sbx-no-note = No note
 lab-sbx-taken = { $age } ago · { $size }
 lab-sbx-restore = Restore
 lab-sbx-clone = Clone
+lab-sbx-image-ready = Ready
+lab-sbx-image-missing = To download
+lab-sbx-prepare-all = Prepare every preset
+lab-sbx-prepare-line = The presets' images are downloaded ahead: a sandbox then starts in a second.
+lab-sbx-prepare-failed = The image of "{ $preset }" could not be downloaded. { $reason }
+lab-sbx-starting = Starting…
+lab-sbx-stopping = Stopping…
+lab-sbx-freezing = Pausing…
+lab-sbx-thawing = Resuming…
+lab-sbx-removing = Deleting…
+lab-sbx-snapshotting = Taking a snapshot…
+lab-sbx-restoring = Restoring…
+lab-sbx-cloning = Cloning…
+lab-percent = { $percent }%
+
+# A sandbox's page (lot L-23): its tabs, its facts, its settings.
+lab-sbx-details = Details
+lab-sbx-tab-overview = Overview
+lab-sbx-tab-settings = Settings
+lab-sbx-restart = Restart
+lab-sbx-restarting = Restarting…
+lab-sbx-applying = Applying the settings…
+lab-sbx-apply = Apply
+lab-sbx-revert = Undo the changes
+lab-sbx-settings-line = The sandbox is made again with these settings: its disk is kept, and it starts again if it was running.
+lab-sbx-settings-same = Nothing changed.
+lab-sbx-fact-state = State
+lab-sbx-fact-isolation = Isolation
+lab-sbx-fact-cpu = Processor
+lab-sbx-fact-memory = Memory
+lab-sbx-fact-disk = Disk
+lab-sbx-fact-network = Network
+lab-sbx-fact-ports = Ports
+lab-sbx-fact-image = Image
+lab-sbx-fact-made = Made
+lab-sbx-cpus-count = { $count ->
+    [one] 1 processor
+   *[other] { $count } processors
+}
+lab-sbx-cpu-now = { $cpu }% of one processor
+lab-sbx-memory-of = { $memory } of { $total }
+lab-sbx-disk-of = { $used } written, { $total } at most
+lab-sbx-disk-max = { $total } at most
+lab-sbx-made-ago = { $age } ago
+lab-sbx-no-port = No port published.
+lab-sbx-stopped-usage = Stopped: it uses nothing.
+lab-sbx-isolation-microvm = Virtual machine (krun), its own kernel
+lab-sbx-isolation-container = Container: reduced isolation
+
+# A sandbox's files (lot L-24).
+lab-sbx-tab-files = Files
+lab-sbx-files-stopped = Start the sandbox to browse its files.
+lab-sbx-files-reading = Reading the folder…
+lab-sbx-files-empty = This folder is empty.
+lab-sbx-files-more = And { $count } more, not shown.
+lab-sbx-up = Parent folder
+lab-sbx-send = Send a file…
+lab-sbx-send-title = File to send into the sandbox
+lab-sbx-download = Download
+lab-sbx-sending = Sending…
+lab-sbx-downloading = Copying…
+lab-sbx-sent = Sent to { $path }.
+lab-sbx-downloaded = Copied to { $path }.
+lab-sbx-folder-entry = Folder
 
 # What Docker keeps besides the containers (lot L-20).
 lab-dk-containers = Containers

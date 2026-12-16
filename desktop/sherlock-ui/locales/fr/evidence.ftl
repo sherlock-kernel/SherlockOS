@@ -261,7 +261,14 @@ evidence-tags-refused = { $count ->
     [one] Impossible d'étiqueter un élément.
    *[other] Impossible d'étiqueter { $count } éléments.
 }
-evidence-network-failed = Impossible de se connecter : { $why }
+evidence-network-failed = La connexion au serveur a échoué.
+# What gio's line means, in our words (lot UX-08): the line itself goes to the journal.
+evidence-network-unreachable = Ce serveur est injoignable. Vérifie qu'il est allumé et sur le même réseau.
+evidence-network-refused = Ce serveur refuse la connexion : ce type de partage n'y est peut-être pas activé.
+evidence-network-unknown-host = Aucun serveur ne porte ce nom. Vérifie l'adresse.
+evidence-network-denied = Ce serveur refuse l'accès à ce dossier.
+evidence-network-no-share = Ce dossier partagé n'existe pas sur le serveur.
+evidence-network-unsupported = Ce type de serveur n'est pas pris en charge sur cet ordinateur.
 evidence-connecting = Connexion à { $server }…
 evidence-login-title = Se connecter à { $server }
 evidence-token = { $name } : { $chosen }
@@ -307,7 +314,14 @@ evidence-empty-trash-detail = { $count ->
 }
 evidence-in-git = { $size }, { $state } dans git
 evidence-already-exists = « { $name } » existe déjà dans ce dossier.
-evidence-system-error = Le système a refusé l'opération : { $detail }
+evidence-system-error = L'opération a échoué.
+evidence-system-disk = Le disque a répondu par une erreur. Il est peut-être abîmé ou mal branché.
+evidence-system-busy = Cet élément est utilisé par un autre programme. Ferme-le, puis réessaie.
+evidence-system-name-long = Ce nom est trop long pour ce disque.
+evidence-system-not-empty = Ce dossier n'est pas vide.
+evidence-system-gone = Le disque ou le serveur ne répond plus. Reconnecte-le, puis réessaie.
+evidence-system-unsupported = Ce disque ne permet pas cette opération.
+evidence-system-too-big = Ce fichier est trop gros pour ce disque.
 
 # Archives (lot E-28).
 evidence-extract = Extraire
@@ -317,7 +331,10 @@ evidence-extracting = Extraction de « { $name } »…
 evidence-compressing = Compression de { $items }…
 evidence-archive-name = Archive
 evidence-archive-tool-missing = Impossible d'ouvrir les archives : bsdtar est introuvable (paquet libarchive).
-evidence-archive-unreadable = Cette archive ne peut pas être lue : { $reason }
+evidence-archive-unreadable = Cette archive ne peut pas être lue.
+evidence-archive-format = Ce fichier n'est pas une archive que je sais ouvrir.
+evidence-archive-damaged = Cette archive est abîmée ou incomplète.
+evidence-archive-unsupported = Cette archive utilise une méthode que je ne sais pas lire.
 evidence-archive-password-title = Mot de passe de « { $name } »
 evidence-archive-password-detail = Cette archive est protégée par un mot de passe.
 evidence-archive-password-wrong = Mot de passe incorrect. Réessaie.
@@ -378,6 +395,31 @@ evidence-taken-detail-server = Ton choix s'applique à tous les éléments. Ce s
 evidence-not-connected = Déconnecté
 evidence-forget-server = Oublier ce serveur
 evidence-connect-sftp = Se connecter en SFTP…
+
+# The servers page (lot E-38): the servers of the desktop's vault as cards.
+evidence-all-servers = Tous les serveurs
+evidence-servers-hint = Les serveurs que tu enregistres ici, Inquiry les voit aussi.
+evidence-servers-search = Rechercher un serveur
+evidence-servers-favourites = Favoris
+evidence-servers-others = Sans groupe
+evidence-servers-connected = Connecté
+evidence-servers-open = Ouvrir
+evidence-servers-disconnect = Déconnecter
+evidence-servers-empty-title = Aucun serveur enregistré
+evidence-servers-empty-line = Enregistre un serveur SFTP, FTP, WebDAV ou SMB en t'y connectant : il t'attend ici, et dans Inquiry, qui partage la même liste.
+evidence-servers-keys = Flèches pour choisir, Entrée pour ouvrir, Échap pour revenir aux fichiers
+evidence-servers-count = { $count ->
+    [0] Aucun serveur
+    [one] { $count } serveur
+   *[other] { $count } serveurs
+}
+evidence-servers-no-match = Aucun serveur ne correspond à « { $query } ».
+
+# The two panes (lot E-39): a local folder beside a server's.
+evidence-two-panes = Deux volets
+evidence-copy-across = Copier dans l'autre volet
+evidence-side-unreadable = Ce dossier ne peut pas être lu.
+evidence-side-keys = Tab pour changer de volet, F6 pour copier dans l'autre
 
 # The file picker of the portal (lot D-75): Evidence when an application opens or saves a file.
 evidence-pick-open-title = Ouvrir un fichier

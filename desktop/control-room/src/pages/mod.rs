@@ -3,6 +3,7 @@
 mod about;
 mod accessibility;
 mod appearance;
+mod apple;
 mod apps;
 mod aur;
 mod bar;

@@ -498,6 +498,8 @@ pub enum Message {
     Network(NetworkChange),
     /// Sherlock's memory on its page (lot A-23b).
     Memory(crate::memory::Change),
+    /// The actions Sherlock runs without asking, on his page (lot A-59).
+    Allowed(crate::allowed::Change),
     /// The user's MCP servers on Sherlock's page (lot A-44).
     Mcp(crate::mcp::Change),
     /// Another `control-room` asked for a page: this window shows it.
@@ -516,6 +518,8 @@ pub enum Message {
     Energy(crate::energy::Msg),
     KeyLight(crate::keylight::Msg),
     Fans(crate::fans::Msg),
+    /// The « Appareils Apple » page (lot AD-07).
+    Apple(crate::apple::Msg),
     /// « À propos »: the system and the machine read (lot D-26e); its link to the release notes.
     About(Box<crate::about::About>),
     OpenReleaseNotes,
@@ -635,6 +639,7 @@ pub struct App {
     pub(crate) keylight: crate::keylight::KeyLight,
     /// The fans and the cooling modes found (lot Q-242): the page shows only when there are some.
     pub(crate) fans: crate::fans::Fans,
+    pub(crate) apple: crate::apple::Apple,
     /// The system and the machine, once read (« À propos », lot D-26e), and where from.
     pub(crate) about: Option<crate::about::About>,
     pub(crate) security: crate::security::View,
@@ -679,6 +684,8 @@ pub struct App {
     pub(crate) network: Net,
     /// Sherlock's memory, read when its page opens (lot A-23b).
     pub(crate) memory: crate::memory::Memory,
+    /// The actions Sherlock runs without asking, read when his page opens (lot A-59).
+    pub(crate) allowed: crate::allowed::Allowed,
     /// The user's MCP servers, read when Sherlock's page opens (lot A-44).
     pub(crate) mcp: crate::mcp::Mcp,
     /// The window opened on Wayland (`shell`), else none: iced's only window (lot CR-01).
@@ -750,6 +757,7 @@ impl App {
             energy: crate::energy::Energy::default(),
             keylight: crate::keylight::KeyLight::default(),
             fans: crate::fans::Fans::default(),
+            apple: crate::apple::Apple::default(),
             about: None,
             security: crate::security::View::default(),
             recommendations: crate::recommendations::Recommendations::default(),
@@ -774,6 +782,9 @@ impl App {
             displays: Displays::new(crate::pages::displays::has_nvidia()),
             network: Net::default(),
             memory: crate::memory::Memory::at(sherlock_memory::default_path()),
+            allowed: crate::allowed::Allowed::at(desktop_config::consent::config_file(|key| {
+                std::env::var_os(key)
+            })),
             mcp: crate::mcp::Mcp::of_session(),
             zones: zone_choices(
                 std::path::Path::new(system_services::time::ZONES),
@@ -850,6 +861,7 @@ impl App {
     pub(crate) fn page_shown(&self, page: Page) -> bool {
         (page != Page::KeyLight || self.keylight.found())
             && (page != Page::Fans || self.fans.found())
+            && (page != Page::Apple || self.apple.found())
     }
 
     /// The sidebar's sections with the pages shown.
@@ -954,6 +966,7 @@ impl App {
             || self.theme.running()
             || self.save_at.is_some()
             || self.displays.confirm.is_some()
+            || self.network.arriving(now)
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
@@ -1029,6 +1042,12 @@ impl App {
                 .map(|()| Message::Fans(crate::fans::Msg::Tick)),
             false => Subscription::none(),
         };
+        // The sharing agent, read again while its page is open (lot AD-07).
+        let apple = match self.page == Page::Apple {
+            true => Subscription::run_with((), crate::energy::ticks)
+                .map(|()| Message::Apple(crate::apple::Msg::Tick)),
+            false => Subscription::none(),
+        };
         // The settings and the state of the updates, read again while their page is open.
         let updates = match self.page == Page::Updates {
             true => Subscription::run_with((), crate::energy::ticks)
@@ -1058,7 +1077,7 @@ impl App {
         let closed = window::close_events().map(Message::WindowClosed);
         Subscription::batch([
             frames, tab, keys, appearance, screens, files, sound, bluetooth, network, energy, fans,
-            updates, containers, graphics, modules, asked, closed,
+            apple, updates, containers, graphics, modules, asked, closed,
         ])
     }
 
@@ -1129,6 +1148,9 @@ impl App {
             Message::Fans(message) => {
                 return self.fans.update(message).map(Message::Fans);
             }
+            Message::Apple(message) => {
+                return self.apple.update(message).map(Message::Apple);
+            }
             Message::KeyLight(message) => {
                 return self.keylight.update(message).map(Message::KeyLight);
             }
@@ -1165,6 +1187,7 @@ impl App {
                     .map(Message::Recommendations);
             }
             Message::Memory(change) => return self.memory.update(change),
+            Message::Allowed(change) => return self.allowed.update(change),
             Message::Mcp(change) => return self.mcp.update(change),
             Message::Search(query) => {
                 // A page hidden (no lit device) holds nothing to find.
@@ -1188,7 +1211,9 @@ impl App {
             }
             Message::Open(setting) => {
                 let opened = self.go(setting.page());
-                let fade = Fade::new(1.0, 0.0, now, cr::SPOTLIGHT);
+                // The mark on the setting a search found is the answer itself, and moves
+                // nothing: it shows whatever « Réduire les animations » says (lot UX-03).
+                let fade = Fade::new(1.0, 0.0, now, cr::SPOTLIGHT).always();
                 self.spotlight = Some((setting, fade));
                 // The page scrolls to the setting, once it is laid out.
                 let scroll = crate::scroll::find(setting).map(Message::ScrollTo);
@@ -1462,6 +1487,10 @@ impl App {
     fn go(&mut self, page: Page) -> Task<Message> {
         let now = self.now();
         if page != self.page {
+            // A Wi-Fi password shown does not outlive its page (lot UX-30).
+            if self.page == Page::Network {
+                self.network.hide();
+            }
             // The page left fades out under the one coming in.
             self.leaving = Some((self.page, now));
             self.page = page;
@@ -1476,7 +1505,7 @@ impl App {
             // to it (lot A-23b).
             if page == Page::Sherlock {
                 self.sidebar.show(now, false);
-                return Task::batch([self.memory.read(), self.mcp.read()]);
+                return Task::batch([self.memory.read(), self.mcp.read(), self.allowed.read()]);
             }
             // The system and the machine, read as the page opens (lot D-26e).
             if page == Page::About {
@@ -1488,6 +1517,14 @@ impl App {
                 self.sidebar.show(now, false);
                 let tick = crate::energy::Msg::Tick;
                 return self.energy.update(tick).map(Message::Energy);
+            }
+            // The sharing agent, read as the page opens (lot AD-07).
+            if page == Page::Apple {
+                self.sidebar.show(now, false);
+                return self
+                    .apple
+                    .update(crate::apple::Msg::Tick)
+                    .map(Message::Apple);
             }
             // The fans, read as the page opens (lot Q-242).
             if page == Page::Fans {
@@ -1620,6 +1657,7 @@ impl App {
         self.hits_since = Duration::ZERO;
         self.sidebar = Slide::at_rest(self.sidebar.shown());
         self.spotlight = None;
+        self.network.opened_at = None;
     }
 }
 

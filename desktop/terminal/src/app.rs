@@ -95,6 +95,8 @@ pub enum Message {
     Dropped(crate::dnd::Drop),
     /// The saved SSH hosts: their palette, form and key card (lot T-05).
     Hosts(crate::hosts::HostMsg),
+    /// « Serveurs », the home of remote machines (lot T-17).
+    Home(crate::servers::HomeMsg),
     /// A notification of a long command clicked: its pane is shown (lot T-06).
     ShowPane(PaneId),
 }
@@ -255,6 +257,8 @@ pub struct App {
     notified: HashMap<PaneId, std::time::Instant>,
     /// The saved SSH hosts (lot T-05), read when first wanted.
     pub hosts: crate::hosts::Hosts,
+    /// « Serveurs », their home in a tab of its own (lot T-17).
+    pub home: crate::servers::Home,
 }
 
 /// The id of the palette's field, for the focus.
@@ -302,6 +306,7 @@ impl App {
             prefs: crate::prefs::Prefs::default(),
             notified: HashMap::new(),
             hosts: crate::hosts::Hosts::default(),
+            home: crate::servers::Home::default(),
         }
     }
 
@@ -451,6 +456,7 @@ impl App {
             hovered: Level::default(),
         });
         self.active = self.tabs.len() - 1;
+        self.home.shown = false;
     }
 
     /// Adds `pane` beside the pane with the keyboard, which it takes.
@@ -539,6 +545,11 @@ impl App {
             self.panes.remove(id);
         }
         if self.tabs.is_empty() {
+            // « Serveurs » stays open: the window with it.
+            if self.home.open {
+                self.home.shown = true;
+                return Task::none();
+            }
             return iced::exit();
         }
         if self.active >= self.tabs.len() || self.active > index {
@@ -591,7 +602,7 @@ impl App {
     }
 
     /// The search and the menu belong to the pane that had the keyboard.
-    fn after_focus_change(&mut self) {
+    pub(crate) fn after_focus_change(&mut self) {
         if let Some(search) = &mut self.search {
             search.current = None;
         }
@@ -611,6 +622,7 @@ impl App {
             Message::Action(action) => return self.action(action),
             Message::SelectTab(index) if index < self.tabs.len() => {
                 self.active = index;
+                self.home.shown = false;
                 self.after_focus_change();
             }
             Message::SelectTab(_) => {}
@@ -628,6 +640,7 @@ impl App {
             Message::Pasted(None) => {}
             Message::Dropped(drop) => self.dropped(&drop),
             Message::Hosts(message) => return self.hosts_update(message),
+            Message::Home(message) => return self.home_update(message),
             Message::ShowPane(id) => {
                 if self.panes.contains_key(&id) {
                     self.focus_pane(id);
@@ -991,7 +1004,9 @@ impl App {
             Action::Palette => return self.open_palette(PaletteMode::Commands),
             Action::History => return self.open_palette(PaletteMode::History),
             Action::Ask => return self.open_palette(PaletteMode::Ask),
-            Action::Hosts => {
+            // « Serveurs » (lot T-17); the quick connect is still the palette's.
+            Action::Hosts => return self.home_update(crate::servers::HomeMsg::Open),
+            Action::QuickConnect => {
                 self.hosts.ensure_loaded();
                 return self.open_palette(PaletteMode::Hosts);
             }
@@ -1498,9 +1513,10 @@ impl App {
                 let actions = [
                     (
                         Action::Hosts,
-                        crate::hosts::text::ACTION.get(),
+                        crate::servers::text::TITLE.get(),
                         Some(sherlock_ui::i18n::Tr("terminal-key-hosts").get()),
                     ),
+                    (Action::QuickConnect, crate::hosts::text::ACTION.get(), None),
                     (
                         Action::Ask,
                         t::ACTION_ASK.get(),
@@ -1706,6 +1722,20 @@ impl App {
         } else {
             Subscription::none()
         };
+        // An identity's form closes with Escape (lot T-18).
+        let identity_keys = if self.home.keys.editor.is_some() && self.hosts.editor.is_none() {
+            iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                    key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                    ..
+                }) => Some(Message::Home(crate::servers::HomeMsg::Keys(
+                    crate::keys::KeysMsg::Identity(crate::keys::IdMsg::Close),
+                ))),
+                _ => None,
+            })
+        } else {
+            Subscription::none()
+        };
         // The host's form and key card close with Escape (lot T-05).
         let host_keys = if self.hosts.editor.is_some() || self.hosts.prompt.is_some() {
             iced::event::listen_with(|event, _, _| match event {
@@ -1714,6 +1744,38 @@ impl App {
                     ..
                 }) => Some(Message::Hosts(crate::hosts::HostMsg::CloseEditor)),
                 _ => None,
+            })
+        } else {
+            Subscription::none()
+        };
+        // « Serveurs » takes the arrows, Enter and Escape when nothing is over it (lot T-17).
+        let home_keys = if self.home.shown
+            && self.palette.is_none()
+            && self.hosts.editor.is_none()
+            && self.hosts.prompt.is_none()
+            && self.home.keys.editor.is_none()
+        {
+            iced::event::listen_with(|event, status, _| {
+                use crate::servers::HomeMsg;
+                // The search field's own keys stay its own (its caret's arrows).
+                if status == iced::event::Status::Captured {
+                    return None;
+                }
+                use iced::keyboard::key::Named;
+                let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, .. }) = event
+                else {
+                    return None;
+                };
+                let message = match key {
+                    iced::keyboard::Key::Named(Named::ArrowLeft) => HomeMsg::Move(-1),
+                    iced::keyboard::Key::Named(Named::ArrowRight) => HomeMsg::Move(1),
+                    iced::keyboard::Key::Named(Named::ArrowUp) => HomeMsg::Move(-2),
+                    iced::keyboard::Key::Named(Named::ArrowDown) => HomeMsg::Move(2),
+                    iced::keyboard::Key::Named(Named::Enter) => HomeMsg::Submit,
+                    iced::keyboard::Key::Named(Named::Escape) => HomeMsg::Hide,
+                    _ => return None,
+                };
+                Some(Message::Home(message))
             })
         } else {
             Subscription::none()
@@ -1730,6 +1792,8 @@ impl App {
             menubar,
             palette_keys,
             host_keys,
+            home_keys,
+            identity_keys,
             notes,
             followed,
             appearance,
@@ -1761,10 +1825,10 @@ fn new_window() {
     let Ok(program) = std::env::current_exe() else {
         return;
     };
-    match std::process::Command::new(program)
-        .stdin(std::process::Stdio::null())
-        .spawn()
-    {
+    let mut command = std::process::Command::new(program);
+    // Its own renderer choice, made from the user's environment (lot Q-294).
+    sherlock_ui::gpu::for_child(&mut command);
+    match command.stdin(std::process::Stdio::null()).spawn() {
         Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
         Err(error) => tracing::warn!(%error, "no new window"),
     }
@@ -1772,7 +1836,9 @@ fn new_window() {
 
 /// The conversation in Sherlock's application, where it goes on.
 fn open_in_sherlock(id: &Id) {
-    let started = std::process::Command::new("sherlock-app")
+    let mut command = std::process::Command::new("sherlock-app");
+    sherlock_ui::gpu::for_child(&mut command);
+    let started = command
         .args(["--open", id.as_str()])
         .stdin(std::process::Stdio::null())
         .spawn();

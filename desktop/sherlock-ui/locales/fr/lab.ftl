@@ -46,7 +46,15 @@ lab-restart = Redémarrer
 lab-logs = Journal
 lab-working = En cours…
 lab-failed-gone = Ce conteneur n'existe plus.
-lab-failed-refused = Docker a refusé : { $message }
+lab-failed-refused = Docker a refusé cette action.
+# What Docker's line means, in our words (lot UX-08): its line is under « Détails ».
+lab-failed-port = Un autre programme utilise déjà un port de ce conteneur. Arrête-le, puis réessaie.
+lab-failed-name = Un autre conteneur porte déjà ce nom.
+lab-failed-image = L'image de ce conteneur est introuvable.
+lab-failed-full = Il n'y a plus de place sur le disque pour Docker.
+lab-failed-running = Ce conteneur tourne encore. Arrête-le d'abord.
+lab-failed-denied = Ton compte n'a pas accès à Docker.
+lab-failed-network = Docker n'a pas pu joindre le réseau. Vérifie ta connexion, puis réessaie.
 lab-failed-silent = Docker n'a pas répondu à temps. Réessaie dans un instant.
 lab-logs-title = Journal de { $name }
 lab-logs-line = Les { $count } dernières lignes de ses sorties.
@@ -75,7 +83,7 @@ lab-sbx-presets = Modèle
 lab-sbx-name = Nom du bac à sable
 lab-sbx-create = Créer et démarrer
 lab-sbx-form-line = L'image est téléchargée si elle manque, puis la machine virtuelle démarre.
-lab-sbx-creating-line = Téléchargement de l'image et démarrage de la machine virtuelle. La première fois peut prendre quelques minutes.
+lab-sbx-creating-line = La première fois, l'image est téléchargée. Ensuite, un bac à sable démarre en une seconde.
 lab-sbx-advanced = Options avancées
 lab-sbx-cpus = Processeurs
 lab-sbx-memory = Mémoire
@@ -131,6 +139,70 @@ lab-sbx-no-note = Sans note
 lab-sbx-taken = Il y a { $age } · { $size }
 lab-sbx-restore = Restaurer
 lab-sbx-clone = Cloner
+lab-sbx-image-ready = Prête
+lab-sbx-image-missing = À télécharger
+lab-sbx-prepare-all = Préparer tous les modèles
+lab-sbx-prepare-line = Les images des modèles sont téléchargées d'avance : un bac à sable démarre ensuite en une seconde.
+lab-sbx-prepare-failed = L'image de « { $preset } » n'a pas pu être téléchargée. { $reason }
+lab-sbx-starting = Démarrage…
+lab-sbx-stopping = Arrêt…
+lab-sbx-freezing = Mise en pause…
+lab-sbx-thawing = Reprise…
+lab-sbx-removing = Suppression…
+lab-sbx-snapshotting = Instantané en cours…
+lab-sbx-restoring = Restauration…
+lab-sbx-cloning = Clonage…
+lab-percent = { $percent } %
+
+# A sandbox's page (lot L-23): its tabs, its facts, its settings.
+lab-sbx-details = Détails
+lab-sbx-tab-overview = Vue d'ensemble
+lab-sbx-tab-settings = Réglages
+lab-sbx-restart = Redémarrer
+lab-sbx-restarting = Redémarrage…
+lab-sbx-applying = Application des réglages…
+lab-sbx-apply = Appliquer
+lab-sbx-revert = Annuler les changements
+lab-sbx-settings-line = Le bac à sable est refait avec ces réglages : son disque est gardé, et il redémarre s'il tournait.
+lab-sbx-settings-same = Rien n'a changé.
+lab-sbx-fact-state = État
+lab-sbx-fact-isolation = Isolation
+lab-sbx-fact-cpu = Processeur
+lab-sbx-fact-memory = Mémoire
+lab-sbx-fact-disk = Disque
+lab-sbx-fact-network = Réseau
+lab-sbx-fact-ports = Ports
+lab-sbx-fact-image = Image
+lab-sbx-fact-made = Création
+lab-sbx-cpus-count = { $count ->
+    [one] 1 processeur
+   *[other] { $count } processeurs
+}
+lab-sbx-cpu-now = { $cpu } % d'un processeur
+lab-sbx-memory-of = { $memory } sur { $total }
+lab-sbx-disk-of = { $used } écrits, { $total } au plus
+lab-sbx-disk-max = { $total } au plus
+lab-sbx-made-ago = Il y a { $age }
+lab-sbx-no-port = Aucun port publié.
+lab-sbx-stopped-usage = Arrêté : il n'utilise rien.
+lab-sbx-isolation-microvm = Machine virtuelle (krun), son propre noyau
+lab-sbx-isolation-container = Conteneur : isolation réduite
+
+# A sandbox's files (lot L-24).
+lab-sbx-tab-files = Fichiers
+lab-sbx-files-stopped = Démarre le bac à sable pour parcourir ses fichiers.
+lab-sbx-files-reading = Lecture du dossier…
+lab-sbx-files-empty = Ce dossier est vide.
+lab-sbx-files-more = Et { $count } de plus, non affichés.
+lab-sbx-up = Dossier parent
+lab-sbx-send = Envoyer un fichier…
+lab-sbx-send-title = Fichier à envoyer dans le bac à sable
+lab-sbx-download = Télécharger
+lab-sbx-sending = Envoi…
+lab-sbx-downloading = Copie…
+lab-sbx-sent = Envoyé dans { $path }.
+lab-sbx-downloaded = Copié dans { $path }.
+lab-sbx-folder-entry = Dossier
 
 # What Docker keeps besides the containers (lot L-20).
 lab-dk-containers = Conteneurs

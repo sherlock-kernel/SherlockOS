@@ -34,6 +34,9 @@ Sherlock's moods, the machine buttons and the pieces of the view from the `lock`
 - **The screen of the pointer** (the main one at start: lot G-04) also shows, from the top (going to
   another screen, the form fades out and fades in there, rising, as on the lock screen, with
   `lock::moving`, lot Q-62; the compositor gives the keyboard to that screen's surface, lot Q-61):
+  - (the login screen reads no appearance file: nobody is logged in, and `greeter`, its
+    user, cannot read a home. It is dark, and « Réduire les animations » does not reach
+    it. A machine-wide copy of the setting is an open question of `docs/design/ux-plan.md`.)
   - Sherlock in 3D in his bubble, **the only avatar** (lot D-24d, as on macOS), which follows
     the theme as on the lock screen (lot D-25d; his still picture in software or without the
     model). The bubble and the name are the lock screen's own pieces (`lock::view::bubble`,
@@ -286,7 +289,7 @@ has no `auth` or no `session` line (a layout it does not know), or when the modu
 service is missing. The new file is written beside and renamed over the old one, with its
 owner and mode, and only if it has exactly the lines expected more (or less). The install
 recipe runs `apply` in a new system (`distro/disk/sherlockos-install-recipe`); the migration
-`0016-login-keyring` runs it on a system installed before (`docs/updates.md`). pacman keeps
+`0017-login-keyring` runs it on a system installed before (`docs/updates.md`). pacman keeps
 the file as changed: `greetd` lists it in its `backup`, so an update of greetd that changes
 its own file leaves a `.pacnew` beside ours.
 

@@ -14,6 +14,7 @@ use crate::app::{App, Message, Section, WindowAction};
 
 mod containers;
 mod docker;
+mod sandbox_page;
 mod sandboxes;
 mod templates;
 mod tools;
@@ -173,6 +174,9 @@ impl App {
                     self.containers_section(),
                 )
             }
+            (Section::Sandboxes, _) if let Some((page, sandbox)) = self.open_page() => {
+                (self.page_heading(sandbox), self.sandbox_page(page, sandbox))
+            }
             (Section::Sandboxes, _) => {
                 let s = &self.sandboxes;
                 let new = (s.ready() && s.form.is_none() && s.listed().is_some()).then(|| {
@@ -219,7 +223,7 @@ impl App {
     /// Docker's state when it does not run, with what to do.
     pub(crate) fn engine_notice(&self) -> Element<'_, Message> {
         match &self.engine {
-            None | Some(Engine::Running { .. }) => ui::description(t::DOCKER_READING.get()).into(),
+            None | Some(Engine::Running { .. }) => ui::busy_line(t::DOCKER_READING.get()),
             Some(Engine::Absent) => {
                 notice(t::DOCKER_ABSENT.get(), t::DOCKER_ABSENT_LINE.get(), None)
             }
