@@ -20,6 +20,8 @@ use crate::places;
 use crate::testing::TempDir;
 use crate::trash::Trash;
 
+mod dialogs;
+
 /// A temporary home folder: `projet/` with `src/`, `a.txt` and `.cache`.
 struct Bench {
     tmp: TempDir,

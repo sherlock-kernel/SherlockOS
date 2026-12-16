@@ -2,13 +2,12 @@
 //! under, the application's filter and choices, « Ouvrir en lecture seule », then « Annuler »
 //! and the button that accepts. And the question asked before a file is replaced.
 
-use iced::widget::{Row, column, container, opaque, row, space};
+use iced::widget::{Row, column, container, row, space};
 use iced::{Alignment, Element, Length};
 
 use file_chooser::Mode;
 use sherlock_ui::component as ui;
 use sherlock_ui::texts::evidence as t;
-use sherlock_ui::theme;
 use sherlock_ui::{color, metrics, typography};
 
 use crate::app::{App, Message, PICK_NAME, PickMessage, Picking};
@@ -183,8 +182,6 @@ impl App {
         ]
         .spacing(metrics::PREVIEW_GAP);
         let panel = ui::floating_panel(card, metrics::DIALOG_WIDTH * 1.2);
-        Some(opaque(
-            container(panel).center(Length::Fill).style(theme::scrim),
-        ))
+        Some(self.over_window(super::sheets::Dialog::Replace, panel))
     }
 }

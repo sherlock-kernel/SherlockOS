@@ -166,11 +166,32 @@ A new animation takes its duration in `motion::tempo`, never a number of its own
 | `Appear::TOAST` | A toast, a banner: 16 px from its edge, `ENTER`; leaves in `EXIT` |
 | `Appear::MENU` | A menu of an application, under the pointer or under its button: from 0.96 at its corner with a fade, `HOVER` (150 ms); leaves in `QUICK` (lot UX-11) |
 | `Appear::ROW` | A row arriving in a list: 8 px, 160 ms (`LIST_APPEAR`) |
+| `rows::Rows<K, V>`, `rows::slot(row, content)` | A list whose rows arrive and leave (lot UX-12, below) |
 | `appear.entering(elapsed)`, `appear.leaving(elapsed)` | The `Pose` (opacity, rise, scale) at that instant: an ease-out in, an ease-in out, towards where it came from. `entered`, `left`: no frame is needed any more |
 | `animated::reveal(content).pose(pose)` | Draws `content` as the pose says; at `Pose::REST` it is its content |
 | `stagger(index)` | Things that arrive together start 30 ms apart, the sixth and the next with the fifth |
 | `shake(elapsed, amplitude)`, `shaking(elapsed)` | The one shake that says no: three swings that die out in 450 ms, `SHAKE_WIDE` (12 px) for a thing alone on its screen, `SHAKE_FIELD` (8 px) for a field among others. The lock screen, the login screen, the bar's Wi-Fi password and Evidence's path field share it |
 | `breath(now)` | The veil of a skeleton: a slow breath (1400 ms) between 0.05 and 0.12 |
+
+**Rows that arrive and leave (lot UX-12).** `rows::Rows<K, V>` holds the rows of a list by
+their key, with what draws each (`V`, kept so that a row that is gone can still be drawn). The
+program gives it its list after each message (`sync`), draws what `drawn(list, now)` returns,
+each row in `rows::slot`, asks for frames while `moving`, and calls `tick` at each frame.
+
+- A row that was not there opens its place on `LIST_SPRING` (the rows below move down with
+  it, none jumps) while it fades in as `Appear::ROW` says. Rows that arrive together do so
+  30 ms apart (`stagger`).
+- A row that is gone stays drawn where it was, under the row it was under, while it fades out
+  and its place closes. It is drawn only: it takes no click and no focus.
+- The list given first is there whole: only what changes afterwards moves. A row that comes
+  back while it leaves is there again at once.
+- `rows::fold(content, share)` is the place: its content laid out whole, a share of its height
+  taken, the rest cut off below.
+- At rest a row is its content: nothing is added to the tree.
+
+Used by Control Room's « Bluetooth » (the devices). Still to move to it: Control Room's
+networks and accounts, the notification center, the clipboard, the launcher's list, the
+conversations.
 
 **« Réduire les animations »** (and « Effets visuels : Aucun ») is read by every helper
 itself, through `motion::still()`: a thing is in place or gone at once, nothing is staggered,

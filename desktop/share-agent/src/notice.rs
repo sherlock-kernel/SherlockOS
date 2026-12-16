@@ -122,6 +122,7 @@ pub fn send(said: Said) {
         .name(String::from("share-notice"))
         .spawn(move || {
             let app = text::APP.get();
+            tracing::info!(opens = said.opens.is_some(), "notification: sent");
             let sent = zbus::block_on(async {
                 let bus = zbus::Connection::session().await?;
                 match &said.opens {
@@ -145,10 +146,11 @@ pub fn send(said: Said) {
             match sent {
                 Ok(true) => {
                     if let Some(file) = &said.opens {
-                        let started = std::process::Command::new(EVIDENCE)
-                            .arg(file)
-                            .stdin(std::process::Stdio::null())
-                            .spawn();
+                        let mut evidence = std::process::Command::new(EVIDENCE);
+                        evidence.arg(file).stdin(std::process::Stdio::null());
+                        // Evidence chooses its own renderer: the agent's choice is not passed on.
+                        sherlock_ui::gpu::for_child(&mut evidence);
+                        let started = evidence.spawn();
                         match started {
                             // Reaped from a thread of its own: Evidence lives on.
                             Ok(mut child) => {

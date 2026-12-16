@@ -39,6 +39,9 @@ mod pick;
 mod search;
 mod servers;
 mod servers_page;
+mod sheets;
+
+pub use sheets::Dialog;
 mod side;
 mod transfers;
 
@@ -1422,7 +1425,7 @@ impl App {
         ])
         .spacing(metrics::PREVIEW_GAP);
         let panel = ui::floating_panel(card, metrics::DIALOG_WIDTH);
-        opaque(container(panel).center(Length::Fill).style(theme::scrim))
+        self.over_window(sheets::Dialog::Properties, panel)
     }
 
     /// The sheet that asks an archive's password (lot E-28), as the server's.
@@ -1456,7 +1459,7 @@ impl App {
         ]
         .spacing(metrics::PREVIEW_GAP);
         let panel = ui::floating_panel(card, metrics::DIALOG_WIDTH);
-        opaque(container(panel).center(Length::Fill).style(theme::scrim))
+        self.over_window(sheets::Dialog::Password, panel)
     }
 
     /// The sheet that asks a server's name and password (lot E-07b), fading in.
@@ -1597,7 +1600,7 @@ impl App {
         ]
         .spacing(metrics::PREVIEW_GAP);
         let panel = ui::floating_panel(card, metrics::DIALOG_WIDTH * 1.4);
-        opaque(container(panel).center(Length::Fill).style(theme::scrim))
+        self.over_window(sheets::Dialog::Taken, panel)
     }
 
     /// The menu itself, unfolding or folding back from its top left corner (lot E-01).
@@ -1660,7 +1663,7 @@ impl App {
         ]
         .spacing(metrics::PREVIEW_GAP);
         let panel = ui::floating_panel(card, metrics::DIALOG_WIDTH);
-        opaque(container(panel).center(Length::Fill).style(theme::scrim))
+        self.over_window(sheets::Dialog::EmptyTrash, panel)
     }
 }
 
@@ -1735,7 +1738,7 @@ impl App {
         ]
         .spacing(metrics::PREVIEW_GAP);
         let panel = ui::floating_panel(card, metrics::DIALOG_WIDTH + 2.0 * metrics::PANEL_PADDING);
-        opaque(container(panel).center(Length::Fill).style(theme::scrim))
+        self.over_window(sheets::Dialog::Chooser, panel)
     }
 
     /// The tags' row of the menu (lot E-18): a dot per colour, ringed when every selected item

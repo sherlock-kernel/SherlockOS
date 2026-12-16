@@ -253,7 +253,7 @@ impl App {
         ]
         .spacing(metrics::PREVIEW_GAP);
         let panel = ui::floating_panel(card, metrics::DIALOG_WIDTH);
-        opaque(container(panel).center(Length::Fill).style(theme::scrim))
+        self.over_window(super::sheets::Dialog::DeleteForGood, panel)
     }
 
     /// The sidebar's « Serveurs » (lots E-33, E-35, E-38): « Tous les serveurs », the page of
