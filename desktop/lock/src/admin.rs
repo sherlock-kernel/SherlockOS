@@ -182,6 +182,10 @@ impl Form {
             _ => ui::ADMIN_POWER_OFF.get(),
         };
         let tint = fade(colors.text, presence);
+        let (veil, held) = (
+            fade(colors.button_hover, presence),
+            fade(colors.button_pressed, presence),
+        );
         let content: Element<'a, M> = match self.stage {
             Stage::Checking => spinner,
             _ => {
@@ -212,7 +216,17 @@ impl Form {
                 )
                 .on_press(map(Message::Submit))
                 .padding(0)
-                .style(|_, _| button::Style::default());
+                .style(move |_, status| button::Style {
+                    background: match status {
+                        button::Status::Hovered => Some(Background::Color(veil)),
+                        button::Status::Pressed => Some(Background::Color(held)),
+                        _ => None,
+                    },
+                    border: Border::default().rounded(ui::FIELD_BUTTON / 2.0),
+                    ..button::Style::default()
+                });
+                // It sinks under a press, as the kit's controls do (lot UX-32c).
+                let arrow = component::pressable(arrow, true);
                 row![input.width(Length::Fill), arrow]
                     .align_y(Alignment::Center)
                     .padding(Padding::default().right(4.0))
@@ -245,16 +259,18 @@ impl Form {
             fade(colors.secondary, presence),
             fade(colors.text, presence),
         );
+        // Under a press the words go back to their grey, and sink (lot UX-32c).
         let cancel = button(text(ui::ADMIN_CANCEL.get()).size(ui::HINT_SIZE))
             .on_press(map(Message::Cancel))
             .padding(0)
             .style(move |_, status| button::Style {
                 text_color: match status {
-                    button::Status::Hovered | button::Status::Pressed => hover,
+                    button::Status::Hovered => hover,
                     _ => rest,
                 },
                 ..button::Style::default()
             });
+        let cancel = component::pressable(cancel, true);
         column![
             text(warning)
                 .size(ui::HINT_SIZE)

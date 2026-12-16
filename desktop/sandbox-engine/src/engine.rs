@@ -114,7 +114,7 @@ impl Isolation {
         }
     }
 
-    fn runtime(self) -> &'static str {
+    pub(crate) fn runtime(self) -> &'static str {
         match self {
             Self::MicroVm => "krun",
             Self::Container(_) => "crun",
@@ -325,7 +325,7 @@ impl Engine {
         Readiness::Ready(self.isolation())
     }
 
-    fn ready(&self) -> Result<Isolation, Failure> {
+    pub(crate) fn ready(&self) -> Result<Isolation, Failure> {
         match self.readiness() {
             Readiness::Ready(isolation) => Ok(isolation),
             Readiness::NoPodman => Err(Failure::PodmanMissing),

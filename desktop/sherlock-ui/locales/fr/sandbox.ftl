@@ -115,3 +115,16 @@ sandbox-preset-browser = Navigateur jetable
 sandbox-preset-browser-line = Firefox dans une machine virtuelle, affiché dans une page, supprimé à la fermeture.
 sandbox-preset-suspect = Tester un fichier suspect
 sandbox-preset-suspect-line = Le fichier copié dans une machine virtuelle sans réseau, supprimée à la fermeture.
+
+# A model built from a Dockerfile (lot L-36).
+sandbox-build-no-file = Ce fichier n'est pas un Dockerfile lisible. Choisis le fichier Dockerfile d'un projet.
+sandbox-build-parse = Ligne { $line } du Dockerfile : { $what }. Corrige-la, puis recommence.
+sandbox-build-base = L'image de départ { $image } est introuvable, ou son registre demande une connexion. Vérifie la ligne FROM.
+sandbox-build-base-unnamed = L'image de départ est introuvable, ou son registre demande une connexion. Vérifie la ligne FROM.
+sandbox-build-network = Pas de réseau pour télécharger l'image de départ ou les paquets. Vérifie la connexion, puis recommence.
+sandbox-build-copy = Le fichier { $file } à copier n'est pas dans le dossier du Dockerfile.
+sandbox-build-step = L'étape { $step } a échoué (code { $code }) : { $instruction }. Ses dernières lignes :
+sandbox-build-step-stopped = L'étape { $step } a été arrêtée : { $instruction }. Ses dernières lignes :
+sandbox-build-disk = Le disque est plein : libère de la place, puis recommence.
+sandbox-build-other = La construction a échoué : { $message }
+sandbox-build-at = Étape { $step } sur { $total } : { $instruction }

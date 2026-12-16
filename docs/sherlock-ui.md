@@ -96,6 +96,17 @@ All tokens are named by their role, in English like the rest of the code.
   `PAGE_PADDING`) and durations. The ranges of the design (button from 28 to 36, radius from 8
   to 10, icon stroke from 1.6 to 1.7…) are checked at compile time.
 - **`typography`**: families, sizes, weights, and the three font files to load.
+
+**The scales do not grow apart (lot UX-14a).** A program that writes its own number beside the
+scales (`const CARD_GAP: f32 = 14.0;`) is how a card's padding came to be 12 in one window and
+14 in the next, and a sidebar 208, 232, 240, 260 or 264 pixels wide. `just check-tokens`, in
+the CI's first job, runs `distro/tests/check-scales.py`: it counts the local constants whose
+value is a bare number, outside `typography.rs` and `metrics.rs`, by kind, and refuses a count
+above its ceiling. On 16 December 2026: 79 text and icon sizes, 193 spacings, 77 radii, 6
+sidebar widths. A new measure takes a token, or is derived from one (`metrics::GAP_ROW + 2.0`
+is not counted); a lot that moves constants to the scales lowers the ceiling in the same pull
+request, and the check says when a count is below it. The audit's goal is under ten of each
+(`docs/design/ux-plan.md`, « Consistency »).
 - **`strings`** (added by D-20): shared interface texts. Abbreviated days and months, short
   date (« mar. 24 nov. »), time, percentage with the narrow no-break space, workspace label
   (« 1 · Code ») and the Sherlock menu entries (`strings::top_bar`). D-09 adds the names
@@ -114,6 +125,14 @@ All tokens are named by their role, in English like the rest of the code.
   it their decoration: `INSET` (42: border, bar of 40, divider), title, pill and buttons taken
   from `metrics` and `typography`, `RESTORE_ICON`, `DOUBLE_CLICK` (400 ms), and `Colors::of`, the
   colors of a palette, those of the title bar of Evidence.
+- **Light or dark, by luminance (lot UX-17a).** What picks colors of its own for a light or a
+  dark palette reads the luminance of its window (`palette.window.luminance() > 0.5`), never an
+  equality with `Palette::LIGHT`: the panels' veils (`panels::Colors::of`) went dark on light
+  glass under « Augmenter le contraste », « Réduire la transparence » and halfway through a
+  theme's fade. The consent window's and the screen-share picker's hover
+  (`consent::hovered`, `projection::hovered`) lights a fill towards the palette's text: white
+  on the dark theme as before, night blue on the light one, where white on a light card did
+  not show. Tests: `the_veils_follow_the_light_of_the_palette`, `a_hover_shows_in_both_themes`.
 - **`click`** (Q-13): `DoubleClick`, a double click recognised in the state of the
   application, two presses on one target within `decorations::DOUBLE_CLICK` and
   `DOUBLE_CLICK_DISTANCE` (6 px). A widget's own detection is lost when iced rebuilds its tree.
@@ -189,8 +208,9 @@ each row in `rows::slot`, asks for frames while `moving`, and calls `tick` at ea
   taken, the rest cut off below.
 - At rest a row is its content: nothing is added to the tree.
 
-Used by Control Room's « Bluetooth » (the devices). Still to move to it: Control Room's
-networks and accounts, the notification center, the clipboard, the launcher's list, the
+Used by Control Room's « Bluetooth » (the devices) and, since lot UX-12b, its « Autres
+comptes », the bar's notification centre (its cards, and the notifications of each card) and
+the clipboard's panel. Still to move to it: Control Room's networks, the launcher's list, the
 conversations.
 
 **« Réduire les animations »** (and « Effets visuels : Aucun ») is read by every helper
@@ -325,6 +345,33 @@ field (`list_button`). The bar's buttons and the dock's cells keep their own, de
 program's own button, with its own style, takes the sink with `component::pressable(button,
 enabled)`.
 
+The programs' own buttons that take it (lot UX-32b): in Inquiry, a block's « Relancer » and
+fold, Sherlock's buttons under a failed block, the recipes, « Ouvrir un terminal dedans », the
+palette's rows and its « Modifier », the new tab's button and its menu, the hosts' cards and
+rows, the servers' button of the tab bar, a host's « Aucune » color; in Supplies, the cards
+and the tiles; in the clipboard's panel, its rows, the pin and the bin of a row, its
+clearing button (still when there is nothing to clear); in Sherlock's application, the conversation's title and a
+folded step; in Evidence, a server's card and its star.
+
+The rest, lot UX-32c (« every click gives feedback »):
+
+| Where | What sinks, and its color under a press |
+| --- | --- |
+| The lock screen, the login screen | The field's eye and arrow, « Revenir à ta session », the round buttons (sleep, restart, power off, switch user), the users' pills, the way back, the sessions' segments, the keyboard's pill, the administrator's arrow; « Annuler » and « Autres sessions » as links. Each takes `lock::screen::Colors::button_pressed` (the palette's press veil), where its press was its hover |
+| The bar | The notification centre's entries (`pressable_area`), « 2 de plus » (`text_link`), the media card's player dots and its picture and title, the account's header of the menu. A menu entry under the pointer (`ui::open`) says a press now: `theme::menu_item_open` takes the press color as `menu_item` does |
+| The notifications | A pile's « 2 autres notifications » and « Afficher moins » (`text_link`); the actions already sank (UX-32) |
+| The dock | An application's icon under the button: dimmed to `dock::PRESS_OPACITY` (0.65), as the Dock of macOS darkens it, and sunk to `decorations::PRESS_SCALE` from its edge; shown for `dock::PRESS_HELD` (180 ms) at least, so that a quick click is seen; dimmed only under « Réduire les animations ». The items of a fanned stack (`pressable_area`) |
+| The launcher, the applications' grid | A result's row; a cell and a row of the grid. A selected row under a press takes `theme::menu_pressed`, where it kept the selection's color |
+| The others | Evidence's tag dots, the authorization sheet's « Détails », the installer's choices (a chosen one says the press too) and its networks, « Ouvrir avec »'s entries, the share sheet's devices, Supplies' line of an update and the homepage's link |
+
+Two helpers for what has no press color of its own: `component::pressable_area(content,
+radius)` (the sink and the palette's press veil, nothing drawn at rest) for a `mouse_area`
+around a picture and a title, and `component::text_link(text, message)` for a line of text
+that acts (secondary grey, primary under the pointer, back to grey and sunk under a press).
+
+Left as they are: a tab (it is a selection: its color says it), a file of Evidence (the
+selection says it, as in Finder), the companion (it is dragged), and the game mode, lot UX-32d.
+
 **The states told apart.** `tests/press.rs` holds, for ten styles in both themes, that at
 rest, hovered, pressed and disabled never look the same, and that the press changes the fill
 (a contrast of 1.04 at least between the hover fill and the press fill; the hover veil on a
@@ -357,6 +404,85 @@ blurs, and the minimum time a touch platform gives its highlight, so that a tap 
 Captures: `press-dark`, `press-light` (the buttons at rest and pressed, a menu entry
 pressed) and `press-still-dark` (« Réduire les animations »: the color, no sink), compared
 in CI (`desktop/visual-check/references`).
+
+### Done (UX-33)
+
+The owner's words (16 December): « on sait pas si c'est bien copié quand on clique sur
+copier ». A click whose result is not on screen says what it did, in one of two ways, both
+in `sherlock_ui::confirm`:
+
+| Where | What | How a program asks for it |
+| --- | --- | --- |
+| The control stays on screen | Its words become « Copié » with a check, in the accent's text color, for `confirm::SHOWN` (1.5 s), then it is itself again. The control keeps the larger of its two widths: nothing around it moves | `confirm::copy_button(label, message)`; `copy_icon_button` (two sheets, then a check); `done_button(label, done, message)` for another action (« Enregistré », « Envoyé »); `said(control)` around a program's own button whose content is `swap(normal, done)`, with `words` and `done_label` for the two |
+| No control is left on screen (a shortcut, a menu entry, the palette) | A pill at the bottom of the window, in its middle: a check and the words, for the same 1.5 s, rising 12 px into place as a toast does | The program keeps a `confirm::Notice`, calls `say(words)` when it acts, and pushes `confirm::layer(&notice)` on its window's stack |
+
+The program holds no clock for either. The control sees that it sent its message (a click,
+Enter or Space) and asks for the frames itself: every frame while the words change (150 ms
+each way, `tempo::HOVER`), one frame at the end of the stay, none otherwise. The pill
+counts what is said, so that what was said before the window was drawn does not show.
+
+« Réduire les animations »: the words change at once and stay as long; the pill does not
+rise.
+
+Screen readers: iced 0.14 exposes nothing to them, in this kit as elsewhere, so nothing is
+announced today. The words shown are the ones in the widget tree (« Copié » replaces
+« Copier » there while it shows, and the pill's words are there while it shows): what a
+test reads, and what an accessibility tree would be built from.
+
+**A live region, checked again (lot UX-33b).** Neither iced 0.14 nor our runtime can say
+« Copié » to Orca today:
+
+- iced 0.14 has no accessibility layer: no AccessKit, no tree, no AT-SPI object for a window
+  (ADR 0014's annex). COSMIC's fork of iced carries AccessKit; upstream iced does not.
+- Our runtime (`iced_exwlshell`, layer-shell and `xdg_toplevel`) has none either.
+- AT-SPI's own `Announcement` event (at-spi2-core 2.46 and later, which Orca reads) is sent by
+  an accessible object of the application. With no tree, there is no object to send it, and
+  Orca would not know which application spoke.
+
+What it takes, in order:
+
+1. An AccessKit tree per window, built from the widget tree: each `Control` a button with its
+   label (`Control::label`, already mandatory for an icon), each text its words, each toggle
+   its state. That means `operate` passes over the tree, or a fork of iced with AccessKit as
+   COSMIC's.
+2. `accesskit_unix` bound to each of our windows, on the session bus. It does not depend on
+   Wayland: it registers with the AT-SPI registry.
+3. The two places that speak become live regions: the swap of `confirm::said` (the button's
+   name changes to « Copié ») and the pill of `confirm::layer`, both `Live::Polite`, so that
+   Orca reads the new words without taking the focus. AccessKit maps a polite live region to
+   AT-SPI's `live` attribute and to an announcement.
+
+Until then, the words are in the widget tree, and the tests read them there.
+
+Where it is used:
+
+| Program | Action | Says |
+| --- | --- | --- |
+| Sherlock's answers (the application, Inquiry's panel, the launcher) | « Copier » of a code block | The button: « Copié » |
+| Sherlock's application | « Copier la réponse » under an answer | The icon: a check |
+| Sherlock's application | Ctrl + Maj + C, the last answer | The pill |
+| Inquiry | « Copier » of a block's header | The button: « Copié » |
+| Inquiry | « Copier » by its shortcut or the menu, « Copier le lien », « Copier la sortie du bloc » | The pill |
+| Evidence | « Copier » on files | The status bar: « 2 éléments copiés. » |
+
+Already said before this lot, left as they are: Evidence's « Copier le chemin » (« Chemin
+copié. » in the status bar), Inquiry's « Copier la clé publique » (« Clé publique copiée. »),
+the launcher's result (« Copié »), a capture (the notification « Capture d'écran copiée »).
+The clipboard's panel closes when an entry is picked, which is its answer. Control Room, the
+Lab, Supplies, the bar and the game mode copied nothing.
+
+Lot UX-33b gives Control Room what to copy, each with the kit's button that says it:
+
+| Page | What | Says |
+| --- | --- | --- |
+| « Réseau » | The network in use: « Adresse IP », « Routeur », « Adresse MAC » | The icon: a check |
+| « Bluetooth » | A paired device's « Adresse Bluetooth » | The icon: a check |
+| « À propos » | Each card, whole: its title, then « Version : … », one line a value | The button: « Copié » |
+
+And the Lab, a container's « Identifiant » (twelve digits) in its details, and the bar, the
+« Adresse IP » of the network in use under it in the Wi-Fi panel, each with the icon.
+
+Captures: `confirm-dark`, `confirm-light` (the buttons at rest and just pressed, the pill).
 
 ### Keyboard
 
@@ -1493,8 +1619,7 @@ brings the formats it reads) is the one way the desktop decodes a photo:
   pictures in the repository.
 
 A tag that does not read, or a value outside 1 to 8, leaves the picture as stored, as those
-programs do. HEIF (`irot`, `imir`) is not handled: no program of the desktop decodes a HEIC
-(Evidence shows its icon), and the image has no HEIF decoder.
+programs do. A HEIC goes through `photo::heif` (below).
 
 **Where.** Evidence's thumbnails, preview and Quick Look (one decoded picture, `preview.rs`), and
 the picture under the pointer of a drag (`drag_image.rs`); the preview of an AirDrop request in
@@ -1514,3 +1639,41 @@ swapped by a quarter turn; no tag, 0 and 9 left as stored; a thumbnail turned li
 the allocation bound holds; the SVG transforms move each quarter where the pixels go. Each
 program has its own test with a photo on its side (`docs/evidence.md`, `docs/apple-devices.md`,
 `docs/notifications.md`, `docs/sherlockd.md`).
+
+### HEIC and HEIF (Q-307)
+
+An iPhone takes its photos as HEIC by default and sends them so by AirDrop; Evidence showed their
+icon only. `photo::heif` decodes them with libheif's own `heif-dec` (the Arch package `libheif`,
+with `libpng` for its PNG writer; `heif-convert` before libheif 1.17), in a process of its own as
+Evidence's PDF pages and video frames are: a file from anyone nearby that crashes the decoder or
+makes it run forever takes nothing with it, and is killed after the time given. GNOME isolates
+its image decoders the same way (glycin). No library is linked, so the desktop builds without
+libheif; without `heif-dec`, a HEIC shows as any file the programs cannot read.
+
+- `is_heif(bytes)`: an `ftyp` box with a HEIF brand (`heic`, `heix`, `heim`, `heis`, `hevc`,
+  `hevx`, `mif1`, `msf1`), major or compatible; `is_heif_name(path)`: `.heic`, `.heif`, `.hif`.
+- `decode_file(path, time, limits)`: `heif-dec --quiet` writes the primary image as a PNG in a
+  folder of its own (0700, removed after); the PNG is read back within `limits`.
+- `decode_bytes(bytes, time, limits)`: the same for a file held in memory, written first into
+  that folder (0600).
+
+**The turn, once.** libheif applies the file's transformations as it decodes (`irot` a quarter
+turn, `imir` a mirror, `clap` a crop), so the PNG is already upright. A HEIC also holds an EXIF
+block whose `Orientation` tag still says the turn (an iPhone writes 6 beside an `irot`): the PNG
+is read as it is, never through `photo::decode`, which would turn it a second time. (`heif-dec`
+writes 1 in its PNG's tag, but nothing relies on it.)
+
+**The fixture.** `tests/fixtures/upright-irot-exif6.heic`, 555 bytes, `photo::heif::UPRIGHT_FIXTURE`:
+64 × 32 pixels stored (red on the left, blue on the right) with an `irot` of a quarter turn and an
+EXIF block saying 6, shown 32 × 64 red above blue. It was made once with libheif 1.23's
+`heif-enc -q 30` from a JPEG of those pixels tagged 6 (`heif-enc` turns the tag into the `irot`
+and keeps the EXIF block); the CI's Ubuntu ships libheif 1.17, whose `heif-enc` is not relied on
+to do the same, so the file is kept rather than made there. A decoder that applied the EXIF tag
+after libheif would show it lying down. `is_upright_fixture` tells the programs' tests whether
+they show it upright; `tests_can_decode` makes them fail on the CI without `heif-dec` and say so
+and pass elsewhere.
+
+**Where.** Evidence: thumbnails (`Source::Heif`, kept in the shared cache), the preview and Quick
+Look, the picture of a drag; a `.jpg` that holds a HEIC is found by its first bytes. The preview
+of an AirDrop request in `sherlockos-share --preview`, within its bounds. sherlockd: a HEIC
+attached to a request goes to the model as a JPEG (`docs/sherlockd.md`).

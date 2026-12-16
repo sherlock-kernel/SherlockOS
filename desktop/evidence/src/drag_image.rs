@@ -186,6 +186,16 @@ fn thumbnail(path: &Path, side: u32) -> Option<Vec<u8>> {
     if size > drag::THUMBNAIL_MAX_FILE {
         return None;
     }
+    // An iPhone's HEIC through libheif, which turns it itself (lot Q-307).
+    if crate::preview::is_heif_file(path) {
+        let picture = sherlock_ui::photo::heif::decode_file(
+            path,
+            std::time::Duration::from_secs(2),
+            image::Limits::default(),
+        )?;
+        let filled = picture.resize_to_fill(side, side, image::imageops::FilterType::Triangle);
+        return Some(filled.to_rgba8().into_raw());
+    }
     let reader = image::ImageReader::open(path)
         .ok()?
         .with_guessed_format()

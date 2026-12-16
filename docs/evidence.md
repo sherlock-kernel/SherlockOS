@@ -356,7 +356,8 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
 - The menu, as in Finder and Dolphin (lot E-01). On an item or a selection: « Ouvrir »,
   « Ouvrir avec » (for several files of one type, the application gets them all), « Copier »,
   « Couper », « Coller », « Renommer », « Dupliquer », « Compresser », « Copier le chemin »,
-  « Propriétés », « Mettre à la corbeille ». On the background: « Nouveau dossier », « Coller »,
+  « Propriétés », « Mettre à la corbeille ». A copy changes nothing on screen, so the status
+  bar says it: « 2 éléments copiés. », « Chemin copié. » (lot UX-33). On the background: « Nouveau dossier », « Coller »,
   « Fichiers cachés » (checked when shown), « Trier par » (name, modified, size, kind, git; the
   checked one again reverses the order, like a column header), « Vue » (« Liste » checked).
   « Coller » is greyed while nothing is copied. **Greyed because Evidence cannot do it yet**:
@@ -555,6 +556,13 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   `preview::a_photo_on_its_side_is_previewed_the_right_way_up`, and the scenario
   `a_photo_of_a_phone_is_shown_the_right_way_up` (grid, preview, the capture
   `evidence-photo-upright-dark`, a visual reference).
+  Since lot Q-307 an iPhone's HEIC (`.heic`, `.heif`, `.hif`, or a HEIF under another name,
+  known by its first bytes) has its thumbnail, its preview and Quick Look, and its picture in a
+  drag: libheif's `heif-dec` decodes it in a process of its own, within the preview's 2 s, and
+  turns it itself by its `irot` and `imir`; its EXIF tag is not applied again
+  (`sherlock_ui::photo::heif`, `docs/sherlock-ui.md`). Without `heif-dec` (the package `libheif`
+  missing) a HEIC keeps its icon. Tests: `thumbs::a_heic_gets_its_thumbnail_upright`,
+  `preview::a_heic_is_previewed_the_right_way_up`.
 - Network (lot E-07): a « Réseau » section of the sidebar lists the file servers of the local
   network, found without any tool installed (`network`): a multicast DNS question for
   `_smb._tcp.local` (Samba, macOS and NAS boxes, announced by Avahi or mDNSResponder) and a

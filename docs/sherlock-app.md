@@ -138,7 +138,9 @@ The audit of lot A-33 (`docs/design/sherlock-audit.md`) ranked the locked field 
   question can be written, and « Arrêter » stays beside it. The field empties of the request
   accepted only if it still holds it: what was written meanwhile is never lost.
 - **Under each answer**, quiet buttons: « Copier la réponse » (his texts, one paragraph each,
-  never his steps; `Thread::answer_after`), and under the last one, once it ended or failed,
+  never his steps; `Thread::answer_after`; its two sheets turn into a check for a moment once
+  pressed, as a code block's « Copier » says « Copié », and Ctrl + Maj + C is said by a pill
+  at the bottom of the window: lot UX-33, `sherlock_ui::confirm`), and under the last one, once it ended or failed,
   « Réessayer », which sends the last request again with the conversation's files.
 - **His mark** is his head, as in the launcher, not the colour logo that read as a spinner.
 - **A code block** has a header: its language (« Code » without one) and « Copier »; no empty

@@ -105,7 +105,8 @@ Docker kills it).
 `docker exec -it <id>` with its bash, else its sh (`-e`, in a process group of its own, as a
 sandbox's terminal); « Le terminal n'a pas pu s'ouvrir. » under its row when Inquiry did not
 start. « Inspecter » reads `GET /containers/{id}/json` (`docker-engine/src/inspect.rs`) and shows
-under its row its image, entrypoint and command, when it was made, its exit code once stopped,
+under its row its « Identifiant » (twelve digits, as `docker ps` shows it, with the kit's copy
+button that says it copied, lot UX-33b), its image, entrypoint and command, when it was made, its exit code once stopped,
 its restart policy said in words, its mounts (a volume's name or the folder, where it is seen,
 writable or not), its networks and its variables' **names only**: their values, often a
 password, are never read into the Lab. « Inspecter » again, or Escape, closes them. « Supprimer »
@@ -230,6 +231,15 @@ sandbox as a preset of one's own.
 modèle » on each, the preset they came from and their network said; a click fills the form from
 the model (its sizes, network, ports, folder, variables, start command), named after it.
 « Retirer ce modèle », beside « Créer et démarrer » while a model is chosen, forgets it.
+
+**Models from a Dockerfile (lot L-36).** The last tile, « Depuis un Dockerfile… » (« Un modèle
+construit à partir du Dockerfile d'un projet. », `podman build` under it), opens the portal's
+chooser; the file's folder names the model and is the build's context. While it builds, the
+tile shows its name, a spinner, the step under way (« Étape 2 sur 5 : RUN apt-get install… »)
+and a bar; once built, « Modèle « api » construit : … », the model among the tiles, chosen in
+the open form. A failure is said under the tiles in plain words (which line of the Dockerfile,
+the image of `FROM` not found, no network, a file to copy missing, the step that failed with
+its code), the step's last lines under it in the code font (`docs/sandboxes.md`).
 
 **A sandbox's page** (lot L-23): « Détails » on its card opens it, « Retour » or Escape
 closes it. Its title is the sandbox's name, its preset and image; a card says its isolation,

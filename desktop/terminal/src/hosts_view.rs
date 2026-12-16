@@ -200,12 +200,13 @@ impl App {
                 |v| send(HostMsg::Field(Field::Group, v)),
             ),
         ));
-        let mut swatches = row![
+        let mut swatches = row![sherlock_ui::component::pressable(
             button(text(t::NO_COLOR.get()).size(typography::SMALL_SIZE))
                 .padding([2.0, metrics::GAP_ICON])
                 .on_press(send(HostMsg::Color(None)))
-                .style(look::palette_item(editor.color.is_none()))
-        ]
+                .style(look::palette_item(editor.color.is_none())),
+            true
+        )]
         .spacing(metrics::GAP_ICON)
         .align_y(Alignment::Center);
         for choice in Color::ALL {
