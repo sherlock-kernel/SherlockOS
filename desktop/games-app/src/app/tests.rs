@@ -3231,3 +3231,50 @@ fn the_theme_of_the_appearance_file_is_taken_when_it_changes() {
     }
     color::set_active(before);
 }
+
+/// Lot UX-11: the uninstall sheet arrives when it opens, and a toast when it says something
+/// new; a message that changes neither starts nothing again.
+#[test]
+fn a_sheet_that_opens_and_a_toast_that_speaks_arrive() {
+    use sherlock_ui::motion::{Appear, Pose, set_thread_still};
+    set_thread_still(Some(false));
+    let mut app = rsi_app(Rsi {
+        game: Some(star_citizen_listed(true)),
+        ..Rsi::default()
+    });
+    let _ = app.update(Message::Activate(Target::Open(star_citizen())));
+    let _ = app.update(Message::Activate(Target::Options(star_citizen())));
+    assert_eq!(app.motion.sheet_pose(), Pose::REST);
+    let _ = app.update(Message::Activate(Target::Setting(Action::Uninstall)));
+    assert_eq!(app.sheet, Some(Sheet::Uninstall));
+    let opened = app.motion.now;
+    let first = app.motion.sheet_pose();
+    assert_eq!((first.opacity, first.scale), (0.0, Appear::SHEET.scale));
+    assert!(app.motion.moving(false), "frames come");
+    // A move in the sheet does not start it again.
+    let _ = app.update(Message::Frame(opened + Appear::SHEET.enter / 2));
+    let _ = app.update(Message::Press(Press::Move(Direction::Up)));
+    let half = app.motion.sheet_pose();
+    assert!(half.opacity > 0.0 && half.opacity < 1.0, "{half:?}");
+    let _ = app.update(Message::Frame(opened + Appear::SHEET.enter));
+    assert_eq!(app.motion.sheet_pose(), Pose::REST);
+
+    // A toast: it rises from below its place, and the same words said again do not move.
+    assert_eq!(app.motion.toast_pose(), Pose::REST);
+    let _ = app.update(Message::Captured(true));
+    assert_eq!(app.notice.as_deref(), Some(t::CAPTURE_SAVED.get()));
+    let said = app.motion.now;
+    let first = app.motion.toast_pose();
+    assert_eq!((first.opacity, first.offset), (0.0, Appear::TOAST.rise));
+    let _ = app.update(Message::Frame(said + Appear::TOAST.enter / 2));
+    let _ = app.update(Message::Captured(true));
+    let half = app.motion.toast_pose();
+    assert!(
+        half.offset > 0.0 && half.offset < Appear::TOAST.rise,
+        "{half:?}"
+    );
+    // Other words: it arrives again.
+    let _ = app.update(Message::Captured(false));
+    assert_eq!(app.motion.toast_pose().opacity, 0.0);
+    set_thread_still(None);
+}
