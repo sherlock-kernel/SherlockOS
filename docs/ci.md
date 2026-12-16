@@ -104,6 +104,12 @@ The packages that `sherlockos-hardware-packages` installs on a machine as its ha
 NVIDIA driver) are not in the closure, nor the version of `supergfxctl` that we build from its
 upstream.
 
+The kernels are watched apart, every day: since lot K-04 the workflow `Kernel watch`
+(`.github/workflows/kernel-watch.yml`, `.github/watch/kernel-watch.py`, with `arch-watch.py`'s
+version comparison) opens a pull request that moves `distro/kernels/set` when Arch's `linux`,
+`linux-lts`, `nvidia-utils` or `broadcom-wl-dkms` moved and the archive keeps the new files; it is
+merged by hand once green (`docs/kernels.md`, « Moving the set »).
+
 ## What a pull request runs
 
 Since lot Q-94, the heavy jobs run only for the pull requests that need them. Each of the two
@@ -127,8 +133,9 @@ minutes instead of one and a half to three hours, and six jobs instead of fourte
 | `ci-sandbox.yml`: `sandbox-vm` (by its own `paths`, not `changes.sh`) | `desktop/sandbox-engine/`, `desktop/sandbox-guest/`, `ci-sandbox.yml`, `.github/scripts/sandbox-vm.sh` |
 
 `sandbox-vm` boots real microVMs with Podman and `krun` in an Arch container given the runner's
-`/dev/kvm` (`docs/sandboxes.md`); the rest of the sandboxes' tests run in `verify` against a
-fake Podman. It is not a required check.
+`/dev/kvm` (`docs/sandboxes.md`), then times them against budgets (lot L-21,
+`tests/boot_time.rs`: a warm start, a creation from a local image, a stop); the rest of the
+sandboxes' tests run in `verify` against a fake Podman. It is not a required check.
 
 The first list is `full_paths` of `changes.sh`. What it leaves out is compiled and tested by
 `checks` and `verify` on every pull request: the rest of `desktop/` and `sherlock/`, `Cargo.toml`
@@ -194,7 +201,10 @@ log, and the check is green in a few seconds on GitHub's machines.
   its tests fail without it. `gvfs`, `gvfs-backends`, `gvfs-fuse` and `fuse3` mount, and `rclone`
   and `python3-pyftpdlib` serve on the loopback, the throwaway SFTP, FTP and WebDAV servers of
   Evidence's server tests (`desktop/evidence/tests/servers.rs`, lot E-36); `EVIDENCE_SERVER_TESTS=required`
-  makes them fail rather than skip when one is missing. Any system library added here is also
+  makes them fail rather than skip when one is missing. `openssh-server` gives `sshd` and
+  `sftp-server`, run as the user on the loopback, with their own keys and configuration, by the
+  SFTP test of Inquiry's files' panel (`desktop/remote-hosts/tests/sftp.rs`, lot T-21);
+  `INQUIRY_SERVER_TESTS=required` makes it fail rather than skip without them. Any system library added here is also
   added to the prerequisites of the local machine.
 - **Mascot.** `just mascot` downloads the 3D model of Sherlock (`sherlock.glb`, 1.4 MiB) from
   the public repository `dodolereporter/sherlock`, at the revision and SHA-256 pinned in the
@@ -484,7 +494,9 @@ says it has nothing to draw with), `dbus-daemon` (package of the same name), `bw
 server's tests say so and pass), `bsdtar` (`libarchive-tools` on Debian, `libarchive` on Arch;
 Evidence's archive tests need it), gvfs with its FUSE folder, `rclone` and Python's `pyftpdlib`
 (`gvfs gvfs-backends gvfs-fuse rclone python3-pyftpdlib` on Debian, `gvfs gvfs-dnssd rclone
-python-pyftpdlib` on Arch; without them Evidence's server tests say so and pass) and, for the
+python-pyftpdlib` on Arch; without them Evidence's server tests say so and pass), `sshd` and
+`sftp-server` (`openssh-server` on Debian, `openssh` on Arch; without them the SFTP test of
+`remote-hosts` says so and passes) and, for the
 mascot's off-screen render on a machine without an AMD chip, Mesa's Vulkan drivers
 (`mesa-vulkan-drivers`). The tests of `sherlock-3d` need `just mascot` first; without the model
 they say so and pass. Inquiry's conformance test needs `just esctest` first; without the suite it
