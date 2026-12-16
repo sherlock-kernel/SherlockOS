@@ -31,6 +31,8 @@ aes = "=0.8.4"
 
 # BlueZ's changes and the system bus (workspace crate).
 system-services = { path = "../system-services" }
+# The texts of the case opening's notification (workspace crate).
+sherlock-ui = { path = "../sherlock-ui" }
 # The setting of wear detection, `earbuds.conf` (workspace crate).
 desktop-config = { path = "../desktop-config" }
 # The service's timers: the version system-services pins.

@@ -128,6 +128,13 @@ pub fn tree(state: &State) -> Node {
                 Action::Files,
                 &["Control", "Shift", "o"],
             ),
+            // Typing in every pane of the tab (lot T-23).
+            entry(
+                17,
+                crate::broadcast::text::ACTION.get(),
+                Action::Broadcast,
+                &["Control", "Shift", "m"],
+            ),
             separator(12),
             entry(
                 13,

@@ -1277,6 +1277,7 @@ dependencies = [
  "futures",
  "libc",
  "serde",
+ "sherlock-ui",
  "system-services",
  "tracing",
  "tracing-subscriber",

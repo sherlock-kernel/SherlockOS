@@ -602,6 +602,7 @@ to 7.3 bring and what SherlockOS does with each: `docs/kernel-features.md`.
 | T-20 | « Serveurs » in Inquiry, snippets: « Extraits », the commands kept with a name and tags in the file shared with Evidence, their form; Ctrl+Shift+I (the palette, the bar's « Fichier » menu) offers them, those used on the tab's host first, searched by name, command or tag; the one chosen waits on the line, pasted as the shell asks, never run; one of several lines refused where the shell would run each | Done |
 | T-21 | Files over a terminal's connection: Inquiry's shell tabs hold their host's connection as an OpenSSH ControlMaster (`$XDG_RUNTIME_DIR/inquiry-ssh`, a minute after the last tab), tunnels their own; `remote_hosts::sftp` lists, sends, fetches and makes folders through it with `sftp -b -`, never asking anything (`BatchMode`), its errors said plainly; tested against a real `sshd` run as the user on the loopback, required on the CI (`INQUIRY_SERVER_TESTS`, `openssh-server`) | Done |
 | T-22 | « Serveurs » in Inquiry, a host's files beside its terminal (Termius's SFTP panel): Ctrl+Shift+O, the title bar's folder button, the palette and the « Fichier » menu show the focused tab's host's files over the tab's connection; folders entered and left with the mouse or the keyboard, a file fetched to the downloads folder, files dropped on the panel sent, a folder made, « Aller ici dans le terminal » writing `cd` on the line; follows the tab; empty, local-tab and error states with « Réessayer »; both themes captured | Done |
+| T-23 | « Serveurs » in Inquiry, broadcast input: Ctrl+Shift+M, the palette and the « Fichier » menu make what is typed or pasted in a tab's pane go to all its panes (keys and pastes only, never Inquiry's own writes); a band over the panes says to how many with « Arrêter », their borders amber; a lone pane is told to split; tested with two real shells | Done |
 
 ## Store
 
@@ -670,9 +671,9 @@ calls that keep the earbuds in listening quality when the computer has a microph
 | EB-05a | Wear detection in the service: when to pause and resume, the players whose sound goes to the earbuds, the setting in `earbuds.conf` | Done (#1177) |
 | EB-05b | « Mettre en pause quand tu retires un écouteur » in Control Room's Bluetooth page | Done (#1185) |
 | EB-06 | The microphone in calls: the computer's when it has one, « Micro des écouteurs » in Control Room › Son; merged after the owner's test | Planned |
-| EB-07 | The case opening: « Connecter » for one's own earbuds, « Appairer » for earbuds in pairing mode | In progress (EB-07a, EB-07b) |
+| EB-07 | The case opening: « Connecter » for one's own earbuds, « Appairer » for earbuds in pairing mode | Done (#1193, #1208) |
 | EB-07a | The case opening, what is read: the pair's key asked over AAP and kept 0600, the advertisement of an open case, its private address resolved | Done (#1193) |
-| EB-07b | The case opening, what is done: BlueZ's advertisement monitor, « Connecter » and « Appairer » as notifications | Planned |
+| EB-07b | The case opening, what is done: BlueZ's advertisement monitor, « Connecter » and « Appairer » as notifications | Done (#1208) |
 | EB-08 | Other families: Fast Pair's battery over its Message Stream; the common base for the rest | Planned |
 
 ## Files with Apple devices
