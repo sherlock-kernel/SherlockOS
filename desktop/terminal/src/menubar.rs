@@ -107,6 +107,13 @@ pub fn tree(state: &State) -> Node {
                 Action::NewWindow,
                 &["Control", "Shift", "n"],
             ),
+            // « Serveurs », found in the bar's menu too (lot T-17).
+            entry(
+                14,
+                crate::servers::text::TITLE.get(),
+                Action::Hosts,
+                &["Control", "Shift", "h"],
+            ),
             separator(12),
             entry(
                 13,

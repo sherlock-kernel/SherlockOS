@@ -319,6 +319,13 @@ pub fn tree(state: &State) -> Node {
             Action::Run(Command::ConnectServer),
             &["Control", "k"],
         ),
+        // The page of the servers, Transmit's favourites (lot E-38).
+        entry(
+            56,
+            texts::SERVERS.get(),
+            Action::Run(Command::ShowServers),
+            &["Control", "Shift", "k"],
+        ),
         separator(53),
     ];
     for (i, (label, path)) in state.places.iter().enumerate() {
@@ -679,6 +686,7 @@ mod tests {
         assert!(!root.find(31).unwrap().enabled);
         assert!(root.find(32).unwrap().enabled && root.find(10).unwrap().enabled);
         assert!(!root.find(50).unwrap().enabled, "no history");
+        assert_eq!(root.find(56).unwrap().label, "Serveurs");
         state.selection = true;
         state.show_hidden = true;
         state.can_back = true;

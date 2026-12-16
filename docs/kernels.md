@@ -176,7 +176,11 @@ Since lot K-04 the set follows Arch by itself, up to the merge:
    the kernel set moves: … », with the comparison in its text; the next runs replace it while it
    is open, and leave it alone when it carries the same set already (its CI does not run again
    each day). It then starts `ci-rust.yml`, `ci-boot.yml` and `ci-distro.yml` on the branch: a
-   pull request opened with the CI's own token starts none.
+   pull request opened with the CI's own token starts none. The repository's setting « Allow
+   GitHub Actions to create and approve pull requests » is off today (the weekly `Arch snapshot`
+   fails on it too, since 30 November): GitHub then refuses the pull request, and the workflow
+   keeps one issue, « Noyaux : la mise à jour attend sa pull request », with the link that opens
+   it from the branch (lot K-04b). A pull request opened by a person runs the CI by itself.
 3. CI distro builds our `nvidia-open`, `nvidia-open-lts`, `broadcom-wl` and `broadcom-wl-lts`
    for the new kernels (`kernels`), boots the disk and its NVIDIA variant with each kernel, the
    key, the installation and the upgrade (`image`, `install`, `upgrade`).
