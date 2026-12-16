@@ -1595,6 +1595,81 @@ fn a_sandbox_s_settings_are_applied_by_making_it_again() {
 }
 
 #[test]
+fn a_sandbox_s_variables_and_start_command_are_set_in_its_settings() {
+    let mut app = with_sandboxes();
+    let _ = app.update(bac(Bac::Open("agent-site".into())));
+    let _ = app.update(bac(Bac::Tab(Tab::Settings)));
+    for line in [
+        "Variables d'environnement",
+        "Ajouter une variable",
+        "Commande de démarrage",
+    ] {
+        assert!(shows(&app, line), "{line} missing");
+    }
+    let mut ui = simulator(&app);
+    ui.click("Ajouter une variable").unwrap();
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    let _ = app.update(bac(Bac::AddVariable));
+    let _ = app.update(bac(Bac::Variable(
+        0,
+        "DATABASE_URL=postgres://db/app".into(),
+    )));
+    let _ = app.update(bac(Bac::Variable(1, "HTTP_PROXY=http://ailleurs".into())));
+    let _ = app.update(bac(Bac::Command("  npm run dev ".into())));
+    let form = |app: &App| {
+        app.sandboxes
+            .page
+            .as_ref()
+            .unwrap()
+            .settings
+            .clone()
+            .unwrap()
+    };
+    let sandbox = app
+        .sandboxes
+        .listed()
+        .unwrap()
+        .iter()
+        .find(|s| s.spec.name == "agent-site")
+        .unwrap()
+        .clone();
+    // The engine's own proxy variable is refused before Podman hears of it.
+    assert_eq!(
+        form(&app).apply(sandbox.spec.clone()),
+        Err(sandbox_engine::text::invalid(
+            sandbox_engine::spec::Invalid::Variables
+        ))
+    );
+    let _ = app.update(bac(Bac::RemoveVariable(1)));
+    let _ = app.update(bac(Bac::AddVariable));
+    let made = form(&app).apply(sandbox.spec.clone()).unwrap();
+    assert_eq!(
+        made.env,
+        ["DATABASE_URL=postgres://db/app"],
+        "an empty one is dropped"
+    );
+    assert_eq!(made.command.as_deref(), Some("npm run dev"));
+    // Read back from a sandbox made with them.
+    let mut sandbox = sandbox;
+    sandbox.spec.env = made.env.clone();
+    sandbox.spec.command = made.command.clone();
+    let back = sandboxes::Form::of(&sandbox);
+    assert_eq!(back.variables, ["DATABASE_URL=postgres://db/app"]);
+    assert_eq!(back.command, "npm run dev");
+    for (theme, said) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(theme);
+        capture(
+            &app,
+            &format!("sandbox-variables-{said}-small"),
+            (900.0, 700.0),
+        );
+    }
+    color::set_active(Theme::Dark);
+}
+
+#[test]
 fn a_creation_shows_its_steps_and_the_download_s_share() {
     let mut app = with_sandboxes();
     let _ = app.update(bac(Bac::NewFrom("python")));

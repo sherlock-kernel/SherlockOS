@@ -740,7 +740,8 @@ const SIZES: [((f32, f32), &str); 2] = [((1920.0, 1032.0), "wide"), ((520.0, 760
 
 /// The Bluetooth page (lot D-26o) with what BlueZ would give: a headset connected at 80 %, a
 /// mouse paired, a speaker around while the scan runs; then the question of a pairing. Both
-/// sizes, both themes: `bluetooth-<size>-<theme>`, `bluetooth-pairing-wide-dark`.
+/// sizes, both themes: `bluetooth-<size>-<theme>`, `bluetooth-pairing-wide-dark`; the headset
+/// as earbuds with their batteries and modes, `bluetooth-earbuds-wide-dark` (lot EB-04b).
 #[test]
 fn captures_of_the_bluetooth_page() {
     use crate::bluetooth::Msg;
@@ -797,6 +798,41 @@ fn captures_of_the_bluetooth_page() {
             assert!(path.exists(), "{}", path.display());
         }
         if which == Theme::Dark {
+            // Lot EB-04b: the headset connected is earbuds the session service talks to, the
+            // left at 82 %, the right at 15 %, the case charging; four modes, « Transparence ».
+            let entry = earbuds::bus::Entry {
+                device: String::from("/dev/1"),
+                family: String::from("apple"),
+                batteries: vec![
+                    (String::from("left"), 82, false),
+                    (String::from("right"), 15, false),
+                    (String::from("case"), 60, true),
+                ],
+                modes: ["off", "noise-cancellation", "transparency", "adaptive"]
+                    .map(String::from)
+                    .to_vec(),
+                mode: String::from("transparency"),
+                wear: (String::from("in-ear"), String::from("in-ear")),
+            };
+            let _ = app.update(Message::Bluetooth(Msg::Earbuds(vec![entry])));
+            app.settle();
+            let path = capture(&app, "bluetooth-earbuds-wide-dark", SIZES[0].0);
+            assert!(path.exists());
+            let messages: Vec<Message> = {
+                let mut ui = simulator(&app, SIZES[0].0);
+                ui.click("Réduction de bruit").expect("a mode is chosen");
+                ui.into_messages().collect()
+            };
+            assert!(
+                matches!(
+                    messages.as_slice(),
+                    [Message::Bluetooth(Msg::Mode(path, sherlock_ui::earbuds::Mode::NoiseCancellation))]
+                        if path == "/dev/1"
+                ),
+                "{messages:?}"
+            );
+            let _ = app.update(Message::Bluetooth(Msg::Earbuds(Vec::new())));
+            app.settle();
             let messages: Vec<Message> = {
                 let mut ui = simulator(&app, SIZES[0].0);
                 ui.click(t::CONNECT.get()).expect("the mouse connects");

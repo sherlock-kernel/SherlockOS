@@ -75,7 +75,7 @@ Read on their own sites and documentation on 2026-12-15; they are data here, not
 | « Journal » live, « Dupliquer », no KVM said with its cause and the way | L-25 | Done |
 | Projects in sandboxes, the Go preset and template | L-26 | Done |
 | A container's terminal, details and removal | L-27 | Done |
-| Environment variables and the start command in « Réglages » | | Not yet: the spec has no field for them |
+| Environment variables and the start command in « Réglages » | L-28 | Done |
 | Export to a file and import back | | Not yet |
 | Presets of one's own (an image, a Dockerfile, « Enregistrer comme modèle ») | | Not yet |
 | Sherlock's sandbox tools on the engine (ADR 0061's consent kept) | | Not yet |

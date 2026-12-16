@@ -164,6 +164,14 @@ lab-sbx-applying = Application des réglages…
 lab-sbx-apply = Appliquer
 lab-sbx-revert = Annuler les changements
 lab-sbx-settings-line = Le bac à sable est refait avec ces réglages : son disque est gardé, et il redémarre s'il tournait.
+lab-sbx-variables = Variables d'environnement
+lab-sbx-variables-line = Chaque commande lancée dans le bac à sable les a. Elles restent sur cet ordinateur, dans les réglages du bac à sable.
+lab-sbx-variable = NOM=valeur
+lab-sbx-variable-add = Ajouter une variable
+lab-sbx-variable-remove = Retirer la variable
+lab-sbx-command = Commande de démarrage
+lab-sbx-command-hint = Par exemple npm run dev
+lab-sbx-command-line = Lancée à chaque démarrage, à côté du terminal, à la place de celle de l'image ; ce qu'elle écrit est dans « Journal ».
 lab-sbx-settings-same = Rien n'a changé.
 lab-sbx-fact-state = État
 lab-sbx-fact-isolation = Isolation
