@@ -3796,6 +3796,7 @@ fn a_photo_of_a_phone_is_shown_the_right_way_up() {
     })
     .save(photos.join("paysage.png"))
     .expect("write");
+    crate::testing::still(&photos);
     let (app, task) = App::new(Config {
         home: tmp.path().to_path_buf(),
         start: photos.clone(),
