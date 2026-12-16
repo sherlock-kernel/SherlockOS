@@ -246,6 +246,13 @@ the action buttons 28 high with radius 8, 6 apart. Every value comes from
 `sherlock_ui::notifications`, and the colors from the palette of the active theme: the daemon
 follows the appearance file live, like the gallery.
 
+**A task under way (lot UX-18a).** A notification with the `value` hint (an integer from 0 to
+100, any integer type, held to those bounds; the hint KDE's and Dunst's servers read) shows
+the kit's progress bar under its body and its share on the right (« 40 % »). The application
+moves it by replacing its notification (`replaces_id`): the same bubble shows the new value.
+Tests: `the_value_hint_is_a_progress`, `a_task_under_way_shows_its_progress`
+(`notifications-progress`).
+
 **Placement.** One layer-shell surface, on the `Top` layer, anchored top and right, exclusive
 zone 0: the compositor places it below the area the bar reserves (its margin of 10 and height of
 36), plus a margin of 8. The first bubble starts at y = 54, where the board puts the centre,
