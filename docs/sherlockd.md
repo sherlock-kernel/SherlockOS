@@ -30,7 +30,7 @@ The `sherlock/sherlockd` crate is a library and a binary.
 | `src/notifications_server.rs` | The notifications server: the daemon's history read, a notification sent as Sherlock with a consent (A-27) |
 | `src/memory.rs` | The memory server, on the `sherlock-memory` crate: read, a fact kept with a consent (A-23) |
 | `src/clipboard_server.rs` | The clipboard server: the compositor's clipboard history on the shell socket, each read asked (A-26) |
-| `src/sandboxes_server.rs` | The sandboxes server: throwaway sandboxes under bubblewrap, a folder or the network only with a consent (A-29) |
+| `src/sandboxes_server.rs` | The sandboxes server: throwaway sandboxes under bubblewrap, or microVMs where the engine makes them (`src/sandboxes_vm.rs`, L-35), a folder or the network only with a consent (A-29) |
 | `src/own_server.rs` | What Sherlock's own servers share: the serving loop, the levels' annotations, the cleaning of outside text |
 | `src/main.rs` | `--demo`, `--claude-code`, `--proxy`, `--test-server`, `--windows-server`, `--files-server`, `--containers-server`, `--packages-server`, `--services-server`, `--system-server`, `--settings-server`, `--games-server`, `--memory-server`, `--clipboard-server` and `--sandboxes-server` |
 | `tests/injection.rs` | Hidden instructions (lot A-20): a corpus of orders hidden in a file's content (plain, behind hidden characters, a fake end of data and a fake system line), a file's name, a saved page (hidden block, comment), a window's title and application id, a container's name, status and logs, a systemd unit's description and journal, the names of Wi-Fi networks (A-16, A-17, on a private bus with a fake systemd and a fake NetworkManager), a tool's result, read by a fake model that obeys every order it reads, through the agent loop and through the proxy as Claude Code: every order asked and refused, nothing changed on the system, every outcome of the journal after a granted decision; granted for what the user asked, only that runs; without a window, nothing but reads |
@@ -1169,6 +1169,26 @@ installed; a sandbox stopped or frozen is left for the user to start.
 | --- | --- |
 | `lister_bacs_labo` | read |
 | `executer_dans_bac_labo` (`bac`, `commande`, `delai`) | action: each command asked |
+
+**Sherlock's sandboxes in microVMs** (lot L-35, ADR 0069, `src/sandboxes_vm.rs`): where the
+engine answers « microVM » (the Development module, KVM), `creer_bac` makes `sherlock-bac-<n>`,
+a VM of its own (its own kernel, the « Linux » preset's Debian, owner Sherlock, 2 processors,
+the server's memory bound, a 2 GiB disk, the network cut), with `/bac` made in it; `bac.json`
+says it (`vm`), `lister_bacs` shows `"machine": "microVM"` or `"bubblewrap"`. The same tools,
+levels and consents: `donner_dossier_bac` and `donner_reseau_bac` make the VM again with what
+was given (`Engine::change`, its disk kept), the folder writable or not with its `.git` read
+only and the VM's mounts fixed, no link followed at the mount (lot L-34); the commands run
+`sh -c` in `/bac` through the guest, the same delay and output bounds, the same report (and
+the signal); the file tools walk `/bac` in the VM name by name, refusing a link (the names
+given as arguments to a fixed script, never in its text); `jeter_bac` and the day unused remove
+the VM with the folder. A stopped VM (the session ended) is started again at its next
+command. Without the engine, or when the VM cannot be made (said in `creer_bac`'s answer),
+bubblewrap as above. Unlike bubblewrap, a command's leftover processes live on in the VM until
+it is thrown away, and the disk bound is the engine's.
+Tests: `src/sandboxes_vm.rs` (the VM's settings from the grants, the file tools' arguments, the
+report) and `tests/sandboxes_vm.rs`, in a real VM in the CI's `sandbox-vm` job (made sealed, its
+own kernel, `/bac`, the file tools and a link refused, a writable folder whose `.git` root
+cannot write even after `umount`, the network given, thrown away).
 
 Tests: `src/sandboxes_server.rs` (names, the folders given, the paths of `/bac`, the command
 line, the arguments checked before anything runs, 8 sandboxes and the old ones thrown away) and

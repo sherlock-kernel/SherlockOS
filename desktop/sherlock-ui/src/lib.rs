@@ -99,6 +99,8 @@ pub mod glass_motion;
 #[cfg(feature = "iced")]
 pub mod list_button;
 #[cfg(feature = "iced")]
+pub mod picture;
+#[cfg(feature = "iced")]
 pub mod pointer;
 #[cfg(feature = "iced")]
 pub mod primary;
