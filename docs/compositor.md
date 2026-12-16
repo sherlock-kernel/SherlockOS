@@ -1302,12 +1302,49 @@ compositor offers `zxdg_exporter_v2` and `zxdg_importer_v2` (smithay's `XdgForei
 `src/foreign.rs`). Zen or Firefox export their window and hand the handle to the portal
 (`wayland:<handle>`); Evidence's file picker imports it and sets it as its parent
 (`docs/portal.md`, « Open and save dialogs »). A window without a parent, or whose parent is
-not on the screen, is still centered on the screen. The parent is not held back: it still takes
-the pointer and the keyboard while its dialog is open.
+not on the screen, is still centered on the screen.
 
-Tests: `foreign.rs` (`over_parent`: centered, kept on the screen); `tests/foreign.rs` (two
-clients: the second imports the first's handle, its window opens centered over the first's, on
-its workspace).
+**A dialog belongs to its owner** (lot Q-316), as a sheet to its window on macOS and an owned
+window to its owner on Windows. Its owner is found once, when it shows (and after each loop
+iteration until then, for a parent set late), and kept in the window's data:
+
+1. its xdg-shell parent, its own program's or another's through xdg-foreign;
+2. the X11 window its `WM_TRANSIENT_FOR` names;
+3. the window a claim of the portal gives: `sherlock_dialog_owner_v1`, a global of the shell
+   socket that the portal backend binds while Evidence's picker runs (`shell/dialogs.rs`,
+   `docs/portal.md`), for the windows of the picker's process that show after the claim. The
+   window of the `x11:<xid>` parent given, else the most recently active window of the calling
+   process, else of the app id given, else the window active when the claim came.
+
+A dialog of a dialog has the top window as its owner's application. Then:
+
+- **The shell** (`sherlock_shell_v1`) is told the dialog with the `app_id`, X11 instance and
+  process of the top owner: the dock puts it under that application's icon, with its windows
+  and previews, never an icon of its own (no Evidence icon for Firefox's file picker). App
+  Expose (Ctrl + Down) counts it with its owner's application.
+- **Stacking**: given the keyboard, a window raises its whole family, each dialog above its
+  owner (`State::raise_family`); only the window asked is activated.
+- **Modal**: a dialog made modal by the portal's claim (`modal`, the default of a file
+  dialog), or by `xdg_dialog_v1.set_modal` (GTK 4; the compositor offers `xdg_wm_dialog_v1`)
+  keeps the keyboard from its owner: a click on the owner, its dock icon, Mission Control give
+  the keyboard to the dialog, raised above it. The pointer still reaches the owner, which
+  ignores it when it holds its own window back (GTK, Qt, Firefox).
+- **Minimize, workspaces**: minimizing the owner or the dialog minimizes the family, the
+  dialogs first; bringing back either brings back the family; a move to another workspace
+  takes the family along.
+- **Closing**: when the owner's window goes, the dialog is asked to close (Evidence's picker
+  cancels, the portal answers the application that gave up).
+
+Tests: `foreign.rs` (`over_parent`: centered, kept on the screen; `x11_parent`: the portal's
+XID in hexadecimal); `tests/foreign.rs` (two clients: the second imports the first's handle, its
+window opens centered over the first's, on its workspace; lot Q-316: the picker of an
+application that exported its window, claimed as modal, is told to the shell with the
+application's `app_id`, stays above it, takes the keyboard when the application's window is
+activated, minimizes and comes back with it, minimized from its own title bar takes it along,
+and is asked to close when that window goes; a picker without parent, claimed with an app id,
+belongs to that application's window and not to the one in front, and, not modal, leaves the
+keyboard to it). The X11 parent and the caller's process are not tested here: the tests'
+clients are all of one process, without XWayland.
 
 ## Activation (lot Q-52)
 
