@@ -156,3 +156,15 @@ fn a_signal_reaches_the_command_s_group() {
         }
     }
 }
+
+#[test]
+fn the_capability_to_mount_is_read_from_the_status() {
+    // Root in a VM: every capability; a user of the image: none.
+    let root = "Name:\tsh\nCapInh:\t0000000000000000\nCapEff:\t000001ffffffffff\n";
+    let user = "Name:\tsh\nCapEff:\t0000000000000000\n";
+    let dropped = "CapEff:\t000001ffffdfffff\n";
+    assert!(agent::effective(root, 21));
+    assert!(!agent::effective(user, 21));
+    assert!(!agent::effective(dropped, 21));
+    assert!(!agent::effective("no such line", 21));
+}

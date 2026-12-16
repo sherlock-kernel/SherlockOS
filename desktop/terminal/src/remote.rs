@@ -51,6 +51,31 @@ pub fn secret_alias(store: &remote_hosts::Store, host: &Host) -> String {
 /// What a new tab runs for `host`. `checked`: its key is known or the user trusted it, so ssh
 /// may refuse any other. `helper`: this program, when the keyring holds the host's secret.
 pub fn launch(host: &Host, checked: bool, helper: Option<&Path>) -> Launch {
+    launch_in(host, checked, helper, None)
+}
+
+/// The words that take the server's shell to `folder`: `cd -- '/srv/mes notes'`, the home
+/// folder's `~` kept for the server to read.
+pub fn cd_words(folder: &str) -> String {
+    match folder.strip_prefix('~') {
+        Some("") => "cd".to_owned(),
+        Some(rest) if rest.starts_with('/') => format!(
+            "cd -- \"$HOME\"/{}",
+            crate::dropped::quoted(Path::new(rest.trim_start_matches('/')))
+        ),
+        _ => crate::dropped::cd_command(Path::new(folder)),
+    }
+}
+
+/// [`launch`], its shell started in `folder` when one is given (lot T-25, Evidence's
+/// « Ouvrir un terminal ici »): `ssh -t -- nas "cd -- '/srv' && exec \"${SHELL:-/bin/sh}\" -l"`,
+/// the host's startup command run there after it.
+pub fn launch_in(
+    host: &Host,
+    checked: bool,
+    helper: Option<&Path>,
+    folder: Option<&str>,
+) -> Launch {
     let mut command = vec!["ssh".to_owned()];
     if checked {
         command.extend(["-o".to_owned(), "StrictHostKeyChecking=yes".to_owned()]);
@@ -58,6 +83,14 @@ pub fn launch(host: &Host, checked: bool, helper: Option<&Path>) -> Launch {
     // Its rules marked « Au démarrage », and its startup command (lot T-19).
     command.extend(crate::forwards::auto_args(host));
     let startup = crate::forwards::startup_words(host);
+    let startup = match folder {
+        Some(folder) => Some(format!(
+            "{} && {}",
+            cd_words(folder),
+            startup.unwrap_or_else(|| "exec \"${SHELL:-/bin/sh}\" -l".to_owned())
+        )),
+        None => startup,
+    };
     if startup.is_some() {
         command.push("-t".to_owned());
     }
@@ -161,6 +194,37 @@ mod tests {
             panic!("not remote");
         };
         assert!(remote.env.is_empty());
+    }
+
+    /// Lot T-25: the shell started in a folder, the host's startup command run there.
+    #[test]
+    fn a_folder_asked_is_where_the_server_s_shell_starts() {
+        let launch = launch_in(&host(), false, None, Some("/srv/mes notes"));
+        assert_eq!(
+            launch.command,
+            [
+                "ssh",
+                "-t",
+                "--",
+                "nas",
+                "cd -- '/srv/mes notes' && exec \"${SHELL:-/bin/sh}\" -l"
+            ]
+        );
+        let mut tmux = host();
+        tmux.startup = Some("tmux new -A -s main".into());
+        let launch = launch_in(&tmux, false, None, Some("/srv"));
+        assert_eq!(
+            launch.command.last().map(String::as_str),
+            Some("cd -- /srv && tmux new -A -s main; exec \"${SHELL:-/bin/sh}\" -l")
+        );
+        assert_eq!(cd_words("~"), "cd");
+        assert_eq!(cd_words("~/projets/api"), "cd -- \"$HOME\"/projets/api");
+        assert_eq!(cd_words("/it's"), "cd -- '/it'\\''s'");
+        // No folder: as before.
+        assert_eq!(
+            launch_in(&host(), false, None, None).command,
+            ["ssh", "--", "nas"]
+        );
     }
 
     #[test]
