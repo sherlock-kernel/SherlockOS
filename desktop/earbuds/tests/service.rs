@@ -16,6 +16,8 @@ mod tests {
 
     use earbuds::bluez::Candidate;
     use earbuds::link::{Link, Received};
+    use earbuds::playback::Playback;
+    use earbuds::service::Wearing;
     use earbuds::{Battery, Mode, aap, bus, service};
     use futures::StreamExt;
     use futures::channel::mpsc;
@@ -29,10 +31,14 @@ mod tests {
     }
 
     /// Fake AirPods: the handshake, a battery and a mode once notifications are asked, a mode
-    /// echoed when asked. Records what they were sent; ends when the channel closes.
-    fn airpods(link: Link, sent: Arc<Mutex<Vec<Vec<u8>>>>) {
+    /// echoed when asked, and what the test puts in `outbox` (the wear). Records what they were
+    /// sent; ends when the channel closes.
+    fn airpods(link: Link, sent: Arc<Mutex<Vec<Vec<u8>>>>, outbox: Outbox) {
         thread::spawn(move || {
             loop {
+                for frame in outbox.lock().unwrap().drain(..) {
+                    link.send(&frame).unwrap();
+                }
                 match link.receive(Duration::from_millis(50)) {
                     Ok(Received::Frame(frame)) => {
                         if frame == aap::HANDSHAKE {
@@ -56,6 +62,29 @@ mod tests {
                 }
             }
         });
+    }
+
+    type Outbox = Arc<Mutex<Vec<Vec<u8>>>>;
+
+    /// What the fake playback was asked: `pause <address>` and `resume <players>`.
+    #[derive(Default)]
+    struct FakePlayback(Mutex<Vec<String>>);
+
+    impl Playback for FakePlayback {
+        fn pause(&self, address: &str) -> Vec<String> {
+            self.0.lock().unwrap().push(format!("pause {address}"));
+            vec![String::from("org.mpris.MediaPlayer2.fake")]
+        }
+        fn resume(&self, players: &[String]) {
+            self.0
+                .lock()
+                .unwrap()
+                .push(format!("resume {}", players.join(" ")));
+        }
+    }
+
+    fn wearing(playback: Arc<FakePlayback>, settings: Option<std::path::PathBuf>) -> Wearing {
+        Wearing { playback, settings }
     }
 
     fn candidate() -> Candidate {
@@ -92,13 +121,20 @@ mod tests {
         let open: service::Opener = Arc::new(move |c: &Candidate| {
             assert_eq!(c.address, "A0:B1:C2:D3:E4:F5");
             let (computer, other) = Link::pair()?;
-            airpods(other, fake.clone());
+            airpods(other, fake.clone(), Outbox::default());
             Ok(computer)
         });
         let (found, candidates) = mpsc::unbounded();
         thread::spawn(move || {
             let shared = bus::Shared::default();
-            let _ = zbus::block_on(service::serve(&server, shared, candidates.boxed(), open));
+            let wear = wearing(Arc::default(), None);
+            let _ = zbus::block_on(service::serve(
+                &server,
+                shared,
+                candidates.boxed(),
+                open,
+                wear,
+            ));
         });
         let mut signals = zbus::block_on(bus::changes(&client)).unwrap();
 
@@ -155,7 +191,14 @@ mod tests {
         let (found, candidates) = mpsc::unbounded();
         thread::spawn(move || {
             let shared = bus::Shared::default();
-            let _ = zbus::block_on(service::serve(&server, shared, candidates.boxed(), open));
+            let wear = wearing(Arc::default(), None);
+            let _ = zbus::block_on(service::serve(
+                &server,
+                shared,
+                candidates.boxed(),
+                open,
+                wear,
+            ));
         });
         found.unbounded_send(vec![candidate()]).unwrap();
         thread::sleep(Duration::from_millis(1000));
@@ -164,6 +207,82 @@ mod tests {
         assert_eq!(tries.load(Ordering::Relaxed), 2);
         // Nothing is published for it, and the service still answers.
         assert!(zbus::block_on(bus::devices(&client)).unwrap().is_empty());
+    }
+
+    /// Waits until `asked` holds what the playback was asked, 3 s at most.
+    fn asked_of(playback: &FakePlayback, wanted: &[&str]) -> Vec<String> {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            let asked = playback.0.lock().unwrap().clone();
+            if asked == wanted || Instant::now() > deadline {
+                return asked;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn an_earbud_out_pauses_its_players_and_back_resumes_them() {
+        let bus = Bus::start("wear");
+        let server = bus.connect();
+        let client = bus.connect();
+        let outbox = Outbox::default();
+        let to_send = outbox.clone();
+        let open: service::Opener = Arc::new(move |_: &Candidate| {
+            let (computer, other) = Link::pair()?;
+            airpods(other, Arc::default(), to_send.clone());
+            Ok(computer)
+        });
+        let settings = tempfile_in("wear");
+        let playback = Arc::new(FakePlayback::default());
+        let wear = wearing(playback.clone(), Some(settings.clone()));
+        let (found, candidates) = mpsc::unbounded();
+        thread::spawn(move || {
+            let shared = bus::Shared::default();
+            let _ = zbus::block_on(service::serve(
+                &server,
+                shared,
+                candidates.boxed(),
+                open,
+                wear,
+            ));
+        });
+        found.unbounded_send(vec![candidate()]).unwrap();
+        wait_for(&client, |e| !e.is_empty());
+        let send = |frame: &str| outbox.lock().unwrap().push(hex(frame));
+
+        // Both in: nothing. One out: its players paused. Back: resumed.
+        send("04 00 04 00 06 00 00 00");
+        send("04 00 04 00 06 00 00 01");
+        let pause = "pause A0:B1:C2:D3:E4:F5";
+        assert_eq!(asked_of(&playback, &[pause]), [pause]);
+        send("04 00 04 00 06 00 00 00");
+        let resume = "resume org.mpris.MediaPlayer2.fake";
+        assert_eq!(asked_of(&playback, &[pause, resume]), [pause, resume]);
+
+        // Switched off in `earbuds.conf`: an earbud out pauses nothing.
+        std::fs::write(&settings, "pause-on-removal = off\n").unwrap();
+        send("04 00 04 00 06 00 01 00");
+        send("04 00 04 00 06 00 00 00");
+        thread::sleep(Duration::from_millis(500));
+        assert_eq!(playback.0.lock().unwrap().len(), 2);
+
+        // On again; out, then both in the case: nothing resumed.
+        std::fs::write(&settings, "pause-on-removal = on\n").unwrap();
+        send("04 00 04 00 06 00 00 01");
+        send("04 00 04 00 06 00 02 02");
+        send("04 00 04 00 06 00 00 00");
+        thread::sleep(Duration::from_millis(500));
+        assert_eq!(*playback.0.lock().unwrap(), [pause, resume, pause]);
+        let _ = std::fs::remove_file(settings);
+    }
+
+    /// A settings file of this test's own, absent at first.
+    fn tempfile_in(name: &str) -> std::path::PathBuf {
+        let path =
+            std::env::temp_dir().join(format!("earbuds-test-{name}-{}.conf", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        path
     }
 
     #[test]
