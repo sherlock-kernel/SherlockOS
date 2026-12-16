@@ -3080,7 +3080,11 @@ installed. Each choice is written in the session log (`~/.local/state/sherlockos
   and `XDG_DATA_DIRS`, with `--systemd` on the user's shared bus (the portals are systemd user
   services there), and since lot D-55 the language (`LANG`, `LANGUAGE`, `LC_*` when set) and
   `DCONF_PROFILE`, so that the open and save dialogs follow the session's theme and language
-  (see "Open and save dialogs" in `docs/portal.md`). The setting is never written into the home folder. Reading it from
+  (see "Open and save dialogs" in `docs/portal.md`). Never the shell's renderer choice (lot
+  Q-294, ADR 0018): before anything starts, the script removes it from its own environment and
+  from the user's systemd manager when its mark (`SHERLOCKOS_SHELL_GPU`) or Mesa's
+  `vk_wsi_force_bgra8_unorm_first` is there, so no service, nor an application D-Bus starts,
+  sees only the chip that drives the screen. The setting is never written into the home folder. Reading it from
   `XDG_DATA_DIRS` needs xdg-desktop-portal 1.18 or later (Debian 13 has 1.20).
 - **Screen sharing and screenshots** through the portals are not there yet. Since lot D-28b
   the compositor offers a capture protocol to the shell socket (see "Screen capture"); the
