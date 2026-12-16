@@ -20,6 +20,33 @@ cr-bluetooth-about = Casques, souris, claviers et autres appareils sans fil.
 cr-bluetooth-switch = Bluetooth
 cr-bluetooth-switch-help = Les appareils appairés se reconnectent automatiquement.
 cr-bluetooth-words = sans fil casque écouteurs souris clavier manette appairer
+
+## The « Appareils Apple » page (lot AD-07, ADR 0072, docs/apple-devices.md)
+cr-apple = Appareils Apple
+cr-apple-about = Recevoir des fichiers d'un iPhone, d'un iPad ou d'un Mac, et leur en envoyer.
+cr-apple-none = La carte Wi-Fi de cet ordinateur ne peut pas échanger de fichiers avec les appareils Apple.
+cr-apple-receive-card = Réception
+cr-apple-this-card = Cet ordinateur
+cr-apple-receive = Recevoir des fichiers d'un appareil Apple
+cr-apple-receive-now = Recevoir
+cr-apple-stop = Arrêter
+cr-apple-closed = Fermée. Ouvre-la quand quelqu'un veut t'envoyer un fichier.
+cr-apple-busy = Ouverte.
+cr-apple-open = { $minutes ->
+    [one] Ouverte encore 1 minute.
+   *[other] Ouverte encore { $minutes } minutes.
+}
+cr-apple-wifi-cut = Le Wi-Fi est coupé pendant la réception : elle dure 1 minute, puis le Wi-Fi revient.
+cr-apple-wifi-kept = Le Wi-Fi reste connecté pendant la réception : elle dure 10 minutes.
+cr-apple-name = Nom vu par les appareils Apple
+cr-apple-name-help = Celui de l'ordinateur.
+cr-apple-who = Qui peut t'envoyer des fichiers
+cr-apple-who-help = Chaque envoi t'est demandé avant d'être reçu.
+cr-apple-everyone = Tout le monde, pendant la réception
+cr-apple-folder = Dossier des fichiers reçus
+cr-apple-folder-help = Une notification les ouvre dans Evidence.
+cr-apple-downloads = Téléchargements
+cr-apple-words = airdrop apple iphone ipad mac partager envoyer recevoir fichiers proximité
 cr-my-devices = Mes appareils
 cr-nearby = Appareils à proximité
 cr-nearby-search = Appareils à proximité Bluetooth

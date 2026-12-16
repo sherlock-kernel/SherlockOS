@@ -64,6 +64,13 @@ fn bench(name: &str, wallpapers: Vec<PathBuf>) -> (TempDir, App) {
         program: tmp.0.join("no-sherlockos-update").into_os_string(),
         systemctl: tmp.0.join("no-systemctl").into_os_string(),
     };
+    // Never the sharing agent's file of this session (lot AD-07).
+    app.apple = crate::apple::Apple {
+        marker: Some(tmp.0.join("share-available")),
+        available: false,
+        read: None,
+        name: String::from("bench"),
+    };
     // Never the user's MCP servers nor Claude Desktop's (lot A-44).
     app.mcp = crate::mcp::Mcp::at(
         Some(tmp.0.join("config").join(sherlock_mcp::FILE)),
@@ -627,7 +634,7 @@ fn the_sidebar_shows_its_sections_and_tab_follows_them() {
             // « Éclairage du clavier » waits for a lit device (lot H-10): scenarios/keylight.rs.
             let shown: Vec<Page> = Page::ALL
                 .into_iter()
-                .filter(|page| !matches!(page, Page::KeyLight | Page::Fans))
+                .filter(|page| !matches!(page, Page::KeyLight | Page::Fans | Page::Apple))
                 .collect();
             assert_eq!(entries.len(), shown.len(), "one entry per page shown");
             assert!(
@@ -698,7 +705,7 @@ fn in_theme(which: Theme) -> MutexGuard<'static, ()> {
 fn shown_pages() -> Vec<Page> {
     Page::ALL
         .into_iter()
-        .filter(|page| !matches!(page, Page::KeyLight | Page::Fans))
+        .filter(|page| !matches!(page, Page::KeyLight | Page::Fans | Page::Apple))
         .collect()
 }
 

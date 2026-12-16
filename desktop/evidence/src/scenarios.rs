@@ -4911,6 +4911,183 @@ fn the_servers_page_shows_the_vault_as_cards() {
     assert!(bench.app.remote.page.is_none());
 }
 
+/// Lot E-39: a server opened from the « Serveurs » page comes with the local folder beside it,
+/// as in Transmit. Tab goes from one pane to the other, F6 copies what the active one chose
+/// into the other's folder, files dragged from one pane to the other are copied, and
+/// Ctrl+Maj+D (« Deux volets ») puts the local pane away or brings it back.
+#[test]
+fn a_server_opened_from_the_page_comes_with_the_local_pane() {
+    use crate::app::{DropPlace, ServerMessage};
+    use crate::dnd::{Action, Event as Dnd};
+    use crate::hosts::SavedHost;
+    use crate::remote::Address;
+    let mut bench = Bench::new("two-panes");
+    let address = Address::parse("sftp://ada@nas.local:2222/")
+        .expect("an address")
+        .0;
+    bench.app.remote.hosts = vec![SavedHost {
+        target: address.clone(),
+        address: address.clone(),
+        name: "NAS du salon".into(),
+        alias: "nas".into(),
+        group: None,
+        favourite: true,
+    }];
+    let gvfs = bench.path("run/gvfs");
+    crate::remote::set_test_root(&gvfs);
+    let root = gvfs.join("sftp:host=nas.local,port=2222,user=ada");
+    fs::create_dir_all(root.join("site")).expect("folders");
+    fs::write(root.join("index.html"), "<h1>Salon</h1>").expect("write");
+    fs::write(bench.path("projet/notes.md"), "# Notes").expect("write");
+    // The captures hold still: a fixed day of another year, never « aujourd'hui ».
+    let fixed = std::time::UNIX_EPOCH + Duration::from_secs(1_741_000_000);
+    for item in [
+        "projet/a.txt",
+        "projet/src",
+        "projet/notes.md",
+        "run/gvfs/sftp:host=nas.local,port=2222,user=ada/site",
+        "run/gvfs/sftp:host=nas.local,port=2222,user=ada/index.html",
+    ] {
+        fs::File::open(bench.path(item))
+            .and_then(|f| f.set_times(fs::FileTimes::new().set_modified(fixed)))
+            .expect("dates");
+    }
+    bench.press(Named::F5);
+    bench.send(Message::Server(ServerMessage::Mounts(vec![(
+        address.clone(),
+        root.clone(),
+    )])));
+    let project = bench.path("projet");
+    // From the sidebar, the server alone; from the page, with the local folder beside.
+    bench.send(Message::Server(ServerMessage::Go(address.clone())));
+    assert_eq!(bench.app.location, Location::Folder(root.clone()));
+    assert!(bench.app.side.is_none() && !bench.app.dual());
+    bench.send(Message::Go(Location::Folder(project.clone())));
+    bench.key(
+        Key::Character("k".into()),
+        Modifiers::CTRL | Modifiers::SHIFT,
+    );
+    bench.press(Named::Enter);
+    assert_eq!(bench.app.location, Location::Folder(root.clone()));
+    assert!(bench.app.dual(), "the two panes");
+    let side = |bench: &Bench| bench.app.side.clone().expect("the local pane");
+    let names = |bench: &Bench| -> Vec<String> {
+        side(bench).entries.iter().map(|e| e.name.clone()).collect()
+    };
+    assert_eq!(side(&bench).dir, project, "the folder shown before");
+    assert_eq!(names(&bench), ["src", "a.txt", "notes.md"], "folders first");
+    let panes = bench.app.panes();
+    assert!(panes.local > 0.0 && !panes.preview);
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        for size in [(1366.0, 768.0), (720.0, 460.0)] {
+            bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+            bench.app.settle();
+            let _ = capture_at(
+                &bench.app,
+                &format!("evidence-two-panes-{theme}-{}", size.0),
+                size,
+            );
+        }
+    }
+    bench.send(Message::Resized(iced::Size::new(1366.0, 768.0)));
+
+    // Tab: the local pane has the keyboard; the arrows choose, F6 copies to the server.
+    bench.press(Named::Tab);
+    assert!(side(&bench).active);
+    bench.press(Named::ArrowDown);
+    bench.press(Named::ArrowDown);
+    assert_eq!(side(&bench).chosen, Some(1));
+    bench.press(Named::F6);
+    assert_eq!(read(&root.join("a.txt")), "contenu de a");
+    assert!(bench.path("projet/a.txt").exists(), "copied, not moved");
+    // Enter opens a folder in the pane, Backspace comes back with it chosen.
+    bench.press(Named::Home);
+    bench.press(Named::Enter);
+    assert_eq!(side(&bench).dir, project.join("src"));
+    assert!(side(&bench).entries.is_empty());
+    bench.press(Named::Backspace);
+    assert_eq!(side(&bench).dir, project);
+    assert_eq!(side(&bench).chosen, Some(0));
+    // Tab again: the listing has it back; F6 copies its selection into the local folder.
+    bench.press(Named::Tab);
+    assert!(!side(&bench).active);
+    bench.select("index.html");
+    bench.press(Named::F6);
+    assert_eq!(read(&bench.path("projet/index.html")), "<h1>Salon</h1>");
+    assert!(
+        names(&bench).contains(&"index.html".to_owned()),
+        "read again"
+    );
+
+    // A row of the local pane dragged onto the listing: copied, even without Ctrl.
+    let sent = bench.app.dnd_for_tests();
+    let x = panes.sidebar_width() + metrics::LIST_PADDING + 40.0;
+    let notes = names(&bench)
+        .iter()
+        .position(|n| n == "notes.md")
+        .expect("notes");
+    let y = row_point(notes).1;
+    let down = || Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left));
+    through_widgets(&mut bench, (x, y), vec![down()]);
+    assert_eq!(side(&bench).chosen, Some(notes));
+    through_widgets(&mut bench, (x, y + 40.0), vec![]);
+    assert_eq!(dragged(&sent), Some(vec!["notes.md".to_owned()]));
+    let into_list = (panes.left_width() + 200.0, 600.0);
+    let notes_path = project.join("notes.md");
+    bench.send(Message::Dnd(Dnd::Dropped(
+        into_list.0,
+        into_list.1,
+        Action::Move,
+        vec![notes_path.clone()],
+    )));
+    assert!(notes_path.exists() && root.join("notes.md").exists());
+    let_go(&mut bench);
+    // And the server's folder dragged onto the local pane: copied into its folder.
+    let site = bench
+        .names()
+        .iter()
+        .position(|n| *n == "site")
+        .expect("site");
+    let at = (
+        panes.left_width() + metrics::LIST_PADDING + 40.0,
+        row_point(site).1,
+    );
+    through_widgets(&mut bench, at, vec![down()]);
+    through_widgets(&mut bench, (at.0, at.1 + 40.0), vec![]);
+    assert_eq!(dragged(&sent), Some(vec!["site".to_owned()]));
+    let pane = iced::Rectangle::new(
+        iced::Point::new(panes.sidebar_width(), 120.0),
+        iced::Size::new(panes.local, 600.0),
+    );
+    bench.send(Message::PlaceBounds(vec![(
+        DropPlace::Folder(project.clone()),
+        pane,
+    )]));
+    bench.send(Message::Dnd(Dnd::Dropped(
+        pane.x + 40.0,
+        pane.y + 40.0,
+        Action::Move,
+        vec![root.join("site")],
+    )));
+    assert!(root.join("site").is_dir() && project.join("site").is_dir());
+    let_go(&mut bench);
+
+    // « Deux volets »: away, then back at the last local folder.
+    bench.key(
+        Key::Character("d".into()),
+        Modifiers::CTRL | Modifiers::SHIFT,
+    );
+    assert!(bench.app.side.is_none());
+    assert_eq!(bench.app.panes().local, 0.0);
+    bench.key(
+        Key::Character("d".into()),
+        Modifiers::CTRL | Modifiers::SHIFT,
+    );
+    assert_eq!(side(&bench).dir, project);
+    assert_eq!(bench.app.location, Location::Folder(root));
+}
+
 /// Lot E-35: a network machine that announces SFTP. Only SFTP: a click opens the sheet filled
 /// with its address and port, its menu has no SMB « Se connecter en tant que… ». SMB and SFTP:
 /// its menu offers « Se connecter en SFTP… », which opens the same sheet.

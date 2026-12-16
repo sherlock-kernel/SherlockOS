@@ -12,9 +12,7 @@ use sherlock_ui::icon::Icon;
 use sherlock_ui::texts::evidence as t;
 use sherlock_ui::{metrics, theme, typography};
 
-use crate::app::{
-    App, Location, Message, SERVERS_CARDS, SERVERS_SEARCH, Section, ServerMessage, ServerRow,
-};
+use crate::app::{App, Message, SERVERS_CARDS, SERVERS_SEARCH, Section, ServerMessage, ServerRow};
 use crate::remote::Protocol;
 
 fn send(message: ServerMessage) -> Message {
@@ -204,7 +202,7 @@ fn server_card(server: ServerRow, chosen: bool) -> Element<'static, Message> {
             ),
             ui::secondary_button(
                 t::SERVERS_OPEN.get(),
-                Some(Message::Go(Location::Folder(connected.root.clone()))),
+                Some(send(ServerMessage::Go(server.address.clone()))),
             ),
         ]
         .spacing(metrics::GAP_ICON)

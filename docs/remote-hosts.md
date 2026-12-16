@@ -139,6 +139,10 @@ never in a file nor on a command line (`keyring`): schema `org.sherlockos.Remote
 attributes `alias` and `kind` (`password` or `passphrase`). Without a keyring, or with a locked
 one, nothing is kept and ssh asks in the terminal.
 
+An identity's passphrase (lot T-18) is kept under the alias `@<id>` (`Identity::keyring_alias`),
+which no host can take: a host whose key comes from its identity asks that one
+(`terminal::remote::secret_alias`), so changing it once serves every host that shares it.
+
 ## Host keys
 
 `known_hosts::check(hostname, port, file)` reads the server's keys with `ssh-keyscan` and
@@ -156,6 +160,14 @@ in `/proc` to every program of the machine). `keygen::free_path` names it
 `~/.ssh/id_ed25519_<alias>`; `keygen::public_key` reads the line to copy;
 `keygen::copy_id_command` is the `ssh-copy-id` that installs it on the server, run in a terminal
 where it asks the password once.
+
+`inventory` (lot T-18) lists what `~/.ssh` holds, for « Serveurs »: `keys(dir)`, each `.pub`
+whose private key lies beside it, with its kind and comment; `read_known_hosts(file)`, each line
+of `known_hosts` with its names (none when hashed), its marker (`@cert-authority`, `@revoked`)
+and kind. Fingerprints are computed as OpenSSH writes them (`SHA256:` and the base64 of the
+blob's SHA-256, without padding), not by a program per line. `remove_known_host(file, entry)`
+takes one line out, only if it is still the same, and keeps the file as it was in
+`known_hosts.old`, as `ssh-keygen -R` does.
 
 ## API
 

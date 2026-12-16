@@ -59,6 +59,8 @@ pub struct State {
     pub tab_bar: bool,
     pub restore_tabs: bool,
     pub folder_selected: bool,
+    /// The two panes are shown (lot E-39).
+    pub dual: bool,
 }
 
 /// One entry of the tree.
@@ -281,6 +283,25 @@ pub fn tree(state: &State) -> Node {
                     &[],
                 ),
                 state.show_preview,
+            ),
+            // A local folder beside a server's (lot E-39).
+            checked(
+                entry(
+                    46,
+                    texts::TWO_PANES.get(),
+                    run(Command::ToggleDual),
+                    &["Control", "Shift", "d"],
+                ),
+                state.dual,
+            ),
+            usable(
+                entry(
+                    47,
+                    texts::COPY_ACROSS.get(),
+                    run(Command::CopyAcross),
+                    &["F6"],
+                ),
+                state.dual,
             ),
             separator(44),
             // Its words say what it does, as in the Finder (lot E-37).
@@ -712,8 +733,9 @@ mod tests {
             properties["label"],
             Value::from("Présentation").try_to_owned().unwrap()
         );
-        // Hidden files, the preview, the tab bar (lot E-37), refresh, and two separators.
-        assert_eq!(children.len(), 6);
+        // Hidden files, the preview, the two panes and their copy (lot E-39), the tab bar (lot
+        // E-37), refresh, and two separators.
+        assert_eq!(children.len(), 8);
         let (_, hidden, _): Layout = children[0].try_clone().unwrap().try_into().unwrap();
         assert_eq!(
             hidden["toggle-state"],
@@ -722,6 +744,23 @@ mod tests {
         let shortcut: Vec<Vec<String>> =
             hidden["shortcut"].try_clone().unwrap().try_into().unwrap();
         assert_eq!(shortcut, [["Control", "h"]]);
+    }
+
+    /// Lot E-39: « Deux volets » with Ctrl+Maj+D, and its copy across with F6 while shown.
+    #[test]
+    fn the_two_panes_have_their_entries() {
+        let mut state = State::default();
+        let root = tree(&state);
+        let two = root.find(46).unwrap();
+        assert_eq!((two.label, two.check), ("Deux volets", Some(false)));
+        assert_eq!(two.keys.to_vec(), ["Control", "Shift", "d"]);
+        assert!(!root.find(47).unwrap().enabled);
+        state.dual = true;
+        let root = tree(&state);
+        assert_eq!(root.find(46).unwrap().check, Some(true));
+        let across = root.find(47).unwrap();
+        assert!(across.enabled && across.keys.to_vec() == ["F6"]);
+        assert_eq!(across.action, Some(Action::Run(Command::CopyAcross)));
     }
 
     /// Lot E-37: the tabs in « Fichier », « Présentation » and « Fenêtre », with their

@@ -412,6 +412,12 @@ evidence-servers-count = { $count ->
 }
 evidence-servers-no-match = No server matches “{ $query }”.
 
+# The two panes (lot E-39): a local folder beside a server's.
+evidence-two-panes = Two Panes
+evidence-copy-across = Copy to the Other Pane
+evidence-side-unreadable = This folder can't be read.
+evidence-side-keys = Tab to switch panes, F6 to copy to the other one
+
 # The file picker of the portal (lot D-75): Evidence when an application opens or saves a file.
 evidence-pick-open-title = Open a file
 evidence-pick-open-many-title = Open files
