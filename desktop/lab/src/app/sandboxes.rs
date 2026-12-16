@@ -102,6 +102,13 @@ pub enum Bac {
     Sent(Result<String, Failure>),
     Download(String),
     Downloaded(Result<PathBuf, Failure>),
+    /// « Exporter » (lot L-29): the sandbox written to the downloads folder, and where.
+    Export(String),
+    Exported(String, Result<PathBuf, Failure>),
+    /// « Importer… »: an export chosen in the portal, made again, and its name.
+    Import,
+    ImportChosen(Result<Option<PathBuf>, String>),
+    Imported(Result<String, Failure>),
     /// Its journal (lot L-25), read as its tab opens and at each read while it is open.
     Logs(String, Result<Vec<sandbox_engine::logs::Line>, Failure>),
 }
@@ -183,6 +190,8 @@ pub enum Act {
     Change,
     /// Copied as a new sandbox from its disk now (lot L-25).
     Duplicate,
+    /// Written to a file (lot L-29).
+    Export,
 }
 
 /// A memory size of the advanced panel, shown as « 2 Gio ».
@@ -443,6 +452,10 @@ pub struct Sandboxes {
     pub preparing: Option<(&'static str, u64, u64)>,
     pub queue: Vec<&'static Preset>,
     pub prepare_failed: Option<(&'static str, String)>,
+    /// An import under way; the last export or import, said: where the file went, the name
+    /// made, or why not (lot L-29).
+    pub importing: bool,
+    pub moved: Option<Result<String, String>>,
     /// The images were asked for, and the light presets queued, once, as the window opened.
     asked: bool,
     queued: bool,
@@ -474,6 +487,8 @@ impl Sandboxes {
             preparing: None,
             queue: Vec::new(),
             prepare_failed: None,
+            importing: false,
+            moved: None,
             asked: false,
             queued: false,
             cgroups: HashMap::new(),
@@ -1025,7 +1040,68 @@ impl App {
                     Message::Sandbox(Bac::Sent(sent))
                 });
             }
-            Bac::SendChosen(Err(error)) => {
+            Bac::Export(name) => {
+                if s.busy.is_some() || s.get(&name).is_none() {
+                    return Task::none();
+                }
+                s.busy = Some((name.clone(), Act::Export));
+                s.failed = None;
+                s.moved = None;
+                let (engine, home) = (s.engine.clone(), s.engine.home.clone());
+                return Task::perform(
+                    async move {
+                        let folder = downloads(&home);
+                        let file = sandbox_engine::files::free_path(
+                            &folder,
+                            &format!("{name}{}", sandbox_engine::archive::EXTENSION),
+                        );
+                        let done = engine.export(&name, &file).map(|()| file);
+                        (name, done)
+                    },
+                    |(name, done)| Message::Sandbox(Bac::Exported(name, done)),
+                );
+            }
+            Bac::Exported(name, done) => {
+                s.busy = None;
+                let user = self.user.clone();
+                let said = match done {
+                    Ok(file) => Ok(sherlock_ui::lab::text::sbx_exported(&self.home_path(&file))),
+                    Err(failure) => Err(sandbox_engine::text::failure(&failure, &user)),
+                };
+                let s = &mut self.sandboxes;
+                match said {
+                    Ok(said) => s.moved = Some(Ok(said)),
+                    Err(said) => s.failed = Some((name, said)),
+                }
+            }
+            Bac::Import if !s.importing => {
+                let start = downloads(&s.engine.home);
+                return Task::perform(
+                    crate::chooser::file(
+                        sherlock_ui::lab::text::SBX_IMPORT_TITLE.get().to_owned(),
+                        start,
+                    ),
+                    |chosen| Message::Sandbox(Bac::ImportChosen(chosen)),
+                );
+            }
+            Bac::ImportChosen(Ok(Some(file))) if !s.importing => {
+                s.importing = true;
+                s.moved = None;
+                let engine = s.engine.clone();
+                return Task::perform(
+                    async move { engine.import(&file).map(|made| made.spec.name) },
+                    |made| Message::Sandbox(Bac::Imported(made)),
+                );
+            }
+            Bac::Imported(made) => {
+                s.importing = false;
+                s.moved = Some(
+                    made.map(|name| sherlock_ui::lab::text::sbx_imported(&name))
+                        .map_err(|f| sandbox_engine::text::failure(&f, &self.user)),
+                );
+                return self.sandboxes.read();
+            }
+            Bac::SendChosen(Err(error)) | Bac::ImportChosen(Err(error)) => {
                 tracing::warn!(%error, "the file chooser did not answer")
             }
             Bac::Download(path) => {
@@ -1319,7 +1395,7 @@ impl App {
             Act::Remove => s.confirm.as_deref() == Some(name.as_str()),
             Act::Restart => matches!(found.state, State::Running | State::Frozen),
             Act::Duplicate => true,
-            Act::Snapshot | Act::Restore | Act::Clone | Act::Change => false,
+            Act::Snapshot | Act::Restore | Act::Clone | Act::Change | Act::Export => false,
         };
         let copy = free_name(&format!("{name}-2"), &names(s));
         if !fits {
@@ -1334,7 +1410,7 @@ impl App {
             Act::Remove => engine.remove(name),
             Act::Restart => engine.stop(name).and_then(|()| engine.start(name)),
             Act::Duplicate => engine.clone_to(name, &copy, None).map(|_| ()),
-            Act::Snapshot | Act::Restore | Act::Clone | Act::Change => Ok(()),
+            Act::Snapshot | Act::Restore | Act::Clone | Act::Change | Act::Export => Ok(()),
         })
     }
 

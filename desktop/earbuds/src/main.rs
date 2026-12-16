@@ -4,6 +4,7 @@
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use earbuds::playback::Mpris;
 use earbuds::{aap, bus, link, service};
 use tracing_subscriber::EnvFilter;
 
@@ -26,11 +27,20 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let session = zbus::Connection::session().await?;
     let system = system_services::bus::system().await?;
     let open: service::Opener = Arc::new(|c| link::l2cap(&c.address, aap::PSM));
+    let wearing = service::Wearing {
+        playback: Arc::new(Mpris {
+            session: zbus::blocking::Connection::from(session.clone()),
+            pactl: system_services::audio::Pactl::default(),
+        }),
+        settings: desktop_config::earbuds::config_file(|key| std::env::var_os(key)),
+        keys: earbuds::keys::dir(|key| std::env::var_os(key)),
+    };
     service::serve(
         &session,
         bus::Shared::default(),
         service::candidates_of(system),
         open,
+        wearing,
     )
     .await?;
     Ok(())

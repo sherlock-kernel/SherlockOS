@@ -162,6 +162,14 @@ impl Pactl {
         run(&self.program, args)
     }
 
+    /// The output of `pactl list <what>` (`short sinks`, `sink-inputs`, …) in the C locale, as
+    /// it is: for the earbuds' service, which finds the streams that go to them (ADR 0073).
+    pub fn list(&self, what: &str) -> Result<String> {
+        let mut args = vec!["list"];
+        args.extend(what.split_whitespace());
+        self.run(&args)
+    }
+
     /// The volume and the mute switch of the default output, or of the default microphone.
     pub fn sound(&self, device: Device) -> Result<Sound> {
         let (kind, name) = device.pactl();

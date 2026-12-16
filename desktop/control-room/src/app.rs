@@ -415,6 +415,8 @@ pub enum Change {
     RepeatRate(u8),
     /// The keys Discord under XWayland hears behind another window (lot J-16b).
     X11Keys(keyboard_config::X11Keys),
+    /// « Verr. Num au démarrage » (lot D-80c).
+    NumLock(keyboard_config::NumLock),
     LockAfter(Delay),
     LockWarning(Warning),
     /// « Verrouiller quand mon téléphone s'éloigne » (lot DL-04), with the phone to take when
@@ -433,6 +435,8 @@ pub enum Change {
     Presence(Presence),
     /// « Afficher les jeux et lanceurs sur le Bureau » (issue #944, `games.conf`).
     GamesOnDesktop(bool),
+    /// « Mettre en pause quand tu retires un écouteur » (ADR 0073, `earbuds.conf`).
+    PauseOnRemoval(bool),
     MainCard(MainCardChoice),
     ReduceMotion(bool),
     ReduceTransparency(bool),
@@ -1791,6 +1795,7 @@ pub(crate) fn file_of(change: Change) -> File {
         | Change::RepeatDelay(_)
         | Change::RepeatRate(_)
         | Change::X11Keys(_)
+        | Change::NumLock(_)
         | Change::AddKeyboard(_)
         | Change::RemoveKeyboard(_)
         | Change::MoveKeyboard(..) => File::Keyboard,
@@ -1799,6 +1804,7 @@ pub(crate) fn file_of(change: Change) -> File {
         Change::Alert(_) => File::Alerts,
         Change::Presence(_) => File::Sherlock,
         Change::GamesOnDesktop(_) => File::Games,
+        Change::PauseOnRemoval(_) => File::Earbuds,
         Change::MainCard(_) => File::Graphics,
         _ => File::Touchpad,
     }
@@ -1909,6 +1915,7 @@ fn apply(s: &mut Settings, change: Change) {
         }
         Change::RepeatRate(v) => s.keyboard.repeat_rate = from_share(v, RATES).round() as u32,
         Change::X11Keys(keys) => s.keyboard.x11_keys = keys,
+        Change::NumLock(numlock) => s.keyboard.numlock = numlock,
         Change::LockAfter(Delay(minutes)) => s.lock.idle_minutes = minutes,
         Change::DynamicLock(on, first) => {
             s.dynamic_lock.enabled = on;
@@ -1930,6 +1937,7 @@ fn apply(s: &mut Settings, change: Change) {
         Change::Presence(Presence::Bar(on)) => s.sherlock.bar = on,
         Change::Presence(Presence::Seasons(on)) => s.sherlock.seasons = on,
         Change::GamesOnDesktop(on) => s.games.desktop = on,
+        Change::PauseOnRemoval(on) => s.earbuds.pause_on_removal = on,
         Change::ClipboardKeep(on) => s.clipboard.keep_on_disk = on,
         Change::MainCard(MainCardChoice(main)) => s.graphics.main_card = main,
         Change::ReduceMotion(on) => s.appearance.accessibility.reduce_motion = on,

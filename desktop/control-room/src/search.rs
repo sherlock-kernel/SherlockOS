@@ -359,6 +359,7 @@ pub enum Setting {
     RepeatDelay,
     RepeatRate,
     X11Keys,
+    NumLock,
     Shortcuts,
     InterfaceLanguage,
     Region,
@@ -394,6 +395,7 @@ pub enum Setting {
     PresenceSeasons,
     /// « Afficher les jeux et lanceurs sur le Bureau » (issue #944).
     GamesOnDesktop,
+    PauseOnRemoval,
     Version,
     Build,
     Kernel,
@@ -450,7 +452,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 151] = [
+    pub const ALL: [Self; 153] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -509,6 +511,7 @@ impl Setting {
         Self::RepeatDelay,
         Self::RepeatRate,
         Self::X11Keys,
+        Self::NumLock,
         Self::Shortcuts,
         Self::InterfaceLanguage,
         Self::Region,
@@ -540,6 +543,7 @@ impl Setting {
         Self::App(Kind::Video),
         Self::App(Kind::Music),
         Self::GamesOnDesktop,
+        Self::PauseOnRemoval,
         Self::AlertDisk,
         Self::AlertDiskPercent,
         Self::AlertUnits,
@@ -674,6 +678,7 @@ impl Setting {
             Self::RepeatDelay => (Keyboard, t::REPEAT_DELAY.get(), t::REPEAT_WORDS.get()),
             Self::RepeatRate => (Keyboard, t::REPEAT_RATE.get(), t::REPEAT_WORDS.get()),
             Self::X11Keys => (Keyboard, t::X11_KEYS.get(), t::X11_KEYS_WORDS.get()),
+            Self::NumLock => (Keyboard, t::NUM_LOCK.get(), t::NUM_LOCK_WORDS.get()),
             Self::Shortcuts => (Keyboard, t::SHORTCUTS.get(), t::SHORTCUT_WORDS.get()),
             Self::InterfaceLanguage => (
                 Language,
@@ -725,6 +730,11 @@ impl Setting {
                 DefaultApps,
                 t::GAMES_ON_DESKTOP.get(),
                 t::GAMES_ON_DESKTOP_WORDS.get(),
+            ),
+            Self::PauseOnRemoval => (
+                Bluetooth,
+                t::PAUSE_ON_REMOVAL.get(),
+                t::PAUSE_ON_REMOVAL_WORDS.get(),
             ),
             Self::AlertDisk => (Sherlock, t::ALERT_DISK.get(), t::ALERT_WORDS.get()),
             Self::AlertDiskPercent => (Sherlock, t::ALERT_DISK_PERCENT.get(), t::ALERT_WORDS.get()),
@@ -918,11 +928,14 @@ impl Setting {
                 Self::GamesOnDesktop => File::Games,
                 _ => return None,
             },
+            Page::Bluetooth => match self {
+                Self::PauseOnRemoval => File::Earbuds,
+                _ => return None,
+            },
             Page::Displays
             | Page::Containers
             | Page::Modules
             | Page::Sound
-            | Page::Bluetooth
             | Page::Apple
             | Page::Network
             | Page::About

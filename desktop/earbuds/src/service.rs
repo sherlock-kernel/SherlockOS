@@ -3,9 +3,11 @@
 //!
 //! `serve` takes the candidates as a stream and the way to open a channel as a function, so that
 //! the tests give it a stream of their own and a fake channel; `main` gives it BlueZ
-//! (`candidates_of`) and L2CAP (`link::l2cap`).
+//! (`candidates_of`) and L2CAP (`link::l2cap`). Wear detection (lot EB-05a) is given the same
+//! way (`Wearing`): MPRIS for real, a fake in the tests.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
@@ -20,14 +22,53 @@ use crate::bluez::{self, Action, Candidate, Supervisor};
 use crate::bus::{self, Entry, Service, Shared};
 use crate::driver::{self, Ended, Update};
 use crate::link::Link;
+use crate::playback::Playback;
+use crate::wear::{Decision, Detection};
 
 /// How the service opens a channel: `link::l2cap` on AAP's PSM, or a fake one in the tests.
 pub type Opener = Arc<dyn Fn(&Candidate) -> std::io::Result<Link> + Send + Sync>;
 
-/// What a driver thread tells the loop.
+/// What a driver thread tells the loop, or a pause that ended.
 enum Event {
     Update(Update),
     Ended(Ended),
+    /// The players a pause stopped.
+    Paused(Vec<String>),
+}
+
+/// What wear detection needs: how to pause and resume, and the file of its setting
+/// (`earbuds.conf`; `None`: always on). And where the pairs' keys are kept (`keys::dir`; `None`:
+/// nowhere).
+#[derive(Clone)]
+pub struct Wearing {
+    pub playback: Arc<dyn Playback>,
+    pub settings: Option<PathBuf>,
+    pub keys: Option<PathBuf>,
+}
+
+impl Wearing {
+    /// Whether it is on now: read at each change, so that Control Room's switch counts at once.
+    fn on(&self) -> bool {
+        let Some(path) = &self.settings else {
+            return true;
+        };
+        match desktop_config::earbuds::Config::read(path) {
+            Ok(config) => config.pause_on_removal,
+            Err(error) => {
+                tracing::warn!(%error, "earbuds.conf not read: wear detection stays on");
+                true
+            }
+        }
+    }
+}
+
+/// One pair's wear detection: its decisions, the players it paused, and its last decision for
+/// a pause still under way on its thread.
+#[derive(Default)]
+struct Worn {
+    detection: Detection,
+    paused: Vec<String>,
+    last: Option<Decision>,
 }
 
 /// Bursts of BlueZ's signals are read once, this long after the first.
@@ -74,6 +115,7 @@ pub async fn serve(
     shared: Shared,
     candidates: BoxStream<'static, Vec<Candidate>>,
     open: Opener,
+    wearing: Wearing,
 ) -> zbus::Result<()> {
     let mut candidates = candidates.fuse();
     let flags = RequestNameFlags::DoNotQueue.into();
@@ -103,6 +145,7 @@ pub async fn serve(
     let mut stops: HashMap<String, (u64, Arc<AtomicBool>)> = HashMap::new();
     let mut opened = 0u64;
     let mut known: Vec<Candidate> = Vec::new();
+    let mut worn: HashMap<String, Worn> = HashMap::new();
     let mut replan = false;
     loop {
         if replan {
@@ -170,9 +213,46 @@ pub async fn serve(
                             changed().await;
                         }
                     }
-                    // Wear detection (lot EB-05) and the case's keys (lot EB-07) hook here.
-                    Event::Update(Update::Wear(..) | Update::Keys(_)) => {}
+                    Event::Update(Update::Wear(before, after)) => {
+                        let pair = worn.entry(path.clone()).or_default();
+                        let decision = pair.detection.change(before, after, Instant::now());
+                        pair.last = Some(decision);
+                        match decision {
+                            Decision::Pause if wearing.on() => {
+                                let address = known.iter().find(|c| c.path == path).map(|c| c.address.clone());
+                                if let Some(address) = address {
+                                    pause(&wearing, address, path.clone(), number, events.clone());
+                                }
+                            }
+                            // Switched off: no pause, so nothing to resume.
+                            Decision::Pause => pair.detection = Detection::default(),
+                            Decision::Resume => resume(&wearing, std::mem::take(&mut pair.paused)),
+                            Decision::Forget => pair.paused.clear(),
+                            Decision::Nothing => {}
+                        }
+                    }
+                    Event::Paused(players) => {
+                        let pair = worn.entry(path.clone()).or_default();
+                        match pair.last {
+                            // Put back before the pause ended: resumed at once.
+                            Some(Decision::Resume) => resume(&wearing, players),
+                            Some(Decision::Forget) => {}
+                            _ => pair.paused.extend(players),
+                        }
+                    }
+                    // The pair's key, kept for the case opening (lot EB-07a).
+                    Event::Update(Update::Keys(keys)) => {
+                        let address = known.iter().find(|c| c.path == path).map(|c| c.address.clone());
+                        if let (Some(dir), Some(address)) = (&wearing.keys, address) {
+                            match crate::keys::keep(dir, &address, &keys.irk) {
+                                Ok(true) => tracing::info!(device = %path, "the pair's key kept"),
+                                Ok(false) => {}
+                                Err(error) => tracing::warn!(%error, "the pair's key not kept"),
+                            }
+                        }
+                    }
                     Event::Ended(ended) => {
+                        worn.remove(&path);
                         tracing::info!(device = %path, ?ended, "channel to the earbuds ended");
                         stops.remove(&path);
                         supervisor.ended(&path, Instant::now());
@@ -186,6 +266,41 @@ pub async fn serve(
             }
             () = FutureExt::map(async_io::Timer::after(wait), |_| ()).fuse() => replan = true,
         }
+    }
+}
+
+/// Pauses, on a thread of its own (`pactl` and the players may take a moment), the players
+/// whose sound goes to the earbuds at `address`; tells the loop which.
+fn pause(
+    wearing: &Wearing,
+    address: String,
+    path: String,
+    number: u64,
+    events: mpsc::UnboundedSender<(String, u64, Event)>,
+) {
+    let playback = wearing.playback.clone();
+    let thread = std::thread::Builder::new()
+        .name(String::from("earbuds-pause"))
+        .spawn(move || {
+            let players = playback.pause(&address);
+            let _ = events.unbounded_send((path, number, Event::Paused(players)));
+        });
+    if let Err(error) = thread {
+        tracing::warn!(%error, "no thread to pause the playback");
+    }
+}
+
+/// Resumes `players`, those still paused, on a thread of its own.
+fn resume(wearing: &Wearing, players: Vec<String>) {
+    if players.is_empty() {
+        return;
+    }
+    let playback = wearing.playback.clone();
+    let thread = std::thread::Builder::new()
+        .name(String::from("earbuds-resume"))
+        .spawn(move || playback.resume(&players));
+    if let Err(error) = thread {
+        tracing::warn!(%error, "no thread to resume the playback");
     }
 }
 

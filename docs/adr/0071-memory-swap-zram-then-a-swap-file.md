@@ -73,3 +73,6 @@ are the place to change them (`docs/disk.md`).
   the disk readily. That is Pop!_OS's choice too, with its swap partition.
 - A larger swap file, or one on a smaller disk, is the user's to make; `sherlockos-swapfile`
   makes none where fstab lists a swap already.
+- Lot K-03 adds what this decision missed: Arch's kernels turn zswap on, which in front of zram
+  compresses the same pages twice; it is turned off before zram's swap comes on, and only then
+  (`docs/disk.md`).
