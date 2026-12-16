@@ -177,8 +177,13 @@ pub const SERVER_DOT: f32 = 8.0;
 pub const SERVERS_EMPTY_MARK: f32 = 56.0;
 pub const SERVERS_EMPTY_WIDTH: f32 = 440.0;
 
+/// The two panes (lot E-39): the line that marks the pane with the keyboard, under its path.
+pub const SIDE_MARK_HEIGHT: f32 = 2.0;
+/// The most segments the local pane's path shows, the last ones.
+pub const SIDE_CRUMBS: usize = 3;
+
 #[cfg(feature = "iced")]
-pub use style::{lasso, server_card, server_dot, server_mark};
+pub use style::{lasso, server_card, server_dot, server_mark, side_mark, side_row};
 
 #[cfg(feature = "iced")]
 mod style {
@@ -232,6 +237,37 @@ mod style {
             background: Some(Background::Color(tint.into())),
             border: border::rounded(super::SERVER_DOT / 2.0),
             ..container::Style::default()
+        }
+    }
+
+    /// A row of the local pane of the two panes (lot E-39): the chosen one is selected while
+    /// the pane has the keyboard, only hinted at otherwise.
+    pub fn side_row(chosen: bool, active: bool) -> impl Fn(&Theme) -> container::Style {
+        move |_| {
+            let p = crate::color::palette();
+            let fill = match (chosen, active) {
+                (true, true) => Some(p.selected_row),
+                (true, false) => Some(p.hover),
+                (false, _) => None,
+            };
+            container::Style {
+                text_color: Some(p.text_primary.into()),
+                background: fill.map(|f| Background::Color(f.into())),
+                border: border::rounded(crate::metrics::LIST_ROW_RADIUS),
+                ..container::Style::default()
+            }
+        }
+    }
+
+    /// The line under the path of the pane with the keyboard: the accent, else the rule.
+    pub fn side_mark(active: bool) -> impl Fn(&Theme) -> container::Style {
+        move |_| {
+            let p = crate::color::palette();
+            let fill = if active { p.accent } else { p.border };
+            container::Style {
+                background: Some(Background::Color(fill.into())),
+                ..container::Style::default()
+            }
         }
     }
 

@@ -119,7 +119,7 @@ side (`/containers/{id}/stats?stream=false&one-shot=true`): their row says « Pr
 340 Mio sur 2 Gio » once read twice, the memory without the page cache that can be dropped, as
 `docker stats`.
 
-## The sandboxes (lots L-12, L-18, L-22)
+## The sandboxes (lots L-12, L-18, L-22 to L-24)
 
 Since lot L-18, « Bacs à sable » shows the sandboxes of `sandbox-engine` (ADR 0069,
 `docs/sandboxes.md`): microVMs made by rootless Podman with `krun`, from any OCI image. The view
@@ -182,6 +182,37 @@ sizes are not read while an image comes down.
 - One action at a time; on its card meanwhile, a spinner and what is done (« Démarrage… »,
   « Arrêt… », « Suppression… »); the engine's refusal under it.
   A sandbox stopped for its disk says so.
+
+**A sandbox's page** (lot L-23): « Détails » on its card opens it, « Retour » or Escape
+closes it. Its title is the sandbox's name, its preset and image; a card says its isolation,
+kind and state (« En marche depuis 3 h ») with its actions: « Terminal » always, which starts a
+stopped sandbox (or thaws a frozen one) and opens its shell once it runs; « Figer » or
+« Reprendre », « Redémarrer », « Arrêter » or « Démarrer », an agent's installs, « Supprimer ».
+The list's cards keep the first actions and « Détails »; the installs and the snapshots are on
+the page. Three tabs:
+
+- « Vue d'ensemble »: a line per fact. Isolation (« Machine virtuelle (krun), son propre
+  noyau », or the container's reason); processor (« 12 % d'un processeur », its bar against
+  all its processors) and memory (« 340 Mio sur 4 Gio », its bar), live while it runs, « Arrêté :
+  il n'utilise rien » otherwise; disk (what it wrote once read, its limit); network and its
+  domains; shared folder; ports, each with « Ouvrir dans le navigateur » while it runs, or
+  « Aucun port publié. »; image; when it was made.
+- « Fichiers » (lot L-24): the sandbox's files, its shared folder first (`/projet`), else
+  `/root`. The folder's path, « Dossier parent », « Envoyer un fichier… » (the portal's
+  chooser; `podman cp` into the folder, then read again); its entries, folders first, each its
+  second line (« Dossier », « Il y a 3 min · 2 Ko »): a folder opens on a click, a file or a
+  folder is copied to the downloads folder (`XDG_DOWNLOAD_DIR`, else `~/Downloads`, else the
+  home folder) by « Télécharger » or a click, under a name no file has there (« notes (2).txt
+  »). One copy at a time, a spinner meanwhile (« Envoi… », « Copie… »), then « Copié dans
+  ~/Téléchargements/notes.txt. » or the refusal. The guest lists the folder with the image's
+  `stat` (`Engine::files`, 2000 entries at most, 300 shown); a stopped sandbox says « Démarre
+  le bac à sable pour parcourir ses fichiers. » with « Démarrer ».
+- « Instantanés »: the timeline below, read as the tab opens.
+- « Réglages »: the folder and the advanced panel of the form, filled from the sandbox. The
+  fields are the form's own messages, taken by the page while it is open. « Appliquer » and
+  « Annuler les changements » once something changed; « Appliquer » checks the spec as the
+  form does, then `Engine::change` makes the sandbox again from its disk, started again if it
+  ran (« Application des réglages… »); a refusal is said under the settings, kept as typed.
 
 **« Terminal »** opens `sherlockos-terminal --sandbox <name> -e sherlockos-sandbox shell <name>`:
 Inquiry's tab tinted as a sandbox's, the shell in the VM through its guest. An agent's install

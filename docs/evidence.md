@@ -621,6 +621,28 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   page; any place, Back, Forward or tab leaves it too. Empty, the page says what it is for
   and offers the sheet. Captures: `evidence-servers-page-{dark,light}-{1366,720}`,
   `evidence-servers-empty-{dark-1366,light-720}`.
+- The two panes (lot E-39), as Transmit's: a server opened from the « Serveurs » page (a card,
+  its « Ouvrir », Enter) comes with a local folder on its left (`app.side`, `app/side.rs`,
+  `view/side.rs`): the folder shown before, else the last local one of the history, else
+  home. Opened from the sidebar, a server comes alone, as before. The right pane is the
+  listing itself, everything it does kept (views, search, menus, preview's room given to the
+  panes); the left one is a compact list of its own, read off the window's thread: its path as
+  segments up to home (the last three, and the parent's button), then its items, folders
+  first, with their sizes or counts. Single listing kept on purpose: a second full listing
+  would have doubled the application's state. The window's width is shared
+  (`layout::Panes::dual`): half each beside the sidebar, the listing's columns and then the
+  sidebar folding as before. Tab goes from one pane to the other (the pane with the keyboard
+  has the accent's line under its path; a click on a pane gives it the keyboard). In the left
+  pane: the arrows, Home and End choose, Enter or → opens a folder (a file opens in its
+  application), Backspace, ← or Alt+↑ go up with the folder left chosen, F5 reads it again,
+  Escape chooses nothing. F6, « Présentation › Copier dans l'autre volet », copies what the
+  active pane chose into the other's folder, through `bring` (the names taken asked about,
+  the progress, Ctrl+Z). A drag from one pane to the other copies, as in Transmit, whatever
+  the disks (Shift still moves); the left pane is a drop place (`drag::Place::Folder`, id
+  `side-pane`) and lights up under files. A copy done reads the left pane again.
+  « Deux volets » (the toolbar's button on a server's folder or while shown, « Présentation »,
+  Ctrl+Maj+D) puts the left pane away or brings it back. Captures:
+  `evidence-two-panes-{dark,light}-{1366,720}`.
 - Network machines with SFTP (lot E-35): « Réseau » also asks mDNS for `_sftp-ssh._tcp` and
   `_ssh._tcp`. A machine listed for SMB that announces SFTP too gets « Se connecter en
   SFTP… » in its menu; a machine that announces only SFTP is listed as well, and a click on it
@@ -739,6 +761,24 @@ the handles, came back well after: a press in between was not a press that may d
 drag never began, with nothing in the log (`a_file_is_dragged_onto_a_place_of_the_sidebar`
 failing in CI). Before the window's surface reaches the thread, a drag starts from the surface
 the button was pressed on, which the thread's own `wl_pointer` knows from its `enter`.
+
+The thread never reads the socket (lot Q-297): the runtime is the connection's only reader.
+The runtime looks at its queue, then waits on the socket (`blocking_dispatch` in `exwlshellev`
+as it starts, its calloop source afterwards). The thread read the socket too, every 16 ms, and
+when it took the runtime's events off it between that look and that wait, they lay in the
+runtime's queue while the runtime waited on a socket with nothing more to say: no window, the
+log stopping at `drag and drop: the pointer is followed` (main's user journey, 15/12, run
+49600442235). Now the runtime's reads put the thread's events in its queue, whose waker wakes it
+(`poll_dispatch_pending`); between two events it wakes every 16 ms for its commands. Under
+winit, winit reads, and the same dispatch moves the events of the display's own state into the
+queue. The interface waits for the text of the clipboard (`SessionText::read`) while it does
+not read the socket: the text Evidence put on the clipboard or the primary selection itself is
+answered by the thread from what it keeps (`clipped`, `selected`, forgotten when another
+selection replaces it), without the compositor's request to write it. `tests/startup.rs` checks
+that the runtime's answer waits in the socket while the thread lives, and reads the runtime's
+way 30 000 times without a wait on a silent socket (it waited forever after some 17 000 when the
+thread read too). The user's journey says where each thread of a program that showed no window
+waits (`waiting`).
 
 One connection on Wayland (lot Q-63). Under `iced_exwlshell` (lot E-02a), Evidence opens the
 Wayland connection itself and gives it to the runtime (`ExWlSettings::with_connection`); the
