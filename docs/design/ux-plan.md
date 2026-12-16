@@ -61,8 +61,9 @@ Still as the audit says: the keyring that does not follow a password that change
 a saved Wi-Fi network that fails alone and a list of the VPNs (UX-05b), the
 screenshot portal and a share that is remembered (UX-07), a destructive tool of Sherlock
 granted from the keyboard (UX-09d, which waits for the owner), the skeletons and the other
-blanks of UX-13, the glossary and the English sentence case of UX-15, and the lots not
-started: UX-12, UX-14 and everything from UX-16 on.
+blanks of UX-13, the glossary and the English sentence case of UX-15, the lists of UX-12
+that are not on `sherlock_ui::rows` yet, and the lots not started: UX-14 and everything from
+UX-16 on.
 
 Open after UX-03: the login screen reads no appearance file (nobody is logged in), so it
 stays dark and moving; a machine-wide copy of the Accessibility settings, written with the
