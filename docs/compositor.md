@@ -2748,11 +2748,13 @@ How it works (`src/udev.rs`):
   `State::console_left`): the curtain is down at once, nothing of the desktop frozen (nothing can
   be drawn while away), and the lock program starts; coming back shows the lock and nothing
   else, and only this session's password opens it. The login screen locks nothing.
-- **Memory closed** (lot D-25k, ADR 0023). In the real session the compositor makes itself
-  non-dumpable at start (`PR_SET_DUMPABLE` at 0): every key typed passes through it, so no
-  other process of the user may trace it or read its memory, and no core dump of it is written.
-  The programs it starts are dumpable again (`execve`). Nested and headless, it stays open to a
-  debugger.
+- **Memory closed** (lots D-25k, Q-293, ADR 0023). Every key typed passes through the
+  compositor, so no other process of the user may trace it or read its memory, whatever
+  `kernel.yama.ptrace_scope` says (SherlockOS leaves it at 0, for Wine and Proton). Packaged,
+  its file is mode 0711, not readable by the user, so the kernel makes it not dumpable from its
+  `execve` on; in the real session it also sets `PR_SET_DUMPABLE` to 0 itself, for a build by
+  hand. The programs it starts are dumpable again (`execve`). Nested and headless, a build by
+  hand stays open to a debugger.
 - **Way out.** **Ctrl + Alt + Backspace stops the compositor**, whatever has the keyboard: the
   emergency exit when nothing answers any more. Not while locked (lot D-25j): it then goes to
   the lock as a Backspace, and if the compositor stops or crashes while locked, the session

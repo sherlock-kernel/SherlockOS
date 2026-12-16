@@ -56,7 +56,11 @@ In order, each step reported on the serial port as `journey: …`:
 5. **Lock**: `loginctl lock-session`, then `lock confirmed` in `session.log`. A wrong password must
    be answered `authentication: authentication refused` (not `PAM unavailable`), the right one must
    unlock (`session unlocked`). The screenshot `journey-lock-refused.png` shows the name above the
-   field: the full name, « Camille Martin ».
+   field: the full name, « Camille Martin ». While locked (lot Q-293, ADR 0023):
+   `kernel.yama.ptrace_scope` is 0; `sherlockos-lock`, `compositor` and `sherlockos-auth` are not
+   dumpable (their `/proc/<pid>/environ` is root's) and a process of the user cannot read one
+   byte of their memory (`/proc/<pid>/mem`); it can read the memory of another process of the
+   user that is not its descendant, as Wine and Proton's launchers do.
 6. **Every application of the menu**: the entries read as the launcher reads them (the
    `applications` folder of each data folder of the session, the user's first, then
    `/usr/share/sherlockos` before `/usr/share`; the first entry of an id kept), of type

@@ -74,7 +74,8 @@ sudo install -D -m 644 $q/assets/lock/lock-light.jpg $data/lock/lock-light.jpg
 sudo install -D -m 644 $q/desktop/system-services/pipewire/50-sherlockos-microphone.conf $data/pipewire/50-sherlockos-microphone.conf
 # The PAM service of the lock screen (lot D-25a):
 sudo install -m 644 $q/desktop/lock/pam/sherlockos-lock /etc/pam.d/sherlockos-lock
-# No program of the user may trace the lock screen or the compositor (lot D-25k):
+# ptrace_scope at 0, for Wine and Proton (lot Q-293); the lock screen, the login screen, the
+# password sheet and the compositor close their memory themselves (ADR 0023):
 sudo install -m 644 $q/distro/sysctl.d/60-sherlockos-ptrace.conf /etc/sysctl.d/
 sudo sysctl -p /etc/sysctl.d/60-sherlockos-ptrace.conf
 # Which portal backend serves the session (xdg-desktop-portal reads it from XDG_DATA_DIRS):

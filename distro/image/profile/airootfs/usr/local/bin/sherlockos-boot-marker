@@ -15,7 +15,9 @@
 # /dev/ntsync is there, open to every user;
 # the everyday programs, Flathub, and with the module Office its programs and the printing socket
 # are there; Docker runs a container without network on cgroups v2, for the administrators too;
-# zram is on with zswap off, and the swap file fstab lists; RTKit answers on the system bus; the login screen is up (docs/boot-tests.md, docs/image.md, docs/disk.md, docs/kernels.md,
+# zram is on with zswap off, and the swap file fstab lists; RTKit answers on the system bus; the
+# login screen is up, and on an installed system ptrace_scope is 0 and the login screen and its
+# compositor are not dumpable (docs/boot-tests.md, docs/greeter.md, docs/image.md, docs/disk.md, docs/kernels.md,
 # docs/game-scheduler.md, docs/hardware.md, docs/boot-theme.md, docs/splash.md, docs/updates.md,
 # docs/containers.md).
 serial=/dev/ttyS0
@@ -695,6 +697,24 @@ if [ "$greeter" = 1 ]; then
 	shown_by || greeter=0
 fi
 printf 'sherlockos: %s %s\n' "$what" "$([ "$greeter" = 1 ] && echo shown || echo missing)" >"$serial"
+# Wine and Proton may read the memory of the user's other processes, and the programs that see the
+# password close theirs (ADR 0023, lot Q-293), on an installed system: ptrace_scope at 0; the
+# login screen and its compositor not dumpable (their /proc files are root's, though they run as
+# greetd's user), their files only run by others, never read.
+if [ "$key" = 0 ]; then
+	scope=$(cat /proc/sys/kernel/yama/ptrace_scope 2>/dev/null)
+	private=""
+	for program in sherlockos-greeter compositor; do
+		pid=$(pgrep -u greeter -x "$(printf '%.15s' "$program")" | head -n 1)
+		owner=$([ -n "$pid" ] && stat -c %u "/proc/$pid/environ" 2>/dev/null)
+		mode=$(stat -c %a "/usr/lib/sherlockos/$program" 2>/dev/null)
+		private="$private $program:${owner:-none}:${mode:-none}"
+	done
+	printf 'sherlockos: ptrace_scope %s; private memory (program:owner of /proc:mode):%s\n' \
+		"${scope:-unknown}" "$private" >"$serial"
+	[ "$scope" = 0 ] || ok=0
+	[ "$private" = " sherlockos-greeter:0:711 compositor:0:711" ] || ok=0
+fi
 # The pointer (lot Q-205): the compositor draws it from the house cursor theme, the only one on the
 # key; without its arrow, nothing is drawn. On the key, the kiosk's compositor says which theme it
 # read.

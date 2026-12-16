@@ -150,6 +150,15 @@ change, and a swap file that cannot be made never fails it: zram is the point. I
 `swapon` and `systemctl`. The upgrade test compares the swaps on (`swap` lines of
 `guest-state.sh`), without their sizes.
 
+Tracing between the user's processes (lot Q-293, ADR 0023 amended): `kernel.yama.ptrace_scope`
+at 1 broke the games under Wine and Proton, and is back at 0. `sherlockos-compositor`'s
+`/usr/lib/sysctl.d/60-sherlockos-ptrace.conf` says 0 now, which pacman's hook of systemd applies
+as soon as the package is updated. The migration `0018-ptrace-scope` makes sure of it
+(`systemd-sysctl --prefix=kernel.yama.ptrace_scope`, so a value the user set in
+`/etc/sysctl.d` still wins), and removes the copy of that file that `just install-session` put in
+`/etc/sysctl.d` before the packages, which would still say 1; only that copy, recognised by its
+lot and its value. It never fails: a value that cannot be applied at once is at the next start.
+
 Until the first index is read, `/etc/pacman.d/sherlockos-mirrors` points at the folder `0`, made
 by the build: `sherlockos` without a server (no release is known when the disk is built: it is
 published after its test), `arch` at the date of `distro/arch/snapshot` the disk was built from.

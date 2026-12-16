@@ -142,6 +142,18 @@ everything shows from the first frame. `ICED_BACKEND` set by hand is kept.
 - **The last user** is selected at start, with the session they chose last time (SherlockOS by
   default).
 
+## Its memory closed (lots D-25k, Q-293, ADR 0023)
+
+The password is typed into this program. It runs as greetd's user, so no process of the user
+who logs in can reach it anyway; it also closes its memory to the other processes of greetd's
+user: packaged, its file is mode 0711, which makes it not dumpable from its `execve` on, and
+`main` calls `system_services::private_memory::keep` (`PR_SET_DUMPABLE` and `RLIMIT_CORE` at
+0) before the screen opens. If that fails, or a process traced it before, it stops, and greetd
+starts the screen again. The boot test checks that the login screen and its compositor are not
+dumpable (`sherlockos-boot-marker`, on an installed system: `sherlockos-greeter` and
+`compositor` of greetd's user, their `/proc/<pid>/environ` root's, their files mode 711, and
+`ptrace_scope` at 0).
+
 ## Logs (lot D-24i)
 
 greetd runs the login screen with its standard error on its console, where nothing reads it.

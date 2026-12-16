@@ -183,11 +183,60 @@ wait_log() {
     return 1
 }
 verdict='authentication: (authentication refused|too many tries|PAM unavailable.*|a check is still running)'
+# Whether a process of the user reads one byte of the memory of the process $1, which is neither
+# its parent nor its ancestor: what Wine and Proton's launchers and anti-cheats do.
+reads_memory() {
+    local start
+    start=$(as_user head -n 1 "/proc/$1/maps" 2>/dev/null | cut -d - -f 1)
+    as_user dd if="/proc/$1/mem" of=/dev/null bs=1 count=1 iflag=skip_bytes \
+        skip=$((16#${start:-0})) status=none 2>/dev/null
+}
+# ptrace_scope at 0, and the programs that see the password closed to the user's processes (ADR
+# 0023, lot Q-293): the lock screen, the compositor, the password sheet are not dumpable (their
+# /proc files are root's), and a process of the user reads the memory of another, not of them.
+memory_checks() {
+    local scope program pid owner other
+    scope=$(cat /proc/sys/kernel/yama/ptrace_scope 2>/dev/null)
+    say "ptrace_scope ${scope:-unknown}"
+    [[ "$scope" == 0 ]] || fail "kernel.yama.ptrace_scope is ${scope:-unknown}, not 0"
+    for program in sherlockos-lock compositor sherlockos-auth; do
+        pid=$(pgrep -u "$uid" -x "$program" | head -n 1)
+        if [[ -z "$pid" ]]; then
+            # The sheet gives up where polkit has no agent to take (docs/auth-agent.md).
+            if [[ "$program" == sherlockos-auth ]]; then
+                say "no $program running: its memory not checked"
+            else
+                fail "no $program running while locked"
+            fi
+            continue
+        fi
+        owner=$(stat -c %u "/proc/$pid/environ" 2>/dev/null)
+        say "$program ($pid): /proc files of uid ${owner:-unknown}"
+        [[ "$owner" == 0 ]] || fail "$program is dumpable: its memory is open to the user's processes"
+        if reads_memory "$pid"; then
+            fail "a process of the user read the memory of $program"
+        fi
+    done
+    as_user setsid sleep 120 </dev/null >/dev/null 2>&1 &
+    other=""
+    for _ in $(seq 20); do
+        other=$(pgrep -u "$uid" -x sleep | head -n 1)
+        [[ -n "$other" ]] && break
+        sleep 0.2
+    done
+    if [[ -n "$other" ]] && reads_memory "$other"; then
+        say "a process of the user read the memory of another, not its descendant"
+    else
+        fail "a process of the user could not read the memory of another (${other:-none}): Wine needs it"
+    fi
+    [[ -z "$other" ]] || kill "$other" 2>/dev/null || true
+}
 mark=$(lines)
 loginctl lock-session "$session" || fail "loginctl lock-session $session failed"
 if wait_log "$mark" 'lock confirmed' 30; then
     sleep 3
     shot locked
+    memory_checks
     # Space only brings the form; then the wrong password, and Enter.
     press spc
     mark=$(lines)
