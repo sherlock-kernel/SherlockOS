@@ -401,6 +401,8 @@ pub enum Change {
     BarDate(bool),
     BarSeconds(bool),
     BarPercent(bool),
+    /// The earbuds' battery in the bar (lot EB-10).
+    BarEarbuds(bool),
     Click(Click),
     TapToClick(bool),
     NaturalScroll(bool),
@@ -1788,7 +1790,10 @@ pub(crate) fn file_of(change: Change) -> File {
         | Change::StackView(_)
         | Change::StackDisplay(_)
         | Change::StackSort(_) => File::Dock,
-        Change::BarDate(_) | Change::BarSeconds(_) | Change::BarPercent(_) => File::Bar,
+        Change::BarDate(_)
+        | Change::BarSeconds(_)
+        | Change::BarPercent(_)
+        | Change::BarEarbuds(_) => File::Bar,
         Change::ShowClicks(_) => File::Pointer,
         Change::LockAfter(_) | Change::LockWarning(_) => File::Lock,
         Change::DynamicLock(..) | Change::Phone(_) | Change::Sensitivity(_) => File::DynamicLock,
@@ -1847,6 +1852,7 @@ fn apply(s: &mut Settings, change: Change) {
         Change::BarDate(on) => s.bar.show_date = on,
         Change::BarSeconds(on) => s.bar.show_seconds = on,
         Change::BarPercent(on) => s.bar.battery_percent = on,
+        Change::BarEarbuds(on) => s.bar.earbuds_battery = on,
         Change::Click(click) => s.touchpad.click = click,
         Change::TapToClick(on) => s.touchpad.tap_to_click = on,
         Change::NaturalScroll(on) => s.touchpad.natural_scroll = on,
