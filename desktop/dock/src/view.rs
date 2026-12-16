@@ -78,6 +78,15 @@ impl Dock {
                 Some((i, false)) if i == index => opacity * dock::DROP_REFUSED_OPACITY,
                 _ => opacity,
             };
+            // Under a press: dimmed, and sunk unless nothing may move (lot UX-32c).
+            let (scale, opacity) = match self.shows_press(&item.target()) {
+                true if sherlock_ui::motion::still() => (scale, opacity * dock::PRESS_OPACITY),
+                true => (
+                    scale * sherlock_ui::decorations::PRESS_SCALE,
+                    opacity * dock::PRESS_OPACITY,
+                ),
+                false => (scale, opacity),
+            };
             let lift = self.lift(index, now);
             let layer = drawn(&item.glyph, *icon, edge, scale, lift, opacity);
             if held.is_some_and(|(i, _)| i == index) {
@@ -94,6 +103,10 @@ impl Dock {
                     .style(dock::ring(icon.width));
                 layers.push(place(ring, icon.x - pad, icon.y - pad));
             }
+            // A drag resting on it (lot D-81): the ring that fills until its window comes, then
+            // flashes out.
+            let at = crate::layout::drawn(*icon, edge, scale, lift);
+            layers.extend(spring_ring(&self.spring, &item.target(), at, now));
             // One dot per window of the application, three at most (lot D-48); they fade in
             // and out with the application's first and last window.
             // Nothing may move: an icon that would bounce shows its dot instead, in the
@@ -375,6 +388,8 @@ impl Dock {
                 .padding(0)
                 .style(|_, _| iced::widget::button::Style::default())
                 .on_press(Message::StackOpen(index));
+            // It sinks under a press, its veil with it (lot UX-32c).
+            let button = ui::pressable_area(button, metrics::MENU_ITEM_RADIUS);
             let button = pullable(index, button);
             // Out of the icon: from the bottom, later for the higher rows; the spring overshoots
             // a little past 1, then settles on it.
@@ -442,6 +457,44 @@ fn pullable<'a>(index: usize, item: impl Into<Element<'a, Message>>) -> Element<
         .on_enter(Message::StackHover(Some(index)))
         .on_exit(Message::StackHover(None))
         .into()
+}
+
+/// The ring of the icon of `target` drawn at `at`, while a drag rests on it (`spring.rs`): its
+/// track, then the share of the wait done drawn around it; once it sprang, the full ring growing
+/// out and fading. Nothing may move: the full ring deepens instead of filling, and only fades.
+fn spring_ring(
+    spring: &crate::spring::Spring,
+    target: &crate::items::Target,
+    at: Rectangle,
+    now: std::time::Duration,
+) -> Option<Element<'static, Message>> {
+    let still = sherlock_ui::motion::still();
+    // By steps: a few pictures, kept by the rasterizer.
+    let step = |v: f32, steps: f32| (v * steps).floor() / steps;
+    let (fill, opacity, grow) = if let Some(progress) = spring.progress(target, now) {
+        if still {
+            (1.0, 0.35 + 0.65 * step(progress, 8.0), 0.0)
+        } else {
+            (progress, 1.0, 0.0)
+        }
+    } else {
+        let t = spring.flash(target, now)?;
+        let fade = 1.0 - step(t, 16.0);
+        if still {
+            (1.0, fade, 0.0)
+        } else {
+            let out = sherlock_ui::motion::Ease::OutCubic.apply(t);
+            (1.0, fade, (out * dock::SPRING_FLASH_GROWTH).round())
+        }
+    };
+    let color = sherlock_ui::color::palette().logo_ring;
+    let side = at.width + 2.0 * grow;
+    let document = dock::spring_ring(side, fill, color, opacity);
+    let handle = iced::widget::svg::Handle::from_memory(document.into_bytes());
+    let pad = dock::spring_pad() + grow;
+    let full = at.width + 2.0 * pad;
+    let ring = sherlock_ui::raster::icon(&handle, full);
+    Some(place(ring, at.x - pad, at.y - pad))
 }
 
 fn place<'a>(content: impl Into<Element<'a, Message>>, x: f32, y: f32) -> Element<'a, Message> {

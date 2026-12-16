@@ -35,7 +35,7 @@ const USAGE: &str = "usage: sherlockd --demo | --claude-code < request | --ask <
      | --system-server | --notifications-server \
      | --packages-server | --games-server [<socket>] | --watch \
      | --memory-server [--project <file>] \
-     | --sandboxes-server [--home <folder>] [--bwrap <program>] [--memory-max <MiB>] \
+     | --sandboxes-server [--home <folder>] [--bwrap <program>] [--memory-max <MiB>] [--microvm no] \
      | --mcp-check <server>";
 
 /// The longest request read on standard input.
@@ -515,6 +515,7 @@ async fn add_user_servers(servers: &mut McpServers) {
         let Some(config) = ServerConfig::of_user(&server) else {
             continue;
         };
+        let config = with_token(config).await;
         let added = match McpClient::spawn(&config).await {
             Ok(client) => servers.add(client).await,
             Err(error) => Err(error),
@@ -523,6 +524,21 @@ async fn add_user_servers(servers: &mut McpServers) {
             tracing::warn!(server = server.name, %error, "a server of the user left out");
         }
     }
+}
+
+/// A server at an address with its token, if the keyring keeps one (lot A-57): read on the
+/// blocking pool, the keyring being asked over D-Bus.
+async fn with_token(mut config: ServerConfig) -> ServerConfig {
+    if config.address.is_none() {
+        return config;
+    }
+    let name = config.name.clone();
+    let token = tokio::task::spawn_blocking(move || sherlock_mcp::token::find(&name))
+        .await
+        .ok()
+        .flatten();
+    config.token = token.map(sherlockd::mcp::Token);
+    config
 }
 
 /// Starts the server `name` of the user's file, switched on or not, asks its tools (those
@@ -534,8 +550,8 @@ fn mcp_check(name: &str) -> anyhow::Result<()> {
         let path = sherlock_mcp::Config::path().context("no configuration folder")?;
         let file = sherlock_mcp::Config::read(&path)?;
         let server = file.get(name).context("no such server in the file")?;
-        let mut config = ServerConfig::of_user(&server)
-            .context("a server at an address: only commands are started")?;
+        let config = ServerConfig::of_user(&server).context("not a server")?;
+        let mut config = with_token(config).await;
         config.prefix = None;
         config.hidden.clear();
         let mut client = McpClient::spawn(&config).await?;

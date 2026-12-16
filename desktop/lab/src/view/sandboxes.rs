@@ -3,10 +3,10 @@
 //! advanced panel), then one card per sandbox: its state, isolation, network, CPU and memory
 //! live, its ports with « Ouvrir dans le navigateur », its actions; its snapshots as a timeline.
 
-use iced::widget::{Column, Row, Space, column, container, row};
+use iced::widget::{Column, Row, Space, column, container, row, space};
 use iced::{Alignment, Element, Length};
 use sandbox_engine::spec::{PRESETS, Preset};
-use sandbox_engine::{Isolation, Readiness, Sandbox, Snapshot, State};
+use sandbox_engine::{Isolation, Readiness, Sandbox, Snapshot, State, Step};
 use sherlock_ui::component as ui;
 use sherlock_ui::i18n::Tr;
 use sherlock_ui::lab::{self as look, text as t};
@@ -14,7 +14,7 @@ use sherlock_ui::{color, metrics, theme, typography};
 
 use super::containers::state_line;
 use crate::app::sandboxes::{CPUS, DISKS, MEMORIES};
-use crate::app::{Act, App, Bac, Form, Gib, Message, Mib, NetworkChoice};
+use crate::app::{Act, App, Bac, Form, Gib, Message, Mib, NetworkChoice, Sandboxes};
 
 fn bac(message: Bac) -> Message {
     Message::Sandbox(message)
@@ -30,10 +30,13 @@ impl App {
             None => return ui::busy_line(t::SBX_READING.get()),
             Some(Readiness::Ready(Isolation::MicroVm)) => {}
             Some(Readiness::Ready(Isolation::Container(fallback))) => {
-                content = content.push(
-                    ui::card(ui::warning(sandbox_engine::text::fallback(fallback)))
-                        .width(Length::Fill),
-                );
+                // What to do for a real microVM under it: the firmware's switch, the group.
+                let mut said = column![ui::warning(sandbox_engine::text::fallback(fallback))]
+                    .spacing(metrics::GAP_TIGHT);
+                if let Some(advice) = sandbox_engine::text::fallback_advice(fallback) {
+                    said = said.push(ui::description(advice).size(typography::SMALL_SIZE));
+                }
+                content = content.push(ui::card(said).width(Length::Fill));
             }
             Some(other) => {
                 return super::notice(
@@ -45,6 +48,9 @@ impl App {
         }
         if let Some(form) = &s.form {
             content = content.push(self.form_view(form));
+        }
+        if let Some(line) = self.moved_line() {
+            content = content.push(line);
         }
         match &s.list {
             None => content = content.push(ui::busy_line(t::SBX_READING.get())),
@@ -58,7 +64,8 @@ impl App {
                 if s.form.is_none() {
                     content = content
                         .push(ui::description(t::NO_SANDBOX.get()))
-                        .push(presets(None, true));
+                        .push(presets(s, None, true))
+                        .push(self.prepare_line());
                 }
             }
             Some(Ok(list)) => {
@@ -70,6 +77,27 @@ impl App {
         sherlock_ui::scroll::scroll(content)
             .height(Length::Fill)
             .into()
+    }
+
+    /// The import under way, or the last export or import said (lot L-29).
+    pub(super) fn moved_line(&self) -> Option<Element<'_, Message>> {
+        let s = &self.sandboxes;
+        let p = color::palette();
+        if s.importing {
+            return Some(
+                row![
+                    ui::spinner(metrics::ICON_SIZE),
+                    ui::body(t::SBX_IMPORTING.get())
+                ]
+                .spacing(metrics::GAP_ICON)
+                .align_y(Alignment::Center)
+                .into(),
+            );
+        }
+        match s.moved.as_ref()? {
+            Ok(said) => Some(ui::description(said.as_str()).into()),
+            Err(said) => Some(ui::description(said.as_str()).color(p.salmon_text).into()),
+        }
     }
 
     /// The presets, the name, the folder or the file, the advanced panel; « Créer » and
@@ -88,18 +116,26 @@ impl App {
             true => t::CREATING.get(),
             false => t::SBX_CREATE.get(),
         };
-        let buttons = row![
+        let mut buttons = row![
             name,
             ui::primary_button(create, free.then_some(bac(Bac::Create))),
             ui::secondary_button(t::CANCEL.get(), free.then_some(bac(Bac::Cancel))),
-        ]
-        .spacing(metrics::GAP_ICON)
-        .align_y(Alignment::Center)
-        .wrap()
-        .vertical_spacing(metrics::GAP_ICON);
+        ];
+        if let Some(model) = &form.model {
+            buttons = buttons.push(ui::danger_button(
+                t::SBX_MODEL_REMOVE.get(),
+                free.then(|| bac(Bac::RemoveModel(model.id.clone()))),
+            ));
+        }
+        let buttons = buttons
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center)
+            .wrap()
+            .vertical_spacing(metrics::GAP_ICON);
         let mut lines = column![
             ui::section_label(t::SBX_PRESETS.get()),
-            presets(Some(form.preset.id), free),
+            presets(&self.sandboxes, Some(form), free),
+            self.prepare_line(),
         ]
         .spacing(metrics::GAP_ICON);
         if form.preset.takes_file {
@@ -113,14 +149,87 @@ impl App {
         ));
         if form.advanced {
             lines = lines.push(advanced(form, free));
+            if form.model.is_none() {
+                lines = lines.push(image_line(form, free));
+            }
         }
         lines = lines.push(buttons);
-        let said = match (&form.failed, form.creating) {
-            (Some(failed), _) => ui::description(failed.as_str()).color(p.salmon_text),
-            (None, true) => ui::description(t::SBX_CREATING_LINE.get()),
-            (None, false) => ui::description(t::SBX_FORM_LINE.get()),
+        let said: Element<'_, Message> = match (&form.failed, form.creating) {
+            (Some(failed), _) => ui::description(failed.as_str()).color(p.salmon_text).into(),
+            (None, true) => self.creating(form),
+            (None, false) => ui::description(t::SBX_FORM_LINE.get()).into(),
         };
         ui::card(lines.push(said)).width(Length::Fill).into()
+    }
+
+    /// The creation under way: its step, the download's bar once its size is known (the
+    /// preparation's, when the same image is being prepared), else a spinner.
+    fn creating<'a>(&'a self, form: &'a Form) -> Element<'a, Message> {
+        let s = &self.sandboxes;
+        let mut step = form.step.unwrap_or(Step::Pulling { done: 0, total: 0 });
+        if let (Step::Pulling { total: 0, .. }, Some((id, done, total))) = (step, s.preparing)
+            && sandbox_engine::spec::preset(id).is_some_and(|p| p.image == form.preset.image)
+        {
+            step = Step::Pulling { done, total };
+        }
+        let line = row![
+            ui::spinner(metrics::ICON_SIZE),
+            ui::body(sandbox_engine::text::step(step)),
+        ]
+        .spacing(metrics::GAP_ICON)
+        .align_y(Alignment::Center);
+        let mut shown = column![line].spacing(metrics::GAP_ICON);
+        if let Some(percent) = step.percent() {
+            shown = shown.push(ui::progress_bar(f32::from(percent) / 100.0));
+        }
+        shown
+            .push(ui::description(t::SBX_CREATING_LINE.get()).size(typography::SMALL_SIZE))
+            .into()
+    }
+
+    /// Under the presets: the one whose image is prepared and its share, what failed, or
+    /// « Préparer tous les modèles » while some image is missing.
+    fn prepare_line(&self) -> Element<'_, Message> {
+        let s = &self.sandboxes;
+        let p = color::palette();
+        // A model's build that failed (lot L-36), said in plain words, its last lines in the
+        // code font.
+        if let Some(failed) = &s.build_failed {
+            let mut lines = failed.lines();
+            let mut said =
+                column![ui::description(lines.next().unwrap_or_default()).color(p.salmon_text)]
+                    .spacing(2);
+            for line in lines {
+                said = said.push(
+                    ui::ellipsis(line)
+                        .font(typography::CODE)
+                        .size(typography::CODE_SMALL_SIZE)
+                        .color(p.text_secondary),
+                );
+            }
+            return said.into();
+        }
+        if let Some((id, failed)) = &s.prepare_failed {
+            let name = preset_texts(id).map_or(*id, |(name, _)| name);
+            return ui::description(t::sbx_prepare_failed(name, failed))
+                .color(p.salmon_text)
+                .into();
+        }
+        let missing = PRESETS
+            .iter()
+            .any(|preset| s.image_ready(preset) == Some(false));
+        if !missing || s.preparing.is_some() || !s.queue.is_empty() {
+            return Space::new().into();
+        }
+        row![
+            ui::secondary_button(t::SBX_PREPARE_ALL.get(), Some(bac(Bac::PrepareAll))),
+            ui::description(t::SBX_PREPARE_LINE.get()).size(typography::SMALL_SIZE),
+        ]
+        .spacing(metrics::GAP_ICON)
+        .align_y(Alignment::Center)
+        .wrap()
+        .vertical_spacing(metrics::GAP_ICON)
+        .into()
     }
 
     /// A sandbox: its name, preset, isolation and kind; its state, network and usage; its
@@ -223,7 +332,19 @@ impl App {
                 );
             }
         }
-        card = card.push(self.sandbox_actions(sandbox));
+        card = card.push(self.sandbox_actions(sandbox, false));
+        card = card.extend(self.sandbox_failed(sandbox));
+        ui::card(card).width(Length::Fill).into()
+    }
+
+    /// What failed on `sandbox` last, its disk full, or its terminal that did not open.
+    pub(super) fn sandbox_failed<'a>(
+        &'a self,
+        sandbox: &'a Sandbox,
+    ) -> Option<Element<'a, Message>> {
+        let s = &self.sandboxes;
+        let p = color::palette();
+        let name = sandbox.name();
         let failed = s
             .failed
             .as_ref()
@@ -238,17 +359,11 @@ impl App {
             .or_else(|| {
                 (s.shell_failed.as_deref() == Some(name)).then(|| t::SHELL_FAILED.get().to_owned())
             });
-        if let Some(failed) = failed {
-            card = card.push(ui::description(failed).color(p.salmon_text));
-        }
-        if s.timeline.as_deref() == Some(name) {
-            card = card.push(ui::divider()).push(self.timeline(sandbox));
-        }
-        ui::card(card).width(Length::Fill).into()
+        failed.map(|failed| ui::description(failed).color(p.salmon_text).into())
     }
 
     /// A path under the home folder written from `~`.
-    fn shown_path(&self, path: &std::path::Path) -> String {
+    pub(super) fn shown_path(&self, path: &std::path::Path) -> String {
         match path.strip_prefix(&self.sandboxes.engine.home) {
             Ok(inside) => format!("~/{}", inside.display()),
             Err(_) => path.display().to_string(),
@@ -256,16 +371,27 @@ impl App {
     }
 
     /// « Terminal », « Figer », « Arrêter » while it runs; « Reprendre » frozen; « Démarrer »
-    /// stopped; « Instantanés » and « Supprimer » always, the last asking first. An agent's
-    /// installs while it runs.
-    fn sandbox_actions<'a>(&'a self, sandbox: &'a Sandbox) -> Element<'a, Message> {
+    /// stopped; « Détails » and « Supprimer » always, the last asking first. On the sandbox's
+    /// `page` (lot L-23): « Terminal » always (it starts the sandbox first), « Redémarrer »,
+    /// an agent's installs while it runs, no « Détails ».
+    pub(super) fn sandbox_actions<'a>(
+        &'a self,
+        sandbox: &'a Sandbox,
+        page: bool,
+    ) -> Element<'a, Message> {
         let s = &self.sandboxes;
         let name = sandbox.name();
         let buttons = Row::new()
             .spacing(metrics::GAP_ICON)
             .align_y(Alignment::Center);
-        if s.busy.as_ref().is_some_and(|(n, _)| n == name) {
-            return ui::description(t::WORKING.get()).into();
+        if let Some((_, act)) = s.busy.as_ref().filter(|(n, _)| n == name) {
+            return row![
+                ui::spinner(metrics::ICON_SIZE),
+                ui::description(acting(*act)),
+            ]
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center)
+            .into();
         }
         if s.confirm.as_deref() == Some(name) {
             return buttons
@@ -286,23 +412,37 @@ impl App {
         let press =
             |label: &'a str, message: Bac| ui::secondary_button(label, free.then(|| bac(message)));
         let act = |act| Bac::Do(name.to_owned(), act);
-        let mut buttons = match sandbox.state {
-            State::Running => buttons
-                .push(ui::primary_button(
-                    t::TERMINAL.get(),
-                    free.then(|| bac(Bac::Shell(name.to_owned()))),
-                ))
-                .push(press(t::FREEZE.get(), act(Act::Freeze)))
-                .push(press(t::SBX_STOP.get(), act(Act::Stop))),
-            State::Frozen => buttons
-                .push(press(t::THAW.get(), act(Act::Thaw)))
-                .push(press(t::SBX_STOP.get(), act(Act::Stop))),
-            _ => buttons.push(ui::primary_button(
+        let mut terminal = ui::primary_button(
+            t::TERMINAL.get(),
+            free.then(|| bac(Bac::Shell(name.to_owned()))),
+        );
+        // Ctrl + T on the page only: in the list, it would not say which sandbox.
+        if page {
+            terminal = terminal.tooltip(t::KEY_TERMINAL.get());
+        }
+        let mut buttons = match (sandbox.state, page) {
+            (State::Running, _) => buttons
+                .push(terminal)
+                .push(press(t::FREEZE.get(), act(Act::Freeze))),
+            (State::Frozen, _) => buttons
+                .extend(page.then(|| terminal.into()))
+                .push(press(t::THAW.get(), act(Act::Thaw))),
+            (_, true) => buttons
+                .push(terminal)
+                .push(press(t::SBX_START.get(), act(Act::Start))),
+            (_, false) => buttons.push(ui::primary_button(
                 t::SBX_START.get(),
                 free.then(|| bac(act(Act::Start))),
             )),
         };
-        if sandbox.state == State::Running
+        if matches!(sandbox.state, State::Running | State::Frozen) {
+            if page {
+                buttons = buttons.push(press(t::SBX_RESTART.get(), act(Act::Restart)));
+            }
+            buttons = buttons.push(press(t::SBX_STOP.get(), act(Act::Stop)));
+        }
+        if page
+            && sandbox.state == State::Running
             && let Some(preset) = sandbox
                 .spec
                 .preset
@@ -315,11 +455,18 @@ impl App {
                 }
             }
         }
+        match page {
+            true => {
+                buttons = buttons
+                    .push(press(t::SBX_DUPLICATE.get(), act(Act::Duplicate)))
+                    .push(press(t::SBX_EXPORT.get(), Bac::Export(name.to_owned())))
+                    .push(press(t::SBX_MODEL_SAVE.get(), Bac::AskModel))
+            }
+            false => {
+                buttons = buttons.push(press(t::SBX_DETAILS.get(), Bac::Open(name.to_owned())))
+            }
+        }
         buttons
-            .push(press(
-                t::SBX_SNAPSHOTS.get(),
-                Bac::Timeline(name.to_owned()),
-            ))
             .push(ui::danger_button(
                 t::SBX_REMOVE.get(),
                 free.then(|| bac(Bac::AskRemove(name.to_owned()))),
@@ -331,7 +478,7 @@ impl App {
 
     /// The note and « Prendre un instantané », then the snapshots, latest first, on a line:
     /// each its age, note and size, « Restaurer » and « Cloner ».
-    fn timeline<'a>(&'a self, sandbox: &'a Sandbox) -> Element<'a, Message> {
+    pub(super) fn timeline<'a>(&'a self, sandbox: &'a Sandbox) -> Element<'a, Message> {
         let s = &self.sandboxes;
         let p = color::palette();
         let name = sandbox.name();
@@ -445,7 +592,7 @@ impl App {
     }
 
     /// The time of the last read of Docker, else the clock's: the snapshots' ages.
-    fn now_or_clock(&self) -> i64 {
+    pub(super) fn now_or_clock(&self) -> i64 {
         match self.now {
             0 => appearance_config::epoch_now(),
             now => now,
@@ -453,23 +600,103 @@ impl App {
     }
 }
 
-/// The presets as tiles: each its name and line, the chosen one marked. `chosen` is the form's;
-/// without a form, a tile opens it.
-fn presets<'a>(chosen: Option<&'static str>, free: bool) -> Element<'a, Message> {
+/// A badge of a text made here (`ui::badge` borrows its label).
+pub(super) fn owned_badge<'a>(label: String, tone: theme::Tone) -> Element<'a, Message> {
+    let (vertical, horizontal) = metrics::BADGE_PADDING;
+    container(
+        iced::widget::text(label)
+            .font(typography::UI)
+            .size(typography::BADGE_SIZE),
+    )
+    .padding([vertical, horizontal])
+    .style(theme::badge(tone, false))
+    .into()
+}
+
+/// What the engine is doing on a sandbox, said on its card meanwhile.
+pub(super) fn acting(act: Act) -> &'static str {
+    match act {
+        Act::Start => t::SBX_STARTING.get(),
+        Act::Stop => t::SBX_STOPPING.get(),
+        Act::Freeze => t::SBX_FREEZING.get(),
+        Act::Thaw => t::SBX_THAWING.get(),
+        Act::Remove => t::SBX_REMOVING.get(),
+        Act::Snapshot => t::SBX_SNAPSHOTTING.get(),
+        Act::Restore => t::SBX_RESTORING.get(),
+        Act::Clone => t::SBX_CLONING.get(),
+        Act::Restart => t::SBX_RESTARTING.get(),
+        Act::Change => t::SBX_APPLYING.get(),
+        Act::Duplicate => t::SBX_DUPLICATING.get(),
+        Act::Export => t::SBX_EXPORTING.get(),
+        Act::SaveModel => t::SBX_MODEL_SAVING.get(),
+    }
+}
+
+/// The presets as tiles: each its name, whether its image is there (« Prête », « À
+/// télécharger », the share of its download), its line and network; the chosen one marked.
+/// `chosen` is the form's; without a form, a tile opens it.
+fn presets<'a>(s: &'a Sandboxes, form: Option<&Form>, free: bool) -> Element<'a, Message> {
     let p = color::palette();
+    let chosen = form.map(|f| match f.model {
+        Some(_) => "",
+        None => f.preset.id,
+    });
+    let chosen_model = form.and_then(|f| f.model.as_ref()).map(|m| m.id.clone());
     let mut tiles = Row::new().spacing(metrics::GAP_ICON);
     for preset in PRESETS.iter() {
         let Some((name, line)) = preset_texts(preset.id) else {
             continue;
         };
         let selected = chosen == Some(preset.id);
+        let preparing = s.preparing.filter(|(id, _, _)| {
+            sandbox_engine::spec::preset(id).is_some_and(|p| p.image == preset.image)
+        });
+        let badge: Option<Element<'a, Message>> = match (preparing, s.image_ready(preset)) {
+            (Some((_, done, total)), _) => {
+                let percent = match total {
+                    0 => 0,
+                    total => (done.min(total) * 100 / total) as u8,
+                };
+                Some(owned_badge(t::percent(percent), theme::Tone::Neutral))
+            }
+            (None, Some(true)) => Some(ui::badge(
+                t::SBX_IMAGE_READY.get(),
+                theme::Tone::Success,
+                false,
+            )),
+            (None, Some(false)) => Some(ui::badge(
+                t::SBX_IMAGE_MISSING.get(),
+                theme::Tone::Neutral,
+                false,
+            )),
+            (None, None) => None,
+        };
+        let mut title = Row::new()
+            .push(
+                ui::ellipsis(name)
+                    .font(typography::UI_SEMIBOLD)
+                    .width(Length::Fill),
+            )
+            .spacing(metrics::GAP_TIGHT)
+            .align_y(Alignment::Center);
+        if let Some(badge) = badge {
+            title = title.push(badge);
+        }
+        let foot: Element<'a, Message> = match preparing {
+            Some((_, done, total)) if total > 0 => {
+                ui::progress_bar(done.min(total) as f32 / total as f32)
+            }
+            _ => ui::ellipsis(network_word(preset))
+                .size(typography::SMALL_SIZE)
+                .color(p.text_tertiary)
+                .into(),
+        };
         let content = container(
             column![
-                ui::body(name).font(typography::UI_SEMIBOLD),
+                title,
                 ui::description(line).size(typography::SMALL_SIZE),
-                ui::ellipsis(network_word(preset))
-                    .size(typography::SMALL_SIZE)
-                    .color(p.text_tertiary),
+                space::vertical(),
+                foot,
             ]
             .spacing(2),
         )
@@ -487,7 +714,103 @@ fn presets<'a>(chosen: Option<&'static str>, free: bool) -> Element<'a, Message>
             free.then(|| bac(message)),
         ));
     }
-    tiles.wrap().vertical_spacing(metrics::GAP_ICON).into()
+    // The models of one's own after them (lot L-30), « Mon modèle » on each.
+    for model in &s.models {
+        let selected = chosen_model.as_deref() == Some(model.id.as_str());
+        let from = model
+            .spec
+            .preset
+            .as_deref()
+            .and_then(preset_texts)
+            .map_or(t::SBX_MODEL_LINE.get().to_owned(), |(name, _)| {
+                t::sbx_model_from(name)
+            });
+        let content = container(
+            column![
+                row![
+                    ui::ellipsis(model.name.as_str())
+                        .font(typography::UI_SEMIBOLD)
+                        .width(Length::Fill),
+                    ui::badge(t::SBX_MODEL_BADGE.get(), theme::Tone::Neutral, false),
+                ]
+                .spacing(metrics::GAP_TIGHT)
+                .align_y(Alignment::Center),
+                ui::description(from).size(typography::SMALL_SIZE),
+                space::vertical(),
+                ui::ellipsis(network_line(&model.spec.network))
+                    .size(typography::SMALL_SIZE)
+                    .color(p.text_tertiary),
+            ]
+            .spacing(2),
+        )
+        .padding(metrics::GAP_ICON)
+        .width(look::PRESET_WIDTH)
+        .height(look::PRESET_HEIGHT)
+        .style(theme::list_row(selected));
+        tiles = tiles.push(ui::picture_choice(
+            content,
+            metrics::LIST_ROW_RADIUS,
+            free.then(|| bac(Bac::FromModel(model.id.clone()))),
+        ));
+    }
+    tiles
+        .push(dockerfile_tile(s, free))
+        .wrap()
+        .vertical_spacing(metrics::GAP_ICON)
+        .into()
+}
+
+/// « Depuis un Dockerfile… » (lot L-36): a model built from a project's Dockerfile; while it
+/// builds, its name, the step under way (« Étape 2 sur 5 : RUN apt-get install… ») and its
+/// bar.
+fn dockerfile_tile(s: &Sandboxes, free: bool) -> Element<'_, Message> {
+    let p = color::palette();
+    let content = match &s.building {
+        Some(building) => {
+            let (line, share) = match &building.step {
+                Some(step) => (
+                    sandbox_engine::text::build_step(step),
+                    step.step.saturating_sub(1) as f32 / step.total.max(1) as f32,
+                ),
+                None => (t::SBX_BUILD_STARTING.get().to_owned(), 0.0),
+            };
+            column![
+                row![
+                    ui::ellipsis(building.name.as_str())
+                        .font(typography::UI_SEMIBOLD)
+                        .width(Length::Fill),
+                    ui::spinner(metrics::ICON_SIZE),
+                ]
+                .spacing(metrics::GAP_TIGHT)
+                .align_y(Alignment::Center),
+                ui::ellipsis(line).size(typography::SMALL_SIZE),
+                space::vertical(),
+                ui::progress_bar(share),
+            ]
+            .spacing(2)
+        }
+        None => column![
+            ui::ellipsis(t::SBX_DOCKERFILE.get()).font(typography::UI_SEMIBOLD),
+            ui::description(t::SBX_DOCKERFILE_LINE.get()).size(typography::SMALL_SIZE),
+            space::vertical(),
+            ui::ellipsis("podman build")
+                .font(typography::CODE)
+                .size(typography::SMALL_SIZE)
+                .color(p.text_tertiary),
+        ]
+        .spacing(2),
+    };
+    let content = container(content)
+        .padding(metrics::GAP_ICON)
+        .width(look::PRESET_WIDTH)
+        .height(look::PRESET_HEIGHT)
+        .style(theme::list_row(false));
+    ui::picture_choice(
+        content,
+        metrics::LIST_ROW_RADIUS,
+        (free && s.building.is_none()).then(|| bac(Bac::Dockerfile)),
+    )
+    .into()
 }
 
 /// « Réseau coupé », « Réseau ouvert », « Liste autorisée »: a preset's network.
@@ -501,7 +824,7 @@ fn network_word(preset: &Preset) -> &'static str {
 
 /// « Dossier partagé »: the folder chosen and whether it is writable, « Choisir un
 /// dossier… », « Retirer ».
-fn folder_line(form: &Form, free: bool) -> Element<'_, Message> {
+pub(super) fn folder_line(form: &Form, free: bool) -> Element<'_, Message> {
     let p = color::palette();
     let mut line = Row::new()
         .spacing(metrics::GAP_ICON)
@@ -568,7 +891,7 @@ fn file_line(form: &Form, free: bool) -> Element<'_, Message> {
 }
 
 /// The advanced panel: processors, memory, disk, network and its domains, ports, kept or not.
-fn advanced(form: &Form, free: bool) -> Element<'_, Message> {
+pub(super) fn advanced(form: &Form, free: bool) -> Element<'_, Message> {
     let sizes = row![
         field(
             t::SBX_CPUS.get(),
@@ -641,6 +964,22 @@ fn advanced(form: &Form, free: bool) -> Element<'_, Message> {
         .into()
 }
 
+/// The new sandbox's image (lot L-31): the preset's, or one of one's own from a registry.
+fn image_line(form: &Form, free: bool) -> Element<'_, Message> {
+    let line = field(
+        t::SBX_FACT_IMAGE.get(),
+        ui::text_field(
+            form.preset.image,
+            &form.image,
+            free.then_some((|i| bac(Bac::Image(i))) as fn(String) -> Message),
+        )
+        .font(typography::CODE)
+        .width(Length::Fill),
+    );
+    let hint = ui::description(t::SBX_IMAGE_LINE.get()).size(typography::SMALL_SIZE);
+    column![line, hint].spacing(2).into()
+}
+
 /// A field of the advanced panel: its label, then its control.
 fn field<'a>(label: &'static str, control: impl Into<Element<'a, Message>>) -> Row<'a, Message> {
     row![
@@ -653,7 +992,7 @@ fn field<'a>(label: &'static str, control: impl Into<Element<'a, Message>>) -> R
 
 /// A sandbox's network on its card: « Réseau coupé », « Réseau ouvert », « Réseau limité à 10
 /// domaines ».
-fn network_line(network: &sandbox_engine::spec::Network) -> String {
+pub(super) fn network_line(network: &sandbox_engine::spec::Network) -> String {
     use sandbox_engine::spec::Network;
     match network {
         Network::Cut => t::NETWORK_CUT.get().to_owned(),
@@ -663,7 +1002,7 @@ fn network_line(network: &sandbox_engine::spec::Network) -> String {
 }
 
 /// The presets of `sandbox-engine` (`sandbox.ftl`): each its name and line.
-const PRESET_TEXTS: [(&str, Tr, Tr); 7] = [
+const PRESET_TEXTS: [(&str, Tr, Tr); 8] = [
     (
         "linux",
         Tr("sandbox-preset-linux"),
@@ -684,6 +1023,7 @@ const PRESET_TEXTS: [(&str, Tr, Tr); 7] = [
         Tr("sandbox-preset-rust"),
         Tr("sandbox-preset-rust-line"),
     ),
+    ("go", Tr("sandbox-preset-go"), Tr("sandbox-preset-go-line")),
     (
         "agent",
         Tr("sandbox-preset-agent"),

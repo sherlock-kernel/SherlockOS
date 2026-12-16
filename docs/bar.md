@@ -124,6 +124,58 @@ on each `PropertiesChanged` of a device, and the battery is read again then: no 
 ![The battery at 5, 50 and 100 %, charging, plugged in and low](../desktop/bar/screenshots/battery.png)
 ![The same in the light theme](../desktop/bar/screenshots/battery-light.png)
 
+## The earbuds' battery (lot EB-10)
+
+While earbuds the earbuds' service talks to are connected (`docs/earbuds.md`), their battery
+shows before the indicators, as its own button: the earbuds' glyph (`panels::Glyph::Earbuds`)
+and the lowest earbud's level, « 78 % », or each one's when they are 20 points apart or more
+(`app::earbuds::APART`), « G 40 % D 90 % ». Amber when the lowest is at 20 % or under and does
+not charge, as in the control centre. A headset shows its single battery; the case alone shows
+nothing.
+
+- **Hover.** A small popup under it, on the panels' glass, gives each part's gauge and name:
+  « Gauche », « Droite », « Boîtier » (`sherlock_ui::earbuds::batteries`, the control centre's).
+  The bar's surface is 36 high, too low for a tooltip, so the popup is an `xdg_popup` of its
+  own, without grab and without input: the pointer stays the bar's, and leaving the button
+  closes it. It does not open over a panel or a menu.
+- **Click, or Tab then Enter.** The control centre opens on its Bluetooth devices, where the
+  earbuds' line has the batteries and the listening modes.
+- **Hidden** by « Afficher la batterie des écouteurs » in Control Room › « Barre »
+  (`EarbudsBattery=false`).
+- **Live.** The bar follows the service's `Changed` signal, and its start and stop, at all times
+  (`app::earbuds::watch`, a first read at the start), no longer only while the control centre
+  is open.
+
+**Benchmark.**
+- An iPhone shows the AirPods' levels only in its Batteries widget and when the case opens.
+- macOS shows them in the Bluetooth menu and Control Centre, not in the menu bar.
+- Android (8 and later) puts a small battery beside the Bluetooth icon in the status bar for a
+  headset that reports one, with no figures.
+
+Here the figure is in the bar, as for the computer's own battery, since earbuds run out in a few
+hours. It goes as soon as they disconnect, and can be hidden.
+
+| | Dark | Light |
+| --- | --- | --- |
+| The lowest earbud | ![](../desktop/visual-check/references/bar-earbuds.png) | ![](../desktop/visual-check/references/bar-earbuds-light.png) |
+| Far apart, the left one low | ![](../desktop/visual-check/references/bar-earbuds-apart.png) | ![](../desktop/visual-check/references/bar-earbuds-apart-light.png) |
+| The popup | ![](../desktop/visual-check/references/earbuds-tip.png) | ![](../desktop/visual-check/references/earbuds-tip-light.png) |
+
+**Tests.**
+- `app::earbuds`:
+  - the lowest earbud, each one far apart, low;
+  - one earbud in the case;
+  - the case alone or nothing showing nothing;
+  - the setting hiding it, with the popup going too;
+  - no popup without a surface or over the menu.
+- `tests/render.rs`:
+  - the six captures;
+  - a click opens the Bluetooth devices, not the indicators' panel;
+  - hidden by `bar.conf`, it is gone.
+
+**Not tried for real.** The popup on the compositor, without grab: where it shows, and whether it
+always closes when the pointer leaves quickly.
+
 ## Its settings (lot D-26s)
 
 What the bar shows beside its icons is in the group `[Bar]` of `$XDG_CONFIG_HOME/bar/bar.conf`,
@@ -135,6 +187,7 @@ Control Room's « Barre » page shares:
 ShowDate=true
 ShowSeconds=false
 BatteryPercent=true
+EarbudsBattery=true
 ```
 
 - `ShowDate`: the short date before the time (« mar. 24 nov. »), on by default.
@@ -142,6 +195,8 @@ BatteryPercent=true
   second instead of each minute (`source::clock::SECONDS`); Do not disturb is still read again
   once a minute only. The 12 or 24 hour format follows the region (`Region::clock_seconds`).
 - `BatteryPercent`: the charge in figures beside the battery's gauge, on by default.
+- `EarbudsBattery`: the connected earbuds' battery before the indicators (lot EB-10), on by
+  default.
 
 Every key is optional; a value other than `true` or `false` gives the default and a line in the
 log. The file is followed live (`source::settings`): its modification time and length are looked
@@ -181,6 +236,31 @@ zwlr_layer_surface_v1#29.set_exclusive_zone(36)
 zwlr_layer_surface_v1#29.set_margin(10, 12, 0, 12)
 zwlr_layer_surface_v1#29.configure(101, 1416, 36)
 ```
+
+**What the bar says about its surface** (lot Q-300, `src/lifecycle.rs`). When the bar does not
+show while its process runs, the session's log (`~/.local/state/sherlockos/session.log`) says
+where it stopped. The bar writes one line per change, with the target `bar` (its first size on a
+screen only: the sizes of its shape sliding between floating and attached are not written):
+
+```text
+INFO bar: no output yet: the compositor puts the bar on the main screen once one is lit
+INFO bar: on output eDP-1
+INFO bar: surface configured 1264x36 on eDP-1
+WARN bar: configure 0x36: nothing can be drawn at that size, waiting for another
+WARN bar: no output: its screen went, the compositor puts the bar on the next one
+WARN bar: the compositor closed the bar's surface: the bar stops, the session starts it again
+```
+
+The compositor's side (`docs/compositor.md`, « Anchored surfaces »): with no screen lit, the bar
+is parked rather than closed (`anchored surface parked`, then `anchored surface back on a
+screen`), and its watchdog stops a bar that has shown nothing on a lit screen for 15 s once it has drawn,
+60 s before its first frame (`bar watchdog: the bar has shown nothing on a lit screen: stopped,
+the session starts it again`),
+which the session then starts again (`session: /usr/lib/sherlockos/bar stopped (status …),
+started again in 1 s`). Before lot Q-300 the compositor closed the bar when the last screen
+went (a GPU or a connector probed again on a hybrid laptop, a resume): the bar stopped, was
+started again into the same void after 1, 2, 4 and 8 s and was given up, and a fullscreen window
+without a buffer hid it.
 
 The Sherlock menu is an `xdg_popup` attached to the bar surface, anchored below the Sherlock
 button. Its surface is 256 wide and starts 6 below the bar: the Menus board puts it at
@@ -313,7 +393,9 @@ watching connection itself (`shell::Switcher`): requests can go from the interfa
 while the source's thread waits for events, and nothing waits for the compositor, so a click
 never blocks, even on a compositor that hangs. The bar changes when the compositor says the
 workspace changed, not before. The active workspace does nothing. A workspace named after its
-number shows the number alone.
+number shows the number alone. The same connection brings a window forward for the card « En
+cours de lecture » (`Switcher::raise`, D-79g): the bar binds `sherlock_shell_v1` up to version
+11 (`IDENTITY_VERSION`) for the process of each window.
 
 The bar's own screen comes from iced_exwlshell (`shell_broadcast`, `WindowOutputChanged`): the
 `wl_output` name of its surface, the name both protocols use.
@@ -791,7 +873,12 @@ the right of its title. The time is the hour on the day it came, the short date 
 notification still open keeps its buttons (three at most, the first one primary, `default`
 left out): a click runs the action through the daemon, which sends `ActionInvoked` to the
 application and closes it. « Tout effacer » empties the history; open notifications stay on
-screen. Without a notification, « Aucune notification »; without the daemon, « Le service des
+screen. Since lot UX-12b, as in macOS's centre, a notification cleared (or opened, or acted
+on) folds where it was, its card staying; the last of a card takes the card with it, and
+« Tout effacer » folds them all; one that comes while the centre is open opens its place. The
+centre read as the panel opens is there whole, and under « Réduire les animations » nothing
+moves (`history::Shown` on `sherlock_ui::rows`; test
+`what_is_cleared_folds_and_what_comes_opens_its_place`). Without a notification, « Aucune notification »; without the daemon, « Le service des
 notifications ne répond pas. » and a warning in the log.
 
 Since D-23d, as on macOS: « N autres notifications » opens the card on all its notifications
@@ -923,6 +1010,10 @@ say « Ce réseau se rejoint depuis les Réglages. », with « Ouvrir les Régla
 (lot D-26n). « Autre réseau… », at the end of the list,
 joins a hidden network by its name (32 bytes at most), its protection and its password
 (`802-11-wireless.hidden`, any access point).
+
+**The address of the network in use** (lot UX-33b): under it, « Adresse IP » and its value
+(the first IPv4 address, without its prefix), read after the Wi-Fi (`network::details`), with
+the kit's copy button, which says it copied; as the Wi-Fi menu of macOS shows it with Option.
 
 **The networks already joined once are apart** (lot UX-30). The list has three parts, in the
 order of `network::arranged`: the network in use, on its own at the top; « Réseaux connus »,
@@ -1174,8 +1265,14 @@ glass in both themes:
   on a track that plays, the time moves each second (a tick from a thread of the bar's, only
   then); the bus is never asked for it.
 
-A click on the picture or the title, where the player can be raised (`CanRaise`), asks it to
-bring its window forward (`Raise`) and closes the panel, as a click on a notification does.
+A click on the picture or the title brings the player's window forward and closes the panel,
+as a click on a notification does. The bar asks the compositor first (`shell::raise`,
+`activate` on the watching connection): the window of the player's process (the `identity` of
+`sherlock_shell_v1` version 11 against the process that owns the player's name on the bus),
+else a window whose `app_id` is the player's desktop entry (a Flatpak's player speaks through
+the bus proxy, another process). The player's own `Raise` (`CanRaise`) comes last: it brings
+no activation token, which the compositor takes as a request for attention. The picture and
+the title take the click only where one of the two can work.
 
 **Its place.** When the popup of the clock opens with a player there, it keeps room for the
 card (`panel::reserve_media`): 16 more and the card, the notification centre keeping its 280
@@ -1188,7 +1285,13 @@ pixel.
 **Motion.** The card arrives in an open panel as a row of a list (`motion::Appear::ROW`: 8 px
 up into place and a fade, 160 ms) and leaves faster (150 ms), still showing the player that
 quit; under « Réduire les animations » it is there and gone at once. A picture loaded later
-replaces the icon in place.
+replaces the icon in place. The picture fades with the card and with the panel as it unfolds
+and folds (lot D-79h): it is drawn by `sherlock_ui::picture`, which takes the opacity in force
+when it is drawn as well as when it is built. iced's own `image` takes only the second, and a
+panel folds through a `Reveal`, which fades what it draws: the cover stayed whole and was the
+last thing seen as the panel closed. The bar's icons (`tray::icon_view`: the card's application,
+the tray, the centre's applications) and the preview of a file sent by AirDrop are drawn the
+same way.
 
 **Which player.** A stopped player shows nothing; the others are shown one at a time. The card
 shows the one that started playing last, or that the user chose last; before any of that, one
@@ -1198,6 +1301,15 @@ that plays, else the first by name. A player that quits takes the next one in it
 player appears and after each change of state, of rate or of track, then counted on locally from
 the time passed and the rate (`Player::position_at`), within the track's length. A pause holds
 the position where it was; `Seeked` sets it again; another track starts at 0 until it is read.
+
+**Browsers** (lot D-79h). Firefox and Chromium never put `Position` in `PropertiesChanged`, and a
+page gives the video's length after its title: Chromium then changes `Metadata`, Firefox says
+nothing. A YouTube video showed no progress until it was paused. So each read after a change is
+the player's whole `GetAll` (`dbus::refresh`: the track and its length, the state, the rate and
+the position), not `Position` alone, and the card reads the player it shows again every 3 s
+(`card::READ_AGAIN`) while its track plays under the open panel, as when the panel opens. The
+progress shows as soon as the length is known; a track that never gives one (a live stream)
+keeps the empty rail.
 
 **Live, without polling.** The bar lists the names once, reads each player (`GetAll` of both
 interfaces, and the process that owns the name), then only follows signals, subscribed before
@@ -1446,7 +1558,8 @@ Clicks and keys for a test (XTest) go to `:5` only, after checking the display n
   commands from the test: the list, names, active and empty workspaces, the active window's
   title; the bar attached on `eDP-1` and floating on `DP-1`; a click names the workspace,
   `activate` then `commit` reach the compositor, the bar sees the switch, floats again and
-  loses the title of a window left on another workspace. A half batch of either protocol is
+  loses the title of a window left on another workspace; a window brought forward by its
+  process, else by its desktop entry as an `app_id`, none without either. A half batch of either protocol is
   not read while the other one ends a batch; a window that closes, a workspace removed, a
   compositor that goes. Without the protocols, the placeholder; a shell socket that appears
   after start is picked up. Every wait fails the test after 5 s instead of hanging.
@@ -1542,7 +1655,14 @@ Clicks and keys for a test (XTest) go to `:5` only, after checking the display n
   the test (its own `dbus-daemon`): one that appears playing, read whole (name, desktop entry,
   track, rights, its process); its track changed, paused, a jump with `SetPosition` seen as
   `Seeked`; a second player paused, then playing and shown; `Raise`; each one quitting. Players
-  there before the bar are read at once, and `playerctld` is left out.
+  there before the bar are read at once, and `playerctld` is left out. Players made like a
+  browser's (D-79h): Firefox playing without a length, which it gives later without a signal,
+  read again as the card does every 3 s; Chromium giving its length with `Metadata` changed, then
+  playing from 75 s with only `PlaybackStatus` signalled, its position read with it.
+- **The cover fading** (`tests/render.rs`, D-79h): the panel of the clock halfway open, with the
+  cover and with the application's initial in its place: what tells them apart fades as much as
+  the panel (it stayed whole before). Capture `calendar-media-opening`, in both themes. The card
+  reads the player shown again every `READ_AGAIN` seconds while it plays, never while paused.
 - **Calendar** (`calendar.rs`): leap years (2000, 1900, 2028), weekdays of known dates, months
   across years, the grid of November and December 2026 and of February 2027 and 2028.
 - **Panels** (`panel.rs`): both panels land at 54, their right edge at 1428, with and without

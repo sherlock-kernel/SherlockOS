@@ -368,11 +368,20 @@ pub struct Details {
     pub gateway: Option<String>,
     /// The access point's frequency, in MHz: 2.4, 5 or 6 GHz.
     pub frequency: Option<u32>,
+    /// The device's hardware address as it shows on the network, `AA:BB:CC:DD:EE:FF`: a
+    /// random one when NetworkManager hides the real one (lot UX-33b).
+    pub hardware: Option<String>,
 }
 
 /// The details of the network `device` is on; all `None` while it is on none.
 pub async fn details(bus: &Connection, device: &str) -> Result<Details> {
-    let mut found = Details::default();
+    let mut found = Details {
+        hardware: get::<String>(bus, SERVICE, device, DEVICE, "HwAddress")
+            .await
+            .ok()
+            .filter(|a| !a.is_empty()),
+        ..Details::default()
+    };
     let point: OwnedObjectPath = get(bus, SERVICE, device, WIRELESS, "ActiveAccessPoint").await?;
     if point.as_str() != ANY_POINT {
         found.frequency = get::<u32>(bus, SERVICE, point.as_str(), ACCESS_POINT, "Frequency")

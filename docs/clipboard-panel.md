@@ -24,6 +24,10 @@ The panel asks the compositor for the blur behind its glass, as the launcher (lo
   glyph of its kind (text, link, files), two lines of preview ending with « … » when cut, and
   the application it was copied from with the time (« il y a 3 min »). Files show their names.
 - The selected row has its pin and its remove button; a pinned item always shows its pin.
+- An item removed (its button, Delete, « Tout effacer ») folds where it was, the rows below
+  moving up; one copied while the panel shows opens its place (lot UX-12b, `sherlock_ui::rows`).
+  The rows are kept by item, not by what the search finds: typing moves nothing. Under
+  « Réduire les animations » nothing moves. Test: `an_item_removed_folds_and_a_search_moves_nothing`.
 - The footer says what Enter does, « Entrée pour copier, puis Ctrl + V pour coller », and holds
   « Tout effacer » (the pinned items stay), disabled when there is nothing to clear.
 - Instead of the items: « Rien n'a encore été copié », « Aucun résultat », the history turned off

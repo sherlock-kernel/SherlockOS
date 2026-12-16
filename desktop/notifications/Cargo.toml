@@ -39,7 +39,8 @@ icon-theme = { path = "../icon-theme" }
 mime-apps = { path = "../mime-apps" }
 notifications-config = { path = "../notifications-config" }
 # `layer-shell`: its glass asks the compositor for the blur behind it (lot D-37b).
-sherlock-ui = { path = "../sherlock-ui", features = ["layer-shell"] }
+# `photo`: the orientation of a PNG's EXIF read, never its pixels (lot Q-304).
+sherlock-ui = { path = "../sherlock-ui", features = ["layer-shell", "photo"] }
 thiserror = "=2.0.21"
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = [

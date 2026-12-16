@@ -69,3 +69,10 @@ compositor-game-mode-body = { $count ->
    *[other] Your { $count } open windows will close.
 } Anything not saved will be lost. Press Super + G again to confirm.
 compositor-game-mode-go = Switch to Game Mode
+
+## A window that stopped answering (lot UX-16b)
+compositor-unresponsive-title = “{ $name }” is not responding
+compositor-unresponsive-title-unnamed = This window is not responding
+compositor-unresponsive-body = You can wait for it to respond, or force it to quit: anything not saved will be lost.
+compositor-unresponsive-wait = Wait
+compositor-unresponsive-force-quit = Force Quit

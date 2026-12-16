@@ -11,7 +11,7 @@ use sherlock_ui::icon::Icon;
 use sherlock_ui::typography;
 use system_services::bluetooth;
 
-use super::{Part, label, muted, title};
+use super::{Part, label, muted, pressing, title};
 use crate::app::controllers::{Found, Pick, Search};
 use crate::app::{App, Message, Target};
 use crate::input::Input;
@@ -40,7 +40,8 @@ impl App {
         }
         let pair = Target::Pair(Pick::Open);
         let focused = self.is_focused(&pair);
-        cards = cards.push(
+        cards = cards.push(pressing(
+            self.shows_press(&pair),
             button(
                 row![
                     sherlock_ui::component::icon(
@@ -54,9 +55,9 @@ impl App {
                 .align_y(Alignment::Center),
             )
             .padding([16.0, look::TAB_PADDING + 4.0])
-            .on_press(Message::Activate(pair))
-            .style(look::action(focused)),
-        );
+            .on_press(Message::Activate(pair)),
+            look::action(focused),
+        ));
         row![cards, self.buttons_card()]
             .spacing(look::GAP)
             .align_y(Alignment::Start)
@@ -97,12 +98,13 @@ impl App {
         if pad.rumble {
             let target = Target::Rumble(pad.device.clone());
             let focused = self.is_focused(&target);
-            line = line.push(
+            line = line.push(pressing(
+                self.shows_press(&target),
                 button(label(t::RUMBLE_TEST.get(), look::META_SIZE).font(typography::UI_MEDIUM))
                     .padding([12.0, look::TAB_PADDING + 4.0])
-                    .on_press(Message::Activate(target))
-                    .style(look::action(focused)),
-            );
+                    .on_press(Message::Activate(target)),
+                look::action(focused),
+            ));
         }
         container(line)
             .padding([14.0, look::PANEL_PADDING])
@@ -201,10 +203,15 @@ impl App {
                     look::SECTION_TITLE_SIZE
                 ),
                 muted(t::PAIR_CODE_LINE.get(), look::META_SIZE),
-                button(label(t::PAIR_CONFIRM.get(), look::BODY_SIZE).font(typography::UI_MEDIUM))
+                pressing(
+                    self.shows_press(&confirm),
+                    button(
+                        label(t::PAIR_CONFIRM.get(), look::BODY_SIZE).font(typography::UI_MEDIUM)
+                    )
                     .padding([12.0, look::TAB_PADDING + 4.0])
-                    .on_press(Message::Activate(confirm))
-                    .style(look::action(focused)),
+                    .on_press(Message::Activate(confirm)),
+                    look::action(focused)
+                ),
             ]
             .spacing(look::TIGHT + 2.0);
             return page
@@ -229,7 +236,8 @@ impl App {
             } else {
                 t::PAIR_HINT
             };
-            page = page.push(
+            page = page.push(pressing(
+                self.shows_press(&target),
                 button(
                     row![
                         sherlock_ui::component::icon(
@@ -247,9 +255,9 @@ impl App {
                 )
                 .padding([16.0, look::PANEL_PADDING])
                 .width(Length::Fill)
-                .on_press(Message::Activate(target))
-                .style(look::action(focused)),
-            );
+                .on_press(Message::Activate(target)),
+                look::action(focused),
+            ));
         }
         page.into()
     }

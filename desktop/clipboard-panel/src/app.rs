@@ -18,6 +18,7 @@ use sherlock_ui::ellipsis::{MARK, ellipsis};
 use sherlock_ui::icon::Icon;
 use sherlock_ui::launcher as glass;
 use sherlock_ui::motion::Animation;
+use sherlock_ui::rows::{self, Rows};
 use sherlock_ui::{color, metrics, typography};
 
 use crate::history::{self, Event as History};
@@ -80,6 +81,10 @@ pub struct Panel {
     sized: u32,
     pub closing: bool,
     presence: Animation,
+    /// The items as rows that arrive and leave (lot UX-12b): one removed folds where it was,
+    /// one copied while the panel shows opens its place. Kept by item, not by what the
+    /// query finds, so that typing moves nothing.
+    shown: Rows<u32, Item>,
     origin: Instant,
     now: Duration,
 }
@@ -98,6 +103,7 @@ impl Default for Panel {
             sized: crate::initial_height(),
             closing: false,
             presence: Animation::new(look::OPEN_SPRING, 0.0, 1.0, Duration::ZERO),
+            shown: Rows::new(),
             origin: Instant::now(),
             now: Duration::ZERO,
         }
@@ -121,7 +127,9 @@ impl Panel {
     }
 
     fn animating(&self) -> bool {
-        self.surface.is_some() && !self.presence.is_done(self.now, look::OPEN_PRECISION)
+        self.surface.is_some()
+            && (!self.presence.is_done(self.now, look::OPEN_PRECISION)
+                || self.shown.moving(self.now))
     }
 
     fn clock(&mut self) -> Duration {
@@ -218,6 +226,9 @@ impl Panel {
             }
         }
         self.items = items;
+        let now = self.clock();
+        let rows = self.items.iter().map(|i| (i.id, i.clone()));
+        self.shown.sync(rows.collect(), now);
         let found = self.found();
         self.selected = kept
             .and_then(|id| found.iter().position(|i| i.id == id))
@@ -294,6 +305,7 @@ impl Panel {
 
     fn frame(&mut self, at: Instant) -> Task<Message> {
         self.now = self.now.max(at.saturating_duration_since(self.origin));
+        self.shown.tick(self.now);
         if self.closing && self.presence.is_done(self.now, look::OPEN_PRECISION) {
             return iced::exit();
         }
@@ -351,8 +363,19 @@ impl Panel {
             }
             None => {
                 let now = now_seconds();
-                for (index, item) in found.iter().enumerate().skip(self.first).take(self.rows) {
-                    list = list.push(self.view_item(item, index == self.selected, now));
+                let window: Vec<&Item> = found
+                    .iter()
+                    .copied()
+                    .skip(self.first)
+                    .take(self.rows)
+                    .collect();
+                let selected = found.get(self.selected).map(|i| i.id);
+                let drawn = self
+                    .shown
+                    .drawn(window.iter().map(|i| (&i.id, *i)), self.now);
+                for row in &drawn {
+                    let chosen = !row.leaving && Some(*row.key) == selected;
+                    list = list.push(rows::slot(row, self.view_item(row.value, chosen, now)));
                 }
             }
         }
@@ -368,14 +391,17 @@ impl Panel {
             true => p.text_primary,
             false => p.text_tertiary,
         };
-        let clear = button(
-            text(texts::CLEAR.get())
-                .size(look::FOOTER_SIZE)
-                .color(clear_tint),
-        )
-        .on_press_maybe(clearable.then_some(Message::Clear))
-        .padding([4.0, 10.0])
-        .style(glass::row(false));
+        let clear = sherlock_ui::component::pressable(
+            button(
+                text(texts::CLEAR.get())
+                    .size(look::FOOTER_SIZE)
+                    .color(clear_tint),
+            )
+            .on_press_maybe(clearable.then_some(Message::Clear))
+            .padding([4.0, 10.0])
+            .style(glass::row(false)),
+            clearable,
+        );
         let footer = row![
             text(texts::FOOTER.get())
                 .size(look::FOOTER_SIZE)
@@ -389,7 +415,9 @@ impl Panel {
         let content = column![
             search,
             divider,
-            container(list).height(shown as f32 * look::ROW_HEIGHT),
+            container(list)
+                .height(shown as f32 * look::ROW_HEIGHT)
+                .clip(true),
             footer
         ];
         let panel = container(content)
@@ -466,13 +494,15 @@ impl Panel {
                 Message::Remove(item.id),
             ));
         }
-        button(line)
-            .on_press(Message::Pick(item.id))
-            .width(Length::Fill)
-            .height(look::ROW_HEIGHT)
-            .padding([0.0, glass::ROW_PADDING])
-            .style(glass::row(selected))
-            .into()
+        sherlock_ui::component::pressable(
+            button(line)
+                .on_press(Message::Pick(item.id))
+                .width(Length::Fill)
+                .height(look::ROW_HEIGHT)
+                .padding([0.0, glass::ROW_PADDING])
+                .style(glass::row(selected)),
+            true,
+        )
     }
 
     /// The thumbnail of a picture, or the glyph of the item's kind.
@@ -540,10 +570,13 @@ fn action<'a>(glyph: Glyph, label: &'a str, on: bool, message: Message) -> Eleme
     let p = color::palette();
     let tint = if on { p.accent_text } else { p.text_secondary };
     let icon = container(glyph_svg(glyph, look::ACTION_ICON, tint)).center(look::ACTION);
-    let button = button(icon)
-        .on_press(message)
-        .padding(0)
-        .style(glass::row(false));
+    let button = sherlock_ui::component::pressable(
+        button(icon)
+            .on_press(message)
+            .padding(0)
+            .style(glass::row(false)),
+        true,
+    );
     iced::widget::tooltip(
         button,
         text(label).size(typography::SMALL_SIZE),
@@ -726,6 +759,34 @@ mod tests {
         let c = Item::new(3, Kind::Text, false, 3, String::new(), "c".into());
         let _ = panel.update(Message::History(state(vec![c, b, a])));
         assert_eq!(panel.found()[panel.selected].id, 1);
+    }
+
+    /// Lot UX-12b: the list as the panel opens is there whole; an item removed folds where
+    /// it was and takes no click; typing a search moves nothing.
+    #[test]
+    fn an_item_removed_folds_and_a_search_moves_nothing() {
+        sherlock_ui::motion::set_thread_still(Some(false));
+        let mut panel = Panel::default();
+        let a = Item::new(1, Kind::Text, false, 1, String::new(), "alpha".into());
+        let b = Item::new(2, Kind::Text, false, 2, String::new(), "beta".into());
+        let _ = panel.update(Message::History(state(vec![b.clone(), a.clone()])));
+        assert!(!panel.shown.moving(panel.now), "the list opens whole");
+        let _ = panel.update(Message::Query("alp".into()));
+        assert!(!panel.shown.moving(panel.now), "a search moves nothing");
+        let _ = panel.update(Message::Query(String::new()));
+        let _ = panel.update(Message::History(state(vec![a])));
+        assert!(panel.shown.moving(panel.now), "the item removed folds");
+        let found = panel.found();
+        let drawn = panel
+            .shown
+            .drawn(found.iter().map(|i| (&i.id, *i)), panel.now);
+        let keys: Vec<(u32, bool)> = drawn.iter().map(|r| (*r.key, r.leaving)).collect();
+        assert_eq!(keys, [(2, true), (1, false)], "where it was");
+        let _ = panel.update(Message::Frame(
+            panel.origin + panel.now + Duration::from_secs(2),
+        ));
+        assert!(!panel.shown.moving(panel.now));
+        sherlock_ui::motion::set_thread_still(None);
     }
 
     #[test]

@@ -631,7 +631,11 @@ impl Notifications {
             let id = b.serial;
             let dx = at(&b.slide, now) + b.swipe;
             // The float draws it moved; the blur behind its glass follows it (lot D-42).
-            let placed = sherlock_ui::animated::reveal(bubble(b, now)).drawn_at(dx, 0.0);
+            // It fades as it slides (lot UX-18b), as macOS's banners do: half way out, half
+            // seen; a swipe to dismiss fades it too.
+            let placed = sherlock_ui::animated::reveal(bubble(b, now))
+                .opacity(layout::slid_opacity(dx))
+                .drawn_at(dx, 0.0);
             let slid = float(placed).translate(move |_, _| Vector::new(dx, 0.0));
             // Keyed by the serial: a bubble that takes the place of another is measured anew.
             let measured = sensor(slid)
@@ -759,6 +763,17 @@ fn card(b: &Bubble) -> Element<'_, Message> {
         let lines = ui::BODY_LINES * typography::UI_SIZE * ui::BODY_LINE_HEIGHT;
         content = content.push(container(body).max_height(lines.ceil()).clip(true));
     }
+    // A task under way (the `value` hint, lot UX-18a): the kit's bar and its share.
+    if let Some(value) = note.progress {
+        let bar = sherlock_ui::component::progress_bar(f32::from(value) / 100.0);
+        let share = text(sherlock_ui::strings::percent(value))
+            .size(typography::SMALL_SIZE)
+            .style(ui::secondary_text);
+        let line = row![container(bar).width(Length::Fill), share]
+            .spacing(ui::HEADER_GAP)
+            .align_y(Alignment::Center);
+        content = content.push(line);
+    }
     let actions: Vec<(&str, Message)> = note
         .buttons()
         .map(|(key, label)| (label.as_str(), Message::Action(id, key.clone())))
@@ -803,12 +818,7 @@ fn card(b: &Bubble) -> Element<'_, Message> {
 
 /// The line under a pile of bubbles: « 2 autres notifications », « Afficher moins ».
 fn pile_button<'a>(label: String, message: Message) -> Element<'a, Message> {
-    let label = text(label).size(ui::HEADER_SIZE).style(ui::secondary_text);
-    iced::widget::button(label)
-        .padding(0)
-        .style(|_, _| iced::widget::button::Style::default())
-        .on_press(message)
-        .into()
+    sherlock_ui::component::text_link(text(label).size(ui::HEADER_SIZE), message)
 }
 
 /// The logical height of the screen of the stack, from iced_exwlshell's reports.

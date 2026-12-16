@@ -97,6 +97,8 @@ pub struct Hoverable<'a, Message> {
     open: Option<(bool, Color)>,
     mark: Option<Color>,
     press_scale: f32,
+    /// Drawn pressed whatever the pointer does: a forced state, for the gallery and a capture.
+    held: bool,
 }
 
 /// Wraps `content` in a hover veil `fill`, with corners of radius `radius`.
@@ -115,7 +117,57 @@ pub fn hoverable<'a, Message>(
         open: None,
         mark: None,
         press_scale: 1.0,
+        held: false,
     }
+}
+
+thread_local! {
+    /// The controls pressed from the keyboard and not drawn so yet: where each is, and when.
+    static PULSES: std::cell::RefCell<Vec<(Rectangle, Duration)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// How long a press from the keyboard waits for its control to draw it: longer than a frame,
+/// and short enough that a control gone since never shows it late.
+const PULSE_WAIT: Duration = Duration::from_millis(250);
+
+/// The control at `bounds` was pressed from the keyboard (Enter, Space): it is drawn pressed
+/// for a moment, as a click would show it (lot UX-32). `focus::Focusable` says so.
+pub fn pulse(bounds: Rectangle) {
+    let now = clock();
+    PULSES.with_borrow_mut(|pulses| {
+        pulses.retain(|(_, at)| now.saturating_sub(*at) < PULSE_WAIT);
+        pulses.push((bounds, now));
+    });
+}
+
+/// Takes the press from the keyboard waiting for the control at `bounds`, if any.
+fn pulsed(bounds: Rectangle, now: Duration) -> bool {
+    PULSES.with_borrow_mut(|pulses| {
+        if pulses.is_empty() {
+            return false;
+        }
+        pulses.retain(|(_, at)| now.saturating_sub(*at) < PULSE_WAIT);
+        let found = pulses.iter().position(|(at, _)| {
+            (at.x - bounds.x).abs() < 0.5
+                && (at.y - bounds.y).abs() < 0.5
+                && (at.width - bounds.width).abs() < 0.5
+                && (at.height - bounds.height).abs() < 0.5
+        });
+        found.map(|index| pulses.swap_remove(index)).is_some()
+    })
+}
+
+/// The scale a control of `width` by `height` is drawn at when fully pressed: `scale`, or
+/// closer to 1 so that no side moves in by more than `metrics::PRESS_INSET` (a long row
+/// sinks as much as a small button, not thirty times more). 1 when nothing may move: the
+/// press is then said by the color alone.
+pub fn press_scale_for(scale: f32, width: f32, height: f32) -> f32 {
+    if scale >= 1.0 || motion::still() {
+        return 1.0;
+    }
+    let longest = width.max(height).max(1.0);
+    scale.max(1.0 - 2.0 * metrics::PRESS_INSET / longest)
 }
 
 impl<Message> Hoverable<'_, Message> {
@@ -153,10 +205,22 @@ impl<Message> Hoverable<'_, Message> {
         self
     }
 
-    /// The content shrinks to `scale` while pressed, around its centre.
+    /// The control shrinks to `scale` while pressed, around its centre, its veils with it
+    /// (`press_scale_for`).
     pub fn press_scale(mut self, scale: f32) -> Self {
         self.press_scale = scale;
         self
+    }
+
+    /// Drawn pressed whatever the pointer does (a forced state).
+    pub fn held(mut self, held: bool) -> Self {
+        self.held = held;
+        self
+    }
+
+    /// Whether a press shows: by a veil, by a shrink, or both.
+    fn shows_press(&self) -> bool {
+        self.pressed.is_some() || self.press_scale < 1.0
     }
 }
 
@@ -169,6 +233,11 @@ struct HoverState {
     press: Level,
     /// `None` until the first view gives it: the first state shows at once.
     open: Option<Level>,
+    /// When the press under way started.
+    pressed_at: Option<Duration>,
+    /// When a press let go before it was whole is let go: a quick click, a tap, a key show
+    /// the whole press instead of a flicker (lot UX-32).
+    release_at: Option<Duration>,
 }
 
 impl HoverState {
@@ -179,8 +248,37 @@ impl HoverState {
 
     /// The pointer is (or is no longer) over the widget. Returns whether a fade started.
     fn set(&mut self, over: bool, now: Duration) -> bool {
-        let pressed = !over && self.press.set(false, now, motion::PRESS_FADE);
+        // The pointer leaves with the button down: the press is given up. A press that only
+        // waits to be whole (`release_at`) goes on to its end.
+        let held = self.pressed_at.is_some();
+        let pressed = !over && held && self.release(now);
         self.hover.set(over, now, motion::FADE) || pressed
+    }
+
+    /// The button goes down on the widget.
+    fn press(&mut self, now: Duration) -> bool {
+        self.pressed_at = Some(now);
+        self.release_at = None;
+        self.press.set(true, now, motion::PRESS_FADE)
+    }
+
+    /// The button goes up: the press fades out, once it has been whole.
+    fn release(&mut self, now: Duration) -> bool {
+        match self.pressed_at.take() {
+            Some(at) if now < at + motion::PRESS_FADE => {
+                self.release_at = Some(at + motion::PRESS_FADE);
+                true
+            }
+            _ => self.press.set(false, now, motion::PRESS_FADE),
+        }
+    }
+
+    /// Pressed from the keyboard: the whole press, then out.
+    fn pulse(&mut self, now: Duration) -> bool {
+        self.press(now);
+        self.pressed_at = None;
+        self.release_at = Some(now + motion::PRESS_FADE);
+        true
     }
 
     /// Whether it is open, from the view.
@@ -198,8 +296,12 @@ impl HoverState {
         let open = self.open.as_mut().is_some_and(|level| level.tick(now));
         // No short circuit: every finished fade is forgotten.
         let hover = self.hover.tick(now);
+        if self.release_at.is_some_and(|due| now >= due) {
+            self.release_at = None;
+            self.press.set(false, now, motion::PRESS_FADE);
+        }
         let press = self.press.tick(now);
-        hover || press || open
+        hover || press || open || self.release_at.is_some()
     }
 
     /// A widget that shows something else starts from rest.
@@ -315,19 +417,35 @@ impl<Message> Widget<Message, Theme, Renderer> for Hoverable<'_, Message> {
         // a list that scrolls brings another row under a still pointer.
         if let Event::Mouse(event) = event {
             moved |= state.set(over, now);
-            if self.pressed.is_some() {
+            if self.shows_press() {
                 match event {
                     mouse::Event::ButtonPressed(mouse::Button::Left) if over => {
-                        moved |= state.press.set(true, now, motion::PRESS_FADE);
+                        moved |= state.press(now);
                     }
                     mouse::Event::ButtonReleased(mouse::Button::Left) => {
-                        moved |= state.press.set(false, now, motion::PRESS_FADE);
+                        moved |= state.release(now);
                     }
                     _ => {}
                 }
             }
         }
+        if self.shows_press() {
+            match event {
+                Event::Touch(iced::touch::Event::FingerPressed { .. }) if over => {
+                    moved |= state.press(now);
+                }
+                Event::Touch(
+                    iced::touch::Event::FingerLifted { .. } | iced::touch::Event::FingerLost { .. },
+                ) => {
+                    moved |= state.release(now);
+                }
+                _ => {}
+            }
+        }
         if let Event::Window(window::Event::RedrawRequested(_)) = event {
+            if self.shows_press() && pulsed(layout.bounds(), now) {
+                moved |= state.pulse(now);
+            }
             moved |= state.tick(now);
         }
         if moved {
@@ -366,11 +484,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Hoverable<'_, Message> {
         let now = clock();
         let bounds = layout.bounds();
         let open = state.open.map_or(0.0, |level| level.value(now));
-        if let Some((_, fill)) = self.open {
-            veil(renderer, bounds, self.radius, faded(fill, open));
-        }
         let hover = state.value(now);
-        let press = state.press.value(now);
+        let press = match self.held {
+            true => 1.0,
+            false => state.press.value(now),
+        };
         let base = match self.rest {
             Some(rest) => rest.lerp(self.fill, hover),
             None => faded(self.fill, hover),
@@ -379,18 +497,23 @@ impl<Message> Widget<Message, Theme, Renderer> for Hoverable<'_, Message> {
             Some(pressed) => base.lerp(pressed, press),
             None => base,
         };
-        veil(renderer, bounds, self.radius, fill);
-        if let (Some(tint), true) = (self.mark, open > 0.0) {
-            let (width, height) = metrics::OPEN_MARK;
-            let mark = Rectangle {
-                x: bounds.center_x() - width * open / 2.0,
-                y: bounds.y + bounds.height - height - metrics::OPEN_MARK_INSET,
-                width: width * open,
-                height,
-            };
-            veil(renderer, mark, height / 2.0, faded(tint, open));
-        }
+        // The veils and the content are drawn together, so that they sink together when
+        // pressed: a fill that stayed whole would stick out of a border that shrank.
         let draw = |renderer: &mut Renderer| {
+            if let Some((_, fill)) = self.open {
+                veil(renderer, bounds, self.radius, faded(fill, open));
+            }
+            veil(renderer, bounds, self.radius, fill);
+            if let (Some(tint), true) = (self.mark, open > 0.0) {
+                let (width, height) = metrics::OPEN_MARK;
+                let mark = Rectangle {
+                    x: bounds.center_x() - width * open / 2.0,
+                    y: bounds.y + bounds.height - height - metrics::OPEN_MARK_INSET,
+                    width: width * open,
+                    height,
+                };
+                veil(renderer, mark, height / 2.0, faded(tint, open));
+            }
             self.content.as_widget().draw(
                 &tree.children[0],
                 renderer,
@@ -401,7 +524,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Hoverable<'_, Message> {
                 viewport,
             );
         };
-        let scale = 1.0 - (1.0 - self.press_scale) * press;
+        let full = press_scale_for(self.press_scale, bounds.width, bounds.height);
+        let scale = 1.0 - (1.0 - full) * press;
         if scale < 1.0 {
             let centre = bounds.center();
             let shrunk = Transformation::translate(centre.x, centre.y)
@@ -1306,15 +1430,114 @@ mod tests {
 
     #[test]
     fn a_press_deepens_the_veil_and_a_release_lightens_it() {
+        motion::set_thread_still(Some(false));
         let mut state = HoverState::default();
         state.set(true, Duration::ZERO);
-        assert!(state.press.set(true, 200 * MS, motion::PRESS_FADE));
+        assert!(state.press(200 * MS));
         assert!(state.tick(210 * MS));
         assert_eq!(state.press.value(200 * MS + motion::PRESS_FADE), 1.0);
         // Leaving with the button held releases the veil too.
         assert!(state.set(false, 400 * MS));
         assert!(!state.press.on());
         assert!(!state.tick(Duration::from_secs(1)));
+        motion::set_thread_still(None);
+    }
+
+    /// Lot UX-32: a click let go before the press is whole (a tap, a quick click) shows the
+    /// whole press all the same, then fades out; and so does a press from the keyboard.
+    #[test]
+    fn a_quick_click_and_a_key_show_the_whole_press() {
+        motion::set_thread_still(Some(false));
+        let whole = motion::PRESS_FADE;
+        let mut state = HoverState::default();
+        state.set(true, Duration::ZERO);
+        state.press(100 * MS);
+        // Let go 10 ms later: still going down, frames still asked.
+        assert!(state.release(110 * MS));
+        assert!(state.press.on(), "not let go yet");
+        assert!(state.tick(120 * MS));
+        let going_down = state.press.value(130 * MS);
+        assert!(going_down > state.press.value(115 * MS) && going_down < 1.0);
+        // Whole, then let go, then gone.
+        assert!(state.tick(100 * MS + whole));
+        assert!(!state.press.on(), "let go once whole");
+        let going_up = state.press.value(100 * MS + whole + whole / 2);
+        assert!(going_up > 0.0 && going_up < 1.0, "{going_up}");
+        assert!(!state.tick(100 * MS + whole * 2));
+        assert_eq!(state.press.value(100 * MS + whole * 2), 0.0);
+
+        // A press held long enough is let go at once.
+        state.press(1_000 * MS);
+        state.tick(1_000 * MS + whole);
+        state.release(1_000 * MS + whole * 2);
+        assert!(!state.press.on());
+        state.tick(Duration::from_secs(2));
+
+        // The pointer away while the press only waits to be whole: it goes on to its end.
+        state.press(3_000 * MS);
+        state.release(3_010 * MS);
+        state.set(false, 3_020 * MS);
+        assert!(state.press.on());
+        state.tick(3_000 * MS + whole);
+        assert!(!state.press.on());
+        state.tick(Duration::from_secs(4));
+
+        // From the keyboard: down, whole, up, with no button held.
+        assert!(state.pulse(5_000 * MS));
+        assert!(state.press.on() && state.tick(5_010 * MS));
+        assert!(state.tick(5_000 * MS + whole));
+        assert!(!state.press.on());
+        assert!(!state.tick(5_000 * MS + whole * 2));
+        motion::set_thread_still(None);
+    }
+
+    /// Lot UX-32: under « Réduire les animations » the press is whole at once, held as long,
+    /// and nothing shrinks: the color alone says it.
+    #[test]
+    fn when_nothing_may_move_a_press_is_a_color_and_no_shrink() {
+        motion::set_thread_still(Some(true));
+        let mut state = HoverState::default();
+        state.press(100 * MS);
+        assert_eq!(state.press.value(100 * MS), 1.0, "whole at once");
+        state.release(101 * MS);
+        assert_eq!(state.press.value(150 * MS), 1.0, "held to be seen");
+        state.tick(100 * MS + motion::PRESS_FADE);
+        assert_eq!(state.press.value(100 * MS + motion::PRESS_FADE), 0.0);
+        assert_eq!(press_scale_for(metrics::PRESS_SCALE, 96.0, 32.0), 1.0);
+        motion::set_thread_still(Some(false));
+        assert_eq!(press_scale_for(metrics::PRESS_SCALE, 96.0, 32.0), 0.97);
+        motion::set_thread_still(None);
+    }
+
+    /// Lot UX-32: a control sinks to 0.97, and a wide one by 3 px a side at most; a control
+    /// that does not shrink stays whole.
+    #[test]
+    fn a_wide_control_sinks_as_far_as_a_small_one() {
+        motion::set_thread_still(Some(false));
+        let scale = metrics::PRESS_SCALE;
+        assert_eq!(press_scale_for(scale, 32.0, 32.0), scale);
+        assert_eq!(press_scale_for(scale, 200.0, 32.0), scale);
+        let row = press_scale_for(scale, 800.0, 36.0);
+        assert!(row > scale && row < 1.0);
+        assert!((800.0 * (1.0 - row) / 2.0 - metrics::PRESS_INSET).abs() < 1e-3);
+        assert_eq!(press_scale_for(1.0, 800.0, 36.0), 1.0);
+        // The press lasts 80 to 120 ms each way.
+        assert!((80..=120).contains(&motion::PRESS_FADE.as_millis()));
+        motion::set_thread_still(None);
+    }
+
+    /// Lot UX-32: a press from the keyboard waits for the control at its place, once.
+    #[test]
+    fn a_press_from_the_keyboard_reaches_its_control_once() {
+        let at = |x: f32| Rectangle::new(Point::new(x, 20.0), Size::new(96.0, 32.0));
+        pulse(at(10.0));
+        let now = clock();
+        assert!(!pulsed(at(200.0), now), "another control");
+        assert!(pulsed(at(10.2), now), "the same, to the half pixel");
+        assert!(!pulsed(at(10.0), now), "once");
+        // Not drawn in time (the control is gone): forgotten.
+        pulse(at(10.0));
+        assert!(!pulsed(at(10.0), clock() + PULSE_WAIT));
     }
 
     #[test]

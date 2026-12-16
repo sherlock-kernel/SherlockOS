@@ -27,6 +27,8 @@ pub const INTERFACE: &str = "org.sherlockos.Earbuds";
 
 /// The family of AirPods (AAP).
 pub const APPLE: &str = "apple";
+/// The family of Google Fast Pair's earbuds, their batteries over the Message Stream (lot EB-08).
+pub const GOOGLE: &str = "fast-pair";
 
 /// One pair of earbuds, as it goes on the bus.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -64,16 +66,11 @@ fn placement_of(id: &str) -> Option<Placement> {
 
 impl Entry {
     pub fn of(device: &str, family: &str, state: &State) -> Self {
-        let b = state.batteries;
-        let batteries = [
-            ("left", b.left),
-            ("right", b.right),
-            ("case", b.case),
-            ("single", b.single),
-        ]
-        .into_iter()
-        .filter_map(|(part, battery)| battery.map(|b| (part.to_owned(), b.level, b.charging)))
-        .collect();
+        let batteries = state
+            .batteries
+            .known()
+            .map(|(part, b)| (part.to_owned(), b.level, b.charging))
+            .collect();
         Self {
             device: device.to_owned(),
             family: family.to_owned(),

@@ -24,8 +24,22 @@ install that runs is never cancelled by Escape: « Annuler » stays a choice mad
 Tests (`app/keyboard_tests.rs`, on `sherlock_ui::probe`):
 `everything_the_pointer_presses_the_keyboard_presses_too` in the four sections and their
 open states, `tab_walks_every_stop_once_and_shift_tab_walks_back`,
-`escape_closes_what_is_open_one_thing_at_a_time`. The dropdowns of the sandbox's form open
-with the pointer only until the kit's dropdown takes the keyboard (the rest of UX-09).
+`escape_closes_what_is_open_one_thing_at_a_time`. The dropdowns are stops of Tab whose
+choice the arrows change in place.
+
+Shortcuts (lot L-38), each the key of a button, said in its tooltip: Ctrl + 1 to 4 open the
+sections (the keys of the row of digits, whatever the layout writes on them, AZERTY's
+included); Ctrl + N is « Nouveau bac à sable » from any section, a sandbox's page closed first;
+on a sandbox's page, Ctrl + T is its « Terminal » and Ctrl + Page Down or Up (or Ctrl + Tab and
+Ctrl + Shift + Tab) go round its tabs; F5 or Ctrl + R read everything again, as « Actualiser ».
+A key does nothing where its button is not shown or waits (`App::shortcut`). Tests: the pages
+of a sandbox, its files, a model's name asked and the advanced form, a container's details
+and its removal asked are reached whole at the keyboard
+(`every_page_of_a_sandbox_is_reached_at_the_keyboard`,
+`a_container_s_details_are_reached_at_the_keyboard`); in a window 900 by 600, every stop of
+every page, once focused, is scrolled whole into view with its ring, and Tab goes down a page
+as it reads (`on_every_page_the_focus_goes_down_as_it_reads_and_is_seen`);
+`the_shortcuts_do_what_their_buttons_do`.
 
 | Part | What it shows |
 | --- | --- |
@@ -56,6 +70,13 @@ own (ADR 0060), and each state says what to do:
 start of the service goes through polkit, as Control Room's. Sherlock's consent broker (ADR 0031)
 is for Sherlock's actions, not for the user's clicks.
 
+The page shown arrives (lot UX-11): a section that opens, a container's logs, a sandbox's page
+and the way back from them rise 12 px into place while they fade in, in 250 ms, as every page
+of the desktop does (`motion::Appear::PAGE`, as Supplies; `app/pages.rs`). The same section
+asked again does not move. Frames are asked only while a page arrives; under « Réduire les
+animations » it is there at once. The tests draw a page in place
+(`a_section_that_opens_arrives` checks the arrival).
+
 ## The containers (lot L-11)
 
 « Conteneurs » lists every container Docker knows, running or not (`/containers/json?all=1`),
@@ -67,7 +88,7 @@ the read every 3 s. Each row holds:
 | Name | The container's name in the code font, its image and its Compose project under it |
 | State | A dot and the state: « En marche depuis 3 h » (green: when it started, asked of Docker with `GET /containers/{id}/json` for the running ones only, said in its largest whole unit), « En pause », « Redémarrage » (amber), « Arrêté », « Créé » (grey) |
 | Ports | As `docker ps` writes them: `3000→3000/tcp` when published on the host, `9229/tcp` when only exposed; a port Docker lists for IPv4 and IPv6 once |
-| Actions | « Arrêter » and « Redémarrer » while it runs, « Démarrer » otherwise, « Journal » always. While Docker acts on one container, its buttons give way to « En cours… » and no other action can be pressed; the list is read again once Docker answers |
+| Actions | « Terminal », « Arrêter » and « Redémarrer » while it runs, « Démarrer » otherwise, « Journal », « Inspecter » and « Supprimer » always (lot L-27). While Docker acts on one container, its buttons give way to « En cours… » and no other action can be pressed; the list is read again once Docker answers |
 
 Under 820 px of list, the actions go under the name and the state. Docker's refusal of an action
 is said under its row: « Ce conteneur n'existe plus. » (404), what Docker's own message
@@ -79,6 +100,19 @@ the keyboard reaches; the same under a Compose project and under the shelf of im
 volumes and networks), « Docker n'a pas répondu à temps. » (the
 socket silent, 40 s at most for an action; a stop or a restart gives the container 10 s before
 Docker kills it).
+
+**A container's terminal, details and removal (lot L-27).** « Terminal » opens Inquiry on
+`docker exec -it <id>` with its bash, else its sh (`-e`, in a process group of its own, as a
+sandbox's terminal); « Le terminal n'a pas pu s'ouvrir. » under its row when Inquiry did not
+start. « Inspecter » reads `GET /containers/{id}/json` (`docker-engine/src/inspect.rs`) and shows
+under its row its « Identifiant » (twelve digits, as `docker ps` shows it, with the kit's copy
+button that says it copied, lot UX-33b), its image, entrypoint and command, when it was made, its exit code once stopped,
+its restart policy said in words, its mounts (a volume's name or the folder, where it is seen,
+writable or not), its networks and its variables' **names only**: their values, often a
+password, are never read into the Lab. « Inspecter » again, or Escape, closes them. « Supprimer »
+asks first on its row (« Supprimer le conteneur shop-db-1 ? Ses volumes sont gardés. »,
+« Annuler » or Escape), then `DELETE /containers/{id}?force=true`, stopped first when it runs,
+its volumes kept (`v` is not given).
 
 **« Journal »** opens the container's logs in place of the list: its last 500 lines of standard
 output and error (`/containers/{id}/logs?stdout=1&stderr=1&tail=500`), in the code font,
@@ -119,7 +153,7 @@ side (`/containers/{id}/stats?stream=false&one-shot=true`): their row says « Pr
 340 Mio sur 2 Gio » once read twice, the memory without the page cache that can be dropped, as
 `docker stats`.
 
-## The sandboxes (lots L-12, L-18)
+## The sandboxes (lots L-12, L-18, L-22 to L-25)
 
 Since lot L-18, « Bacs à sable » shows the sandboxes of `sandbox-engine` (ADR 0069,
 `docs/sandboxes.md`): microVMs made by rootless Podman with `krun`, from any OCI image. The view
@@ -136,7 +170,9 @@ missing and what to do, and nothing is offered.
 **« Nouveau bac à sable »** opens the form on « Linux vierge ». An empty list shows the presets
 at once, and a click on one opens the form on it.
 
-- The presets are tiles: each its name, line and network. A click takes its image, size,
+- The presets are tiles: each its name, line and network, and whether its image is here:
+  « Prête », « À télécharger », or the share of its download, a bar at its foot while it is
+  prepared (lot L-22). A click takes its image, size,
   network, ports and kind (throwaway or kept), and a name free among the sandboxes (`python`,
   then `python-2`…).
 - « Dossier partagé »: « Choisir un dossier… » asks the portal's chooser. The engine's rules
@@ -149,7 +185,19 @@ at once, and a click on one opens the form on it.
   ports, and « Le garder après l'arrêt ».
 - « Créer et démarrer » checks the spec as the engine does (the name, a port, a domain), says
   what is wrong under the form, then makes the sandbox: the image pulled if missing, the
-  network, the VM started and its guest answering. The form stays, « Création… », until then.
+  network, the VM started and its guest answering. The form stays until then and says each
+  step with a spinner: « Téléchargement de l'image… 43 % » and its bar, « Création du bac à
+  sable… », « Démarrage de la machine virtuelle… » (lot L-22). The engine runs on a thread of
+  its own and sends each step as it comes; while the same image is being prepared, the form
+  shows the preparation's share.
+
+**The presets' images are prepared ahead** (lot L-22, `docs/sandboxes.md`, « How long it
+takes »). Once the engine is read ready, the Lab lists Podman's images once, and pulls in the
+background, one after the other, the light presets' (Linux, Python, Node) never prepared at
+their version. « Préparer tous les modèles » under the presets queues the others (Rust's, the
+agent's, the browser's: hundreds of Mio). A preparation that fails says so under the presets,
+« L'image de « Python » n'a pas pu être téléchargée. » and why; the others go on. The disk's
+sizes are not read while an image comes down.
 
 **Each sandbox is a card.**
 
@@ -157,15 +205,96 @@ at once, and a click on one opens the form on it.
   (« jetable », « persistant »), its preset, its image.
 - On the right, its state (« en marche », « figé », « arrêté »), its network (« Réseau
   limité à 10 domaines »), and while it runs « Processeur 12 % · 340 Mio sur 4 Gio », read from
-  its cgroup at each read; the processor once read twice.
+  its cgroup at each read (its path asked of Podman once per start); the processor once read
+  twice.
 - Its folder (« ~/Projets/site partagé en écriture »), each published port with « Ouvrir dans le
   navigateur » (`xdg-open http://127.0.0.1:<port>/`; the guest's port is not offered).
 - Its actions: « Terminal », « Figer », « Arrêter » while it runs; « Reprendre » frozen;
   « Démarrer » stopped; « Instantanés » and « Supprimer » always, the last asking « Supprimer
   <name> avec son disque et ses instantanés ? » first. The AI agent's preset adds « Installer
   Claude Code » and « Installer Codex ».
-- One action at a time; « En cours… » on its card meanwhile; the engine's refusal under it.
+- One action at a time; on its card meanwhile, a spinner and what is done (« Démarrage… »,
+  « Arrêt… », « Suppression… »); the engine's refusal under it.
   A sandbox stopped for its disk says so.
+
+**An image of one's own (lot L-31).** « Options avancées » of « Nouveau bac à sable » ends
+with « Image »: the preset's image in grey, or any image of a registry written as Docker writes
+it (`postgres:16`, `bitnami/redis`, `ghcr.io/owner/tool:1`), completed for Podman
+(`docker.io/library/postgres:16`). The rest of the form stays the preset's; the image is
+downloaded if missing, and its own program (the database, the server) starts beside the
+terminal unless a start command replaces it. « Enregistrer comme modèle » then keeps such a
+sandbox as a preset of one's own.
+
+**Models of one's own (lot L-30).** « Enregistrer comme modèle » on a sandbox's page asks a name
+(the sandbox's by default), then keeps the sandbox as it is: its disk and its settings
+(« Enregistrement du modèle… », then where to find it). The models follow the presets as tiles of their own, « Mon
+modèle » on each, the preset they came from and their network said; a click fills the form from
+the model (its sizes, network, ports, folder, variables, start command), named after it.
+« Retirer ce modèle », beside « Créer et démarrer » while a model is chosen, forgets it.
+
+**Models from a Dockerfile (lot L-36).** The last tile, « Depuis un Dockerfile… » (« Un modèle
+construit à partir du Dockerfile d'un projet. », `podman build` under it), opens the portal's
+chooser; the file's folder names the model and is the build's context. While it builds, the
+tile shows its name, a spinner, the step under way (« Étape 2 sur 5 : RUN apt-get install… »)
+and a bar; once built, « Modèle « api » construit : … », the model among the tiles, chosen in
+the open form. A failure is said under the tiles in plain words (which line of the Dockerfile,
+the image of `FROM` not found, no network, a file to copy missing, the step that failed with
+its code), the step's last lines under it in the code font (`docs/sandboxes.md`).
+
+**A sandbox's page** (lot L-23): « Détails » on its card opens it, « Retour » or Escape
+closes it. Its title is the sandbox's name, its preset and image; a card says its isolation,
+kind and state (« En marche depuis 3 h ») with its actions: « Terminal » always, which starts a
+stopped sandbox (or thaws a frozen one) and opens its shell once it runs; « Figer » or
+« Reprendre », « Redémarrer », « Arrêter » or « Démarrer », an agent's installs, « Dupliquer »
+(lot L-25: a new sandbox, `<name>-2`, from its disk now), « Exporter » (lot L-29: written to the
+downloads folder as `<name>.sandbox.tar`, « Exportation… » meanwhile, then « Exporté dans
+~/Téléchargements/site.sandbox.tar. » above the list), « Supprimer ». « Importer… », beside
+« Nouveau bac à sable », asks the portal for an export and makes it again (« Importation du bac
+à sable… », then « Bac à sable « site-2 » importé. » or why not).
+The list's cards keep the first actions and « Détails »; the installs and the snapshots are on
+the page. Three tabs:
+
+- « Vue d'ensemble »: a line per fact. Isolation (« Machine virtuelle (krun), son propre
+  noyau », or the container's reason); processor (« 12 % d'un processeur », its bar against
+  all its processors) and memory (« 340 Mio sur 4 Gio », its bar), live while it runs, « Arrêté :
+  il n'utilise rien » otherwise; disk (what it wrote once read, its limit); network and its
+  domains; shared folder; ports, each with « Ouvrir dans le navigateur » while it runs, or
+  « Aucun port publié. »; image; when it was made.
+- « Fichiers » (lot L-24): the sandbox's files, its shared folder first (`/projet`), else
+  `/root`. The folder's path, « Dossier parent », « Envoyer un fichier… » (the portal's
+  chooser; `podman cp` into the folder, then read again); its entries, folders first, each its
+  second line (« Dossier », « Il y a 3 min · 2 Ko »): a folder opens on a click, a file or a
+  folder is copied to the downloads folder (`XDG_DOWNLOAD_DIR`, else `~/Downloads`, else the
+  home folder) by « Télécharger » or a click, under a name no file has there (« notes (2).txt
+  »). One copy at a time, a spinner meanwhile (« Envoi… », « Copie… »), then « Copié dans
+  ~/Téléchargements/notes.txt. » or the refusal. The guest lists the folder with the image's
+  `stat` (`Engine::files`, 2000 entries at most, 300 shown); a stopped sandbox says « Démarre
+  le bac à sable pour parcourir ses fichiers. » with « Démarrer ».
+- Files dropped from Evidence (lot L-33), said under the bar: « Ou glisse des fichiers ici
+  depuis Evidence : ils sont copiés dans ce dossier. » A drag that carries a `text/uri-list` is
+  accepted as a copy while a running sandbox shows its « Fichiers » and no copy is under way
+  (`App::takes_files`, told to the thread after each update), refused otherwise: the compositor
+  glides it back. Its local files (`file://`, decoded, no `..`, 10 000 at most) are sent one
+  after the other (`Engine::put`), then « 2 fichiers envoyés dans ce dossier. » or the refusal,
+  and the folder is read again. winit, under iced, receives no drop on Wayland, nor
+  `iced_exwlshell`: the Lab now opens its own Wayland connection, gives it to the runtime and to
+  `sherlock_ui::text_clipboard`, whose thread holds the data device (the text clipboard of
+  Control Room and the bar, which the Lab's fields now use too).
+- « Journaux » (lot L-25): what the VM and the image's program wrote (`Engine::logs`: `podman
+  logs --timestamps`, its output and errors put back in order), the last 200 lines in the code
+  font, each its time, the errors in red; read again with each read of the engine, every 3 s,
+  while the tab is open.
+- « Instantanés »: the timeline below, read as the tab opens.
+- « Réglages »: the folder and the advanced panel of the form, filled from the sandbox. The
+  fields are the form's own messages, taken by the page while it is open. « Appliquer » and
+  « Annuler les changements », above the fields (lot L-28: in sight however long the
+  variables are), once something changed; « Appliquer » checks the spec as the form does, then `Engine::change` makes the sandbox again from its disk, started again if it
+  ran (« Application des réglages… »); a refusal is said under the settings, kept as typed.
+  Under them (lot L-28), « Variables d'environnement »: one `NAME=value` field each, with its
+  « Retirer la variable » and « Ajouter une variable » (64 at most; an empty one is dropped; a
+  wrong one, or one of the engine's own, is said before anything is asked), then « Commande de
+  démarrage », a shell line run at each start in place of the image's command. Their capture,
+  `lab-sandbox-variables-*-tall`, is 900 × 1150 so that both are in it (lot L-37).
 
 **« Terminal »** opens `sherlockos-terminal --sandbox <name> -e sherlockos-sandbox shell <name>`:
 Inquiry's tab tinted as a sandbox's, the shell in the VM through its guest. An agent's install
@@ -191,6 +320,7 @@ container, then « Nom et dossier… » and « Créer ».
 | « Outil Rust en ligne de commande » (`outil-rust`) | `Cargo.toml`, `src/main.rs`, `README.md`, `.gitignore`, `rust-toolchain.toml` (`stable`) | `rust:1` |
 | « Script Python » (`script-python`) | `main.py`, `requirements.txt` (empty), `README.md` (the venv's commands), `.gitignore`, `.tool-versions` (`python 3.13`) | `python:3-slim` |
 | « App Node.js en TypeScript » (`app-node`) | `package.json`, `tsconfig.json`, `src/index.ts`, `README.md`, `.gitignore`, `.tool-versions` (`node 22`) | `node:22-slim` |
+| « Programme Go » (`programme-go`, lot L-26) | `go.mod` (`go 1.23`), `main.go`, `README.md` (`go run .`), `.gitignore` (the binary) | `golang:1` |
 | « Page web statique » (`page-web`) | `index.html`, `style.css`, `script.js`, `README.md` | None |
 | « Application Java avec Maven » (`app-java`) | `pom.xml` (Java 21), `src/main/java/app/App.java`, `README.md`, `.gitignore`, `.tool-versions` (`java temurin-21`) | `maven:3-eclipse-temurin-21` |
 | « API Spring Boot avec PostgreSQL » (`api-spring`, lot L-14b) | `pom.xml` (Spring Boot 4.2, Java 21: web MVC, JDBC, the PostgreSQL driver, the test starter), `src/main/java/app/App.java` (`GET /` answers with the database's `select version()`), `src/main/resources/application.properties`, `src/test/java/app/AppTest.java`, `compose.yaml`, `Makefile`, `README.md`, `.gitignore`, `.tool-versions` (`java temurin-21`) | `maven:3-eclipse-temurin-21` |
@@ -220,6 +350,7 @@ whether git made its repository, and:
 | --- | --- |
 | « Ouvrir dans le terminal » | `sherlockos-terminal --working-directory <folder>` (`docs/terminal.md`) |
 | « Ouvrir le dossier » | `evidence <folder>`, the file manager |
+| « Ouvrir dans un bac à sable » (lot L-26) | « Bacs à sable » shown, the form of its language's preset (Rust, Python, Go; Node for Node, the web page and Node with PostgreSQL; none for Java) filled with the project's name (`api_go` → `api-go`) and its folder writable, then made at once, its progress shown; once it runs, Inquiry opens its shell in `/projet` |
 | « Fermer » | Nothing: the card goes |
 
 **The two templates with a database (lot L-14b)** keep the app on the machine and put

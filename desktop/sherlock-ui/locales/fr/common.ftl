@@ -39,3 +39,9 @@ common-percent = { $value } %
 # A failure's own line, folded under the sentence that says it (lot UX-08).
 common-details = Détails
 common-details-hide = Masquer les détails
+# Ce qu'un bouton qui copie dit, et ce qu'il dit une fois que c'est fait (lot UX-33).
+common-copy = Copier
+common-copied = Copié
+
+# Under a password field while Caps Lock is on (lot D-80d).
+common-caps-lock-on = Verr. Maj activé
