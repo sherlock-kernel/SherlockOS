@@ -219,6 +219,13 @@ lab-sbx-logs-empty = Nothing written yet.
 lab-sbx-logs-line = What the virtual machine and the image's program write: the last 200 lines, read again every 3 seconds. Errors in red.
 lab-sbx-duplicate = Duplicate
 lab-sbx-duplicating = Duplicating…
+lab-sbx-export = Export
+lab-sbx-exporting = Exporting…
+lab-sbx-exported = Exported to { $file }. This file makes the sandbox again on another computer with « Import… ».
+lab-sbx-import = Import…
+lab-sbx-import-title = Import a sandbox
+lab-sbx-importing = Importing the sandbox…
+lab-sbx-imported = Sandbox « { $name } » imported.
 
 # A container's terminal, details and removal (lot L-27).
 lab-ct-remove-ask = Delete the container { $name }? Its volumes are kept.

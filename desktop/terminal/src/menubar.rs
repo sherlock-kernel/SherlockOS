@@ -121,6 +121,13 @@ pub fn tree(state: &State) -> Node {
                 Action::Snippets,
                 &["Control", "Shift", "i"],
             ),
+            // The files of the tab's host (lot T-22).
+            entry(
+                16,
+                crate::files_panel::text::ACTION.get(),
+                Action::Files,
+                &["Control", "Shift", "o"],
+            ),
             separator(12),
             entry(
                 13,

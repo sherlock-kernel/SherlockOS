@@ -97,6 +97,8 @@ pub enum Message {
     Hosts(crate::hosts::HostMsg),
     /// « Serveurs », the home of remote machines (lot T-17).
     Home(crate::servers::HomeMsg),
+    /// The files of the tab's host, beside its terminal (lot T-22).
+    Files(crate::files_panel::FilesMsg),
     /// A notification of a long command clicked: its pane is shown (lot T-06).
     ShowPane(PaneId),
 }
@@ -264,6 +266,8 @@ pub struct App {
     pub hosts: crate::hosts::Hosts,
     /// « Serveurs », their home in a tab of its own (lot T-17).
     pub home: crate::servers::Home,
+    /// The panel of the tab's host's files (lot T-22).
+    pub files: crate::files_panel::Files,
 }
 
 /// The id of the palette's field, for the focus.
@@ -312,6 +316,7 @@ impl App {
             notified: HashMap::new(),
             hosts: crate::hosts::Hosts::default(),
             home: crate::servers::Home::default(),
+            files: crate::files_panel::Files::default(),
         }
     }
 
@@ -577,7 +582,18 @@ impl App {
     /// A drop: typed in the pane of the active tab under the pointer (else the one with the
     /// keyboard), which takes the keyboard. Files as their quoted paths, text as it is; between
     /// the brackets of a paste when the program asked for them (`Pane::paste`).
-    fn dropped(&mut self, drop: &crate::dnd::Drop) {
+    fn dropped(&mut self, drop: &crate::dnd::Drop) -> Task<Message> {
+        // Files dropped on the host's files are sent there (lot T-22).
+        if self.files_drop_at(drop.at.0)
+            && let crate::dropped::Dropped::Paths(paths) = &drop.dropped
+        {
+            return self.files_update(crate::files_panel::FilesMsg::Upload(paths.clone()));
+        }
+        self.dropped_on_pane(drop);
+        Task::none()
+    }
+
+    fn dropped_on_pane(&mut self, drop: &crate::dnd::Drop) {
         let at = iced::Point::new(drop.at.0, drop.at.1);
         let shown: Vec<PaneId> = self
             .tabs
@@ -615,6 +631,13 @@ impl App {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        let task = self.update_one(message);
+        // The files' panel follows the tab with the keyboard (lot T-22).
+        let follow = self.files_follow();
+        Task::batch([task, follow])
+    }
+
+    fn update_one(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Ready(notes) => {
                 self.notes = Some(notes);
@@ -643,9 +666,10 @@ impl App {
                 }
             }
             Message::Pasted(None) => {}
-            Message::Dropped(drop) => self.dropped(&drop),
+            Message::Dropped(drop) => return self.dropped(&drop),
             Message::Hosts(message) => return self.hosts_update(message),
             Message::Home(message) => return self.home_update(message),
+            Message::Files(message) => return self.files_update(message),
             Message::ShowPane(id) => {
                 if self.panes.contains_key(&id) {
                     self.focus_pane(id);
@@ -834,7 +858,11 @@ impl App {
 
     fn grid(&mut self, id: PaneId, event: GridEvent) -> Task<Message> {
         match event {
-            GridEvent::Focus => self.focus_pane(id),
+            GridEvent::Focus => {
+                // A click on the terminal takes the keyboard back from the files (lot T-22).
+                self.files.keys = false;
+                self.focus_pane(id);
+            }
             GridEvent::Resize(size, cell) => {
                 if let Some(pane) = self.panes.get_mut(&id) {
                     pane.resize(size, cell);
@@ -1023,6 +1051,9 @@ impl App {
                     return self.home_update(crate::servers::HomeMsg::Open);
                 }
                 return self.open_palette(PaletteMode::Snippets);
+            }
+            Action::Files => {
+                return self.files_update(crate::files_panel::FilesMsg::Toggle);
             }
             Action::ToggleLigatures => {
                 let on = !crate::paint::ligatures();
@@ -1545,6 +1576,11 @@ impl App {
                         Some(sherlock_ui::i18n::Tr("terminal-key-snippets").get()),
                     ),
                     (
+                        Action::Files,
+                        crate::files_panel::text::ACTION.get(),
+                        Some(sherlock_ui::i18n::Tr("terminal-key-files").get()),
+                    ),
+                    (
                         Action::Ask,
                         t::ACTION_ASK.get(),
                         Some(look::keys::ASK.get()),
@@ -1821,6 +1857,32 @@ impl App {
         } else {
             Subscription::none()
         };
+        // The files' panel takes the arrows, Enter, Backspace and Escape while it has the
+        // keyboard (lot T-22); its new folder's field keeps its own.
+        let files_keys = if self.files.shown && self.files.keys && self.palette.is_none() {
+            iced::event::listen_with(|event, status, _| {
+                use crate::files_panel::FilesMsg;
+                if status == iced::event::Status::Captured {
+                    return None;
+                }
+                use iced::keyboard::key::Named;
+                let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, .. }) = event
+                else {
+                    return None;
+                };
+                let message = match key {
+                    iced::keyboard::Key::Named(Named::ArrowUp) => FilesMsg::Move(-1),
+                    iced::keyboard::Key::Named(Named::ArrowDown) => FilesMsg::Move(1),
+                    iced::keyboard::Key::Named(Named::Enter) => FilesMsg::OpenChosen,
+                    iced::keyboard::Key::Named(Named::Backspace) => FilesMsg::Up,
+                    iced::keyboard::Key::Named(Named::Escape) => FilesMsg::Release,
+                    _ => return None,
+                };
+                Some(Message::Files(message))
+            })
+        } else {
+            Subscription::none()
+        };
         let menubar = if crate::menubar::enabled() {
             Subscription::run_with(crate::menubar::Start(self.menubar_state()), |start| {
                 crate::menubar::events(start.0.clone())
@@ -1834,6 +1896,7 @@ impl App {
             palette_keys,
             host_keys,
             home_keys,
+            files_keys,
             identity_keys,
             notes,
             followed,

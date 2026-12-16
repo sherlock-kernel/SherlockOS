@@ -162,15 +162,20 @@ cr-mcp-checked = { $count ->
    *[other] { $count } tools, checked in { $seconds } s
 }
 cr-mcp-failed = Does not start: { $error }
-cr-mcp-url = Remote server, not supported yet: { $url }
 cr-mcp-invalid-name = Invalid name: letters, digits, “-” or “_”, 32 characters at most.
 cr-mcp-reserved = This name is one of Sherlock's own servers.
 cr-mcp-invalid = Neither a readable command nor an address.
 cr-mcp-too-many = 32 servers at most.
 cr-mcp-name = Name
-cr-mcp-command = Command
+cr-mcp-command = Command or address
 cr-mcp-env = Variables
 cr-mcp-env-placeholder = NAME=value, separated by spaces
+cr-mcp-token = Token
+cr-mcp-token-placeholder = Optional, kept in the keyring
+cr-mcp-token-label = Token of the MCP server { $name }
+cr-mcp-bad-address = An https address, or http on this computer.
+cr-mcp-bad-token = A token, without spaces or accents.
+cr-mcp-token-not-kept = Token not saved: no keyring is open. The server is added without it.
 cr-mcp-save = Add
 cr-mcp-bad-command = A command and its arguments, separated by spaces, in quotes if they hold some.
 cr-mcp-bad-env = Variables as NAME=value, separated by spaces.

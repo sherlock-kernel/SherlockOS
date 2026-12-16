@@ -390,6 +390,11 @@ pub mod texts {
     pub const MCP_COMMAND: Tr = Tr("cr-mcp-command");
     pub const MCP_ENV: Tr = Tr("cr-mcp-env");
     pub const MCP_ENV_PLACEHOLDER: Tr = Tr("cr-mcp-env-placeholder");
+    pub const MCP_TOKEN: Tr = Tr("cr-mcp-token");
+    pub const MCP_TOKEN_PLACEHOLDER: Tr = Tr("cr-mcp-token-placeholder");
+    pub const MCP_BAD_ADDRESS: Tr = Tr("cr-mcp-bad-address");
+    pub const MCP_BAD_TOKEN: Tr = Tr("cr-mcp-bad-token");
+    pub const MCP_TOKEN_NOT_KEPT: Tr = Tr("cr-mcp-token-not-kept");
     pub const MCP_SAVE: Tr = Tr("cr-mcp-save");
     pub const MCP_BAD_COMMAND: Tr = Tr("cr-mcp-bad-command");
     pub const MCP_BAD_ENV: Tr = Tr("cr-mcp-bad-env");
@@ -408,9 +413,10 @@ pub mod texts {
         crate::t!("cr-mcp-failed", error = error)
     }
 
-    /// A remote server, kept and not started.
-    pub fn mcp_url(url: &str) -> String {
-        crate::t!("cr-mcp-url", url = url)
+    /// The label of a server's token in the keyring (lot A-57), as the keyring's own window
+    /// shows it.
+    pub fn mcp_token_label(name: &str) -> String {
+        crate::t!("cr-mcp-token-label", name = name)
     }
 
     /// What « Importer de Claude Desktop » took.
