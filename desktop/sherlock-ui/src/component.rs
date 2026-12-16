@@ -64,6 +64,13 @@ impl<'a, Message: Clone + 'a> Control<'a, Message> {
         self
     }
 
+    /// Words shown on hover, as an icon-only button's label: the key that does the same
+    /// (lot L-38).
+    pub fn tooltip(mut self, words: &'a str) -> Self {
+        self.label = Some(words);
+        self
+    }
+
     pub fn status(mut self, status: button::Status) -> Self {
         self.forced = Some(status);
         if let Some(on) = self.toggle {
