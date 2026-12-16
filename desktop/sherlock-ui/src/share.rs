@@ -61,6 +61,26 @@ pub mod text {
     pub const STOP_BODY: Tr = Tr("share-stop-body");
     pub const CONTINUE: Tr = Tr("share-continue");
     pub const STOP: Tr = Tr("share-stop");
+
+    /// The bar's tile and its line.
+    pub const TILE: Tr = Tr("share-tile");
+    pub const TILE_OFF: Tr = Tr("share-tile-off");
+    pub const TILE_ASKING: Tr = Tr("share-tile-asking");
+    pub const TILE_STARTING: Tr = Tr("share-tile-starting");
+    pub fn tile_open(time: &str) -> String {
+        crate::t!("share-tile-open", time = time)
+    }
+    pub const TILE_RECEIVING: Tr = Tr("share-tile-receiving");
+    pub const TILE_RESTORING: Tr = Tr("share-tile-restoring");
+    /// The bar's indicator while receiving is open; a click stops it.
+    pub fn indicator(time: &str) -> String {
+        crate::t!("share-indicator", time = time)
+    }
+    pub const INDICATOR_STARTING: Tr = Tr("share-indicator-starting");
+    pub const INDICATOR_STOP: Tr = Tr("share-indicator-stop");
+    /// The Wi-Fi's page and tile while a window cuts it.
+    pub const WIFI_CUT: Tr = Tr("share-wifi-cut");
+    pub const WIFI_CUT_SHORT: Tr = Tr("share-wifi-cut-short");
 }
 
 /// The longest name of a request's item shown on one line, in characters.
