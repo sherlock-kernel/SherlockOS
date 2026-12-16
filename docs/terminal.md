@@ -307,6 +307,11 @@ from, with « Serveurs ».
   else `~/Downloads`). Files and folders dropped on the panel go to the folder
   shown (`put -pR`). « Nouveau dossier » asks for its name in the panel. The foot of the panel
   says what is running, then what was done or why it failed.
+- **In Evidence.** « Ouvrir dans Evidence », at the foot of the panel (E once it has the
+  keyboard), starts Evidence on the folder shown: `evidence sftp://<alias>/<folder>`, the path
+  percent-encoded (lot T-24). Evidence takes the same saved host from the shared store (lot
+  E-38) and connects through OpenSSH's alias, so its two panes and its queue of transfers
+  (lots E-39, E-40) take over for big moves. When Evidence does not start, the foot says so.
 - **The terminal there.** « Aller ici dans le terminal » writes `cd -- '<folder>'` on the tab's
   line (whatever was typed is replaced); the user presses Enter.
 - **Errors.** Said in words, with « Réessayer »: the server does not answer, the tab's
@@ -780,6 +785,7 @@ ordinary terminal, by lots:
 | T-21 | A shell tab of a host holds its connection (OpenSSH master, a minute after the last tab), for its files | Done |
 | T-22 | A host's files beside its terminal: Ctrl+Shift+O or the title bar's button, the folder entered and left (keyboard too), a file fetched to the downloads, files dropped sent, a folder made, `cd` there on the line; errors said with « Réessayer » | Done |
 | T-23 | Broadcast input: Ctrl+Shift+M, keys and pastes go to every pane of the tab, a band with « Arrêter », amber borders | Done |
+| T-24 | « Ouvrir dans Evidence » (E) at the foot of a host's files: Evidence on the same folder of the same saved host | Done |
 
 ## Not yet
 
