@@ -490,6 +490,10 @@ package_sherlockos-base() {
     sherlockos-mascot sherlockos-hardware sherlockos-boot-theme sherlockos-plymouth
     mesa vulkan-icd-loader vulkan-radeon vulkan-intel vulkan-swrast libinput xorg-xwayland
     pipewire pipewire-pulse pipewire-alsa wireplumber
+    # RTKit (lot Q-303, docs/sound.md): the realtime priority PipeWire's and WirePlumber's
+    # module-rt ask for on the system bus. Without it they ran at an ordinary priority, and the
+    # sound crackled under load, in games first.
+    rtkit
     xdg-desktop-portal xdg-desktop-portal-gtk gnome-keyring
     # The accounts of Control Room's Users page, started by D-Bus when asked (lot D-26r).
     accountsservice
