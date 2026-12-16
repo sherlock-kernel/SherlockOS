@@ -117,6 +117,7 @@ mod tests {
 
     #[test]
     fn a_session_in_both_themes() {
+        let _turn = theme_turn();
         let mut app = app_with(SESSION);
         settle(&mut app);
         let pane = app.focused().unwrap();
@@ -590,6 +591,7 @@ mod tests {
 
     #[test]
     fn every_tab_shows_its_name_in_both_themes() {
+        let _turn = theme_turn();
         let mut app = named_tabs();
         assert_eq!(app.tabs.len(), 3);
         for (size, label) in [(LAPTOP, "1920x1080"), (size(), "small")] {
@@ -622,6 +624,7 @@ mod tests {
     /// The first takes the home folder's name, the title names neither.
     #[test]
     fn a_tab_in_the_home_folder_shows_its_name_not_a_tilde() {
+        let _turn = theme_turn();
         let home_name = PathBuf::from(home())
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -691,6 +694,7 @@ mod tests {
 
     #[test]
     fn a_cross_closes_the_tab_under_the_pointer_and_the_active_one() {
+        let _turn = theme_turn();
         let mut app = named_tabs();
         settle_at(&mut app, LAPTOP);
         let press = [
@@ -1047,6 +1051,7 @@ mod tests {
 
     #[test]
     fn the_board_s_blocks_in_both_themes() {
+        let _turn = theme_turn();
         let mut app = board_app();
         settle_at(&mut app, BOARD);
         let pane = app.panes.get(&1).unwrap();
@@ -1317,6 +1322,7 @@ mod tests {
     /// their card: the card's own color after them, as wide as its padding at least.
     #[test]
     fn the_shell_is_told_the_columns_the_blocks_and_the_prompt_draw() {
+        let _turn = theme_turn();
         color::set_active(Theme::Dark);
         let colors = look::colors();
         let (red, magenta) = (colors.ansi[1], colors.ansi[5]);
@@ -1465,6 +1471,14 @@ mod tests {
     }
 
     /// A scratch home for the saved hosts: their file and `~/.ssh`.
+    /// The theme is the process's (`color::set_active`): the tests that change it, or that
+    /// read its colours in a capture, take turns.
+    fn theme_turn() -> std::sync::MutexGuard<'static, ()> {
+        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        TURN.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     fn hosts_home(name: &str) -> (PathBuf, terminal::hosts::Hosts) {
         let dir = std::env::temp_dir().join(format!("inquiry-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1508,7 +1522,7 @@ mod tests {
             hosts.store.upsert(host, None, &[]).unwrap();
         }
         app.hosts = hosts;
-        let _ = app.update(Message::Action(Action::Hosts));
+        let _ = app.update(Message::Action(Action::QuickConnect));
         assert_eq!(
             app.palette.as_ref().map(|p| p.mode),
             Some(PaletteMode::Hosts)
@@ -1529,6 +1543,168 @@ mod tests {
         // A query filters by name, address or tag.
         let _ = app.update(Message::PaletteInput("prod".into()));
         assert_eq!(app.palette_entries()[0].label(), "VPS de production");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Four hosts in two groups, one a favourite, one behind a jump host (lot T-17).
+    fn home_hosts(name: &str) -> (PathBuf, terminal::hosts::Hosts) {
+        let (dir, mut hosts) = hosts_home(name);
+        let mut nas = saved(
+            "nas",
+            "Serveur de la maison",
+            Some(remote_hosts::Color::Amber),
+        );
+        nas.favourite = true;
+        nas.tags = vec!["maison".into(), "sauvegardes".into()];
+        let mut vps = saved(
+            "vps",
+            "VPS de production",
+            Some(remote_hosts::Color::Salmon),
+        );
+        vps.group = Some("Travail/Production".into());
+        vps.os = Some(remote_hosts::Os::Debian);
+        vps.last_used = Some(remote_hosts::store::now() - 7200);
+        let mut ci = saved("ci", "Runner de la CI", None);
+        ci.group = Some("Travail/Production".into());
+        ci.os = Some(remote_hosts::Os::Ubuntu);
+        let mut pi = saved("pi", "Raspberry Pi", Some(remote_hosts::Color::Green));
+        pi.jump = Some("nas".into());
+        for host in [nas, vps, ci, pi] {
+            hosts.store.upsert(host, None, &[]).unwrap();
+        }
+        (dir, hosts)
+    }
+
+    /// Lot T-17: « Serveurs » opens from the title bar's button as a tab of its own: the hosts
+    /// by group, favourites first, with their system, tags, state and last connection; the
+    /// arrows choose a card, Enter connects; Escape goes back to the terminal.
+    #[test]
+    fn the_servers_home_shows_the_hosts_by_group_with_their_state() {
+        let _turn = theme_turn();
+        use remote_hosts::probe::Reach;
+        use terminal::servers::{HomeMsg, Section};
+        for theme in [Theme::Dark, Theme::Light] {
+            color::set_active(theme);
+            let mut app = app_with("$ ");
+            let (dir, hosts) = home_hosts(&format!("home-{theme:?}"));
+            app.hosts = hosts;
+            app.size = iced::Size::new(BOARD.0, BOARD.1);
+            let _ = app.update(Message::Home(HomeMsg::Open));
+            assert!(app.home.open && app.home.shown);
+            for (alias, reach) in [
+                (
+                    "nas",
+                    Reach::Up {
+                        banner: Some("SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.5".into()),
+                    },
+                ),
+                ("vps", Reach::Up { banner: None }),
+                ("ci", Reach::Down),
+                ("pi", Reach::Behind("nas".into())),
+            ] {
+                let _ = app.update(Message::Home(HomeMsg::Reached(alias.into(), reach)));
+            }
+            // The banner named the system of a host that had none.
+            assert_eq!(
+                app.hosts.store.get("nas").unwrap().os,
+                Some(remote_hosts::Os::Ubuntu)
+            );
+            for words in [
+                "FAVORIS",
+                "TRAVAIL › PRODUCTION",
+                "VPS de production",
+                "lea@vps.example.org",
+                "Injoignable · Jamais connecté",
+                "Par nas · Jamais connecté",
+                "Joignable · il y a 2 h",
+                "sauvegardes",
+            ] {
+                assert!(found_at(&app, words, BOARD), "{words}");
+            }
+            let name = match theme {
+                Theme::Dark => "terminal-servers-dark",
+                Theme::Light => "terminal-servers-light",
+            };
+            capture_at(&app, name, BOARD);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        color::set_active(Theme::Dark);
+        let mut app = app_with("$ ");
+        let (dir, hosts) = home_hosts("home");
+        app.hosts = hosts;
+        let _ = app.update(Message::Home(HomeMsg::Open));
+        // The search filters by group too.
+        let _ = app.update(Message::Home(HomeMsg::Query("production".into())));
+        assert_eq!(app.home.shown_hosts(&app.hosts.store.hosts).len(), 2);
+        let _ = app.update(Message::Home(HomeMsg::Query(String::new())));
+        let _ = app.update(Message::Home(HomeMsg::Move(1)));
+        assert_eq!(app.home.chosen, 1);
+        let _ = app.update(Message::Home(HomeMsg::Move(-1)));
+        assert_eq!(app.home.chosen, 0);
+        let _ = app.update(Message::Home(HomeMsg::Section(Section::History)));
+        assert!(found_at(
+            &app,
+            terminal::servers::text::HISTORY_EMPTY.get(),
+            BOARD
+        ));
+        // Escape: back to the terminal, the home's tab still there.
+        let _ = app.update(Message::Home(HomeMsg::Hide));
+        assert!(app.home.open && !app.home.shown);
+        let _ = app.update(Message::Home(HomeMsg::Show));
+        assert!(app.home.shown);
+        let _ = app.update(Message::SelectTab(0));
+        assert!(!app.home.shown);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// No host yet: the home says what it is for and offers the form and the import; the new
+    /// tab's menu offers « Serveurs »; the history lists the connections, latest first.
+    #[test]
+    fn the_servers_home_empty_its_history_and_the_new_tab_menu() {
+        use terminal::servers::{HomeMsg, Section};
+        let (dir, hosts) = hosts_home("home-empty");
+        let mut app = app_with("$ ");
+        app.hosts = hosts;
+        app.size = iced::Size::new(BOARD.0, BOARD.1);
+        let _ = app.update(Message::Home(HomeMsg::Open));
+        assert!(found_at(
+            &app,
+            terminal::servers::text::EMPTY_TITLE.get(),
+            BOARD
+        ));
+        assert!(found_at(&app, terminal::hosts::text::IMPORT.get(), BOARD));
+        capture_at(&app, "terminal-servers-empty", BOARD);
+        let _ = app.update(Message::Home(HomeMsg::New));
+        assert!(app.hosts.editor.is_some());
+        let _ = app.update(Message::Hosts(terminal::hosts::HostMsg::CloseEditor));
+        // A connection is in the history, shared with Evidence.
+        app.hosts
+            .store
+            .upsert(saved("vps", "VPS de production", None), None, &[])
+            .unwrap();
+        let now = remote_hosts::store::now();
+        app.hosts.store.record("vps", "evidence", true, now - 30);
+        app.hosts.store.record("vps", "inquiry", false, now);
+        let _ = app.update(Message::Home(HomeMsg::Section(Section::History)));
+        assert!(found_at(&app, "Inquiry · à l'instant", BOARD));
+        assert!(found_at(&app, "Échec", BOARD));
+        capture_at(&app, "terminal-servers-history", BOARD);
+        // The menu beside « + ».
+        let _ = app.update(Message::Home(HomeMsg::Hide));
+        let _ = app.update(Message::Home(HomeMsg::TabBarPointer(300.0)));
+        let _ = app.update(Message::Home(HomeMsg::NewTabMenu));
+        assert_eq!(app.home.menu, Some(300.0));
+        assert!(found_at(
+            &app,
+            terminal::servers::text::NEW_TAB.get(),
+            BOARD
+        ));
+        assert!(found_at(&app, "VPS de production", BOARD));
+        capture_at(&app, "terminal-new-tab-menu", BOARD);
+        // Closing the last terminal's tab keeps the window on the home.
+        let _ = app.update(Message::Home(HomeMsg::CloseNewTabMenu));
+        let _ = app.update(Message::CloseTab(0));
+        assert!(app.tabs.is_empty() && app.home.shown);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

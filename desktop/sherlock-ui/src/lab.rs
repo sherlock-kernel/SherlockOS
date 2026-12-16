@@ -37,7 +37,7 @@ pub const TEMPLATE_ICON: f32 = 20.0;
 /// the advanced panel and its menus; the timeline's rail.
 pub const NAME_FIELD_WIDTH: f32 = 280.0;
 pub const PRESET_WIDTH: f32 = 216.0;
-pub const PRESET_HEIGHT: f32 = 96.0;
+pub const PRESET_HEIGHT: f32 = 116.0;
 pub const FIELD_LABEL_WIDTH: f32 = 130.0;
 pub const SIZE_MENU_WIDTH: f32 = 120.0;
 pub const NETWORK_MENU_WIDTH: f32 = 180.0;
@@ -160,6 +160,28 @@ pub mod text {
     pub const SBX_NO_NOTE: Tr = Tr("lab-sbx-no-note");
     pub const SBX_RESTORE: Tr = Tr("lab-sbx-restore");
     pub const SBX_CLONE: Tr = Tr("lab-sbx-clone");
+    pub const SBX_IMAGE_READY: Tr = Tr("lab-sbx-image-ready");
+    pub const SBX_IMAGE_MISSING: Tr = Tr("lab-sbx-image-missing");
+    pub const SBX_PREPARE_ALL: Tr = Tr("lab-sbx-prepare-all");
+    pub const SBX_PREPARE_LINE: Tr = Tr("lab-sbx-prepare-line");
+    pub const SBX_STARTING: Tr = Tr("lab-sbx-starting");
+    pub const SBX_STOPPING: Tr = Tr("lab-sbx-stopping");
+    pub const SBX_FREEZING: Tr = Tr("lab-sbx-freezing");
+    pub const SBX_THAWING: Tr = Tr("lab-sbx-thawing");
+    pub const SBX_REMOVING: Tr = Tr("lab-sbx-removing");
+    pub const SBX_SNAPSHOTTING: Tr = Tr("lab-sbx-snapshotting");
+    pub const SBX_RESTORING: Tr = Tr("lab-sbx-restoring");
+    pub const SBX_CLONING: Tr = Tr("lab-sbx-cloning");
+
+    /// « 43 % »: a download's share.
+    pub fn percent(percent: u8) -> String {
+        crate::t!("lab-percent", percent = u32::from(percent))
+    }
+
+    /// « L'image de « Rust » n'a pas pu être téléchargée. » and the engine's reason.
+    pub fn sbx_prepare_failed(preset: &str, reason: &str) -> String {
+        crate::t!("lab-sbx-prepare-failed", preset = preset, reason = reason)
+    }
     /// « 512 Mio », « 2 Gio », « 1,5 Gio »: a size in mebibytes, as a VM's memory is given.
     pub fn size_mib(mib: u64) -> String {
         let region = crate::i18n::Region::current();

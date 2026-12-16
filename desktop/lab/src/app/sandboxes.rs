@@ -10,8 +10,10 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use iced::Task;
+use iced::futures::channel::mpsc;
+use iced::futures::{StreamExt as _, stream};
 use sandbox_engine::spec::{self, Folder, Network, PRESETS, Preset, PresetNetwork};
-use sandbox_engine::{Engine, Failure, Readiness, Sandbox, Snapshot, State, Usage};
+use sandbox_engine::{Engine, Failure, Readiness, Sandbox, Snapshot, State, Step, Usage};
 
 use super::{App, Message};
 
@@ -50,7 +52,15 @@ pub enum Bac {
     FileChosen(Result<Option<PathBuf>, String>),
     Create,
     Cancel,
+    /// A step of the creation under way (the image's download and its share), then its end.
+    Step(String, Step),
     Created(String, Result<(), Failure>),
+    /// The images on the machine, read; a preset's image prepared ahead (lot L-21): its
+    /// download's share, its end; « Préparer tous les modèles ».
+    Images(Result<Vec<String>, Failure>),
+    Preparing(&'static str, u64, u64),
+    Prepared(&'static str, Result<(), Failure>),
+    PrepareAll,
     /// An action on a sandbox, and the engine's answer.
     Do(String, Act),
     Done(String, Result<(), Failure>),
@@ -79,6 +89,8 @@ pub struct Read {
     pub usage: Vec<(String, Usage)>,
     /// The sandboxes stopped for their disk.
     pub full: Vec<String>,
+    /// Each running sandbox's cgroup, by its container's id: asked of Podman once per start.
+    pub cgroups: HashMap<String, String>,
 }
 
 /// An action on a sandbox; the last three come from its timeline.
@@ -153,8 +165,9 @@ pub struct Form {
     pub folder: Option<PathBuf>,
     pub writable: bool,
     pub file: Option<PathBuf>,
-    /// The engine is making it (pulling its image, starting its VM).
+    /// The engine is making it (pulling its image, starting its VM), and its step.
     pub creating: bool,
+    pub step: Option<Step>,
     /// Why it was not made.
     pub failed: Option<String>,
 }
@@ -188,6 +201,7 @@ impl Form {
             writable: preset.folder == Some(true),
             file: None,
             creating: false,
+            step: None,
             failed: None,
         }
     }
@@ -277,6 +291,17 @@ pub struct Sandboxes {
     pub full: Vec<String>,
     /// The sandbox whose terminal did not open.
     pub shell_failed: Option<String>,
+    /// The images on the machine, once read (the presets' tiles say which are ready).
+    pub images: Option<Vec<String>>,
+    /// The preset whose image is prepared now, and its download (bytes come, bytes in all);
+    /// the presets waiting; the last that failed, said.
+    pub preparing: Option<(&'static str, u64, u64)>,
+    pub queue: Vec<&'static Preset>,
+    pub prepare_failed: Option<(&'static str, String)>,
+    /// The images were asked for, and the light presets queued, once, as the window opened.
+    asked: bool,
+    queued: bool,
+    cgroups: HashMap<String, String>,
     reading: bool,
     reads: u32,
 }
@@ -297,9 +322,27 @@ impl Sandboxes {
             note: String::new(),
             full: Vec::new(),
             shell_failed: None,
+            images: None,
+            preparing: None,
+            queue: Vec::new(),
+            prepare_failed: None,
+            asked: false,
+            queued: false,
+            cgroups: HashMap::new(),
             reading: false,
             reads: 0,
         }
+    }
+
+    /// Whether a preset's image is on the machine, once the images were read.
+    pub fn image_ready(&self, preset: &Preset) -> Option<bool> {
+        let images = self.images.as_ref()?;
+        Some(images.iter().any(|i| i == preset.image))
+    }
+
+    /// A pull of ours is under way: the slow reads wait.
+    fn pulling(&self) -> bool {
+        self.preparing.is_some() || self.form.as_ref().is_some_and(|f| f.creating)
     }
 
     /// The sandboxes listed, when the engine could list them.
@@ -325,9 +368,12 @@ impl Sandboxes {
             return Task::none();
         }
         self.reading = true;
-        let sizes = self.reads.is_multiple_of(SIZES_EVERY);
+        // The disk's sizes (`podman ps --size`, which walks each sandbox's files) wait for a
+        // pull to end.
+        let sizes = self.reads.is_multiple_of(SIZES_EVERY) && !self.pulling();
         self.reads = self.reads.wrapping_add(1);
         let engine = self.engine.clone();
+        let mut cgroups = self.cgroups.clone();
         Task::perform(
             async move {
                 let readiness = engine.readiness();
@@ -342,9 +388,20 @@ impl Sandboxes {
                         full = engine.enforce_disks(list);
                         let _ = engine.collect(list);
                     }
-                    for running in list.iter().filter(|s| s.state == State::Running) {
-                        if let Some(used) = engine.usage(running.name()) {
-                            usage.push((running.name().to_owned(), used));
+                    let running: Vec<&Sandbox> =
+                        list.iter().filter(|s| s.state == State::Running).collect();
+                    cgroups.retain(|id, _| running.iter().any(|s| s.id == *id));
+                    for sandbox in running {
+                        if !cgroups.contains_key(&sandbox.id)
+                            && let Some(path) = engine.cgroup(sandbox.name())
+                        {
+                            cgroups.insert(sandbox.id.clone(), path);
+                        }
+                        let used = cgroups.get(&sandbox.id).and_then(|path| {
+                            sandbox_engine::engine::read_usage(&engine.cgroups, path)
+                        });
+                        if let Some(used) = used {
+                            usage.push((sandbox.name().to_owned(), used));
                         }
                     }
                 }
@@ -353,6 +410,7 @@ impl Sandboxes {
                     list,
                     usage,
                     full,
+                    cgroups,
                 }
             },
             |read| Message::Sandbox(Bac::Read(Box::new(read))),
@@ -363,6 +421,7 @@ impl Sandboxes {
     fn take(&mut self, read: Read) {
         self.reading = false;
         self.readiness = Some(read.readiness);
+        self.cgroups = read.cgroups;
         let mut live = HashMap::new();
         for (name, used) in read.usage {
             let cpu = self
@@ -402,7 +461,14 @@ impl App {
     pub(super) fn update_sandboxes(&mut self, message: Bac) -> Task<Message> {
         let s = &mut self.sandboxes;
         match message {
-            Bac::Read(read) => s.take(*read),
+            Bac::Read(read) => {
+                s.take(*read);
+                // The images read once the engine is known ready, as the window opens.
+                if s.ready() && !s.asked {
+                    s.asked = true;
+                    return self.read_images();
+                }
+            }
             Bac::New | Bac::NewFrom(_) => {
                 let preset = match message {
                     Bac::NewFrom(id) => spec::preset(id),
@@ -491,18 +557,54 @@ impl App {
             },
             Bac::Create => return self.create(),
             Bac::Cancel => s.form = s.form.take().filter(|f| f.creating),
+            Bac::Step(name, step) => {
+                if let Some(form) = s.form.as_mut().filter(|f| f.creating && f.name == name) {
+                    form.step = Some(step);
+                }
+            }
+            Bac::Images(images) => {
+                s.images = images.ok();
+                return self.queue_light();
+            }
+            Bac::Preparing(id, done, total) => {
+                if s.preparing.is_some_and(|(p, _, _)| p == id) {
+                    s.preparing = Some((id, done, total));
+                }
+            }
+            Bac::Prepared(id, done) => {
+                s.preparing = None;
+                if let Err(failure) = done {
+                    s.prepare_failed =
+                        Some((id, sandbox_engine::text::failure(&failure, &self.user)));
+                }
+                return Task::batch([self.read_images(), self.prepare_next()]);
+            }
+            Bac::PrepareAll => {
+                if let Some(images) = &s.images {
+                    for preset in s.engine.to_prepare(images, true) {
+                        if !s.queue.contains(&preset)
+                            && s.preparing.is_none_or(|(id, _, _)| id != preset.id)
+                        {
+                            s.queue.push(preset);
+                        }
+                    }
+                }
+                s.prepare_failed = None;
+                return self.prepare_next();
+            }
             Bac::Created(name, made) => {
                 match (made, s.form.as_mut()) {
                     (Ok(()), _) => s.form = None,
                     (Err(failure), Some(form)) => {
                         form.creating = false;
+                        form.step = None;
                         form.failed = Some(sandbox_engine::text::failure(&failure, &self.user));
                     }
                     (Err(failure), None) => {
                         s.failed = Some((name, sandbox_engine::text::failure(&failure, &self.user)))
                     }
                 }
-                return self.sandboxes.read();
+                return Task::batch([self.sandboxes.read(), self.read_images()]);
             }
             Bac::AskRemove(name) if s.busy.is_none() => s.confirm = Some(name),
             Bac::CancelRemove => s.confirm = None,
@@ -607,18 +709,74 @@ impl App {
             }
         };
         form.creating = true;
+        form.step = None;
         form.failed = None;
         let engine = s.engine.clone();
-        Task::perform(
-            async move {
-                let done = engine.create(&made, &mut |_| {}).and_then(|_| match &file {
+        // The engine works on a thread of its own and tells each step as it comes: the form
+        // shows the download's share and the VM starting, never a frozen « Création… ».
+        on_thread(move |steps| {
+            let name = made.name.clone();
+            let mut told = None;
+            let done = engine
+                .create(&made, &mut |step| {
+                    // A download's share once a percent, not at each of Podman's frames.
+                    let shown = (std::mem::discriminant(&step), step.percent());
+                    if told != Some(shown) {
+                        told = Some(shown);
+                        let _ = steps.unbounded_send(Bac::Step(name.clone(), step));
+                    }
+                })
+                .and_then(|_| match &file {
                     Some(file) => engine.copy_in(&made.name, file).map(|_| ()),
                     None => Ok(()),
                 });
-                (made.name, done)
-            },
-            |(name, done)| Message::Sandbox(Bac::Created(name, done)),
-        )
+            let _ = steps.unbounded_send(Bac::Created(name, done));
+        })
+    }
+
+    /// The images on the machine, read off the interface thread.
+    pub(super) fn read_images(&self) -> Task<Message> {
+        if !self.sandboxes.ready() {
+            return Task::none();
+        }
+        let engine = self.sandboxes.engine.clone();
+        Task::perform(async move { engine.images() }, |images| {
+            Message::Sandbox(Bac::Images(images))
+        })
+    }
+
+    /// Once, the images first read: the light presets' images missing or of an older version
+    /// are prepared, one after the other, in the background.
+    fn queue_light(&mut self) -> Task<Message> {
+        let s = &mut self.sandboxes;
+        let Some(images) = s.images.as_ref().filter(|_| !s.queued) else {
+            return Task::none();
+        };
+        s.queued = true;
+        s.queue = s.engine.to_prepare(images, false);
+        self.prepare_next()
+    }
+
+    /// The next preset of the queue prepared, its download told as it goes.
+    fn prepare_next(&mut self) -> Task<Message> {
+        let s = &mut self.sandboxes;
+        if s.preparing.is_some() || s.queue.is_empty() {
+            return Task::none();
+        }
+        let preset = s.queue.remove(0);
+        s.preparing = Some((preset.id, 0, 0));
+        let engine = s.engine.clone();
+        on_thread(move |said| {
+            let mut shown = None;
+            let done = engine.prepare(preset, &mut |done, total| {
+                let percent = (total > 0).then(|| done.min(total) * 100 / total);
+                if shown != Some(percent) {
+                    shown = Some(percent);
+                    let _ = said.unbounded_send(Bac::Preparing(preset.id, done, total));
+                }
+            });
+            let _ = said.unbounded_send(Bac::Prepared(preset.id, done));
+        })
     }
 
     /// An action on `name`, when it fits its state and nothing else is under way; « Supprimer »
@@ -728,6 +886,17 @@ impl App {
             }
         };
     }
+}
+
+/// Runs `work` on a thread of its own once the task runs (never in a test that only looks at
+/// the task), each message it sends taken as it comes.
+fn on_thread(work: impl FnOnce(&mpsc::UnboundedSender<Bac>) + Send + 'static) -> Task<Message> {
+    let (sender, events) = mpsc::unbounded();
+    let start = stream::once(async move {
+        std::thread::spawn(move || work(&sender));
+    })
+    .filter_map(|()| async { None });
+    Task::run(stream::select(start, events), Message::Sandbox)
 }
 
 /// The names of the sandboxes listed.

@@ -203,14 +203,44 @@ offers.
   typed. Without the portal, or when it gives none, the list is typed as before. A source that
   offers only the key is accepted.
 
+## « Serveurs » (lot T-17)
+
+The home of remote machines, a tab of its own as Termius's vault
+(`docs/design/remote-workspace.md`). Found without knowing a shortcut: the « Serveurs » button
+of the title bar, the menu of the chevron beside « + » (« Nouvel onglet », « Serveurs », the five
+hosts offered first), « Serveurs » in the palette and in the bar's « Fichier » menu, and
+Ctrl+Shift+H. Its tab comes first, a server's glyph and a cross; closing the last terminal's tab
+leaves the window on it.
+
+- **Hosts.** A card each: the square of its system (its letters, `De` for Debian, `Ub` for
+  Ubuntu…, else the name's first letter) in the host's colour, else the system's; its name and
+  `user@host:port`; « Modifier »; its first three tags; whether it answers and its last
+  connection (« Joignable · il y a 2 h », « Injoignable », « Par bastion » behind a jump host).
+  Favourites first under « Favoris », then each group (`Travail › Production`), those without
+  one under « Sans groupe ». A click connects, as the quick connect does (the key checked
+  first). The search takes a name, an address, a tag or a group.
+- **Whether a host answers** (`remote_hosts::probe`): a TCP connection to its port within 3 s
+  when the home shows, not again within 30 s; the SSH banner often names the system, kept as
+  the host's when it had none. Nothing else is sent, no login is tried; a host behind a jump
+  host is not tried from here.
+- **History.** The connections of Inquiry and Evidence, the latest first, a failed one marked
+  « Échec »; a click connects again.
+- **Empty.** « Aucun serveur pour l'instant », what the home is for, « Nouvel hôte… » and
+  « Importer depuis ~/.ssh » (the file is read, never rewritten).
+- **Keyboard.** The search field has the keyboard when the home shows; the arrows choose a
+  card (up and down by rows), Enter connects, Escape goes back to the terminal. The hint bar
+  says so.
+
+![« Serveurs »](terminal/terminal-servers-dark.png)
+
 ## Saved hosts (lot T-05)
 
-![The saved hosts, Ctrl+Shift+H](terminal/terminal-hosts.png)
+![The saved hosts' quick connect](terminal/terminal-hosts.png)
 
 A connection manager in the manner of Termius, on OpenSSH. The hosts are those of
 `desktop/remote-hosts` (`docs/remote-hosts.md`), which Evidence's SFTP reads too.
 
-- **Quick connect.** Ctrl+Shift+H (or « Se connecter à un hôte » in the palette) lists the
+- **Quick connect.** « Se connecter à un hôte » in the palette lists the
   hosts: favourites first, then the most recent, then by name; each with its color and its
   address, filtered by name, address or tag as typed. Enter opens a new tab running
   `ssh <alias>`, named after the host, its dot and line in the host's color. « Modifier » on a
@@ -356,7 +386,7 @@ Before lot Q-199 (issue #835) the keypad sent Home, arrows and Insert with Num L
 | Ctrl+K / Ctrl+R (at the prompt) | Command palette / history |
 | Ctrl+Shift+S | Ask Sherlock |
 | Ctrl+Shift+B | Project sidebar |
-| Ctrl+Shift+H | Saved SSH hosts |
+| Ctrl+Shift+H | « Serveurs », the saved hosts |
 | Ctrl+Shift+Up / Down | The block of the command before / after, down to the prompt |
 | Right arrow (at the end of the line) | Accept the history's suggestion |
 | Ctrl+Tab, Ctrl+PageDown / Ctrl+Shift+Tab, Ctrl+PageUp | Next / previous tab |
@@ -646,6 +676,7 @@ ordinary terminal, by lots:
 | T-13 | The kitty keyboard protocol (progressive enhancement), for Neovim, Helix, Kakoune and fish 4 | Done |
 | T-14 | Drops from Flatpak applications through the document portal's key | Done |
 | T-15 | Assumed, not hidden: ligatures and the commands asked in words on by default (an explicit « off » kept), the hint in the empty prompt, the first card that says what is sent where, « Désactiver » | Done |
+| T-17 | « Serveurs », the home of remote machines: hosts by group with their system, state and last connection, history, found from the title bar, the new tab's menu, the palette and the bar's menu | Done |
 
 ## Not yet
 
