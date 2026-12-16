@@ -1480,6 +1480,24 @@ compositor carries the drag on (`src/dnd_x11.rs`):
   where the pointer left its windows. Only a Wayland client under the pointer is offered the
   drag, as for any drag.
 
+### Towards the dock (lot D-81)
+
+During a drag the dock comes up at its edge and its icons bring their window forward
+(`docs/dock.md`, « Spring-loading »). The compositor needs nothing of its own for it, and
+`tests/shell.rs` holds it to that: the band a hidden dock keeps on the screen is a surface of
+the top layer like the others, so the grab offers it the drag (`enter`, then `motion`) as soon
+as the pointer reaches the edge, over a fullscreen window too; the dock coming up is the same
+surface, which keeps the drag; and a window the dock activates during the grab (`activate` of
+`sherlock_shell_v1`) is restored from minimized and put in front with the keyboard while the
+grab goes on, so that the drag goes into it and is dropped there. Escape ends the drag over the
+dock as anywhere: the dock hears it leave. An X11 drag reaching the band is carried to the
+Wayland side like over any Wayland surface (`dnd_x11.rs`), then reaches the dock the same way.
+
+There is no window switcher yet (Alt + Tab, left of lot UX-16): during a drag, Alt + Tab goes to
+the application that has the keyboard, as any key. Super + Tab opens Mission Control, but its
+cards take no drop: the drag has no surface under it there. The dock is the way to another
+window during a drag.
+
 ## Clipboard history
 
 Lot D-42, `src/clipboard_history/`. What is copied, in Wayland and X11 applications, is kept for
