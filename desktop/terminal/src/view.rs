@@ -27,7 +27,12 @@ use crate::pane::{GridSize, Inside, Pane, PaneId};
 use crate::project::{ServiceState, Toolchain};
 
 /// An icon of the board's own paths (`look::FLASK`, `look::PLUS`).
-fn path_icon<'a>(path: &str, size: f32, stroke: f32, tint: color::Color) -> Element<'a, Message> {
+pub(crate) fn path_icon<'a>(
+    path: &str,
+    size: f32,
+    stroke: f32,
+    tint: color::Color,
+) -> Element<'a, Message> {
     svg(svg::Handle::from_memory(
         look::icon_svg(path, stroke).into_bytes(),
     ))
@@ -141,12 +146,20 @@ impl App {
     pub fn view(&self) -> Element<'_, Message> {
         let highlights = self.highlights();
         let mut body = Row::new().height(Length::Fill);
-        body = body.push(self.panes(highlights));
-        if self.sidebar_shown() {
-            body = body.push(rule_vertical()).push(self.sidebar());
-        }
-        if self.panel.as_ref().is_some_and(|p| !p.fix) {
-            body = body.push(self.panel());
+        if self.home.shown {
+            // « Serveurs », a tab of its own (lot T-17).
+            body = body.push(self.servers_home());
+        } else {
+            body = body.push(self.panes(highlights));
+            if self.sidebar_shown() {
+                body = body.push(rule_vertical()).push(self.sidebar());
+            }
+            if self.panel.as_ref().is_some_and(|p| !p.fix) {
+                body = body.push(self.panel());
+            }
+            if self.files.shown {
+                body = body.push(rule_vertical()).push(self.files_panel());
+            }
         }
         let window = column![
             self.title_bar(),
@@ -167,11 +180,20 @@ impl App {
         if let Some(editor) = &self.hosts.editor {
             layers.push(self.host_editor(editor));
         }
+        if let Some(editor) = &self.home.keys.editor {
+            layers.push(self.identity_editor(editor));
+        }
+        if let Some(editor) = &self.home.snippet {
+            layers.push(self.snippet_editor(editor));
+        }
         if let Some(prompt) = &self.hosts.prompt {
             layers.push(self.host_key_card(prompt));
         }
         if let Some(menu) = &self.menu {
             layers.push(self.menu_layer(menu));
+        }
+        if let Some(x) = self.home.menu {
+            layers.push(self.new_tab_menu(x));
         }
         stack(layers).into()
     }
@@ -208,6 +230,12 @@ impl App {
             line = line.push(ui::description(notice.clone()));
         }
         let line = line
+            .push(self.servers_button())
+            .push(ui::icon_button(
+                Icon::Folder,
+                crate::files_panel::text::ACTION.get(),
+                Some(Message::Action(Action::Files)),
+            ))
             .push(ui::icon_button(
                 Icon::Search,
                 t::SEARCH.get(),
@@ -258,8 +286,11 @@ impl App {
         let p = color::palette();
         let now = sherlock_ui::animated::clock();
         let mut tabs = Row::new().spacing(metrics::GAP_TIGHT).height(Length::Fill);
+        if self.home.open {
+            tabs = tabs.push(self.home_tab());
+        }
         for (index, tab) in self.tabs.iter().enumerate() {
-            let active = index == self.active;
+            let active = index == self.active && !self.home.shown;
             let pane = tab.panes.get(tab.focus).and_then(|id| self.panes.get(id));
             let label = pane
                 .map(|pane| self.pane_name(pane))
@@ -273,8 +304,15 @@ impl App {
                 Some(Inside::Remote(remote)) => remote.color.map(crate::hosts::tint),
                 _ => None,
             });
-            let dot = active || host_tint.is_some();
-            if dot {
+            // Its host's square, its system's letters in its colour (lot T-19).
+            let host = pane.and_then(|pane| match &pane.inside {
+                Some(Inside::Remote(remote)) => self.hosts.store.get(&remote.alias),
+                _ => None,
+            });
+            let dot = (active || host_tint.is_some()) && host.is_none();
+            if let Some(host) = host {
+                name = name.push(crate::servers_view::os_badge(host, look::TAB_HOST_BADGE));
+            } else if dot {
                 name = name.push(
                     container(space())
                         .width(look::TAB_DOT)
@@ -298,10 +336,9 @@ impl App {
             } else {
                 typography::UI
             };
-            name = name.push(
-                container(ui::ellipsis(label).font(font))
-                    .max_width(look::tab_name_room(dot, flask)),
-            );
+            name = name.push(container(ui::ellipsis(label).font(font)).max_width(
+                look::tab_name_room(dot || host.is_some(), flask || host.is_some()),
+            ));
             // Unlike the board, a cross (#833): a touchpad has no middle button. The middle
             // click and Ctrl + Shift + W still close a tab.
             let shown = active || tab.hovered.on();
@@ -345,15 +382,31 @@ impl App {
             .padding(0)
             .on_press(Message::Action(Action::NewTab))
             .style(look::new_tab);
-        let tabs = tabs.push(container(new).center_y(Length::Fill).padding(Padding {
-            left: metrics::GAP_TIGHT,
-            ..Padding::ZERO
-        }));
-        container(tabs)
+        // Beside « + », its menu: a tab, « Serveurs », the recent hosts (lot T-17).
+        let more = button(
+            container(path_icon(look::CHEVRON_DOWN, 12.0, 2.0, p.text_secondary))
+                .center(Length::Fill),
+        )
+        .width(height * 0.75)
+        .height(height)
+        .padding(0)
+        .on_press(Message::Home(crate::servers::HomeMsg::NewTabMenu))
+        .style(look::new_tab);
+        let tabs = tabs.push(
+            container(row![new, more].spacing(2.0))
+                .center_y(Length::Fill)
+                .padding(Padding {
+                    left: metrics::GAP_TIGHT,
+                    ..Padding::ZERO
+                }),
+        );
+        let bar = container(tabs)
             .width(Length::Fill)
             .height(look::TAB_BAR_HEIGHT)
             .padding([0.0, metrics::GAP_ICON])
-            .style(look::tab_bar)
+            .style(look::tab_bar);
+        mouse_area(bar)
+            .on_move(|at| Message::Home(crate::servers::HomeMsg::TabBarPointer(at.x)))
             .into()
     }
 
@@ -367,6 +420,7 @@ impl App {
                 .into();
         };
         let several = tab.panes.len() > 1;
+        let broadcast = tab.broadcast && several;
         let grid = pane_grid(&tab.panes, move |grid_pane, id, _| {
             let focused = grid_pane == tab.focus;
             let content: Element<'_, Message> = match self.panes.get(id) {
@@ -376,18 +430,27 @@ impl App {
                 }
                 None => space().into(),
             };
-            let style = look::pane(focused && several);
-            pane_grid::Content::new(container(content).style(style))
+            let content = container(content);
+            let content = match broadcast {
+                // Room for the ring: a pane's own background would cover it.
+                true => content
+                    .padding(2.0 * metrics::BORDER_WIDTH)
+                    .style(look::pane_broadcast(focused)),
+                false => content.style(look::pane(focused && several)),
+            };
+            pane_grid::Content::new(content)
         })
         .spacing(look::PANE_GAP)
         .on_resize(metrics::GAP_ICON, Message::Resized);
-        let mut layers: Vec<Element<'_, Message>> = vec![
-            container(grid)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(look::screen)
-                .into(),
-        ];
+        let grid = container(grid)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(look::screen);
+        let grid: Element<'_, Message> = match broadcast {
+            true => column![self.broadcast_band(tab.panes.len()), grid].into(),
+            false => grid.into(),
+        };
+        let mut layers: Vec<Element<'_, Message>> = vec![grid];
         if let Some(search) = &self.search {
             layers.push(
                 container(self.search_bar(search))
@@ -411,6 +474,7 @@ impl App {
     ) -> Element<'a, Message> {
         let font_size = self.font_size;
         let keys = focused
+            && !(self.files.shown && self.files.keys)
             && self.palette.is_none()
             && self.hosts.editor.is_none()
             && self.hosts.prompt.is_none();
@@ -679,6 +743,15 @@ impl App {
             .spacing(look::SHERLOCK_GAP)
             .align_y(Alignment::Center)
             .into(),
+            // The first `#` request (lot T-15): what is sent where, before anything is.
+            Help::Explained => row![
+                container(words(t::WORDS_FIRST.get().to_owned())).width(Length::Fill),
+                action(t::WORDS_ASK.get(), true, BlockAction::RunFix),
+                action(t::WORDS_OFF.get(), false, BlockAction::TurnOff),
+            ]
+            .spacing(look::SHERLOCK_GAP)
+            .align_y(Alignment::Center)
+            .into(),
             Help::Asking => row![words(t::SHERLOCK_ASKING.get().to_owned())]
                 .align_y(Alignment::Center)
                 .into(),
@@ -809,6 +882,8 @@ impl App {
             _ => None,
         };
         let has_ghost = ghost.is_some();
+        // An empty prompt says how to ask Sherlock (lot T-15), as long as it is on.
+        let hint = self.words && matches!(&typed, Some((t, true)) if t.is_empty());
         // `# some words`: Enter asks Sherlock for a command, when the user chose it (lot T-10).
         let words = self.words
             && typed
@@ -840,6 +915,13 @@ impl App {
                 )
                 .padding([vertical, horizontal])
                 .style(look::chip),
+            );
+        } else if hint {
+            input = input.push(
+                text(t::WORDS_HINT.get())
+                    .font(typography::UI)
+                    .size(typography::BADGE_SIZE)
+                    .color(p.text_tertiary),
             );
         }
         container(column![segments, input].spacing(look::PROMPT_GAP))
@@ -984,12 +1066,26 @@ impl App {
         let mut line = Row::new()
             .spacing(look::HINT_GAP)
             .align_y(Alignment::Center);
-        for hint in [
-            t::HINT_COMPLETE,
-            t::HINT_HISTORY,
-            t::HINT_PALETTE,
-            t::HINT_ASK,
-        ] {
+        // « Serveurs » says its own keys (lot T-17).
+        let hints: &[_] = if self.home.shown && self.home.section == crate::servers::Section::Hosts
+        {
+            &[
+                crate::servers::text::HINT_MOVE,
+                crate::servers::text::HINT_CONNECT,
+                crate::servers::text::HINT_BACK,
+                t::HINT_PALETTE,
+            ]
+        } else if self.home.shown {
+            &[crate::servers::text::HINT_BACK, t::HINT_PALETTE]
+        } else {
+            &[
+                t::HINT_COMPLETE,
+                t::HINT_HISTORY,
+                t::HINT_PALETTE,
+                t::HINT_ASK,
+            ]
+        };
+        for hint in hints {
             line = line.push(small(hint.get(), tint));
         }
         let shell = self
@@ -1021,6 +1117,7 @@ impl App {
             PaletteMode::History => t::HISTORY_FIELD.get(),
             PaletteMode::Ask => t::ASK_FIELD.get(),
             PaletteMode::Hosts => crate::hosts::text::FIELD.get(),
+            PaletteMode::Snippets => crate::snippets::text::FIELD.get(),
         };
         let field = ui::text_field(placeholder, &palette.query, Some(Message::PaletteInput))
             .id(PALETTE_FIELD)
@@ -1056,6 +1153,11 @@ impl App {
                         true,
                     ),
                     Entry::Host(host) => (host.name.clone(), Some(host.address()), false),
+                    Entry::Snippet(_, snippet) => (
+                        snippet.name.clone(),
+                        snippet.command.lines().next().map(str::to_owned),
+                        false,
+                    ),
                     Entry::NewHost | Entry::ImportHosts => (entry.label(), None, false),
                 };
                 let font = if code {
@@ -1292,7 +1394,7 @@ fn rule<'a>() -> Element<'a, Message> {
         .into()
 }
 
-fn rule_vertical<'a>() -> Element<'a, Message> {
+pub(crate) fn rule_vertical<'a>() -> Element<'a, Message> {
     container(Space::new())
         .width(metrics::BORDER_WIDTH)
         .height(Length::Fill)

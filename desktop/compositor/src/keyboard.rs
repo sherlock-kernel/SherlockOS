@@ -215,7 +215,9 @@ impl State {
         let config = self.keyboard_setting.config.clone();
         let wanted = Layout::chosen(&config, Layout::system());
         if self.keyboard_setting.applied.as_ref() != Some(&wanted) {
-            match keyboard.set_xkb_config(self, wanted.xkb()) {
+            // xkb starts the new keymap with no lock: Caps Lock and Num Lock stay as they were,
+            // without a pill (lot D-80a).
+            match self.keeping_locks(|state| keyboard.set_xkb_config(state, wanted.xkb())) {
                 Ok(()) => {
                     tracing::info!(layout = ?wanted, "keyboard layout");
                     self.keyboard_setting.applied = Some(wanted);
@@ -225,6 +227,8 @@ impl State {
                 Err(err) => tracing::warn!(?wanted, "keyboard layout refused ({err}), kept"),
             }
         }
+        // « Verr. Num au démarrage » changed: the login screen hears it (lot D-80b).
+        self.num_lock_moved();
         let rate = i32::try_from(config.repeat_rate).unwrap_or(crate::KEY_REPEAT_RATE);
         let delay = i32::try_from(config.repeat_delay).unwrap_or(crate::KEY_REPEAT_DELAY);
         keyboard.change_repeat_info(rate, delay);

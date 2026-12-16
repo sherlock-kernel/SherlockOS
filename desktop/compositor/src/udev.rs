@@ -475,10 +475,17 @@ pub fn init(
         &event_loop.handle(),
         desktop_config::keyboard::config_file(var),
     )?;
+    // Num Lock at the start, from the setting just read (lot D-80b).
+    let greeter = state.is_greeter();
+    state.start_num_lock(crate::num_lock::Places::system(greeter));
+    // Caps Lock for the password fields, which iced does not tell (lot D-80d).
+    state.tell_lock_keys(sherlock_ui::caps_lock::file(var));
     // The lock after inactivity, and the lock of logind and before the sleep (lot D-25a3). The
     // login screen has no session to lock (`greeter.rs`): its inactivity only turns the screens
     // off, after the veil.
     state.watch_idle(&event_loop.handle(), desktop_config::lock::config_file(var))?;
+    // The tools Sherlock may run without asking, read at each request (lot A-59).
+    state.set_consent_allowed_file(desktop_config::consent::config_file(var));
     // What is copied, for Super + V, and its setting (lot D-42).
     state.watch_clipboard_settings(
         &event_loop.handle(),
@@ -1402,6 +1409,9 @@ impl Backend {
         if self.libinput.resume().is_err() {
             tracing::warn!("libinput did not resume");
         }
+        // The keyboards it kept take the lock keys' LEDs again; those it gives back take them as
+        // they come (lot D-80a).
+        state.relight_keyboards();
         if let Err(err) = self.device.activate(false) {
             tracing::warn!("DRM: {err}");
         }

@@ -160,8 +160,10 @@ impl State {
             capture: self.capture_allowed(&stream),
             ..ClientState::default()
         });
-        if let Err(err) = self.display_handle.insert_client(stream, data) {
-            tracing::warn!("shell client refused: {err}");
+        match self.display_handle.insert_client(stream, data) {
+            // The bar is watched from its connection (lot Q-300).
+            Ok(client) => self.shell_client_connected(&client),
+            Err(err) => tracing::warn!("shell client refused: {err}"),
         }
     }
 

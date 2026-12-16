@@ -37,6 +37,8 @@ pub const TILE_LETTER_SIZE: f32 = 14.0;
 /// Side of an application icon drawn on a tile, and the glyph drawn on a colored tile.
 pub const APP_ICON: f32 = TILE;
 pub const TILE_GLYPH: f32 = 16.0;
+/// An emoji on its tile (lot A-55): as large as an application's icon draws its picture.
+pub const TILE_EMOJI_SIZE: f32 = 22.0;
 /// Scale application icons are looked up for: sharp on a scale 2 screen, scaled down on the
 /// others.
 pub const ICON_SCALE: u32 = 2;
@@ -239,6 +241,17 @@ pub mod text {
     /// Control Room's pages (lot A-45), and the applications started last, on an empty query.
     pub const SETTINGS: Tr = Tr("launcher-settings");
     pub const RECENT: Tr = Tr("launcher-recent");
+    /// The open windows, the clipboard's history and the emoji (lot A-55).
+    pub const WINDOWS: Tr = Tr("launcher-windows");
+    pub const CLIPBOARD: Tr = Tr("launcher-clipboard");
+    pub const EMOJI: Tr = Tr("launcher-emoji");
+    /// The line under an item of the clipboard's history, without and with its application.
+    pub const CLIP_LINE: Tr = Tr("launcher-clip-line");
+
+    /// « Copié depuis Kate ».
+    pub fn clip_from(app: &str) -> String {
+        crate::t!("launcher-clip-from", app = app)
+    }
     /// A result's actions (lot A-46): Ctrl + K or a right click.
     pub const ACTIONS: Tr = Tr("launcher-actions");
     pub const ACTIONS_KEY: Tr = Tr("launcher-actions-key");
@@ -379,9 +392,10 @@ impl Glyph {
 /// Control Room's pages as the launcher finds them (lot A-45), in its sidebar's order:
 /// `control-room --page <id>`, the page's name, the sentence under it. Control Room checks
 /// its own `Page` against it.
-pub const CONTROL_ROOM_PAGES: [(&str, Tr, Tr); 26] = [
+pub const CONTROL_ROOM_PAGES: [(&str, Tr, Tr); 27] = [
     ("network", cr::NETWORK, cr::NETWORK_ABOUT),
     ("bluetooth", cr::BLUETOOTH, cr::BLUETOOTH_ABOUT),
+    ("apple", cr::APPLE, cr::APPLE_ABOUT),
     ("displays", cr::DISPLAYS, cr::DISPLAYS_ABOUT),
     ("sound", cr::SOUND, cr::SOUND_ABOUT),
     ("appearance", cr::APPEARANCE, cr::APPEARANCE_ABOUT),

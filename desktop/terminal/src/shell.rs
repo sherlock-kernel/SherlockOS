@@ -31,7 +31,10 @@ fn window() -> IcedXdgWindowSettings {
 }
 
 /// Runs the window until its last tab closes.
-pub fn run(launch: Launch) -> Result<(), iced_exwlshell::Error> {
+pub fn run(
+    launch: Launch,
+    host: Option<crate::args::HostStart>,
+) -> Result<(), iced_exwlshell::Error> {
     // One Wayland connection for the whole program (lot T-03), as Evidence's: the runtime's,
     // which the drops and the text clipboard use too, on a queue of their own (`dnd`).
     let connection = wayland_client::Connection::connect_to_env().ok();
@@ -42,13 +45,16 @@ pub fn run(launch: Launch) -> Result<(), iced_exwlshell::Error> {
     let boot = move || {
         let client = sherlock_app::conversations::client();
         let mut app = App::new(launch.clone(), client);
+        // A host's tab asked on the command line (lot T-25).
+        app.hosts.start.clone_from(&host);
         // The choices that last (lot T-12), before the first frame.
         app.prefs_path = crate::prefs::default_path();
-        if let Some(path) = &app.prefs_path {
-            let prefs = crate::prefs::load(path);
-            crate::paint::set_ligatures(prefs.ligatures);
-            app.words = prefs.words;
-        }
+        let prefs = app
+            .prefs_path
+            .as_deref()
+            .map(crate::prefs::load)
+            .unwrap_or_default();
+        app.apply_prefs(prefs);
         app.load_history();
         let open = app.open_window(window());
         (app, open)

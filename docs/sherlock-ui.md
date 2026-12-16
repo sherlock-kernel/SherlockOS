@@ -57,7 +57,12 @@ adapter that can present, iced falls back to tiny-skia by itself.
 before it, and no `#[tokio::main]` or similar attribute on that `main`.
 
 A command the program starts goes through `gpu::for_child(&mut command)`, which gives it back
-the environment the program was started with, unset variables included.
+the environment the program was started with, unset variables included. The choice is the
+program's own (lot Q-294, ADR 0018's amendment): `apply` writes the values before in
+`SHERLOCKOS_SHELL_GPU`, undoes a choice it inherited from another shell program first, and
+`for_child` removes the mark; a program that draws nothing (`sherlockos-gpu-run`) gives back what
+the mark says. `gpu::child_environment()` is the same list for a spawn that is not a `Command`
+(Inquiry's pseudo-terminal).
 
 Every program of the workspace that draws with iced must do this: sherlock-ui compiles iced with
 wgpu, and Cargo enables it for all of them. The test `tests/renderer_choice.rs` walks the
@@ -173,6 +178,32 @@ keeps its veil without breathing. What is built on the helpers honours the setti
 line of its own. `motion::set_thread_still` chooses it for one thread, for the tests, the
 setting being one switch for the process.
 
+Since lot UX-03 the two types everything else is built on read it too: an `Animation` (a
+spring) and a `Fade` are **at their target at every instant** when nothing may move, done
+from the start, and turned towards another target they are there at once. A window snapped, a
+panel unfolding, a toggle's knob, a page of Control Room, a notification: each is in its last
+frame, with no line of its own. Three rules for what is written beside them:
+
+| Case | What to write |
+| --- | --- |
+| A movement timed by hand (a share of a duration, an `Ease`) | `motion::share(elapsed, length)` and `motion::eased(ease, t)`, never `Ease::apply` alone: both are at the end when nothing may move |
+| A movement that goes and comes back (a stretch, a step back, a bounce) | Not started at all when `motion::still()`: at its target it would jump out and back |
+| A fade that is the message itself and moves nothing (the ring of a click, the mark on the setting a search found) | `Fade::always()`: it runs whatever the setting, or it would never be seen |
+
+A question asked of the setting is `motion::still()`, never `motion::reduced()` alone, which
+forgets « Effets visuels : Aucun ».
+
+What still turns or runs when nothing may move, on purpose: a spinner and a progress bar (they
+are the progress itself), what follows the hand (a drag, a scroll, a swipe held), and the
+`Fade::always` marks. What says something by moving says it another way: a wrong password by
+its sentence (no shake), an application that starts by its dot in the dock (no bounce).
+
+A program honours the setting only if it follows the appearance file
+(`appearance_config::follow_themes`, which applies the Accessibility settings to the process
+each time they change). Since lots A-50 and UX-03b every program of the desktop does, Sherlock's
+application, the game mode and the companion included; the screen-share picker reads it when
+it opens. The login screen cannot: nobody is logged in.
+
 ### Other tokens
 
 | Token | Value | Use |
@@ -283,6 +314,12 @@ Since lot UX-09:
   the first sends too: `everything_the_pointer_presses_the_keyboard_presses_too` in
   Supplies and in the Lab. The sweep sees what sends a message on a click; a dropdown, which
   opens a menu without one, is not seen.
+- `probe::click_seen(simulator, text, size)` (lot L-39) clicks a text of an `iced_test`
+  simulator as a person would when it lies beyond the window's edge: the wheel turns over the
+  middle of the window until it shows, rests, the pointer moves onto it, a frame is drawn,
+  then the click. `Simulator::click` refuses a target out of sight (`TargetNotVisible`), and
+  the tests made their window taller instead; the rest and the frame are what a scroller and
+  the kit's controls wait for before they take the pointer again.
 
 Since lot UX-09c the slider, the dropdown and the list button take the keyboard; until then
 Tab passed them by, and a volume or a choice among a few could be changed with the pointer
@@ -323,6 +360,22 @@ like the lines. Their `path` is empty: the compositor's drawings, which stroke p
 them. `component::warning(line)` is a warning: the triangle and the line, both in the theme's
 `salmon_text` (darker on the light theme, for its contrast), for the installer's and the
 settings' warnings.
+
+`component::failure(sentence, raw, open, toggle)` is a failure said in our words (lot UX-08):
+the sentence in `salmon_text`, then « Détails » (`common-details`, « Masquer les détails »
+once unfolded), a quiet toggle the keyboard reaches, which unfolds the line of the program
+that failed in an inset block of the code font. Without a line there is no toggle. The rule
+it carries: a program's own line (« exit status: 126 », the last line of `gio` or of
+`docker`) is never the sentence shown, and is never thrown away either. The caller keeps
+`open`. Used by the installer (`docs/installer.md`) and by the Lab's containers.
+
+`said` (lot UX-08) names what the line of a tool means, for the programs that say it in
+their words: `said::network` (gvfs's `gio mount`), `said::archive` (`bsdtar`), `said::system`
+(the number of an `io::Error`), `said::docker` (the daemon). Each returns one of a few causes
+or nothing, from the stable words of the line, lowercased; the caller has a sentence for
+each cause and a plain one for nothing. Tested on real lines, and
+`no_sentence_carries_the_line_of_the_tool` holds that no sentence made from a line contains
+any of it, in either language.
 
 **The sixth lot** (lot E-20d): six more pictures of the author, reduced and tinted the same way:
 `Icon::Update` (a circular arrow closing downwards: « Mises à jour » in Control Room's sidebar
@@ -643,6 +696,19 @@ looked at. A pixel-exact comparison would fail the CI at the slightest rendering
   button, the toolbar button, the destructive menu entry and the navigation entries, and its
   snapshot is now 2,400 pixels high.
 
+## Additions of Q-294 (the renderer choice stays the program's)
+
+- **`gpu::MARKER`** (`SHERLOCKOS_SHELL_GPU`), **`gpu::PINNED`**, **`encode`** and **`decode`**:
+  the values before the choice; a mark that names anything else than a variable of the choice,
+  or is malformed, gives nothing back.
+- **`gpu::child_environment()`**: what `for_child` gives, from `apply`'s record or from the mark.
+- **`gpu::children_test`** (hidden): for the tests without harness of the programs that start
+  others: a process given the reference laptop's choice, a program that writes down its
+  environment, and the check that none of the shell's variables reached it.
+- Tests: the mark's round trip and refusals; `tests/gpu_apply.rs` starts itself again without
+  `for_child`, as a second shell program, which undoes the first choice and gives the user's
+  environment to what it starts. It no longer depends on what the shell running it inherited.
+
 ## Additions of D-02 (GPU rendering)
 
 - **`gpu`**: the choice of the renderer, see Renderer. Tested without a GPU: the reference
@@ -869,6 +935,7 @@ lacked, and what UI-01 did:
 | Badge | `badge`, three tones | Nothing | Unchanged |
 | Progress bar | None (boards Demarrage, InstalleurInstallation) | All | `progress_bar`: the Demarrage board's 5 px rail, fill following its value on a spring |
 | Loading indicator | None | All | `spinner`: a green arc turning once every 900 ms (`motion::SPIN`), the only control drawing while still |
+| Loading line | None | All | `busy_line`: the spinner and what is under way, on one line; what a page shows while it reads, in place of a bare « Chargement… » (lot UX-13). Control Room, the Lab and Supplies |
 | Text | `body`, clipped by its container | « … » | `ellipsis` (UI-01a) |
 
 Each one in its states, dark then light (`tests/gallery.rs`, `each_component_renders_in_both_themes`):
@@ -1127,7 +1194,12 @@ The clipboard is the runtime's: Evidence serves it on Wayland, Control Room and 
 `text_clipboard` (feature `layer-shell`, lot Q-288): a thread with a data device of its own on
 the program's connection, given to the runtime (`ExWlSettings::with_connection`) and named to
 `iced_exwlshell::set_text_clipboard`; it sleeps in `poll` on the socket and a pipe the fields
-write to when they ask. Tests: `tests/primary.rs` (a selection copied, a paste over the field
+write to when they ask. The same thread takes files dropped on the window for a program that
+asks (lot L-33, the Lab): `welcome_files(true)` while the window takes them, `dropped_files` in
+its subscription. A drag that carries a `text/uri-list` is then accepted as a copy (answered at
+each motion), its list read off the thread when dropped (1 Mio, 5 s at most; a reading thread
+wakes the clipboard's through its pipe), its local files handed over (`local_files`, tested);
+otherwise the drag is refused, as before. Tests: `tests/primary.rs` (a selection copied, a paste over the field
 and none under it), `tests/secure_paste.rs` (a password field takes Ctrl+V and the middle button,
 gives nothing to Ctrl+C, Ctrl+X nor the primary selection).
 
@@ -1149,7 +1221,7 @@ which behaves like macOS Sequoia with « Afficher les barres de défilement : au
 | Limits | The wheel and the touchpad pulled past the start or the end stretch the content like a rubber band (`rubber`, the curve of macOS with `ELASTICITY` 0.55); it springs back (`BOUNCE_SPRING`, no overshoot) once they rest for `RELEASE` (80 ms). Meanwhile the knob shrinks against its end, down to a dot. |
 | Touchpad | The fingers hold the stretch while they stay down, however slowly they push, and it springs back when they lift (`axis_stop`), `HELD` (600 ms) after their last move at most (lot Q-84). A quick lift glides on, slowing down (`GLIDE_DECAY` 0.33 s, from `MIN_GLIDE` 150 px/s); fingers down again, a click or a key stop it. A glide that meets a limit bounces off it, a little past and back, with half its speed (`BOUNCE_SHARE`, at most `MAX_BOUNCE_SPEED`). |
 | Fits | Nothing shows, the wheel is left to whatever holds the area, and nothing stretches. |
-| Reduce motion | `motion::set_reduced(true)` makes the scroller appear and vanish without fading or widening, and turns the stretch off. |
+| Reduce motion | `motion::still()` makes the scroller appear and vanish without fading or widening, and turns the stretch off. |
 
 How it is built: `Scroll` wraps an iced `Scrollable` whose own scrollbar is hidden
 (`Scrollbar::hidden()`: zero wide and floating, so it takes no room and catches no click). iced
@@ -1178,7 +1250,8 @@ bar's tray grid use it too: no vertical area keeps iced's own scrollable.
 
 "Reduce motion" is « Réduire les animations » of Control Room's Accessibility page (lot
 D-26p). The switch is `motion::set_reduced`, one per process, off by default; a program that
-follows the appearance file (`appearance_config`) has it set at start-up and on change.
+follows the appearance file (`appearance_config`) has it set at start-up and on change. What
+reads it is `motion::still()` (see "Motion").
 
 The touchpad (lot Q-84): the programs that scroll (Evidence, Control Room, Apps, the launcher)
 turn on `ExWlSettings::gestures`, so that iced_exwlshell tells the source of each scroll and the

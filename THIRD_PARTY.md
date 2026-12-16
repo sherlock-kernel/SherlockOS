@@ -13,6 +13,7 @@ SherlockOS starts without shipping them. Each keeps its own license.
 | JetBrains Mono, by The JetBrains Mono Project Authors | `desktop/sherlock-ui/fonts/JetBrainsMono-Regular.ttf` | SIL Open Font License 1.1 | Text: `desktop/sherlock-ui/fonts/JetBrainsMono-OFL.txt`. Built in |
 | Space Grotesk, by The Space Grotesk Project Authors | `desktop/sherlock-ui/fonts/SpaceGrotesk-Variable.ttf` | SIL Open Font License 1.1 | Text: `desktop/sherlock-ui/fonts/SpaceGrotesk-OFL.txt`. Built in |
 | The `gtk_shell1` protocol, by the GTK authors | `desktop/shell-protocol/protocol/gtk-shell.xml` | LGPL-2.1-or-later, as GTK | Copied unchanged from GTK (`gdk/wayland/protocol/gtk-shell.xml`, commit b3d08d3e). Read at build time to generate the compositor's side of the protocol (lot D-36e) |
+| Emoji names and keywords in French, from Unicode's CLDR (annotations and derived annotations) and `emoji-test.txt` (Emoji 18.0, kept up to 16.0) | `desktop/launcher/locales/fr/emoji.tsv` | Unicode License v3 | Written by `desktop/launcher/locales/make-emoji.py`; built into the launcher with `include_str!` for its « Émojis » section (lot A-55). The license is permissive (MIT-like) and compatible with the GPL |
 
 The OFL allows bundling the fonts with GPL software, as long as the fonts are not sold on their
 own and keep their license text, which sits beside each of them.
@@ -84,7 +85,10 @@ The main ones:
 | `calloop`, `drm`, `gbm`, `input`, `libseat`, `xkbcommon`, `wayland-protocols` | Real session: event loop, KMS, input, seats, keymaps | MIT |
 | `tokio`, `tracing`, `serde`, `serde_json` | Runtime, logs, data | MIT, or MIT OR Apache-2.0 |
 | `quick-xml`, `flate2` | The store's AppStream catalogs: XML read as a stream, gzip | MIT; MIT OR Apache-2.0 |
-| `crypto-bigint`, `hkdf`, `aes`, `cbc` | The secret exchange of the keyring's prompter (RustCrypto) | MIT OR Apache-2.0 |
+| `hayro-jpeg2000`, `moxcms`, `pxfm` | The preview of a request from an Apple device (JPEG 2000) and its colors (ADR 0072) | MIT OR Apache-2.0; BSD-3-Clause OR Apache-2.0 |
+| `crypto-bigint`, `hkdf`, `aes`, `cbc` | The secret exchange of the keyring's prompter (RustCrypto); `aes` also resolves the private address of the earbuds' case opening with the pair's key (ADR 0073) | MIT OR Apache-2.0 |
+| `reqwest`, `hyper`, `hyper-rustls`, `rustls` and its crate of the platform's certificate check | HTTP and TLS of the user's MCP servers at an address (lot A-57, ADR 0075) | MIT; MIT OR Apache-2.0; Apache-2.0 OR ISC OR MIT |
+| `aws-lc-rs`, `aws-lc-sys` | The cryptography under rustls, its post-quantum key exchange included (AWS-LC, built from C) | ISC AND (Apache-2.0 OR ISC); with MIT, BSD-3-Clause and Apache-2.0 parts |
 
 Apache-2.0 is compatible with version 3 of the GPL (not with version 2), which is one more
 reason the project is under GPL-3.0-or-later. To list every crate with its license:
@@ -124,7 +128,7 @@ Documents read to write SherlockOS's own code; nothing of them is copied into th
 | --- | --- | --- |
 | LibrePods, by Kavish Devar and contributors (<https://github.com/kavishdevar/librepods>): `docs/AAP Definitions.md`, `docs/control_commands.md`, `docs/opcodes.md`, the parser of the case's advertisement in `linux/ble/` | AirPods' protocol (AAP) and their « Proximity Pairing » advertisement, in `desktop/earbuds` (ADR 0073) | GPL-3.0 |
 | AAP-Protocol-Definition, by tyalie (<https://github.com/tyalie/AAP-Protocol-Defintion>) | The same protocol, read for comparison | No license given: read only |
-| Google Fast Pair specification (<https://developers.google.com/nearby/fast-pair/specifications/introduction>) | What a computer can do with Fast Pair earbuds (ADR 0073, lot EB-08) | Google Developers' terms (text under CC BY 4.0) |
+| Google Fast Pair specification (<https://developers.google.com/nearby/fast-pair/specifications/introduction>) | The Message Stream's format, its RFCOMM service, « Device information event » (model id, « Battery updated ») and the battery byte (`extensions/messagestream`, `extensions/deviceinformation`, `extensions/batterynotification`), in `desktop/earbuds/src/fastpair.rs` (ADR 0073, lot EB-08) | Google Developers' terms (text under CC BY 4.0) |
 
 ## Prototypes
 

@@ -113,8 +113,17 @@ mod tests {
             (status, std::fs::read_to_string(log).unwrap_or_default())
         }
 
+        /// What a fake wrote in `out/<name>`. The fake `systemctl`'s
+        /// `--user show-environment`, which every session asks (lot Q-294), is left out.
         fn out(&self, name: &str) -> String {
-            std::fs::read_to_string(self.dir.join("out").join(name)).unwrap_or_default()
+            let text = std::fs::read_to_string(self.dir.join("out").join(name)).unwrap_or_default();
+            if name != "systemctl" {
+                return text;
+            }
+            text.lines()
+                .filter(|line| *line != "--user show-environment")
+                .map(|line| format!("{line}\n"))
+                .collect()
         }
     }
 
@@ -262,6 +271,70 @@ mod tests {
         );
     }
 
+    /// The shell's renderer choice, found in the session's environment or in the user's
+    /// systemd manager, is removed from both; a value the user set alone stays (lot Q-294).
+    #[test]
+    fn the_shells_renderer_choice_never_reaches_the_session() {
+        let s = Session::new("renderer");
+        let o = s.dir.join("out");
+        s.fake(
+            "systemctl",
+            &format!(
+                "#!/bin/sh\necho \"$@\" >> '{}/systemctl'\n\
+                 [ \"$2\" = show-environment ] && \
+                 printf 'HOME=/h\\nSHERLOCKOS_SHELL_GPU=VK_DRIVER_FILES\\nVK_DRIVER_FILES=/r.json\\n'\n\
+                 exit 0\n",
+                o.display()
+            ),
+        );
+        let log = s.run(&[
+            ("SHERLOCKOS_SHELL_GPU", String::from("VK_DRIVER_FILES")),
+            ("VK_DRIVER_FILES", String::from("/r.json")),
+            ("vk_wsi_force_bgra8_unorm_first", String::from("true")),
+            ("WGPU_POWER_PREF", String::from("low")),
+            ("DRI_PRIME", String::from("1")),
+        ]);
+        let env = s.out("env");
+        for name in [
+            "SHERLOCKOS_SHELL_GPU",
+            "VK_DRIVER_FILES",
+            "vk_wsi_force_bgra8_unorm_first",
+            "WGPU_POWER_PREF",
+        ] {
+            assert!(
+                !env.lines().any(|l| l.starts_with(&format!("{name}="))),
+                "{name} given to the compositor:\n{env}"
+            );
+        }
+        assert!(env.lines().any(|l| l == "DRI_PRIME=1"), "{env}");
+        assert!(
+            s.out("systemctl").lines().any(|l| l
+                == "--user unset-environment SHERLOCKOS_SHELL_GPU VK_DRIVER_FILES \
+                    vk_wsi_force_bgra8_unorm_first WGPU_BACKEND WGPU_POWER_PREF"),
+            "{log}"
+        );
+
+        // A user's own VK_DRIVER_FILES, without the mark: left as it is, everywhere.
+        let s = Session::new("renderer-user");
+        let o = s.dir.join("out");
+        s.fake(
+            "systemctl",
+            &format!(
+                "#!/bin/sh\necho \"$@\" >> '{}/systemctl'\n\
+                 [ \"$2\" = show-environment ] && printf 'VK_DRIVER_FILES=/mine.json\\n'\n\
+                 exit 0\n",
+                o.display()
+            ),
+        );
+        s.run(&[("VK_DRIVER_FILES", String::from("/mine.json"))]);
+        assert!(
+            s.out("env")
+                .lines()
+                .any(|l| l == "VK_DRIVER_FILES=/mine.json")
+        );
+        assert!(!s.out("systemctl").contains("unset-environment"));
+    }
+
     /// A Qt platform theme the user chose stays (lot D-55).
     #[test]
     fn a_qt_platform_theme_set_before_the_session_stays() {
@@ -334,6 +407,41 @@ mod tests {
         assert!(none.dir.join("out/bar").exists(), "{log}");
     }
 
+    /// Lot DL-03: the dynamic lock's service starts with the desktop session, when it is
+    /// installed, and knows the lock mark; the game mode does not run it (ADR 0074).
+    #[test]
+    fn the_dynamic_lock_starts_with_the_desktop_only() {
+        let script = |o: &std::path::Path| {
+            format!(
+                "#!/bin/sh\necho \"$SHERLOCKOS_LOCK_MARK\" > '{}/dynamic-lock'\nsleep 3\n",
+                o.display()
+            )
+        };
+        let s = Session::new("dynamic-lock");
+        write(
+            &s.dir.join("bin/sherlockos-dynamic-lock"),
+            &script(&s.dir.join("out")),
+        );
+        let log = s.run(&[]);
+        assert!(
+            s.out("dynamic-lock").trim().ends_with("sherlockos-locked"),
+            "{log}"
+        );
+
+        let game = Session::new("dynamic-lock-game");
+        write(
+            &game.dir.join("bin/sherlockos-dynamic-lock"),
+            &script(&game.dir.join("out")),
+        );
+        write(
+            &game.dir.join("bin/sherlockos-games"),
+            "#!/bin/sh\nsleep 3\n",
+        );
+        let (status, log) = game.run_status_with(&["--game"], &[]);
+        assert!(status.success(), "{log}");
+        assert!(!game.dir.join("out/dynamic-lock").exists(), "{log}");
+    }
+
     /// Lot A-28h: the conversations' service of Sherlock starts with the session, when it is
     /// installed.
     #[test]
@@ -349,6 +457,22 @@ mod tests {
         );
         let log = s.run(&[]);
         assert_eq!(s.out("conversations").trim(), "--serve", "{log}");
+    }
+
+    /// Lot EB-03: the earbuds' service starts with the desktop session, when it is installed.
+    #[test]
+    fn the_earbuds_service_starts_with_the_session() {
+        let s = Session::new("earbuds");
+        let o = s.dir.join("out");
+        write(
+            &s.dir.join("bin/sherlockos-earbuds"),
+            &format!(
+                "#!/bin/sh\necho started > '{}/earbuds'\nsleep 3\n",
+                o.display()
+            ),
+        );
+        let log = s.run(&[]);
+        assert_eq!(s.out("earbuds").trim(), "started", "{log}");
     }
 
     /// Lot UX-01: the password is asked by SherlockOS's own sheet. `sherlockos-auth`, next to
@@ -693,5 +817,41 @@ mod tests {
         );
         let log = s.run(&vars);
         assert!(!o.join("loginctl").exists(), "{log}");
+    }
+
+    /// The microphone's guard (lot Q-296): copied from the session's data into the user's
+    /// drop-ins of pipewire-pulse while missing or on, refreshed when it says on, never over a
+    /// file that says off nor over the user's own.
+    #[test]
+    fn the_session_writes_the_microphones_guard_unless_turned_off() {
+        const GUARD: &str = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../system-services/pipewire/50-sherlockos-microphone.conf"
+        );
+        let rule = std::fs::read_to_string(GUARD).unwrap();
+        let s = Session::new("guard");
+        let data = s.dir.join("data/pipewire");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("50-sherlockos-microphone.conf"), &rule).unwrap();
+        let file = s
+            .dir
+            .join("home/.config/pipewire/pipewire-pulse.conf.d/50-sherlockos-microphone.conf");
+        let vars = [("SHERLOCKOS_XWAYLAND", String::from("0"))];
+        let read = || std::fs::read_to_string(&file).unwrap_or_default();
+        let log = s.run(&vars);
+        assert_eq!(read(), rule, "{log}");
+        // An older rule that says on: brought up to date.
+        std::fs::write(&file, "# sherlockos-microphone-guard: on\nold\n").unwrap();
+        s.run(&vars);
+        assert_eq!(read(), rule);
+        // Turned off in Control Room, or the user's own: left alone.
+        for kept in [
+            "# sherlockos-microphone-guard: off\n",
+            "pulse.rules = [ ]\n",
+        ] {
+            std::fs::write(&file, kept).unwrap();
+            s.run(&vars);
+            assert_eq!(read(), kept);
+        }
     }
 }

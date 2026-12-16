@@ -12,9 +12,10 @@
 # theme is there and was used, the boot menu is locked, the splash is plymouth's theme and in the
 # initramfs, before the disk's password, pacman reads our repository and the update service
 # answers; the base is installed and the transition's package gone; scx_lavd starts and stops;
+# /dev/ntsync is there, open to every user;
 # the everyday programs, Flathub, and with the module Office its programs and the printing socket
 # are there; Docker runs a container without network on cgroups v2, for the administrators too;
-# zram is on, and the swap file fstab lists; the login screen is up (docs/boot-tests.md, docs/image.md, docs/disk.md, docs/kernels.md,
+# zram is on with zswap off, and the swap file fstab lists; the login screen is up (docs/boot-tests.md, docs/image.md, docs/disk.md, docs/kernels.md,
 # docs/game-scheduler.md, docs/hardware.md, docs/boot-theme.md, docs/splash.md, docs/updates.md,
 # docs/containers.md).
 serial=/dev/ttyS0
@@ -459,6 +460,18 @@ else
 	printf 'sherlockos: game scheduler not installed\n' >"$serial"
 fi
 
+# NTSYNC (lot K-02, docs/games.md), on a system with sherlockos-base's file: the module loaded at
+# the start, /dev/ntsync a character device open to everyone, as the kernel makes it, and opened
+# by a user who is not root, as Wine opens it. stat in English: an installed system speaks French.
+if [ -f /usr/lib/modules-load.d/sherlockos-ntsync.conf ]; then
+	ntsync=$(LC_ALL=C stat -c '%F %a' /dev/ntsync 2>&1)
+	opened=no
+	setpriv --reuid=65534 --regid=65534 --clear-groups sh -c 'exec 3<>/dev/ntsync' 2>/dev/null && opened=yes
+	printf 'sherlockos: ntsync: %s; opened by nobody: %s\n' "$ntsync" "$opened" >"$serial"
+	[ "$ntsync" = "character special file 666" ] || ok=0
+	[ "$opened" = yes ] || ok=0
+fi
+
 # The everyday programs (lot S-26): a browser, a terminal, Flatpak with Flathub to install the
 # rest, in the base; with the module Office, a text editor, a PDF and an image viewer, a player,
 # LibreOffice, and printing listening on its socket.
@@ -532,8 +545,9 @@ fi
 [ "$containers" = 1 ] || ok=0
 
 # Memory swap (lot S-40, ADR 0071), on a system with sherlockos-base's zram settings: zram0 on at
-# zram-generator's priority, 100; the swap file of /swap at priority 10 when fstab lists it (the
-# installer makes it on a disk with 64 GiB free); the kernel tuned for zram.
+# zram-generator's priority, 100, with zswap off in front of it (lot K-03); the swap file of /swap
+# at priority 10 when fstab lists it (the installer makes it on a disk with 64 GiB free); the
+# kernel tuned for zram.
 if [ -f /usr/lib/systemd/zram-generator.conf ]; then
 	swaps=$(swapon --show=NAME,TYPE,SIZE,PRIO --noheadings 2>&1 | tr -s ' ' | tr '\n' ';' | sed 's/;$//')
 	swappiness=$(cat /proc/sys/vm/swappiness 2>&1)
@@ -543,6 +557,10 @@ if [ -f /usr/lib/systemd/zram-generator.conf ]; then
 			'$1 == name && $2 == prio { found = 1 } END { exit !found }'
 	}
 	swap_on /dev/zram0 100 || ok=0
+	# zswap off in front of zram (lot K-03): Arch's kernels turn it on.
+	zswap=$(cat /sys/module/zswap/parameters/enabled 2>&1)
+	printf 'sherlockos: zswap enabled: %s (zram0 on: N expected)\n' "$zswap" >"$serial"
+	[ "$zswap" = N ] || ok=0
 	if awk '$1 == "/swap/swapfile" && $3 == "swap" { found = 1 } END { exit !found }' /etc/fstab; then
 		swap_on /swap/swapfile 10 || ok=0
 	fi

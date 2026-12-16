@@ -146,7 +146,7 @@ pub fn narrate(tool: &str, arguments: &str) -> String {
 /// How far a part that came at `born` has come in at `now`, from 0 to 1, eased; at once when it
 /// was stored or the motion is reduced.
 pub fn arrived(born: Option<Duration>, now: Duration) -> f32 {
-    let Some(born) = born.filter(|_| !crate::motion::reduced()) else {
+    let Some(born) = born.filter(|_| !crate::motion::still()) else {
         return 1.0;
     };
     let t = now.saturating_sub(born).as_secs_f32() / APPEAR.as_secs_f32();
@@ -158,7 +158,7 @@ pub const TYPE_RATE: f32 = 360.0;
 
 /// The start of `text` typed in from `at` to `now`; all of it when the motion is reduced.
 pub fn typed(text: &str, at: Duration, now: Duration) -> &str {
-    if crate::motion::reduced() {
+    if crate::motion::still() {
         return text;
     }
     let count = (now.saturating_sub(at).as_secs_f32() * TYPE_RATE) as usize;
@@ -171,6 +171,12 @@ pub fn typed(text: &str, at: Duration, now: Duration) -> &str {
 impl Steps {
     pub fn is_empty(&self) -> bool {
         self.lines.is_empty()
+    }
+
+    /// The steps of the plan Sherlock announced, in order, each in the state of the call that
+    /// took it (lot SH-02: the context panel's checklist).
+    pub fn plan(&self) -> &[Line] {
+        &self.lines[..self.planned.min(self.lines.len())]
     }
 
     /// Takes an event of the request, `now` when it comes live: the plan, a call, a decision of

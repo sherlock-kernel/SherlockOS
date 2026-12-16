@@ -5,12 +5,17 @@
 pub mod app;
 pub mod args;
 pub mod blocks;
+/// Typing in every pane of a tab at once (lot T-23).
+pub mod broadcast;
 pub mod colors;
 pub mod context;
 pub mod dnd;
 pub mod dropped;
 pub mod explain;
 pub mod files;
+/// A tab's host's files beside its terminal (lot T-22).
+pub mod files_panel;
+pub mod forwards;
 pub mod graphics;
 pub mod grid;
 pub mod help;
@@ -19,6 +24,8 @@ pub mod hosts;
 pub mod hosts_view;
 pub mod input;
 pub mod integration;
+pub mod keys;
+pub mod keys_view;
 pub mod kitty;
 pub mod marks;
 pub mod menubar;
@@ -34,7 +41,10 @@ pub mod recipes;
 pub mod remote;
 pub mod row_links;
 pub mod sequences;
+pub mod servers;
+pub mod servers_view;
 pub mod shell;
+pub mod snippets;
 pub mod urls;
 pub mod view;
 

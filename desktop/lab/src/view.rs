@@ -14,6 +14,7 @@ use crate::app::{App, Message, Section, WindowAction};
 
 mod containers;
 mod docker;
+mod sandbox_page;
 mod sandboxes;
 mod templates;
 mod tools;
@@ -109,19 +110,22 @@ impl App {
     /// The sections, then the card of the engine at the foot.
     fn sidebar(&self) -> Element<'_, Message> {
         let mut sections = Column::new().spacing(metrics::GAP_TIGHT);
-        for section in Section::ALL {
+        for (section, key) in Section::ALL.into_iter().zip(t::KEY_SECTIONS) {
             let count = match section {
                 Section::Templates | Section::Tools => None,
                 Section::Sandboxes => self.sandboxes.listed().map(|s| s.len().to_string()),
                 Section::Containers => self.listed().map(|c| c.len().to_string()),
             };
-            sections = sections.push(ui::nav_item(
-                section.icon(),
-                section.label(),
-                count,
-                self.section == section,
-                Some(Message::Open(section)),
-            ));
+            sections = sections.push(
+                ui::nav_item(
+                    section.icon(),
+                    section.label(),
+                    count,
+                    self.section == section,
+                    Some(Message::Open(section)),
+                )
+                .tooltip(key.get()),
+            );
         }
         let (vertical, horizontal) = look::SIDEBAR_PADDING;
         container(column![sections, space::vertical(), self.engine_card()])
@@ -165,21 +169,34 @@ impl App {
         let (heading, content) = match (self.section, self.open_logs()) {
             (Section::Containers, Some(logs)) => (self.logs_heading(logs), self.logs_view(logs)),
             (Section::Containers, None) => {
-                let refresh = self
-                    .listed()
-                    .map(|_| ui::secondary_button(t::REFRESH.get(), Some(Message::Refresh)).into());
+                let refresh = self.listed().map(|_| {
+                    ui::secondary_button(t::REFRESH.get(), Some(Message::Refresh))
+                        .tooltip(t::KEY_REFRESH.get())
+                        .into()
+                });
                 (
                     heading(self.section.label(), self.section.line(), refresh),
                     self.containers_section(),
                 )
             }
+            (Section::Sandboxes, _) if let Some((page, sandbox)) = self.open_page() => {
+                (self.page_heading(sandbox), self.sandbox_page(page, sandbox))
+            }
             (Section::Sandboxes, _) => {
                 let s = &self.sandboxes;
                 let new = (s.ready() && s.form.is_none() && s.listed().is_some()).then(|| {
-                    ui::primary_button(
-                        t::NEW_SANDBOX.get(),
-                        Some(Message::Sandbox(crate::app::Bac::New)),
-                    )
+                    row![
+                        ui::secondary_button(
+                            t::SBX_IMPORT.get(),
+                            (!s.importing).then_some(Message::Sandbox(crate::app::Bac::Import)),
+                        ),
+                        ui::primary_button(
+                            t::NEW_SANDBOX.get(),
+                            Some(Message::Sandbox(crate::app::Bac::New)),
+                        )
+                        .tooltip(t::KEY_NEW.get()),
+                    ]
+                    .spacing(metrics::GAP_ICON)
                     .into()
                 });
                 (
@@ -219,7 +236,7 @@ impl App {
     /// Docker's state when it does not run, with what to do.
     pub(crate) fn engine_notice(&self) -> Element<'_, Message> {
         match &self.engine {
-            None | Some(Engine::Running { .. }) => ui::description(t::DOCKER_READING.get()).into(),
+            None | Some(Engine::Running { .. }) => ui::busy_line(t::DOCKER_READING.get()),
             Some(Engine::Absent) => {
                 notice(t::DOCKER_ABSENT.get(), t::DOCKER_ABSENT_LINE.get(), None)
             }

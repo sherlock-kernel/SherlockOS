@@ -1,0 +1,163 @@
+#!/bin/sh
+# The keyring opens with the session (lot UX-04b): greetd's PAM service hands the password
+# typed on the login screen to gnome-keyring, which unlocks the « login » keyring with it, so
+# that the first secret of a session is no longer asked for.
+#
+#   sherlockos-login-keyring apply     adds the two lines to /etc/pam.d/greetd
+#   sherlockos-login-keyring remove    takes them out again
+#   sherlockos-login-keyring status    applied | by-hand | absent | no-service
+#
+# What `apply` adds, each line under a comment that names this program:
+#
+#   -auth      optional     pam_gnome_keyring.so               after the last auth line
+#   -session   optional     pam_gnome_keyring.so auto_start    after the last session line
+#
+# Both are `optional`: whatever the module answers (no keyring yet, a keyring with another
+# password, no password typed because the session is opened without one), the login goes on
+# as before. Both start with `-`: where the module is not installed, PAM skips the line
+# without a word. They come last, after the password was checked and after logind made the
+# session's runtime folder. Nothing else of the file is touched: what the administrator
+# changed there stays.
+#
+# /etc/pam.d/greetd is greetd's file, not ours: a system installed before gets the lines from
+# the migration 0017-login-keyring, a new one from the install recipe, both through `apply`.
+# Left as it is, and said: a file that already names the module (set by hand), a file without
+# an auth or a session line (not a layout this program knows), a system without the module or
+# without greetd's service. Run again, `apply` changes nothing. The file is written beside
+# and moved in place: it is never seen half written.
+#
+# If a login ever fails because of these lines: `remove`, from a console (Ctrl+Alt+F3) or from
+# a snapshot's boot entry, or delete the two lines that follow « sherlockos-login-keyring » in
+# /etc/pam.d/greetd by hand (docs/greeter.md).
+#
+# SHERLOCKOS_ROOT, for the tests and the install recipe: the folder that stands for /.
+set -eu
+
+root="${SHERLOCKOS_ROOT:-}"
+file="$root/etc/pam.d/greetd"
+module="$root/usr/lib/security/pam_gnome_keyring.so"
+mark='# sherlockos-login-keyring'
+
+say() {
+	printf 'login-keyring: %s\n' "$*"
+}
+
+# The lines of the file that are not comments and name the module.
+named() {
+	grep -v '^[[:space:]]*#' "$file" | grep -c 'pam_gnome_keyring\.so' || true
+}
+
+status() {
+	if [ ! -f "$file" ]; then
+		echo no-service
+	elif grep -q "^$mark" "$file"; then
+		echo applied
+	elif [ "$(named)" -gt 0 ]; then
+		echo by-hand
+	else
+		echo absent
+	fi
+}
+
+# Writes what `$1` (an awk program reading the file) prints in place of the file, when it has
+# `$2` lines more than the file (less, when negative): anything else is not what was meant,
+# and the file stays.
+rewrite() {
+	new="$file.sherlockos-new"
+	# The file's own owner and mode, then its new content.
+	cp -p "$file" "$new"
+	if ! awk -v mark="$mark" "$1" "$file" "$file" >"$new"; then
+		rm -f "$new"
+		say "$file could not be rewritten: left as it is"
+		return 1
+	fi
+	before=$(wc -l <"$file")
+	after=$(wc -l <"$new")
+	if [ "$after" -ne $((before + $2)) ]; then
+		rm -f "$new"
+		say "$file is not laid out as expected: left as it is"
+		return 1
+	fi
+	sync "$new" 2>/dev/null || true
+	mv -f "$new" "$file"
+}
+
+apply() {
+	case "$(status)" in
+	no-service)
+		say "no $file: nothing to do"
+		return 0
+		;;
+	applied)
+		say "already there"
+		return 0
+		;;
+	by-hand)
+		say "$file names pam_gnome_keyring already: left as it is"
+		return 0
+		;;
+	esac
+	if [ ! -f "$module" ]; then
+		say "pam_gnome_keyring is not installed: nothing to do"
+		return 0
+	fi
+	# An auth line and a session line to come after, or the layout is not one known here.
+	kinds=$(awk '{ kind = $1; sub(/^-/, "", kind) } kind == "auth" { a = 1 } kind == "session" { s = 1 } END { print a + 0, s + 0 }' "$file")
+	if [ "$kinds" != "1 1" ]; then
+		say "$file has no auth or no session line: left as it is"
+		return 0
+	fi
+	# shellcheck disable=SC2016 # an awk program, not the shell's variables.
+	rewrite '
+		NR == FNR {
+			kind = $1
+			sub(/^-/, "", kind)
+			if (kind == "auth") auth = FNR
+			if (kind == "session") session = FNR
+			next
+		}
+		{ print }
+		FNR == auth {
+			print mark ": the keyring opens with the password typed (optional; remove this line and the next to undo)"
+			print "-auth      optional     pam_gnome_keyring.so"
+		}
+		FNR == session {
+			print mark ": the keyring is started with the session (optional; remove this line and the next to undo)"
+			print "-session   optional     pam_gnome_keyring.so auto_start"
+		}
+	' 4 || return 0
+	say "the keyring opens with the session ($file)"
+}
+
+remove() {
+	if [ "$(status)" != applied ]; then
+		say "nothing of this program in $file"
+		return 0
+	fi
+	# Each of our comments, and the line under it when it is still the module's: a line
+	# rewritten by hand since is the administrator's, and stays.
+	# shellcheck disable=SC2016 # an awk program, not the shell's variables.
+	ours=$(awk -v mark="$mark" '
+		index($0, mark) == 1 { held = 1; n++; next }
+		held { held = 0; if ($0 ~ /pam_gnome_keyring\.so/) n++ }
+		END { print n + 0 }
+	' "$file")
+	# shellcheck disable=SC2016 # an awk program, not the shell's variables.
+	rewrite '
+		NR == FNR { next }
+		index($0, mark) == 1 { held = 1; next }
+		held { held = 0; if ($0 ~ /pam_gnome_keyring\.so/) next }
+		{ print }
+	' "-$ours" || return 0
+	say "the lines are out of $file"
+}
+
+case "${1:-}" in
+apply) apply ;;
+remove) remove ;;
+status) status ;;
+*)
+	printf 'usage: sherlockos-login-keyring apply|remove|status\n' >&2
+	exit 2
+	;;
+esac

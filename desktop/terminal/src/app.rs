@@ -95,6 +95,10 @@ pub enum Message {
     Dropped(crate::dnd::Drop),
     /// The saved SSH hosts: their palette, form and key card (lot T-05).
     Hosts(crate::hosts::HostMsg),
+    /// « Serveurs », the home of remote machines (lot T-17).
+    Home(crate::servers::HomeMsg),
+    /// The files of the tab's host, beside its terminal (lot T-22).
+    Files(crate::files_panel::FilesMsg),
     /// A notification of a long command clicked: its pane is shown (lot T-06).
     ShowPane(PaneId),
 }
@@ -112,6 +116,8 @@ pub enum BlockAction {
     /// Runs Sherlock's command: the user's own click.
     RunFix,
     Dismiss,
+    /// « Désactiver » on the card that explains the commands asked in words (lot T-15).
+    TurnOff,
 }
 
 /// What the overlay at the top asks for.
@@ -122,6 +128,8 @@ pub enum PaletteMode {
     Ask,
     /// The saved SSH hosts (lot T-05).
     Hosts,
+    /// The snippets (lot T-20).
+    Snippets,
 }
 
 /// The overlay: its mode, what is typed, the entry chosen.
@@ -142,6 +150,8 @@ pub enum Entry {
     Host(Box<remote_hosts::Host>),
     NewHost,
     ImportHosts,
+    /// A snippet, and its place in the store (lot T-20).
+    Snippet(usize, Box<remote_hosts::Snippet>),
 }
 
 impl Entry {
@@ -153,6 +163,7 @@ impl Entry {
             Self::Host(host) => host.name.clone(),
             Self::NewHost => crate::hosts::text::NEW.get().to_owned(),
             Self::ImportHosts => crate::hosts::text::IMPORT.get().to_owned(),
+            Self::Snippet(_, snippet) => snippet.name.clone(),
         }
     }
 }
@@ -184,6 +195,8 @@ pub struct Tab {
     pub panes: pane_grid::State<PaneId>,
     pub focus: pane_grid::Pane,
     pub hovered: Level,
+    /// What is typed in one pane goes to all (lot T-23).
+    pub broadcast: bool,
 }
 
 /// The search of the pane with the keyboard.
@@ -244,12 +257,21 @@ pub struct App {
     pub heights: crate::place::Heights,
     /// Where the choices that last are kept (lot T-12); none in the tests.
     pub prefs_path: Option<std::path::PathBuf>,
-    /// `#` at the prompt asks Sherlock for a command: the user's choice, off at first (lot T-10).
+    /// `#` at the prompt asks Sherlock for a command (lot T-10): on by default when Sherlock's
+    /// service is there, unless the user turned it off (lot T-15).
     pub words: bool,
+    /// The choices the user made, kept in `inquiry.conf` (lot T-15): only those are written.
+    pub prefs: crate::prefs::Prefs,
     /// When each pane last showed a program's notification (lot T-06b).
     notified: HashMap<PaneId, std::time::Instant>,
     /// The saved SSH hosts (lot T-05), read when first wanted.
     pub hosts: crate::hosts::Hosts,
+    /// « Serveurs », their home in a tab of its own (lot T-17).
+    pub home: crate::servers::Home,
+    /// The panel of the tab's host's files (lot T-22).
+    pub files: crate::files_panel::Files,
+    /// The panes told to broadcast, by tab (lot T-23).
+    pub broadcast_told: crate::broadcast::Told,
 }
 
 /// The id of the palette's field, for the focus.
@@ -294,8 +316,12 @@ impl App {
             heights: crate::place::Heights::default(),
             prefs_path: None,
             words: false,
+            prefs: crate::prefs::Prefs::default(),
             notified: HashMap::new(),
             hosts: crate::hosts::Hosts::default(),
+            home: crate::servers::Home::default(),
+            files: crate::files_panel::Files::default(),
+            broadcast_told: Vec::new(),
         }
     }
 
@@ -317,25 +343,57 @@ impl App {
 
     /// Keeps the choices that last (lot T-12), and shows them in the menus.
     fn save_prefs(&self) {
-        let prefs = crate::prefs::Prefs {
-            ligatures: crate::paint::ligatures(),
-            words: self.words,
-        };
         if let Some(path) = &self.prefs_path
-            && let Err(error) = crate::prefs::save(path, prefs)
+            && let Err(error) = crate::prefs::save(path, self.prefs)
         {
             tracing::warn!(%error, "the choices are not kept");
         }
         self.sync_menubar();
     }
 
+    /// Whether Sherlock's service can be asked: Inquiry runs in a session that has one.
+    pub fn has_sherlock(&self) -> bool {
+        self.client.is_some()
+    }
+
+    /// The choices of `inquiry.conf` applied (lot T-15): the ligatures, and the commands asked
+    /// in words, on unless turned off, when Sherlock is there.
+    pub fn apply_prefs(&mut self, prefs: crate::prefs::Prefs) {
+        self.prefs = prefs;
+        crate::paint::set_ligatures(prefs.ligatures());
+        self.words = prefs.words() && self.has_sherlock();
+    }
+
+    /// The commands asked in words, turned on or off by the user: kept as a choice.
+    fn set_words(&mut self, on: bool) {
+        self.words = on;
+        self.prefs.words = Some(on);
+        if !on {
+            self.help
+                .retain(|(_, block), _| *block != crate::help::PROMPT);
+        }
+        self.save_prefs();
+    }
+
     /// Enter on `# some words` at the prompt (lot T-10): the line is emptied and Sherlock asked
     /// for one command, which shows above the prompt and is typed only on « Insérer ». Nothing
-    /// is sent before that Enter, and only when the user chose it.
+    /// is sent before that Enter. The first time, a card says what goes where and waits for
+    /// « Demander » (lot T-15).
     fn ask_words(&mut self) -> Task<Message> {
         let Some(pane) = self.focused().filter(|_| self.words) else {
             return Task::none();
         };
+        if !self.prefs.words_explained() {
+            if pane
+                .typed()
+                .is_some_and(|(typed, _)| crate::help::words(&typed).is_some())
+            {
+                let id = pane.id;
+                self.help
+                    .insert((id, crate::help::PROMPT), crate::help::Help::Explained);
+            }
+            return Task::none();
+        }
         let Some(words) = pane
             .typed()
             .and_then(|(typed, _)| crate::help::words(&typed).map(str::to_owned))
@@ -411,8 +469,10 @@ impl App {
             panes,
             focus,
             hovered: Level::default(),
+            broadcast: false,
         });
         self.active = self.tabs.len() - 1;
+        self.home.shown = false;
     }
 
     /// Adds `pane` beside the pane with the keyboard, which it takes.
@@ -501,6 +561,11 @@ impl App {
             self.panes.remove(id);
         }
         if self.tabs.is_empty() {
+            // « Serveurs » stays open: the window with it.
+            if self.home.open {
+                self.home.shown = true;
+                return Task::none();
+            }
             return iced::exit();
         }
         if self.active >= self.tabs.len() || self.active > index {
@@ -523,7 +588,18 @@ impl App {
     /// A drop: typed in the pane of the active tab under the pointer (else the one with the
     /// keyboard), which takes the keyboard. Files as their quoted paths, text as it is; between
     /// the brackets of a paste when the program asked for them (`Pane::paste`).
-    fn dropped(&mut self, drop: &crate::dnd::Drop) {
+    fn dropped(&mut self, drop: &crate::dnd::Drop) -> Task<Message> {
+        // Files dropped on the host's files are sent there (lot T-22).
+        if self.files_drop_at(drop.at.0)
+            && let crate::dropped::Dropped::Paths(paths) = &drop.dropped
+        {
+            return self.files_update(crate::files_panel::FilesMsg::Upload(paths.clone()));
+        }
+        self.dropped_on_pane(drop);
+        Task::none()
+    }
+
+    fn dropped_on_pane(&mut self, drop: &crate::dnd::Drop) {
         let at = iced::Point::new(drop.at.0, drop.at.1);
         let shown: Vec<PaneId> = self
             .tabs
@@ -553,7 +629,7 @@ impl App {
     }
 
     /// The search and the menu belong to the pane that had the keyboard.
-    fn after_focus_change(&mut self) {
+    pub(crate) fn after_focus_change(&mut self) {
         if let Some(search) = &mut self.search {
             search.current = None;
         }
@@ -561,9 +637,24 @@ impl App {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        let task = self.update_one(message);
+        // The files' panel follows the tab with the keyboard (lot T-22).
+        let follow = self.files_follow();
+        // A tab that broadcasts: its panes, as they are now (lot T-23).
+        self.sync_broadcast();
+        Task::batch([task, follow])
+    }
+
+    fn update_one(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Ready(notes) => {
                 self.notes = Some(notes);
+                // A host's tab asked on the command line instead of this machine's (lot T-25).
+                if self.tabs.is_empty()
+                    && let Some(task) = self.start_host()
+                {
+                    return task;
+                }
                 if self.tabs.is_empty() {
                     self.new_tab();
                 }
@@ -573,6 +664,7 @@ impl App {
             Message::Action(action) => return self.action(action),
             Message::SelectTab(index) if index < self.tabs.len() => {
                 self.active = index;
+                self.home.shown = false;
                 self.after_focus_change();
             }
             Message::SelectTab(_) => {}
@@ -584,12 +676,18 @@ impl App {
             }
             Message::Pasted(Some(text)) => {
                 if let Some(pane) = self.focused() {
-                    pane.paste(&text);
+                    // Pasted with the keyboard: to every pane of a tab that broadcasts.
+                    let bracketed = pane
+                        .mode()
+                        .contains(alacritty_terminal::term::TermMode::BRACKETED_PASTE);
+                    pane.keyed(crate::input::pasted(&text, bracketed).into_bytes());
                 }
             }
             Message::Pasted(None) => {}
-            Message::Dropped(drop) => self.dropped(&drop),
+            Message::Dropped(drop) => return self.dropped(&drop),
             Message::Hosts(message) => return self.hosts_update(message),
+            Message::Home(message) => return self.home_update(message),
+            Message::Files(message) => return self.files_update(message),
             Message::ShowPane(id) => {
                 if self.panes.contains_key(&id) {
                     self.focus_pane(id);
@@ -778,7 +876,11 @@ impl App {
 
     fn grid(&mut self, id: PaneId, event: GridEvent) -> Task<Message> {
         match event {
-            GridEvent::Focus => self.focus_pane(id),
+            GridEvent::Focus => {
+                // A click on the terminal takes the keyboard back from the files (lot T-22).
+                self.files.keys = false;
+                self.focus_pane(id);
+            }
             GridEvent::Resize(size, cell) => {
                 if let Some(pane) = self.panes.get_mut(&id) {
                     pane.resize(size, cell);
@@ -953,18 +1055,32 @@ impl App {
             Action::Palette => return self.open_palette(PaletteMode::Commands),
             Action::History => return self.open_palette(PaletteMode::History),
             Action::Ask => return self.open_palette(PaletteMode::Ask),
-            Action::Hosts => {
+            // « Serveurs » (lot T-17); the quick connect is still the palette's.
+            Action::Hosts => return self.home_update(crate::servers::HomeMsg::Open),
+            Action::QuickConnect => {
                 self.hosts.ensure_loaded();
                 return self.open_palette(PaletteMode::Hosts);
             }
+            Action::Snippets => {
+                self.hosts.ensure_loaded();
+                if self.hosts.store.snippets.is_empty() {
+                    // None yet: the page that makes them.
+                    self.home.section = crate::servers::Section::Snippets;
+                    return self.home_update(crate::servers::HomeMsg::Open);
+                }
+                return self.open_palette(PaletteMode::Snippets);
+            }
+            Action::Broadcast => return self.toggle_broadcast(),
+            Action::Files => {
+                return self.files_update(crate::files_panel::FilesMsg::Toggle);
+            }
             Action::ToggleLigatures => {
-                crate::paint::set_ligatures(!crate::paint::ligatures());
+                let on = !crate::paint::ligatures();
+                crate::paint::set_ligatures(on);
+                self.prefs.ligatures = Some(on);
                 self.save_prefs();
             }
-            Action::ToggleWords => {
-                self.words = !self.words;
-                self.save_prefs();
-            }
+            Action::ToggleWords => self.set_words(!self.words),
             Action::Words => return self.ask_words(),
             Action::ToggleSidebar => {
                 self.sidebar = !self.sidebar;
@@ -1249,6 +1365,24 @@ impl App {
             return Task::none();
         }
         if block == crate::help::PROMPT {
+            // The first card (lot T-15): « Demander » asks, and the card is not shown again;
+            // « Désactiver » turns the requests off, the line left for the shell.
+            if matches!(
+                self.help.get(&(id, block)),
+                Some(crate::help::Help::Explained)
+            ) {
+                self.help.remove(&(id, block));
+                match action {
+                    BlockAction::RunFix => {
+                        self.prefs.words_explained = Some(true);
+                        self.save_prefs();
+                        return self.ask_words();
+                    }
+                    BlockAction::TurnOff => self.set_words(false),
+                    _ => {}
+                }
+                return Task::none();
+            }
             // His command asked in words: typed on the line, never run (lot T-10).
             if let (BlockAction::RunFix, Some(crate::help::Help::Proposed { command, .. })) =
                 (action, self.help.get(&(id, block)))
@@ -1305,6 +1439,7 @@ impl App {
             BlockAction::Dismiss => {
                 self.help.insert((id, block), crate::help::Help::Dismissed);
             }
+            BlockAction::TurnOff => {}
         }
         Task::none()
     }
@@ -1423,6 +1558,14 @@ impl App {
                 entries.push(Entry::ImportHosts);
                 entries
             }
+            PaletteMode::Snippets => {
+                let alias = self.focused_alias();
+                let snippets = &self.hosts.store.snippets;
+                crate::snippets::offered(snippets, alias.as_deref(), &palette.query)
+                    .into_iter()
+                    .map(|i| Entry::Snippet(i, Box::new(snippets[i].clone())))
+                    .collect()
+            }
             PaletteMode::History => self
                 .history
                 .search(&palette.query, 60)
@@ -1442,8 +1585,24 @@ impl App {
                 let actions = [
                     (
                         Action::Hosts,
-                        crate::hosts::text::ACTION.get(),
+                        crate::servers::text::TITLE.get(),
                         Some(sherlock_ui::i18n::Tr("terminal-key-hosts").get()),
+                    ),
+                    (Action::QuickConnect, crate::hosts::text::ACTION.get(), None),
+                    (
+                        Action::Snippets,
+                        crate::snippets::text::ACTION.get(),
+                        Some(sherlock_ui::i18n::Tr("terminal-key-snippets").get()),
+                    ),
+                    (
+                        Action::Broadcast,
+                        crate::broadcast::text::ACTION.get(),
+                        Some(sherlock_ui::i18n::Tr("terminal-key-broadcast").get()),
+                    ),
+                    (
+                        Action::Files,
+                        crate::files_panel::text::ACTION.get(),
+                        Some(sherlock_ui::i18n::Tr("terminal-key-files").get()),
                     ),
                     (
                         Action::Ask,
@@ -1552,6 +1711,8 @@ impl App {
             }
             Some(Entry::NewHost) => self.hosts_update(crate::hosts::HostMsg::Edit(None)),
             Some(Entry::ImportHosts) => self.hosts_update(crate::hosts::HostMsg::Import),
+            // Waits on the line: the user runs it.
+            Some(Entry::Snippet(index, _)) => self.insert_snippet(index),
             None => Task::none(),
         }
     }
@@ -1650,6 +1811,31 @@ impl App {
         } else {
             Subscription::none()
         };
+        // An identity's form closes with Escape (lot T-18).
+        let identity_keys = if self.home.keys.editor.is_some() && self.hosts.editor.is_none() {
+            iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                    key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                    ..
+                }) => Some(Message::Home(crate::servers::HomeMsg::Keys(
+                    crate::keys::KeysMsg::Identity(crate::keys::IdMsg::Close),
+                ))),
+                _ => None,
+            })
+        } else if self.home.snippet.is_some() {
+            // A snippet's form too (lot T-20).
+            iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                    key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                    ..
+                }) => Some(Message::Home(crate::servers::HomeMsg::Snippet(
+                    crate::snippets::SnippetMsg::Close,
+                ))),
+                _ => None,
+            })
+        } else {
+            Subscription::none()
+        };
         // The host's form and key card close with Escape (lot T-05).
         let host_keys = if self.hosts.editor.is_some() || self.hosts.prompt.is_some() {
             iced::event::listen_with(|event, _, _| match event {
@@ -1658,6 +1844,71 @@ impl App {
                     ..
                 }) => Some(Message::Hosts(crate::hosts::HostMsg::CloseEditor)),
                 _ => None,
+            })
+        } else {
+            Subscription::none()
+        };
+        // « Serveurs » takes the arrows, Enter and Escape when nothing is over it (lot T-17).
+        let home_keys = if self.home.shown
+            && self.palette.is_none()
+            && self.hosts.editor.is_none()
+            && self.hosts.prompt.is_none()
+            && self.home.keys.editor.is_none()
+            && self.home.snippet.is_none()
+        {
+            iced::event::listen_with(|event, status, _| {
+                use crate::servers::HomeMsg;
+                // The search field's own keys stay its own (its caret's arrows).
+                if status == iced::event::Status::Captured {
+                    return None;
+                }
+                use iced::keyboard::key::Named;
+                let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, .. }) = event
+                else {
+                    return None;
+                };
+                let message = match key {
+                    iced::keyboard::Key::Named(Named::ArrowLeft) => HomeMsg::Move(-1),
+                    iced::keyboard::Key::Named(Named::ArrowRight) => HomeMsg::Move(1),
+                    iced::keyboard::Key::Named(Named::ArrowUp) => HomeMsg::Move(-2),
+                    iced::keyboard::Key::Named(Named::ArrowDown) => HomeMsg::Move(2),
+                    iced::keyboard::Key::Named(Named::Enter) => HomeMsg::Submit,
+                    iced::keyboard::Key::Named(Named::Escape) => HomeMsg::Hide,
+                    _ => return None,
+                };
+                Some(Message::Home(message))
+            })
+        } else {
+            Subscription::none()
+        };
+        // The files' panel takes the arrows, Enter, Backspace and Escape while it has the
+        // keyboard (lot T-22); its new folder's field keeps its own.
+        let files_keys = if self.files.shown && self.files.keys && self.palette.is_none() {
+            iced::event::listen_with(|event, status, _| {
+                use crate::files_panel::FilesMsg;
+                if status == iced::event::Status::Captured {
+                    return None;
+                }
+                use iced::keyboard::key::Named;
+                let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                    key, modifiers, ..
+                }) = event
+                else {
+                    return None;
+                };
+                let bare = !(modifiers.control() || modifiers.alt() || modifiers.logo());
+                let message = match key {
+                    iced::keyboard::Key::Named(Named::ArrowUp) => FilesMsg::Move(-1),
+                    iced::keyboard::Key::Named(Named::ArrowDown) => FilesMsg::Move(1),
+                    iced::keyboard::Key::Named(Named::Enter) => FilesMsg::OpenChosen,
+                    iced::keyboard::Key::Named(Named::Backspace) => FilesMsg::Up,
+                    iced::keyboard::Key::Named(Named::Escape) => FilesMsg::Release,
+                    iced::keyboard::Key::Character(c) if bare && c.as_str() == "e" => {
+                        FilesMsg::Evidence
+                    }
+                    _ => return None,
+                };
+                Some(Message::Files(message))
             })
         } else {
             Subscription::none()
@@ -1674,6 +1925,9 @@ impl App {
             menubar,
             palette_keys,
             host_keys,
+            home_keys,
+            files_keys,
+            identity_keys,
             notes,
             followed,
             appearance,
@@ -1705,10 +1959,10 @@ fn new_window() {
     let Ok(program) = std::env::current_exe() else {
         return;
     };
-    match std::process::Command::new(program)
-        .stdin(std::process::Stdio::null())
-        .spawn()
-    {
+    let mut command = std::process::Command::new(program);
+    // Its own renderer choice, made from the user's environment (lot Q-294).
+    sherlock_ui::gpu::for_child(&mut command);
+    match command.stdin(std::process::Stdio::null()).spawn() {
         Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
         Err(error) => tracing::warn!(%error, "no new window"),
     }
@@ -1716,7 +1970,9 @@ fn new_window() {
 
 /// The conversation in Sherlock's application, where it goes on.
 fn open_in_sherlock(id: &Id) {
-    let started = std::process::Command::new("sherlock-app")
+    let mut command = std::process::Command::new("sherlock-app");
+    sherlock_ui::gpu::for_child(&mut command);
+    let started = command
         .args(["--open", id.as_str()])
         .stdin(std::process::Stdio::null())
         .spawn();

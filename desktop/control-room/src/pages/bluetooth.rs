@@ -2,17 +2,21 @@
 //! forget), the devices around found by the scan that runs while the page is open (pair), and
 //! the agent's question while a device pairs.
 
+use desktop_config::dynamic_lock::Address;
 use iced::widget::{Column, column, container, row, space, text};
 use iced::{Alignment, Element, Length};
 use sherlock_ui::component as ui;
 use sherlock_ui::control_room::texts as t;
+use sherlock_ui::dynamic_lock as dl;
+use sherlock_ui::earbuds as look;
 use sherlock_ui::panels::{self, Glyph, text as words};
 use sherlock_ui::{color, ellipsis::ellipsis, metrics, typography};
 use system_services::bluetooth::{Asked, Bluetooth, Device, Kind};
 
-use crate::app::{App, Message};
+use crate::app::{App, Change, Message};
 use crate::bluetooth::{Msg, Read};
 use crate::search::Setting;
+use crate::settings::File;
 use crate::view::{busy_line, error_line};
 
 fn bt(message: Msg) -> Message {
@@ -45,6 +49,7 @@ impl App {
             first.push(error_line(failure.as_str()));
         }
         let mut cards = vec![self.card(None, first)];
+        cards.push(self.earbuds_card(width));
         if !read.powered {
             let note =
                 container(ui::description(t::BLUETOOTH_OFF_NOTE)).padding([metrics::GAP_ICON, 0.0]);
@@ -102,7 +107,14 @@ impl App {
         let line = if busy {
             String::new()
         } else {
-            words::device_line(device.connected, device.battery)
+            let line = words::device_line(device.connected, device.battery);
+            // The phone the dynamic lock watches says so (lot DL-05): its link is kept.
+            let watched = self.settings.dynamic_lock.phone_watched();
+            match watched.is_some() && watched == Address::of_path(&device.path) {
+                true if line.is_empty() => dl::WATCHED.get().to_owned(),
+                true => format!("{line} · {}", dl::WATCHED.get()),
+                false => line,
+            }
         };
         let path = device.path.clone();
         let action = if device.connected {
@@ -117,7 +129,14 @@ impl App {
             ui::secondary_button(t::FORGET.get(), Some(bt(Msg::Forget(path.clone())))),
         ]
         .spacing(metrics::GAP_TIGHT * 3.0);
-        let mut lines = column![device_head(device, line), buttons].spacing(metrics::GAP_ICON);
+        let mut lines = column![device_head(device, line)].spacing(metrics::GAP_ICON);
+        // Earbuds the session service talks to (lot EB-04b): their batteries and mode.
+        if device.connected
+            && let Some(earbuds) = self.earbuds(device)
+        {
+            lines = lines.push(earbuds);
+        }
+        lines = lines.push(buttons);
         if busy {
             lines = lines.push(busy_line(words::CONNECTING.get()));
         }
@@ -151,6 +170,61 @@ impl App {
             );
         }
         container(lines).padding([metrics::GAP_ICON, 0.0]).into()
+    }
+
+    /// The batteries of the earbuds at `device`, then « Mode d'écoute » and its modes with
+    /// their full names; nothing when the service does not talk to them.
+    fn earbuds<'a>(&'a self, device: &'a Device) -> Option<Element<'a, Message>> {
+        let state = &self.bluetooth;
+        let earbuds = state.earbuds(&device.path)?;
+        let parts = parts(earbuds);
+        if parts.is_empty() && earbuds.modes.is_empty() {
+            return None;
+        }
+        let mut block = column![].spacing(metrics::GAP_ICON);
+        if !parts.is_empty() {
+            block = block.push(look::batteries(&parts));
+        }
+        if !earbuds.modes.is_empty() {
+            let asked = state
+                .asking
+                .as_ref()
+                .filter(|(path, _)| *path == device.path)
+                .map(|(_, mode)| *mode);
+            let current = asked.or(earbuds.mode).and_then(shown);
+            let offered: Vec<look::Mode> = earbuds.modes.iter().filter_map(|m| shown(*m)).collect();
+            let path = device.path.clone();
+            let choose = move |mode: look::Mode| bt(Msg::Mode(path.clone(), mode));
+            block = block.push(
+                column![
+                    ui::description(look::LISTENING_MODE.get()),
+                    look::modes(&offered, current, false, choose),
+                ]
+                .spacing(metrics::GAP_TIGHT * 2.0),
+            );
+        }
+        if state.mode_failed.as_deref() == Some(device.path.as_str()) {
+            block = block.push(error_line(look::MODE_FAILED.get()));
+        }
+        Some(block.into())
+    }
+
+    /// « Mettre en pause quand tu retires un écouteur » (ADR 0073): the earbuds' service reads
+    /// it at each change of wear, so the switch counts at once.
+    fn earbuds_card(&self, width: f32) -> Element<'_, Message> {
+        let on = self.settings.earbuds.pause_on_removal;
+        let switch = ui::toggle(
+            on,
+            self.enabled(File::Earbuds, |on| Message::Set(Change::PauseOnRemoval(on))),
+        );
+        let row = self.row(
+            Setting::PauseOnRemoval,
+            width,
+            t::PAUSE_ON_REMOVAL_HELP.get(),
+            switch.into(),
+            false,
+        );
+        self.card(None, vec![row])
     }
 
     /// A device around: its glyph and its name, « Appairer ».
@@ -231,6 +305,20 @@ fn device_head<'a>(device: &'a Device, line: String) -> Element<'a, Message> {
     .spacing(metrics::GAP_ICON)
     .align_y(Alignment::Center)
     .into()
+}
+
+/// The parts whose battery is known, in the order they show.
+fn parts(state: &earbuds::State) -> Vec<(look::Part, u8, bool)> {
+    state
+        .batteries
+        .known()
+        .filter_map(|(id, b)| Some((look::Part::from_id(id)?, b.level, b.charging)))
+        .collect()
+}
+
+/// The same mode, as the screen names it (the earbuds' bus gives both their names).
+fn shown(mode: earbuds::Mode) -> Option<look::Mode> {
+    look::Mode::from_id(mode.id())
 }
 
 /// The glyph of a kind of device, as in the bar.

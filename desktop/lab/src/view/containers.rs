@@ -65,7 +65,16 @@ impl App {
                     .color(p.text_secondary),
             );
         }
-        self.row_with_failure(c, names, state, self.actions(c), narrow)
+        let row = self.row_with_failure(c, names, state, self.actions(c), narrow);
+        let p = color::palette();
+        let mut shown = column![row];
+        if self.container_shell_failed.as_deref() == Some(c.id.as_str()) {
+            shown = shown.push(ui::description(t::SHELL_FAILED.get()).color(p.salmon_text));
+        }
+        match &self.details {
+            Some((id, read)) if *id == c.id => shown.push(details(read.as_ref())).into(),
+            _ => shown.into(),
+        }
     }
 
     /// A container's state: its dot's tint and what is said.
@@ -100,7 +109,6 @@ impl App {
         actions: Element<'a, Message>,
         narrow: bool,
     ) -> Element<'a, Message> {
-        let p = color::palette();
         let (names, state) = (names.into(), state.into());
         let line: Element<'a, Message> = match narrow {
             false => row![names, state, actions]
@@ -125,9 +133,15 @@ impl App {
             .filter(|(id, _)| *id == c.id)
             .map(|(_, f)| f);
         match failure {
+            // What happened in our words; Docker's own, for who asks (lot UX-08).
             Some(failure) => column![
                 line,
-                ui::description(failure_text(failure)).color(p.salmon_text)
+                ui::failure(
+                    failure_text(failure),
+                    failure_raw(failure),
+                    self.failure_details,
+                    Message::FailureDetails,
+                )
             ]
             .padding(iced::Padding::ZERO.bottom(metrics::GAP_ICON))
             .into(),
@@ -135,10 +149,26 @@ impl App {
         }
     }
 
-    /// « Démarrer » or « Arrêter », « Redémarrer » while it runs, « Journal »; « En cours… »
-    /// while Docker acts on it, and nothing else pressable meanwhile.
+    /// « Terminal » while it runs, « Démarrer » or « Arrêter », « Redémarrer » while it runs,
+    /// « Journal », « Inspecter », « Supprimer » asking first; « En cours… » while Docker acts
+    /// on it, and nothing else pressable meanwhile.
     fn actions<'a>(&'a self, c: &'a Container) -> Element<'a, Message> {
         let logs = ui::secondary_button(t::LOGS.get(), Some(Message::Logs(c.id.clone())));
+        if self.remove_ask.as_deref() == Some(c.id.as_str()) {
+            return row![
+                ui::description(t::ct_remove_ask(&c.name)),
+                ui::danger_button(
+                    t::SBX_REMOVE.get(),
+                    Some(Message::Act(c.id.clone(), Action::Remove))
+                ),
+                ui::secondary_button(t::CANCEL.get(), Some(Message::CancelRemoveContainer)),
+            ]
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center)
+            .wrap()
+            .vertical_spacing(metrics::GAP_ICON)
+            .into();
+        }
         if self.busy.as_deref() == Some(c.id.as_str()) {
             return row![ui::description(t::WORKING.get()), logs]
                 .spacing(metrics::GAP_ICON)
@@ -152,11 +182,27 @@ impl App {
         let mut buttons = row![].spacing(metrics::GAP_ICON).align_y(Alignment::Center);
         buttons = match c.state.running() {
             true => buttons
+                .push(ui::secondary_button(
+                    t::TERMINAL.get(),
+                    Some(Message::ContainerShell(c.id.clone())),
+                ))
                 .push(act(t::STOP.get(), Action::Stop))
                 .push(act(t::RESTART.get(), Action::Restart)),
             false => buttons.push(act(t::START.get(), Action::Start)),
         };
-        buttons.push(logs).into()
+        buttons
+            .push(logs)
+            .push(ui::secondary_button(
+                t::CT_INSPECT.get(),
+                Some(Message::Details(c.id.clone())),
+            ))
+            .push(ui::danger_button(
+                t::SBX_REMOVE.get(),
+                free.then(|| Message::AskRemoveContainer(c.id.clone())),
+            ))
+            .wrap()
+            .vertical_spacing(metrics::GAP_ICON)
+            .into()
     }
 
     /// Over the logs: their title and line, « Suivre » and « Retour ».
@@ -255,6 +301,14 @@ pub(super) fn state_line<'a>(tint: Color, said: String) -> Element<'a, Message> 
         .into()
 }
 
+/// Docker's own words for a failure, when it gave some: for « Détails ».
+pub(super) fn failure_raw(failure: &Failure) -> Option<&str> {
+    match failure {
+        Failure::Refused(message) => Some(message),
+        Failure::Gone | Failure::Silent => None,
+    }
+}
+
 /// What the Lab says of a failure.
 pub(super) fn failure_text(failure: &Failure) -> String {
     match failure {
@@ -262,4 +316,86 @@ pub(super) fn failure_text(failure: &Failure) -> String {
         Failure::Refused(message) => t::failed_refused(message),
         Failure::Silent => t::FAILED_SILENT.get().to_owned(),
     }
+}
+
+/// Docker's restart policy in words; one it may add later, as Docker writes it.
+fn restart_policy(policy: &str) -> String {
+    let said = match policy {
+        "no" => t::CT_RESTART_NO,
+        "always" => t::CT_RESTART_ALWAYS,
+        "unless-stopped" => t::CT_RESTART_UNLESS_STOPPED,
+        "on-failure" => t::CT_RESTART_ON_FAILURE,
+        other => return other.to_owned(),
+    };
+    said.get().to_owned()
+}
+
+/// A container's details under its row (lot L-27): its image, command, when it was made, its
+/// exit, restart policy, mounts, networks and its variables' names.
+fn details(
+    read: Option<&Result<docker_engine::inspect::Inspect, Failure>>,
+) -> Element<'_, Message> {
+    let p = color::palette();
+    let said: Element<'_, Message> = match read {
+        None => ui::description(t::CT_DETAILS_READING.get()).into(),
+        Some(Err(failure)) => ui::description(failure_text(failure))
+            .color(p.salmon_text)
+            .into(),
+        Some(Ok(i)) => {
+            let line = |label: &'static str, value: String| {
+                row![
+                    ui::body(label)
+                        .font(typography::UI_MEDIUM)
+                        .width(look::FIELD_LABEL_WIDTH),
+                    ui::description(value).width(Length::Fill),
+                ]
+                .spacing(metrics::GAP_ROW)
+            };
+            let none = || t::CT_NONE.get().to_owned();
+            let or_none = |items: Vec<String>| match items.is_empty() {
+                true => none(),
+                false => items.join("\n"),
+            };
+            let mut lines = column![
+                line(t::CT_IMAGE.get(), i.image.clone()),
+                line(t::CT_COMMAND.get(), i.command.clone()),
+                line(
+                    t::CT_CREATED.get(),
+                    i.created
+                        .chars()
+                        .take(19)
+                        .collect::<String>()
+                        .replace('T', " ")
+                ),
+            ]
+            .spacing(metrics::GAP_TIGHT);
+            if let Some(code) = i.exit_code {
+                lines = lines.push(line(t::CT_EXIT.get(), code.to_string()));
+            }
+            lines
+                .push(line(t::CT_RESTART.get(), restart_policy(&i.restart)))
+                .push(line(
+                    t::CT_MOUNTS.get(),
+                    or_none(
+                        i.mounts
+                            .iter()
+                            .map(|(from, to, rw)| t::ct_mount(from, to, *rw))
+                            .collect(),
+                    ),
+                ))
+                .push(line(t::CT_NETWORKS.get(), or_none(i.networks.clone())))
+                .push(line(
+                    t::CT_VARIABLES.get(),
+                    match i.variables.is_empty() {
+                        true => none(),
+                        false => t::ct_variables(&i.variables.join(", ")),
+                    },
+                ))
+                .into()
+        }
+    };
+    container(said)
+        .padding(iced::Padding::ZERO.bottom(metrics::GAP_ICON))
+        .width(Length::Fill)
+        .into()
 }

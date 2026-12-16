@@ -154,6 +154,47 @@ note() {
 	printf 'session: %s\n' "$*" >>"$log"
 }
 
+# The microphone's guard (lot Q-296, docs/sound.md): a drop-in of pipewire-pulse that keeps
+# Discord, the Chromium browsers and the call applications from changing the microphone's level
+# with their gain control, which WirePlumber then kept across reboots. Copied while the user's
+# copy is missing or says on; one that says off (Control Room › Son) or that has neither line
+# (the user's own) stays. pipewire-pulse reads it when it starts.
+guard_from="$data/pipewire/50-sherlockos-microphone.conf"
+guard_dir="${XDG_CONFIG_HOME:-$HOME/.config}/pipewire/pipewire-pulse.conf.d"
+guard="$guard_dir/50-sherlockos-microphone.conf"
+if [ -r "$guard_from" ]; then
+	guard_now=$(cat "$guard" 2>/dev/null || true)
+	case "$guard_now" in
+	"" | *"sherlockos-microphone-guard: on"*)
+		if [ "$guard_now" != "$(cat "$guard_from")" ]; then
+			{ mkdir -p "$guard_dir" && cat "$guard_from" >"$guard"; } 2>/dev/null ||
+				note "the microphone's guard is not written in $guard_dir"
+		fi
+		;;
+	esac
+fi
+
+# The renderer choice of the shell programs (sherlock_ui::gpu, ADR 0018) is theirs alone (lot
+# Q-294): never in this session's environment nor in the user's systemd manager, whose services
+# and the applications D-Bus starts would see only the chip that drives the screen, the RTX of a
+# hybrid laptop hidden from their Vulkan. It is told by its mark, SHERLOCKOS_SHELL_GPU, or by
+# Mesa's option that nothing else sets; a VK_DRIVER_FILES the user set without them stays.
+shell_gpu="SHERLOCKOS_SHELL_GPU VK_DRIVER_FILES vk_wsi_force_bgra8_unorm_first WGPU_BACKEND WGPU_POWER_PREF"
+if [ -n "${SHERLOCKOS_SHELL_GPU+x}" ] || [ -n "${vk_wsi_force_bgra8_unorm_first+x}" ]; then
+	note "the shell's renderer choice was in the session's environment: removed"
+	# shellcheck disable=SC2086 # plain words
+	unset $shell_gpu
+fi
+if command -v systemctl >/dev/null 2>&1; then
+	case "$(systemctl --user show-environment 2>/dev/null)" in
+	*SHERLOCKOS_SHELL_GPU=* | *vk_wsi_force_bgra8_unorm_first=*)
+		note "the shell's renderer choice was in the user's systemd manager: removed"
+		# shellcheck disable=SC2086 # plain words
+		systemctl --user unset-environment $shell_gpu 2>/dev/null || true
+		;;
+	esac
+fi
+
 # Secrets (lot D-35b): applications keep their passwords through the Secret Service on the
 # session bus. gnome-keyring-daemon serves it, started here on the bus of this session; it
 # prints the variables that lead to it. Without it, kwalletd6 starts once the display is there
@@ -359,6 +400,9 @@ keep "$0/sherlockos-apps" --resident &
 # Sherlock in a small bubble on the screen (lot A-24d): with companion = off in sherlock.conf it
 # shows nothing, and comes back when Control Room turns it on again.
 [ -x "$0/sherlockos-companion" ] && keep "$0/sherlockos-companion" &
+# The dynamic lock (ADR 0074): locks the session when the phone moves away, never unlocks it. Off
+# until chosen in Control Room. A second one finds the first and stops.
+[ -x "$0/sherlockos-dynamic-lock" ] && keep "$0/sherlockos-dynamic-lock" &
 # The watchers of Sherlock (lot A-22): a disk almost full, a failed service, a worn battery, each
 # a notification whose action opens the panel of Sherlock with a request written in it. No
 # apostrophe in these comments: this part of the script is quoted.
@@ -366,6 +410,9 @@ keep "$0/sherlockos-apps" --resident &
 # The conversations of Sherlock (lot A-28h, ADR 0058): the service that runs his requests and
 # keeps them, for his application and the launcher. A second one finds the first and stops.
 [ -x "$0/sherlock-conversations" ] && keep "$0/sherlock-conversations" --serve &
+# Wireless earbuds (ADR 0073): the battery, the listening mode and wear of AirPods, published on
+# the session bus for the bar and Control Room. A second one finds the first and stops.
+[ -x "$0/sherlockos-earbuds" ] && keep "$0/sherlockos-earbuds" &
 fi
 # The polkit agent, started again like the shell programs, and kwalletd6 without
 # gnome-keyring-daemon (lot D-35b). In the game mode, the Games interface is the agent: its

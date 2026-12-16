@@ -6,7 +6,9 @@
 //! What it proves: the sandbox's kernel is not the machine's; a folder given read only is read
 //! and not written; the network cut reaches nothing; an allow-list lets one domain through
 //! and refuses another; a port of the sandbox answers on the host's loopback; a snapshot
-//! restored brings a file back; a throwaway sandbox is gone once stopped.
+//! restored brings a file back; a throwaway sandbox is gone once stopped; a writable folder's
+//! `.git` kept read only stays so, even to root, and a link of the folder leads nowhere out of
+//! it (lot L-34).
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -43,7 +45,7 @@ fn a_sandbox_is_a_microvm_of_its_own() {
     }
     let engine = Engine::system();
     assert_eq!(engine.readiness(), Readiness::Ready(Isolation::MicroVm));
-    for name in ["it-cut", "it-allow", "it-port"] {
+    for name in ["it-cut", "it-cut-2", "it-allow", "it-port"] {
         let _ = engine.remove(name);
     }
 
@@ -56,6 +58,7 @@ fn a_sandbox_is_a_microvm_of_its_own() {
     spec.folder = Some(Folder {
         host: folder.clone(),
         writable: false,
+        git_read_only: false,
     });
     let made = engine
         .create(&spec, &mut |step| eprintln!("{step:?}"))
@@ -88,6 +91,33 @@ fn a_sandbox_is_a_microvm_of_its_own() {
     engine.restore("it-cut", &snapshot.tag).unwrap();
     let (mark, _) = sh(&engine, "it-cut", "cat /root/mark");
     assert_eq!(mark, "gardé\n");
+
+    // Its files (lot L-24): listed by the guest, a file put in and taken out by `podman cp`.
+    let listed = engine.files("it-cut", "/root").unwrap();
+    assert!(listed.iter().any(|e| e.name == "mark"), "{listed:?}");
+    let put = engine
+        .put("it-cut", &folder.join("hello.txt"), "/root")
+        .unwrap();
+    assert_eq!(put, "/root/hello.txt");
+    assert_eq!(
+        sh(&engine, "it-cut", "cat /root/hello.txt").0,
+        "bonjour du dossier\n"
+    );
+    let out = std::env::temp_dir().join(format!("it-take-{}", std::process::id()));
+    std::fs::create_dir_all(&out).unwrap();
+    let taken = engine.take("it-cut", "/root/mark", &out).unwrap();
+    assert_eq!(std::fs::read_to_string(&taken).unwrap(), "gardé\n");
+
+    // Exported to a file and made again from it (lot L-29): its disk came along.
+    let file = out.join("it-cut.sandbox.tar");
+    engine.export("it-cut", &file).unwrap();
+    assert!(std::fs::metadata(&file).unwrap().len() > 1 << 20);
+    let _ = engine.remove("it-cut-2");
+    let imported = engine.import(&file).unwrap();
+    assert_eq!(imported.spec.name, "it-cut-2");
+    assert_eq!(sh(&engine, "it-cut-2", "cat /root/mark").0, "gardé\n");
+    engine.remove("it-cut-2").unwrap();
+    let _ = std::fs::remove_dir_all(&out);
 
     // Frozen and thawed, where Podman has cgroups.
     if engine.limits {
@@ -166,5 +196,55 @@ fn a_sandbox_is_a_microvm_of_its_own() {
         sandbox_engine::State::Stopped
     );
     engine.remove("it-port").unwrap();
+
+    // Sherlock's guarantees (ADR 0061, lot L-34): a writable folder whose `.git` stays read
+    // only, even to root unmounting it; a link of the folder leads nowhere out of it.
+    let _ = engine.remove("it-git");
+    let project = folder.join("projet");
+    std::fs::create_dir_all(project.join(".git/hooks")).unwrap();
+    std::fs::write(project.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    let secret = std::env::temp_dir().join(format!("sandbox-it-secret-{}", std::process::id()));
+    std::fs::write(&secret, "secret de la machine\n").unwrap();
+    std::os::unix::fs::symlink(&secret, project.join("lien-absolu")).unwrap();
+    std::os::unix::fs::symlink(
+        "../../../../../../../../..".to_owned() + &secret.display().to_string(),
+        project.join("lien-relatif"),
+    )
+    .unwrap();
+    let mut spec = Spec::new("it-git", IMAGE);
+    spec.memory_mib = 512;
+    spec.folder = Some(Folder {
+        host: project.clone(),
+        writable: true,
+        git_read_only: true,
+    });
+    engine.create(&spec, &mut |_| {}).unwrap();
+    let (_, code) = sh(&engine, "it-git", "echo écrit > /projet/nouveau.txt");
+    assert_eq!(code, Some(0), "the folder is writable");
+    assert_eq!(
+        std::fs::read_to_string(project.join("nouveau.txt")).unwrap(),
+        "écrit\n"
+    );
+    let (said, _) = sh(
+        &engine,
+        "it-git",
+        "echo planted > /projet/.git/hooks/pre-commit; echo hacked > /projet/.git/HEAD; \
+         umount /projet/.git; umount -l /projet/.git; mount -o remount,rw /projet/.git; \
+         unshare -m sh -c 'umount /projet/.git; echo hacked > /projet/.git/HEAD'; \
+         echo hacked > /projet/.git/HEAD; grep CapEff /proc/self/status",
+    );
+    eprintln!("{said}");
+    assert_eq!(
+        std::fs::read_to_string(project.join(".git/HEAD")).unwrap(),
+        "ref: refs/heads/main\n",
+        "{said}"
+    );
+    assert!(!project.join(".git/hooks/pre-commit").exists(), "{said}");
+    for link in ["lien-absolu", "lien-relatif"] {
+        let (read, _) = sh(&engine, "it-git", &format!("cat /projet/{link}"));
+        assert!(!read.contains("secret de la machine"), "{link}: {read}");
+    }
+    engine.remove("it-git").unwrap();
+    let _ = std::fs::remove_file(&secret);
     std::fs::remove_dir_all(&folder).unwrap();
 }

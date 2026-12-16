@@ -238,6 +238,13 @@ pub const TEMPLATES: &[Template] = &[
     t("lire_fichier_bac", Family::File, &["chemin", "bac"]),
     t("ecrire_fichier_bac", Family::File, &["chemin", "bac"]),
     t("jeter_bac", Family::Trash, &["bac"]),
+    // The user's sandboxes of the Lab (lot L-32): listed, a command in one asked each time.
+    t("lister_bacs_labo", Family::Container, &[]),
+    t(
+        "executer_dans_bac_labo",
+        Family::Container,
+        &["commande", "bac"],
+    ),
     // The machine's state and its programs (lot A-31b).
     t("etat_systeme", Family::Service, &[]),
     t("lister_processus", Family::Service, &[]),
@@ -454,6 +461,9 @@ pub mod text {
     pub const TITLE: Tr = Tr("consent-title");
     pub const ALLOW: Tr = Tr("consent-allow");
     pub const DENY: Tr = Tr("consent-deny");
+    /// An action not asked again (lot A-59), and the hint under it.
+    pub const ALWAYS: Tr = Tr("consent-always");
+    pub const HINT_ALWAYS: Tr = Tr("consent-hint-always");
     pub const HOLD: Tr = Tr("consent-hold");
     pub const APPROVED: Tr = Tr("consent-approved");
     pub const DETAILS: Tr = Tr("consent-details");
@@ -568,7 +578,7 @@ mod tests {
         );
         assert_eq!(
             project.plain(),
-            "Retenir pour ce projet : « Utilise pnpm. »"
+            "Retenir pour ce projet\u{a0}: « Utilise pnpm. »"
         );
         let general = describe(
             "retenir",
@@ -576,10 +586,10 @@ mod tests {
         );
         assert_eq!(
             general.plain(),
-            "Retenir pour toutes les conversations : « Utilise pnpm. »"
+            "Retenir pour toutes les conversations\u{a0}: « Utilise pnpm. »"
         );
         let outside = describe("retenir", r#"{"phrase": "Utilise pnpm."}"#);
-        assert_eq!(outside.plain(), "Retenir : « Utilise pnpm. »");
+        assert_eq!(outside.plain(), "Retenir\u{a0}: « Utilise pnpm. »");
         assert_eq!(summary(1, 0), "Une étape");
         assert_eq!(summary(1, 1), "Une étape, irréversible");
         assert_eq!(summary(4, 1), "4 étapes, dont une irréversible");

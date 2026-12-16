@@ -112,6 +112,35 @@ as_user() {
 }
 say "session PATH $(env_of PATH)"
 
+# The keyring (lot UX-04b). greetd's PAM service has the two optional lines of
+# sherlockos-login-keyring, PAM read it without a complaint, and the password typed on the
+# login screen opened the « login » keyring: it is there and unlocked, nothing was asked.
+say "greetd's PAM service: $(/usr/lib/sherlockos/sherlockos-login-keyring status 2>&1)"
+grep -v '^#' /etc/pam.d/greetd | grep . | sed 's/^/journey: pam: /'
+[[ "$(/usr/lib/sherlockos/sherlockos-login-keyring status 2>&1)" == applied ]] ||
+    fail "greetd's PAM service does not have the keyring's lines"
+complaints=$(journalctl -b --no-pager -o cat _COMM=greetd 2>/dev/null |
+    grep -E 'PAM (unable to|adding faulty module|bad jump)|\(greetd\) (illegal|no (module name|control flag)|unknown)' | head -n 8)
+if [[ -n "$complaints" ]]; then
+    fail "PAM complains about greetd's service"
+    printf '%s\n' "$complaints" | sed 's/^/journey: pam: /'
+fi
+locked=""
+for _ in $(seq 30); do
+    locked=$(as_user busctl --user get-property org.freedesktop.secrets \
+        /org/freedesktop/secrets/collection/login org.freedesktop.Secret.Collection Locked 2>&1)
+    [[ "$locked" == "b false" ]] && break
+    sleep 1
+done
+if [[ "$locked" == "b false" ]]; then
+    say "the « login » keyring is open, without a question"
+else
+    fail "the « login » keyring is not open 30 s after the login: $locked"
+    journalctl -b --no-pager -o cat _COMM=greetd | grep -i 'keyring\|pam' | tail -n 12 | sed 's/^/journey: greetd: /'
+    journalctl -b --no-pager -o cat _COMM=gnome-keyring-d | tail -n 12 | sed 's/^/journey: keyring: /'
+fi
+say "keyring daemons: $(pgrep -a -x gnome-keyring-d | while read -r pid _; do printf '%s(%s) ' "$pid" "$(stat -c %U "/proc/$pid" 2>/dev/null)"; done)"
+
 # Claude Code, found by Sherlock and by a terminal of the session.
 claude=$(as_user sh -c 'command -v claude')
 if [[ "$claude" == "$home/.local/bin/claude" ]]; then
@@ -228,6 +257,17 @@ start() {
     done
     return 1
 }
+# waiting NAME: where each thread of the processes started since `start` waits, for a program
+# that showed no window (lot Q-297): its name, the kernel function it sleeps in and its system
+# call (7 is poll on x86_64), so that a program blocked on its own socket says so.
+waiting() {
+    local name=$1 pid task
+    for pid in $(started); do
+        for task in /proc/"$pid"/task/*; do
+            say "$name: process $pid ($(cat /proc/"$pid"/comm 2>/dev/null)), thread $(cat "$task"/comm 2>/dev/null): waits in $(cat "$task"/wchan 2>/dev/null), system call $(cut -d' ' -f1 "$task"/syscall 2>/dev/null)"
+        done
+    done
+}
 # The processes started since `start`, the session's own programs aside.
 started() {
     local pid
@@ -284,6 +324,7 @@ for file in "${entries[@]}"; do
     else
         fail "$name: no window within 45 s ($command)"
         sed 's/^/journey: '"$name"': /' "/run/journey/$name.log" | tail -n 20
+        waiting "$name"
         shot "app-$name"
     fi
     stop "$name"
@@ -317,6 +358,7 @@ if [[ -n "$documents" && -f /usr/share/applications/evidence.desktop ]]; then
     else
         fail "Evidence: no window on $documents within 45 s"
         sed 's/^/journey: evidence: /' /run/journey/evidence-documents.log | tail -n 20
+        waiting evidence-documents
     fi
     stop evidence-documents
 fi

@@ -45,6 +45,7 @@ Without it, the compositor still starts, and only Wayland applications show up.
 | `src/xwayland.rs` | XWayland: startup and shutdown, X11 window manager (`X11Wm`), surface association, clipboard as seen from X11 |
 | `src/clipboard_history/` | Clipboard history of Super + V: what is read of each copy, off the loop, and the history (lot D-42) |
 | `src/x11_keys.rs` | Keys and side buttons given to XWayland for Discord's push to talk while another window has the keyboard (lot J-16) |
+| `src/selection_ask.rs` | Sherlock's key over text just selected: the primary selection of the focused window, read and written in his panel (lot A-49) |
 | `src/x11_paste.rs` | Non-text X11 selections pasted in Wayland, read by the compositor as an X11 client (lot D-29) |
 | `src/dmabuf.rs` | GPU buffers (`zwp_linux_dmabuf_v1`): global with its default feedback, import through the renderer, refusal of a buffer it cannot draw, size check before smithay's (lot D-06) |
 | `src/focus.rs` | Keyboard target: Wayland surface or X11 window |
@@ -350,6 +351,42 @@ size and margins, and computes the work area.
 - **Blur.** `Scene::push_backdrop` is the place where the blur behind glass surfaces comes, with
   lot D-11b: it is called for each anchored surface, behind it, with its rectangle in the
   frame. It draws nothing yet: a translucent surface shows a sharp desktop behind it.
+
+- **Never a configure of 0** (lot Q-300). A configure whose width or height is 0 means
+  « choose your size », which a bar asking for the screen's width cannot: exwlshellev then never
+  draws and waits for another configure forever. `layer_commit` holds a configure without a size
+  in both directions (`anchored surface: no size for it yet, its configure waits`); the next
+  arrangement gives it one.
+- **A fullscreen window covers the top layer only once it shows something** (lot Q-300):
+  `fullscreen_on` skips a fullscreen window without a buffer (a game before its first frame, a
+  window left with nothing to show), which used to hide the bar behind nothing. Minimized, on
+  another workspace or out of fullscreen, it covers nothing either.
+- **The bar's watchdog** (lot Q-300, `src/bar_watchdog.rs`). The bar is a process: the one
+  named `bar` among the clients of the shell socket, or the one that created a `bar` surface. It
+  holds two connections there (its surfaces on one, the workspaces and windows of
+  `source::shell` on the other), and is judged as a whole (lot Q-300b): every 2 s the compositor
+  looks whether a `bar` surface of any of its connections has a buffer on a screen of the space.
+  While a screen is lit, the screens not dark and not on the login screen, a bar that shows
+  nothing is stopped with SIGTERM (only ever a process named `bar`), and the session's `keep`
+  starts it again: after 15 s (`PATIENCE`) once it has drawn its first frame (its surface lost,
+  closed or forgotten since), after 60 s (`FIRST_FRAME_PATIENCE`) before it (its renderer
+  starting: lavapipe on a loaded virtual machine took 17 s in CI). Log: `bar watchdog: the bar is
+  watched`, `bar watchdog: the bar drew its first frame`, `… the bar shows nothing on a lit
+  screen, waiting`, then `bar watchdog: the bar has shown nothing on a lit screen: stopped, the
+  session starts it again pid=… seconds=… surfaces=… drawn=…` (`surfaces=0`: no surface left;
+  `drawn=false`: it never drew). Lot Q-300 judged each connection alone: the one without a
+  surface had the bar stopped every 16 s, on every machine (CI's install journey, PR #1202).
+
+Tests: `tests/bar_surface.rs` (lot Q-300): the bar started before any screen waits for one and
+shows on the first; the only screen unplugged and plugged in again, the bar is parked then back
+on the top layer with its buffer, configured at the width of a screen of another size; a bar
+parked before its first commit is configured at that commit; no configure of 0 in any of these;
+a fullscreen window without a buffer leaves the bar in front, a drawn one covers it, leaving
+fullscreen or a game minimizing itself brings it back in front; the watchdog stops a bar
+configured but never drawn and a bar whose surface is gone, and leaves alone a bar shown or one
+without a screen; it judges the bar by its process, not by its connection without a surface,
+and waits for the first frame with its own patience (lot Q-300b). Unit tests of
+`bar_watchdog::verdict` and `patience_for`.
 
 ### Security notes
 
@@ -859,6 +896,17 @@ Lot G-04 gives it to everything else that has to pick a screen:
   (`an anchored surface follows the main screen` in the log). A surface that named its screen
   stays on it. The launcher, the panels, the volume's pill, snapping and new windows stay on the
   pointer's screen.
+- **No screen lit** (lot Q-300): when the last screen goes (unplugged, its card probed again,
+  switched off) or before the first one, these three are **parked** (`State::parked_layers`),
+  not closed: closing only stopped their program, which the session started again into the same
+  void after 1, 2, 4 and 8 s, then gave up (`session: … stopped 5 times within 60 s`). The
+  first screen lit takes them (`State::unpark_layers`, from `follow_main_screen`): mapped on its
+  top layer, configured at its width, with `wl_surface.enter`. A surface parked before its first
+  commit gets its first configure at that commit, never before. Log: `anchored surface parked:
+  no screen left` (or `no screen lit yet`), then `anchored surface back on a screen`. The other
+  anchored surfaces are closed as before; those waiting for their next commit on the screen
+  that went are closed too, where they used to be forgotten, their program keeping a surface no
+  screen would ever show.
 - **When the pointer is on no screen**, `pointer_output` gives the main screen, not the first in
   the space; a screen unplugged under the pointer sends it to the centre of the new main screen.
 - **The game mode** places new windows on the main screen whatever the pointer
@@ -1188,6 +1236,15 @@ the window itself and answers (`consent.rs`):
   « Maintenir » button, held for 1.5 s to confirm it. « Autoriser » (or Enter) accepts the
   plan, Escape or « Refuser » refuses it: `{"id", "decision", "held": [bool]}`, `held` naming
   the destructive steps confirmed; one not confirmed is asked again when its call comes.
+- **« Toujours autoriser »** (lot A-59, the amendment of ADR 0031): at the left of the buttons,
+  as plain as « Refuser », for a single action whose tool's name is shown as it came; never for
+  a destructive call nor a plan, and never by a key. A click, once armed, keeps the tool in
+  `sherlock-allowed.conf` (`desktop_config::consent`) and grants the call, with the requests of
+  the same tool waiting behind it; the hint says it can be taken back in Control Room ›
+  Sherlock. The file is read at each request (`State::set_consent_allowed_file`, the session's
+  set by `udev.rs` and `winit.rs`, none in the tests unless they set one): a kept action is
+  granted without the window, a plan of reads and kept actions too. Test
+  `always_allow_keeps_an_action_and_never_a_destructive_call`.
   Tests: `a_plan_is_shown_whole_and_each_destructive_step_is_held_on_its_own` (the sentences
   and the summary); `sherlock_ui::consent_steps` (each template in French and English, a hostile
   value escaped and cut, a value that tries to open a pill of its own); `sherlockd`'s
@@ -1903,6 +1960,34 @@ closing finishes. « Réduire les animations » and « Effets visuels : Aucun »
 Accessibility page do the same, read live (`State::window_animations`): until lot UX-02 they
 only reached the menus, a window still opened and closed with its animation
 (`tests/reduced_motion.rs`).
+
+**Nothing else moves either (lot UX-03).** With one of those two settings
+(`sherlock_ui::motion::still`), every spring and fade of the compositor is at its target at
+once, since the kit's `Animation` and `Fade` are:
+
+| What | With the setting |
+| --- | --- |
+| A snap, a maximize, a restore, the preview of a zone | The window and the preview are at their place and size in the next frame |
+| A raise, and the step back of the windows it covers | No scale: the window is in front |
+| Corners, border and shadow of a window maximized or restored | At once |
+| The slide between workspaces | The next workspace is the only one on the screen; a touchpad swipe still follows the fingers, then lands at once |
+| Mission Control, App Expose | Open or closed, never in between; a title appears at once under the pointer |
+| The on-screen display | There, then gone; no stretch at an end of the gauge, which says it |
+| The desktop's arrival after the login | The bar and the dock in place, no zoom of the wallpaper, every window at once |
+| The curtain of the lock and of the session's opening | Up at once |
+| A drag refused, the thumbnail of a screenshot, the screenshot tool, the bar and dock over a fullscreen window | At once |
+
+Three things are kept on purpose. The veil before the inactivity's lock comes in
+`REDUCED_FADE` (200 ms) and stays: it is a warning, it must be seen coming. The rings of the
+clicks (`Fade::always`) and the pointer that grows when shaken are marks the user asked
+for. And what follows the hand is not an animation: a window dragged, a
+three-finger swipe held.
+
+Tests: `anim.rs`, `when_nothing_may_move_everything_is_at_its_place_at_every_instant` (a
+window opened, snapped, raised, stepped back, maximized; the preview; the workspaces), and
+`tests/reduced_motion.rs`, `with_reduced_motion_nothing_of_the_desktop_slides_nor_scales`
+(workspaces, Mission Control, the on-screen display, the arrival, each seen moving first with
+the setting off).
 
 **Tests.** `motion.rs` (sherlock-ui): the durations, scales and curves. `anim.rs`: the opening
 grows and fades in together without a bounce, still moving at 200 ms, over at 250; the bar
@@ -3015,9 +3100,10 @@ installed. Each choice is written in the session log (`~/.local/state/sherlockos
   of the session, and the variables it prints (`GNOME_KEYRING_CONTROL`…) are exported to the
   whole session. Without it, `kwalletd6` starts with the shell programs. On a bus of its own
   (see "D-Bus session bus"), the session does not reach the keyring or the wallet of a Plasma
-  session open beside it: it has its own keyring, whose password is asked the first time it is
-  unlocked (nothing unlocks it at login: the login screen's PAM module is not set up for this
-  session). Alone on the machine, the session uses the user's bus, and the keyring already
+  session open beside it: it has its own keyring. On an installed system, the password typed
+  on the login screen opens it (lot UX-04b, `docs/greeter.md`: greetd's PAM service starts
+  the daemon, and this `--start` hands it the session's bus); elsewhere its password is asked
+  the first time it is unlocked. Alone on the machine, the session uses the user's bus, and the keyring already
   running there, if any.
 - **Old X11 tray icons** (lot D-45b). Programs that only know the X11 tray (XEmbed), such as
   AnyDesk 7.1.4 with its `GtkStatusIcon`, would show no icon in the bar. When `xembedsniproxy`
@@ -3041,7 +3127,11 @@ installed. Each choice is written in the session log (`~/.local/state/sherlockos
   and `XDG_DATA_DIRS`, with `--systemd` on the user's shared bus (the portals are systemd user
   services there), and since lot D-55 the language (`LANG`, `LANGUAGE`, `LC_*` when set) and
   `DCONF_PROFILE`, so that the open and save dialogs follow the session's theme and language
-  (see "Open and save dialogs" in `docs/portal.md`). The setting is never written into the home folder. Reading it from
+  (see "Open and save dialogs" in `docs/portal.md`). Never the shell's renderer choice (lot
+  Q-294, ADR 0018): before anything starts, the script removes it from its own environment and
+  from the user's systemd manager when its mark (`SHERLOCKOS_SHELL_GPU`) or Mesa's
+  `vk_wsi_force_bgra8_unorm_first` is there, so no service, nor an application D-Bus starts,
+  sees only the chip that drives the screen. The setting is never written into the home folder. Reading it from
   `XDG_DATA_DIRS` needs xdg-desktop-portal 1.18 or later (Debian 13 has 1.20).
 - **Screen sharing and screenshots** through the portals are not there yet. Since lot D-28b
   the compositor offers a capture protocol to the shell socket (see "Screen capture"); the

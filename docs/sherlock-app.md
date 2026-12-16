@@ -47,6 +47,37 @@ Sherlock in the dock opens the application, whose windows give his icon its dot
 The consent window stays the compositor's: the application only shows what the broker decided,
 it never answers a consent.
 
+## Three zones (lot SH-02)
+
+The owner, after A-50 to A-53: « les interfaces Sherlock … sont éclatées au sol. Sherlock doit
+plus ressembler à Codex, Claude Desktop ». `docs/design/sherlock-v2.md` compares the window with
+those and draws the target; this lot lays it out.
+
+- **The list runs the window's whole height.** Its top row is the window's: the button that
+  folds it (« Masquer les conversations », Ctrl + B), Sherlock's badge and name; a drag there
+  moves the window. Its sections (« Conversations » or the project's name, « Projets », the days)
+  are in sentence case, semibold, quiet: no more capitals. Folded on a wide window, the header
+  shows « Afficher les conversations » and « Nouvelle conversation »; under 860 px it lies over
+  the conversation as before (lot A-36), and Ctrl + B shows it there too.
+- **The header is the title bar.** One row of 52 px: the title of the conversation open,
+  semibold at 14.5 px, and where it is after a dot (its project, « Depuis le lanceur »), a click
+  renaming it (lot A-37); then the context panel's button, the star and the bin, then the
+  window's buttons. A drag moves the window, a double click maximizes it. The project's dropdown
+  left the header for the panel.
+- **The column** is 720 px wide at most, centred, and the composer has the same width, so that
+  the words and the field line up.
+- **The context panel** (300 px; the header's button or Ctrl + Maj + P): « Contexte » and its
+  close button, then « Projet » (the dropdown that moves the conversation, and « Depuis le
+  lanceur »), « Plan » (the steps of the last plan as a checklist, each in the state of the call
+  that took it, « 1 sur 3 »), « Fichiers joints » (each by its name, its folder under it), and
+  « Journal » (lot A-28e, which took the conversation's place before: the same filters and lines,
+  a line on two rows at most). It stands beside the conversation while the column keeps 520 px
+  (`MIN_COLUMN`), else it lies over it on a veil, and « Échap » or a click on the veil closes it
+  (`App::panel_place`).
+- Tests: `the_list_folds_and_the_context_panel_shows_the_plan` (the keys, the fold, the panel's
+  sections, its place), the keys' test (« Échap » closes the panel when it lies over the
+  conversation); capture `sherlock-app-panel`.
+
 ## A new look (lot A-50)
 
 The owner found the window plain. The first of four lots (A-50 to A-53, `ROADMAP.md`):
@@ -192,6 +223,9 @@ store kept shows at once. The window asks for frames only while something comes 
 (`window::frames`); « Réduire les animations » shows everything at once. The composer is raised
 above the conversation by a menu's shadow.
 
+When nothing may move (« Réduire les animations », « Effets visuels : Aucun »; lot UX-03),
+a part that comes asks for no frame (`thread::moving`), a step that waits keeps its own.
+
 ## From the launcher (lots A-28h, A-31)
 
 The launcher's panel « Demande à Sherlock » is a client of the same service (`docs/launcher.md`,
@@ -225,8 +259,14 @@ it. It shows as a chip above the field, by its name, with a button « Retirer »
   Inquiry does since lot T-03 (`dnd.rs` and `dropped.rs` are its modules, their names changed),
   and serves the text clipboard on it too, so that two states of the protocol never mix the
   compositor's offers.
-- Not yet: a picture pasted in the field (Ctrl + V reads text only), and pictures read as
-  pictures (sherlockd gives their metadata only).
+- Pasted in the field (lot A-58): Ctrl + V takes what a drop takes, a picture first
+  (`dropped::pasted`). A copied picture (a screenshot, an image copied from a browser) is saved
+  in the same folder and attached; copied files (Evidence's « Copier ») are attached; addresses
+  that are not files, and text, are written as before. The paste is read on the same thread
+  as the text clipboard (`dnd.rs`).
+- Pictures are seen by Sherlock (lot A-58): sherlockd gives a PNG, JPEG, GIF or WebP attached,
+  3.75 MB at most, to the model as a picture after the request (`docs/sherlockd.md`, « Attached
+  files »).
 
 ## Projects (lot A-28g)
 
@@ -385,8 +425,6 @@ cargo run -p sherlock-app
 
 From the audit of lot A-41 (`docs/design/launcher-sherlock-audit.md`):
 
-- **Pasted images**: a picture in the clipboard pasted in the field attached as a dropped one
-  is (after A-47, which takes drops).
 - **His tools in sight** (A-43, A-44): the servers he has and the user's own MCP servers,
   managed in Control Room's « Serveurs MCP » page, which the application links to.
 
@@ -405,7 +443,7 @@ references (`desktop/visual-check/references`). With A-34: the field written whi
 on two lines, kept when an earlier request is accepted; « Réessayer » handing the last request;
 « Copier la réponse » under each answer, « Réessayer » under the last once ended. With A-36:
 the keys, « Échap » closing one thing at a time then stopping, the list folded on a narrow
-window and shown by Ctrl + K; capture `sherlock-app-list-folded`. With A-47 (`tests/app.rs`): files dropped attached once each, text dropped written at the end of the field, Up bringing the last request back only in an empty field; `dropped`'s tests (the types of an offer, a `text/uri-list` decoded, addresses that are not local files taken as text, a picture saved under a new name). With A-38: a suggestion
+window and shown by Ctrl + K; capture `sherlock-app-list-folded`. With A-47 (`tests/app.rs`): files dropped attached once each, text dropped written at the end of the field, Up bringing the last request back only in an empty field; `dropped`'s tests (the types of an offer and of a paste, a picture first (A-58), a `text/uri-list` decoded, addresses that are not local files taken as text, a picture saved under a new name). With A-38: a suggestion
 put in the field and not sent; the failures' buttons and their commands; the notice closed,
 and gone by itself once the service answers; capture `sherlock-app-failed`. With A-28d2: `outside` (only the web and mail open); the Markdown
 of an answer and of words being written, parsed once, the code block's « Copier »; capture

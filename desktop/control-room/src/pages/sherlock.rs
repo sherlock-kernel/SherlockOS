@@ -97,6 +97,7 @@ impl App {
             self.card(Some(t::ALERTS.get()), rows),
             self.memory_card(),
             self.mcp_card(),
+            self.allowed_card(),
         ]
     }
 
@@ -229,6 +230,47 @@ impl App {
 }
 
 impl App {
+    /// « Toujours autorisées » (lot A-59): each action Sherlock runs without asking, by its
+    /// tool's name, taken back with « Retirer ».
+    fn allowed_card(&self) -> Element<'_, Message> {
+        use iced::widget::{row, text};
+        use iced::{Alignment, Length};
+        use sherlock_ui::{metrics, typography};
+        let card = &self.allowed;
+        let mut rows: Vec<Element<'_, Message>> = vec![ui::description(t::ALLOWED_ABOUT).into()];
+        match &card.tools {
+            None => {}
+            Some(tools) if tools.is_empty() => rows.push(ui::body(t::ALLOWED_EMPTY).into()),
+            Some(tools) => {
+                for tool in tools {
+                    rows.push(ui::divider());
+                    let words = ui::body(tool.as_str()).width(Length::Fill);
+                    let revoke = ui::secondary_button(
+                        t::ALLOWED_REVOKE.get(),
+                        Some(Message::Allowed(crate::allowed::Change::Revoke(
+                            tool.clone(),
+                        ))),
+                    );
+                    rows.push(
+                        row![words, revoke]
+                            .spacing(metrics::GAP_ICON)
+                            .align_y(Alignment::Center)
+                            .into(),
+                    );
+                }
+            }
+        }
+        if card.problem {
+            rows.push(
+                text(t::ALLOWED_PROBLEM.get())
+                    .size(typography::SMALL_SIZE)
+                    .style(sherlock_ui::panels::error_text)
+                    .into(),
+            );
+        }
+        self.card(Some(t::ALLOWED.get()), rows)
+    }
+
     /// « Serveurs MCP » (lot A-44, ADR 0070): the user's servers, each switched, checked, its
     /// tools switched one by one and its log read; a form to add one; Claude Desktop's servers
     /// imported; the file opened.
@@ -411,7 +453,8 @@ impl App {
     }
 }
 
-/// « Ajouter un serveur »: its name, its command line, its variables.
+/// « Ajouter un serveur »: its name, its command line and its variables, or its address and
+/// its token (lot A-57).
 fn mcp_form(form: &crate::mcp::Form) -> Element<'_, Message> {
     use iced::widget::{column, row, space, text, text as label};
     use iced::{Alignment, Length};
@@ -438,14 +481,35 @@ fn mcp_form(form: &crate::mcp::Form) -> Element<'_, Message> {
             "npx -y @modelcontextprotocol/server-github",
             |s| mcp_change(McpChange::Command(s))
         ),
-        field(
+    ]
+    .spacing(metrics::GAP_ICON);
+    // A server at an address takes a token, kept in the keyring; a command, its variables.
+    form_rows = if form.address() {
+        form_rows.push(
+            row![
+                label(t::MCP_TOKEN.get())
+                    .font(typography::UI)
+                    .size(typography::UI_SIZE)
+                    .width(Length::Fixed(FORM_LABEL)),
+                ui::text_field(
+                    t::MCP_TOKEN_PLACEHOLDER.get(),
+                    &form.token,
+                    Some(|s| mcp_change(McpChange::Token(s)))
+                )
+                .secure(true)
+                .width(Length::Fill),
+            ]
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center),
+        )
+    } else {
+        form_rows.push(field(
             t::MCP_ENV.get(),
             &form.env,
             t::MCP_ENV_PLACEHOLDER.get(),
-            |s| mcp_change(McpChange::Env(s))
-        ),
-    ]
-    .spacing(metrics::GAP_ICON);
+            |s| mcp_change(McpChange::Env(s)),
+        ))
+    };
     if let Some(problem) = form.problem {
         form_rows = form_rows.push(
             text(problem)

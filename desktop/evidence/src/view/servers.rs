@@ -1,17 +1,18 @@
 //! The sheet « Se connecter à un serveur… » and the sidebar's « Serveurs » (lot E-33).
 
-use iced::widget::{Column, column, container, opaque, row, space};
-use iced::{Alignment, Element, Length};
+use iced::widget::{Column, column, container, mouse_area, opaque, row, space};
+use iced::{Alignment, Element, Length, Padding};
 use sherlock_ui::animated::reveal;
 use sherlock_ui::component as ui;
+use sherlock_ui::evidence as look;
 use sherlock_ui::icon::Icon;
 use sherlock_ui::texts::evidence as t;
 use sherlock_ui::theme;
 use sherlock_ui::{color, metrics, typography};
 
 use crate::app::{
-    App, CONNECT_ADDRESS_FIELD, CONNECT_PASSWORD_FIELD, ConnectSheet, Location, Message,
-    ServerField, ServerMessage,
+    App, CONNECT_ADDRESS_FIELD, CONNECT_PASSWORD_FIELD, ConnectSheet, HostMessage, Location,
+    Message, ServerField, ServerMessage,
 };
 use crate::remote::Protocol;
 
@@ -206,19 +207,26 @@ impl App {
         opaque(container(panel).center(Length::Fill).style(theme::scrim))
     }
 
-    /// The sidebar's « Serveurs » (lots E-33, E-35): the servers saved and those connected,
-    /// each with its state. A click opens one, connecting it first; the eject button of one
-    /// connected disconnects it.
+    /// The sidebar's « Serveurs » (lots E-33, E-35, E-38): « Tous les serveurs », the page of
+    /// them all, then the servers saved and those connected, each with its state. A click
+    /// opens one, connecting it first; the eject button of one connected disconnects it.
     pub(crate) fn servers_section<'a>(
         &'a self,
         mut nav: Column<'a, Message>,
     ) -> Column<'a, Message> {
         let rows = self.remote.rows();
-        if rows.is_empty() {
-            return nav;
-        }
-        nav = nav.push(ui::nav_section(t::SERVERS.get()));
-        let shown = self.server_shown();
+        let page = self.remote.page.is_some();
+        nav = nav
+            .push(ui::nav_section(t::SERVERS.get()))
+            .push(ui::nav_item(
+                Icon::Globe,
+                t::ALL_SERVERS.get(),
+                None,
+                page,
+                Some(Message::Server(ServerMessage::ShowPage)),
+            ));
+        // On the page, no server of the list is the one shown.
+        let shown = self.server_shown().filter(|_| !page);
         for row in rows {
             let root = row.connected.as_ref().map(|c| c.root.clone());
             let active = root.is_some() && root == shown;
@@ -230,6 +238,13 @@ impl App {
                 None => Message::Server(ServerMessage::Go(row.address.clone())),
             };
             let item = ui::nav_item_owned(Icon::Network, row.name, state, active, Some(open));
+            // A saved server's menu: « Modifier… », its star, « Supprimer… » (lot E-43).
+            let item: Element<'_, Message> = match row.alias.clone() {
+                Some(alias) => mouse_area(item)
+                    .on_right_press(Message::Host(HostMessage::Menu(alias)))
+                    .into(),
+                None => item.into(),
+            };
             let mut line = row![container(item).width(Length::Fill)].align_y(Alignment::Center);
             if let Some(connected) = row.connected {
                 line = line.push(ui::icon_button(
@@ -242,6 +257,21 @@ impl App {
             }
             let line: Element<'_, Message> = line.into();
             nav = nav.push(line);
+            // Its bookmarks under it, a step to the right (lot E-41): a click connects and
+            // goes there.
+            for (name, address) in row.bookmarks {
+                let item = ui::nav_item_owned(
+                    Icon::Star,
+                    name,
+                    None,
+                    false,
+                    Some(Message::Server(ServerMessage::Go(address))),
+                );
+                nav = nav.push(container(item).padding(Padding {
+                    left: look::BOOKMARK_INDENT,
+                    ..Padding::ZERO
+                }));
+            }
         }
         nav
     }

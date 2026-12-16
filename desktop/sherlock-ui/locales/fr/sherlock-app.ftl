@@ -56,7 +56,7 @@ sherlock-app-forget = Oublier
 sherlock-app-project-save = Enregistrer
 sherlock-app-project-cancel = Annuler
 sherlock-app-project-delete = Supprimer le projet
-sherlock-app-project-delete-line = La mémoire du projet est supprimée avec lui. Que faire de ses conversations ?
+sherlock-app-project-delete-line = La mémoire du projet est supprimée avec lui. Que faire de ses conversations ?
 sherlock-app-project-delete-all = Les supprimer aussi
 sherlock-app-project-delete-keep = Les garder hors projet
 sherlock-app-project-invalid = Impossible d'enregistrer le projet. Le nom doit tenir sur une ligne, le dossier doit être un chemin absolu autre que / et ton dossier personnel, et les consignes ne doivent pas dépasser 8 Kio.
@@ -96,3 +96,15 @@ sherlock-app-model-haiku-line = Le plus rapide, pour les questions simples.
 sherlock-app-more-settings = Ouvrir dans Control Room
 sherlock-app-more-settings-line = Alertes, présences, mémoire et serveurs MCP de Sherlock.
 sherlock-app-no-settings = Impossible d'enregistrer le réglage de Sherlock.
+
+# The layout of lot SH-02: the list folded, the context panel and its sections.
+sherlock-app-hide-list = Masquer les conversations
+sherlock-app-panel = Contexte
+sherlock-app-show-panel = Afficher le contexte
+sherlock-app-hide-panel = Masquer le contexte
+sherlock-app-panel-project = Projet
+sherlock-app-panel-plan = Plan
+sherlock-app-panel-no-plan = Sherlock annonce son plan avant d'agir. Il s'affichera ici et suivra chaque étape.
+sherlock-app-panel-files = Fichiers joints
+sherlock-app-panel-no-files = Aucun fichier joint. Glisse un fichier sur la fenêtre pour le joindre.
+sherlock-app-plan-progress = { $done } sur { $count }

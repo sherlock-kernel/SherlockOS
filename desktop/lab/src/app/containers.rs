@@ -34,12 +34,14 @@ impl App {
                 let fits = match action {
                     Action::Start => !container.state.running(),
                     Action::Stop | Action::Restart => container.state.running(),
+                    Action::Remove => self.remove_ask.as_deref() == Some(id.as_str()),
                 };
                 if self.busy.is_some() || !fits {
                     return Task::none();
                 }
                 self.busy = Some(id.clone());
                 self.failed = None;
+                self.failure_details = false;
                 let socket = self.paths.socket.clone();
                 Task::perform(
                     async move {
@@ -51,10 +53,19 @@ impl App {
             }
             Message::Acted(id, done) => {
                 self.busy = None;
+                self.remove_ask = None;
+                if done.is_ok() && self.details.as_ref().is_some_and(|(d, _)| *d == id) {
+                    self.details = None;
+                }
                 if let Err(failure) = done {
                     self.failed = Some((id, failure));
+                    self.failure_details = false;
                 }
                 self.read()
+            }
+            Message::FailureDetails => {
+                self.failure_details = !self.failure_details;
+                Task::none()
             }
             Message::Logs(id) => {
                 let Some(container) = self.container(&id) else {
@@ -94,8 +105,82 @@ impl App {
                 self.logs = None;
                 Task::none()
             }
+            Message::ContainerShell(id) => {
+                self.container_shell(&id);
+                Task::none()
+            }
+            Message::Details(id) => {
+                if self.details.as_ref().is_some_and(|(d, _)| *d == id) {
+                    self.details = None;
+                    return Task::none();
+                }
+                if self.container(&id).is_none() {
+                    return Task::none();
+                }
+                self.details = Some((id.clone(), None));
+                let socket = self.paths.socket.clone();
+                Task::perform(
+                    async move {
+                        let read = docker_engine::inspect::inspect(&socket, &id);
+                        (id, read)
+                    },
+                    |(id, read)| Message::DetailsRead(id, read),
+                )
+            }
+            Message::DetailsRead(id, read) => {
+                if let Some((open, shown)) = self.details.as_mut()
+                    && *open == id
+                {
+                    *shown = Some(read);
+                }
+                Task::none()
+            }
+            Message::AskRemoveContainer(id) if self.busy.is_none() => {
+                self.remove_ask = Some(id);
+                Task::none()
+            }
+            Message::CancelRemoveContainer => {
+                self.remove_ask = None;
+                Task::none()
+            }
             _ => Task::none(),
         }
+    }
+
+    /// « Terminal » of a running container: Inquiry runs `docker exec -it` in it, its bash or
+    /// else its sh, in a process group of its own, reaped on a thread.
+    fn container_shell(&mut self, id: &str) {
+        let Some(c) = self.container(id).filter(|c| c.state.running()) else {
+            return;
+        };
+        let target = c.id.clone();
+        let mut terminal = std::process::Command::new(&self.terminal);
+        terminal.args([
+            "-e",
+            "docker",
+            "exec",
+            "-it",
+            &target,
+            "/bin/sh",
+            "-c",
+            "if command -v bash >/dev/null; then exec bash; fi; exec sh",
+        ]);
+        terminal
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        sherlock_ui::gpu::for_child(&mut terminal);
+        use std::os::unix::process::CommandExt as _;
+        self.container_shell_failed = match terminal.process_group(0).spawn() {
+            Ok(mut child) => {
+                std::thread::spawn(move || child.wait());
+                None
+            }
+            Err(error) => {
+                tracing::warn!(%error, "the terminal did not start");
+                Some(id.to_owned())
+            }
+        };
     }
 
     /// The container `id` of the last list.
