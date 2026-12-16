@@ -147,6 +147,7 @@ parcel for « SherlockOS », « Arch Linux » and « Applications », the chip f
 | « Pavé tactile et souris » | « Montrer les clics » | `$XDG_CONFIG_HOME/sherlockos/pointer.conf` | « Compositor » |
 | « Langue et région » | Language of the interface, region of the formats (an example under it), the keyboards in their order (added, moved, removed, `MAX_KEYBOARDS` at most), the time zone, found by a city or a country | `$XDG_CONFIG_HOME/locale.conf`, `$XDG_CONFIG_HOME/sherlockos/keyboard.conf`; the zone through `timedated` | « The session (at the next login) », « the compositor », « the system » |
 | « Son » | Output and microphone to use, the volume of each | PipeWire, through `pactl` | « Every application » |
+| « Bluetooth » | « Mettre en pause quand tu retires un écouteur » (ADR 0073, lot EB-05b), on by default | `$XDG_CONFIG_HOME/sherlockos/earbuds.conf` (`pause-on-removal`) | « `sherlockos-earbuds` », « at the next earbud taken out » |
 | « Verrouillage » | Delay before the lock: 1 to 60 minutes, or never; « Prévenir avant de verrouiller »: 5, 10, 15 or 30 s of darkened screens with a countdown, or « Non » (D-25o) | `$XDG_CONFIG_HOME/sherlockos/lock.conf` (`idle-minutes`, `warn-seconds`) | « Compositor (D-25a », « D-25o) » |
 | « Verrouillage » | « Verrouiller quand mon téléphone s'éloigne », the phone among the paired phones, « Sensibilité »: « Basse », « Moyenne » or « Haute » (lot DL-04, ADR 0074) | `$XDG_CONFIG_HOME/sherlockos/dynamic-lock.conf` (`enabled`, `phone`, `sensitivity`) | « `sherlockos-dynamic-lock` within a second » |
 | « Énergie » | When the screens go off without input: 1 to 60 minutes, or never (D-32); the brightness, the energy profile and the battery are not files (below) | `$XDG_CONFIG_HOME/sherlockos/power.conf` (`screen-off-minutes`) | « Compositor (D-38) » |
@@ -340,6 +341,11 @@ interface thread. The page has:
   it is left (« Recherche… » beside its title), each with « Appairer »;
 - while a device pairs, the agent's question in a card: the code, « Confirmer » and
   « Annuler ». Leaving the page cancels the pairing.
+
+Under the switch, « Mettre en pause quand tu retires un écouteur » (lot EB-05b): wear detection
+of the earbuds' service, `pause-on-removal` in `earbuds.conf`, which the service reads at each
+change of wear (see `docs/earbuds.md`). Under a connected pair the earbuds' service talks to,
+their batteries and listening mode (lot EB-04b).
 
 One device at a time: its line says « Connexion… » or « Appairage… » and the other buttons wait.
 The page follows what BlueZ announces (`bluetooth::changes`): another program connecting a

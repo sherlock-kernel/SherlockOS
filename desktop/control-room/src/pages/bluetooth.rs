@@ -13,9 +13,10 @@ use sherlock_ui::panels::{self, Glyph, text as words};
 use sherlock_ui::{color, ellipsis::ellipsis, metrics, typography};
 use system_services::bluetooth::{Asked, Bluetooth, Device, Kind};
 
-use crate::app::{App, Message};
+use crate::app::{App, Change, Message};
 use crate::bluetooth::{Msg, Read};
 use crate::search::Setting;
+use crate::settings::File;
 use crate::view::{busy_line, error_line};
 
 fn bt(message: Msg) -> Message {
@@ -48,6 +49,7 @@ impl App {
             first.push(error_line(failure.as_str()));
         }
         let mut cards = vec![self.card(None, first)];
+        cards.push(self.earbuds_card(width));
         if !read.powered {
             let note =
                 container(ui::description(t::BLUETOOTH_OFF_NOTE)).padding([metrics::GAP_ICON, 0.0]);
@@ -205,6 +207,24 @@ impl App {
             block = block.push(error_line(look::MODE_FAILED.get()));
         }
         Some(block.into())
+    }
+
+    /// « Mettre en pause quand tu retires un écouteur » (ADR 0073): the earbuds' service reads
+    /// it at each change of wear, so the switch counts at once.
+    fn earbuds_card(&self, width: f32) -> Element<'_, Message> {
+        let on = self.settings.earbuds.pause_on_removal;
+        let switch = ui::toggle(
+            on,
+            self.enabled(File::Earbuds, |on| Message::Set(Change::PauseOnRemoval(on))),
+        );
+        let row = self.row(
+            Setting::PauseOnRemoval,
+            width,
+            t::PAUSE_ON_REMOVAL_HELP.get(),
+            switch.into(),
+            false,
+        );
+        self.card(None, vec![row])
     }
 
     /// A device around: its glyph and its name, « Appairer ».

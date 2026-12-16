@@ -1058,6 +1058,9 @@ pub mod texts {
     /// The games' card (issue #944).
     pub const APPS_GAMES: Tr = Tr("cr-apps-games");
     pub const GAMES_ON_DESKTOP: Tr = Tr("cr-games-on-desktop");
+    /// Wear detection of the earbuds (ADR 0073), on the Bluetooth page.
+    pub const PAUSE_ON_REMOVAL: Tr = Tr("cr-pause-on-removal");
+    pub const PAUSE_ON_REMOVAL_HELP: Tr = Tr("cr-pause-on-removal-help");
     pub const GAMES_ON_DESKTOP_HELP: Tr = Tr("cr-games-on-desktop-help");
     pub const BROWSER: Tr = Tr("cr-browser");
     pub const BROWSER_HELP: Tr = Tr("cr-browser-help");
@@ -1183,6 +1186,7 @@ pub mod texts {
     pub const EFFECTS_WORDS: Tr = Tr("cr-effects-words");
     pub const APPS_WORDS: Tr = Tr("cr-apps-words");
     pub const GAMES_ON_DESKTOP_WORDS: Tr = Tr("cr-games-on-desktop-words");
+    pub const PAUSE_ON_REMOVAL_WORDS: Tr = Tr("cr-pause-on-removal-words");
 
     // « Sécurité » (ADR 0059).
     pub const SECURITY: Tr = Tr("cr-security");

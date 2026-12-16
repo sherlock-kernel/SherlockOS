@@ -201,6 +201,9 @@ user stopped, played again or closed is left alone.
 
 **The setting.** `pause-on-removal = on|off` in `~/.config/sherlockos/earbuds.conf`
 (`desktop_config::earbuds`), on by default, read at each change of wear: switched off, nothing is
+paused. Control Room's switch (lot EB-05b): « Mettre en pause quand tu retires un
+écouteur », on the Bluetooth page under the adapter's switch, writes it; the service reads it at
+the next change of wear, so it counts at once.
 paused. Control Room's switch comes with lot EB-05b.
 
 **Tests.** `wear`: one earbud out and back, a single one worn, too late, both in the case,
@@ -263,3 +266,8 @@ what must be seen.
      nothing. Remove the line: it pauses again.
   6. `~/.local/state/sherlockos/session.log`: one `paused` and one `resumed` line per earbud
      out and back, naming the player.
+- EB-05b, the switch:
+  1. Control Room › Bluetooth: « Mettre en pause quand tu retires un écouteur » is on.
+  2. Switch it off: `~/.config/sherlockos/earbuds.conf` says `pause-on-removal = off`, and an
+     earbud out no longer pauses the video. Switch it on: it pauses again.
+  3. Search « écouteur » in Control Room: the setting is found.

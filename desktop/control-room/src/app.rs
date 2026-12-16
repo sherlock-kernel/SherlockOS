@@ -433,6 +433,8 @@ pub enum Change {
     Presence(Presence),
     /// « Afficher les jeux et lanceurs sur le Bureau » (issue #944, `games.conf`).
     GamesOnDesktop(bool),
+    /// « Mettre en pause quand tu retires un écouteur » (ADR 0073, `earbuds.conf`).
+    PauseOnRemoval(bool),
     MainCard(MainCardChoice),
     ReduceMotion(bool),
     ReduceTransparency(bool),
@@ -1766,6 +1768,7 @@ pub(crate) fn file_of(change: Change) -> File {
         Change::Alert(_) => File::Alerts,
         Change::Presence(_) => File::Sherlock,
         Change::GamesOnDesktop(_) => File::Games,
+        Change::PauseOnRemoval(_) => File::Earbuds,
         Change::MainCard(_) => File::Graphics,
         _ => File::Touchpad,
     }
@@ -1897,6 +1900,7 @@ fn apply(s: &mut Settings, change: Change) {
         Change::Presence(Presence::Bar(on)) => s.sherlock.bar = on,
         Change::Presence(Presence::Seasons(on)) => s.sherlock.seasons = on,
         Change::GamesOnDesktop(on) => s.games.desktop = on,
+        Change::PauseOnRemoval(on) => s.earbuds.pause_on_removal = on,
         Change::ClipboardKeep(on) => s.clipboard.keep_on_disk = on,
         Change::MainCard(MainCardChoice(main)) => s.graphics.main_card = main,
         Change::ReduceMotion(on) => s.appearance.accessibility.reduce_motion = on,
