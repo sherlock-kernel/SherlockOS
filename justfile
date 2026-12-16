@@ -45,7 +45,7 @@ check-screenshots:
 
 # Runs the tests that write the captures, a process each as the CI does (needs cargo-nextest), then compares them with their references
 test-visual:
-    cargo nextest run --profile ci -p bar -p dock -p launcher -p control-room -p evidence -p terminal -p lab -p store
+    cargo nextest run --profile ci -p bar -p dock -p desktop-icons -p launcher -p control-room -p evidence -p terminal -p lab -p store
     cargo run -q -p visual-check -- check
 
 # The current captures become the references: every one, or those named (a new one is added); --captures <folder> takes them from the CI's artifact
@@ -141,7 +141,7 @@ cursor-board output="docs/cursor/board.png":
 
 # Builds the session (compositor, bar, dock) and the cursor themes, then prints the sudo commands that install them for the login screen, without running them
 install-session: cursors icons
-    cargo build --release -p compositor -p bar -p dock -p launcher -p clipboard-panel -p auth-agent -p notifications -p evidence -p lock -p apps -p control-room -p autostart -p portal -p sherlockd -p sherlock-app -p sherlock-conversations
+    cargo build --release -p compositor -p bar -p dock -p desktop-icons -p launcher -p clipboard-panel -p auth-agent -p notifications -p evidence -p lock -p apps -p control-room -p autostart -p portal -p sherlockd -p sherlock-app -p sherlock-conversations
     desktop/compositor/session/install.sh "$PWD"
 
 # Builds the compositor and the login screen, then prints the sudo commands that make it the display manager (greetd, ADR 0026) and those that go back to SDDM, without running them

@@ -710,7 +710,7 @@ impl App {
 /// mark, the stream of his steps and his words. What came live comes in (lot A-31). Inquiry's
 /// panel of Sherlock (lot T-01) shows it without the actions under the answers.
 pub fn thread(thread: &Thread, now: std::time::Duration) -> Element<'_, Message> {
-    thread_with(thread, now, false)
+    thread_in(thread, now, false, true)
 }
 
 /// The conversation, and with `actions` under each answer « Copier la réponse », and
@@ -719,6 +719,16 @@ pub fn thread_with(
     thread: &Thread,
     now: std::time::Duration,
     actions: bool,
+) -> Element<'_, Message> {
+    thread_in(thread, now, actions, false)
+}
+
+/// The conversation; with `run`, a one-line shell block has « Exécuter » (Inquiry, lot SH-09).
+fn thread_in(
+    thread: &Thread,
+    now: std::time::Duration,
+    actions: bool,
+    run: bool,
 ) -> Element<'_, Message> {
     let p = color::palette();
     let words = |said: &str| {
@@ -744,7 +754,7 @@ pub fn thread_with(
         let shown: Element<'_, Message> = match part {
             Part::Request(asked) => {
                 let inside = match thread.rendered.get(&place) {
-                    Some(rendered) => crate::markdown::view(rendered.items()),
+                    Some(rendered) => crate::markdown::view(rendered.items(), run),
                     None => words(asked).into(),
                 };
                 let bubble = container(inside)
@@ -753,7 +763,7 @@ pub fn thread_with(
                 container(bubble).align_right(Length::Fill).into()
             }
             Part::Said(said) => match thread.rendered.get(&place) {
-                Some(rendered) => crate::markdown::view(rendered.items()),
+                Some(rendered) => crate::markdown::view(rendered.items(), run),
                 None => words(said).into(),
             },
             // Once ended, the steps fold into one line that opens them (lot A-51); live,
@@ -790,7 +800,7 @@ pub fn thread_with(
         parts = parts.push(
             sherlock_ui::animated::reveal(
                 column![
-                    crate::markdown::view(thread.writing_rendered.items()),
+                    crate::markdown::view(thread.writing_rendered.items(), run),
                     container(Space::new())
                         .width(look::CARET_WIDTH)
                         .height(look::CARET_HEIGHT)

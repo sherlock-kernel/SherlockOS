@@ -1763,6 +1763,29 @@ mod tests {
         assert_eq!(h.state.output_area(), Some(rect(0, 0, 800, 600)));
     }
 
+    /// Lot DK-01: the desktop's icons take the work area, a neutral zone anchored to the four
+    /// edges, even when they map before the bar.
+    #[test]
+    fn a_neutral_surface_mapped_first_leaves_the_bars_zone() {
+        let mut h = Harness::start();
+        let desktop = Spec {
+            namespace: "desktop",
+            layer: Layer::Background,
+            anchor: Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
+            size: (0, 0),
+            zone: 0,
+            margin: (0, 0, 0, 0),
+            keyboard: KeyboardInteractivity::OnDemand,
+        };
+        let _desktop = anchor(&mut h, desktop);
+        assert_eq!(h.client.layer_configures.last(), Some(&(800, 600)));
+        let _bar = anchor(&mut h, BAR);
+        h.run_until("the desktop told of the bar's zone", |c, _| {
+            c.layer_configures.contains(&(800, 554))
+        });
+        assert_eq!(h.state.output_area(), Some(rect(0, 46, 800, 554)));
+    }
+
     #[test]
     fn an_exclusive_zone_too_large_is_refused() {
         let mut h = Harness::start();

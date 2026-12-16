@@ -62,6 +62,9 @@ pub enum Message {
     Copy(String),
     /// A code block's « Insérer » (lot SH-04): the code in the field, at its end, never sent.
     Insert(String),
+    /// A shell block's « Exécuter », shown only in Inquiry's panel, that asks before it runs
+    /// (lot SH-09); the application has no shell and does nothing with it.
+    Run(String),
     Window(WindowAction),
     WindowClosed(window::Id),
     Instance(Asked),
@@ -590,6 +593,7 @@ impl App {
             }
             Message::Link(url) => crate::outside::open_link(&url),
             Message::Copy(text) => crate::outside::copy(&text),
+            Message::Run(_) => {}
             Message::Insert(code) => {
                 use iced::widget::text_editor::{Action, Edit, Motion};
                 self.field.perform(Action::Move(Motion::DocumentEnd));
