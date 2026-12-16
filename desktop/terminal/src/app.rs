@@ -260,6 +260,9 @@ pub struct Panel {
     pub quote: Option<String>,
     /// A command of Sherlock's that the user asked to run, waiting for « Lancer ».
     pub confirm: Option<String>,
+    /// The requests the conversation had when a fix was asked in it (lot SH-09c): only the
+    /// answer to the fix's own request is read for its command.
+    pub fix_after: usize,
 }
 
 impl Panel {
@@ -277,6 +280,7 @@ impl Panel {
             context: false,
             quote: None,
             confirm: None,
+            fix_after: 0,
         }
     }
 }
@@ -628,6 +632,15 @@ impl App {
             }
             return task;
         };
+        // The user's own question: its answer is not a fix for a block.
+        if let Some(panel) = &mut self.panel {
+            panel.fix = false;
+        }
+        self.follow_up(id, request)
+    }
+
+    /// `request` asked in the conversation `id` of the tab's panel, followed there.
+    fn follow_up(&mut self, id: Id, request: String) -> Task<Message> {
         let Some(client) = self.client.clone() else {
             return Task::done(Message::Followed(Err("io".into())));
         };
@@ -954,14 +967,7 @@ impl App {
                 }
             }
             Message::Asked(Err(word)) => {
-                // A fix asked for is not coming: the block says so, the prompt's card goes.
-                if let Some(origin) = self.panel.as_ref().filter(|p| p.fix).and_then(|p| p.origin) {
-                    if origin.1 == crate::help::PROMPT {
-                        self.help.remove(&origin);
-                    } else {
-                        self.help.insert(origin, crate::help::Help::NoFix);
-                    }
-                }
+                self.fix_not_coming();
                 self.panel = None;
                 self.notice = Some(sherlock_app::app::notice(&word).get().to_owned());
             }
@@ -1023,6 +1029,10 @@ impl App {
             }
             Message::Followed(Ok(())) => {}
             Message::Followed(Err(word)) => {
+                self.fix_not_coming();
+                if let Some(panel) = &mut self.panel {
+                    panel.fix = false;
+                }
                 self.notice = Some(sherlock_app::app::notice(&word).get().to_owned());
             }
             Message::OpenInSherlock => {
@@ -1594,6 +1604,18 @@ impl App {
         fix: bool,
     ) -> Task<Message> {
         self.notice = None;
+        // The tab's conversation goes on (lot SH-09c): « Expliquer », « Corriger » and `#` ask
+        // in it, so the panel keeps all that was said in the tab. A new one only without it,
+        // or while it still answers.
+        if let Some(panel) = self.panel.as_mut().filter(|p| !p.thread.running)
+            && let Some(id) = panel.id.clone()
+        {
+            panel.fix_after = requests(&panel.thread);
+            panel.origin = origin;
+            panel.fix = fix;
+            panel.shown |= !fix;
+            return self.follow_up(id, request);
+        }
         let generation = self.panel.as_ref().map_or(0, |p| p.generation + 1);
         self.panel = Some(Panel::new(generation, origin, fix));
         let Some(client) = self.client.clone() else {
@@ -1759,6 +1781,17 @@ impl App {
     }
 
     /// Sherlock answered a fix: his command shows in the block, waiting for « Lancer ».
+    /// A fix asked for is not coming: the block says so, the prompt's card goes.
+    fn fix_not_coming(&mut self) {
+        if let Some(origin) = self.panel.as_ref().filter(|p| p.fix).and_then(|p| p.origin) {
+            if origin.1 == crate::help::PROMPT {
+                self.help.remove(&origin);
+            } else {
+                self.help.insert(origin, crate::help::Help::NoFix);
+            }
+        }
+    }
+
     fn fix_answered(&mut self) {
         let Some(panel) = &self.panel else {
             return;
@@ -1766,21 +1799,28 @@ impl App {
         let (Some(origin), true) = (panel.origin, panel.fix) else {
             return;
         };
-        if panel.thread.running || panel.thread.parts.is_empty() {
+        if panel.thread.running || requests(&panel.thread) <= panel.fix_after {
             return;
         }
-        let said = panel.thread.parts.iter().rev().find_map(|part| match part {
+        // What came after the fix's request, the last one.
+        let parts = &panel.thread.parts;
+        let from = parts
+            .iter()
+            .rposition(|part| matches!(part, sherlock_app::thread::Part::Request(_)))
+            .unwrap_or(0);
+        let said = parts[from..].iter().rev().find_map(|part| match part {
             sherlock_app::thread::Part::Said(text) => Some(text.clone()),
             _ => None,
         });
-        let failed = panel
-            .thread
-            .parts
+        let failed = parts[from..]
             .iter()
             .any(|part| matches!(part, sherlock_app::thread::Part::Failed(_)));
         let Some(said) = said else {
             if failed {
                 self.help.insert(origin, crate::help::Help::NoFix);
+                if let Some(panel) = &mut self.panel {
+                    panel.fix = false;
+                }
             }
             return;
         };
@@ -1792,6 +1832,10 @@ impl App {
             None => crate::help::Help::NoFix,
         };
         self.help.insert(origin, help);
+        // Read once: what he says next in the conversation is not this block's fix.
+        if let Some(panel) = &mut self.panel {
+            panel.fix = false;
+        }
     }
 
     /// Runs `command` in the pane with the keyboard, as a new block; in a new tab when a
@@ -2291,6 +2335,15 @@ fn open_in_sherlock(id: &Id) {
         Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
         Err(error) => tracing::warn!(%error, "Sherlock's application does not start"),
     }
+}
+
+/// The requests of a conversation.
+fn requests(thread: &sherlock_app::thread::Thread) -> usize {
+    thread
+        .parts
+        .iter()
+        .filter(|part| matches!(part, sherlock_app::thread::Part::Request(_)))
+        .count()
 }
 
 #[cfg(test)]

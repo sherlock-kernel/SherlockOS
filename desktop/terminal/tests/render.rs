@@ -1382,6 +1382,57 @@ mod tests {
         );
     }
 
+    /// Lot SH-09c: « Corriger » asks in the tab's conversation rather than a new one; only
+    /// the answer to its own request is read for the block's command, once.
+    #[test]
+    fn a_fix_goes_on_in_the_tabs_conversation() {
+        use terminal::help::Help;
+        let mut app = board_app();
+        let _ = app.update(Message::Action(Action::Ask));
+        let id = sherlock_conversations::Id::new().unwrap();
+        let _ = app.update(Message::Asked(Ok(id.clone())));
+        for event in [
+            json!({"event": "request", "text": "Que fait seat ?"}),
+            json!({"event": "answer", "text": "Il donne l'écran :\n\n```sh\nsystemctl status seatd\n```"}),
+            json!({"event": "state", "state": "done"}),
+        ] {
+            let _ = app.update(Message::Event(event));
+        }
+        let _ = app.update(Message::Block(1, 2, BlockAction::Fix));
+        let panel = app.panel.as_ref().unwrap();
+        assert_eq!(panel.id.as_ref(), Some(&id), "the same conversation");
+        assert!(panel.fix && panel.fix_after == 1);
+        // His earlier answer is not the fix.
+        let _ = app.update(Message::Event(json!({"event": "state", "state": "done"})));
+        assert_eq!(app.help.get(&(1, 2)), Some(&Help::Asking));
+        for event in [
+            json!({"event": "request", "text": "Une commande a échoué"}),
+            json!({"event": "answer", "text": "Ajoute-toi au groupe :\n\n```sh\nsudo usermod -aG seat lea\n```"}),
+            json!({"event": "state", "state": "done"}),
+        ] {
+            let _ = app.update(Message::Event(event));
+        }
+        assert!(matches!(
+            app.help.get(&(1, 2)),
+            Some(Help::Proposed { command, .. }) if command == "sudo usermod -aG seat lea"
+        ));
+        assert!(!app.panel.as_ref().unwrap().fix, "read once");
+        // What the user asks next is not the block's fix.
+        let _ = app.update(Message::PanelInput("Et ensuite ?".into()));
+        let _ = app.update(Message::PanelSubmit);
+        for event in [
+            json!({"event": "request", "text": "Et ensuite ?"}),
+            json!({"event": "answer", "text": "```sh\nreboot\n```"}),
+            json!({"event": "state", "state": "done"}),
+        ] {
+            let _ = app.update(Message::Event(event));
+        }
+        assert!(matches!(
+            app.help.get(&(1, 2)),
+            Some(Help::Proposed { command, .. }) if command == "sudo usermod -aG seat lea"
+        ));
+    }
+
     #[test]
     fn a_command_asked_in_words_is_typed_only_on_insert() {
         use terminal::help::{Help, PROMPT};
