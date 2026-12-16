@@ -274,6 +274,69 @@ The design boards are the files of `docs/design/planches/`, named here without t
 A component without a message is disabled. Clickable components return a `Control`, which
 becomes an `Element` and accepts `status(..)` and `focus_ring()` to force a state (gallery).
 
+### Pressed (UX-32)
+
+The owner's words (16 December): « quand on clic sur un bouton il faudrait un petit retour,
+enfoncement, ou autre ». Every control of the kit now says that it is pressed, in the same
+way, with nothing for a program to write:
+
+| What | How |
+| --- | --- |
+| It sinks | To `metrics::PRESS_SCALE` (0.97) around its centre, its veil and its edge with it, no side moving in by more than `PRESS_INSET` (3 px): a row as wide as its window sinks as a button does, not thirty times more (`animated::press_scale_for`) |
+| It takes its press color | The `Pressed` fill of its style, faded in from the hover color |
+| In 90 ms | `motion::PRESS_FADE` down, the same back |
+| A quick click is seen | A press let go before it is whole (a touchpad tap gives the press and the release in the same frame) goes on to be whole, then fades: about 180 ms in all, where it was a flicker or nothing |
+| The keyboard too | Enter or Space on a focused control shows the same press (`focus::Focusable` tells `animated::pulse`) |
+| The finger too | A touch presses as the left button does |
+| « Réduire les animations » | Nothing sinks: the color alone, whole at once and held as long (`motion::still`) |
+
+The action is still sent when the button is let go over the control, as before.
+
+A button a program draws with `status(Pressed)` because its panel is open (Evidence's
+preview button) takes the press color and keeps its size: it is on, nobody presses it.
+`held()` draws a control as under a press, sunk, for the gallery and the captures.
+
+Which controls: everything built on `Control` (the buttons, the icon and toolbar buttons, the
+chips, the menu and navigation entries, the list rows, the segments, the toggle, the check
+boxes and radios, the quick settings' tiles, the notifications' buttons) and the dropdown's
+field (`list_button`). The bar's buttons and the dock's cells keep their own, deeper scales
+(`panels::BAR_PRESS_SCALE`, `decorations::PRESS_SCALE`); their veil now sinks with them. A
+program's own button, with its own style, takes the sink with `component::pressable(button,
+enabled)`.
+
+**The states told apart.** `tests/press.rs` holds, for ten styles in both themes, that at
+rest, hovered, pressed and disabled never look the same, and that the press changes the fill
+(a contrast of 1.04 at least between the hover fill and the press fill; the hover veil on a
+window is 1.14 to 1.2). Four styles did not pass and were changed:
+
+| Style | Was | Is |
+| --- | --- | --- |
+| `danger` | Pressed was the hover veil (the press veil dropped the salmon text under 4.5 on the lightest disc) | A salmon flush (16 % of `salmon`) and the edge in the text's salmon: the text stays above 4.5 everywhere |
+| `toolbar_button` | Hovered and pressed were the same veil | Pressed is one step deeper (`theme::deeper`, 1.5 times the veil) |
+| `menu_item`, light theme | The press veil was as light as the selection's blue (1.006) | A deeper selection blue; the dark theme keeps the press veil, a deeper blue would drop the shortcut's grey under 4.5 |
+| `column_header` | Pressed was the hovered text, no fill | The hover veil under it |
+
+The focus is the ring of `focus::Focusable`, drawn over any of the four states.
+
+Left open: in the light theme, a ghost button at rest is in the secondary grey (`#46566F`)
+and a disabled one in the tertiary grey (`#4F5E75`), 9 apart on each channel. The kit keeps a
+disabled text at 4.5 to 1 as any other, which leaves no room between the two; WCAG exempts
+disabled controls from it. Dimming the disabled grey is the owner's call.
+
+**Next to the others.** As I know them, not from a fresh reading of their guidelines: a
+macOS push button darkens while it is held and nothing moves; an iOS system button dims its
+label or its fill under the finger and many applications add a slight shrink; libadwaita's
+hover and active are two steps of one overlay on the fill, with no movement; Windows 11's
+Fluent gives the pressed fill its own step, dims the label, and lets list and grid items
+sink a little on pointer down; Android's Material spreads a ripple from the finger. All
+four desktop ones change the color and act on release, as the kit does. The kit adds the
+slight sink the owner asked for, kept small (0.97, 3 px at most) so that a text never
+blurs, and the minimum time a touch platform gives its highlight, so that a tap is seen.
+
+Captures: `press-dark`, `press-light` (the buttons at rest and pressed, a menu entry
+pressed) and `press-still-dark` (« Réduire les animations »: the color, no sink), compared
+in CI (`desktop/visual-check/references`).
+
 ### Keyboard
 
 iced 0.14 can only focus its text fields. `focus::Focusable` wraps the other components: it

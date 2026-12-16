@@ -29,10 +29,12 @@ pub struct Control<'a, Message> {
     pub(crate) label: Option<&'a str>,
     /// Whether what it opens is open: a veil and a mark that fade (`bar_button`).
     pub(crate) open: Option<bool>,
-    /// Scale the content shrinks to while pressed.
+    /// Scale the control sinks to while pressed (`animated::press_scale_for`).
     pub(crate) press_scale: f32,
     /// A toggle, rebuilt when the gallery forces its state.
     toggle: Option<bool>,
+    /// Drawn sunk, as under a press (`held`).
+    sunk: bool,
 }
 
 impl<'a, Message: Clone + 'a> Control<'a, Message> {
@@ -51,8 +53,9 @@ impl<'a, Message: Clone + 'a> Control<'a, Message> {
             ring: false,
             label: None,
             open: None,
-            press_scale: 1.0,
+            press_scale: metrics::PRESS_SCALE,
             toggle: None,
+            sunk: false,
         }
     }
 
@@ -78,6 +81,14 @@ impl<'a, Message: Clone + 'a> Control<'a, Message> {
             self.button = toggle_button(on, enabled, Some(status), self.on_press.clone());
         }
         self
+    }
+
+    /// Drawn as under a press: its press color, and sunk. For the gallery and a capture.
+    /// `status(Pressed)` alone gives the color, which a program also uses for a button whose
+    /// panel is open: that one does not stay sunk.
+    pub fn held(mut self) -> Self {
+        self.sunk = true;
+        self.status(button::Status::Pressed)
     }
 
     /// Draws the focus ring without focus. For the gallery.
@@ -108,29 +119,42 @@ impl<'a, Message: Clone + 'a> From<Control<'a, Message>> for Element<'a, Message
             open,
             press_scale,
             toggle: _,
+            sunk,
         } = control;
         // A component without a background at rest (menu entry, icon button, secondary
         // button…) fades its hover and press veils in: the button no longer draws them,
         // `Hoverable` lays them underneath. A forced state (gallery) is still drawn as is.
         // A filled one (primary, chip) fades from its color to its hover and press colors
         // the same way (UI-01): `Hoverable` draws all three.
+        // Every enabled control shows its press (lot UX-32): by its press color when its
+        // style has one, and by sinking a little. A control `held` (the gallery, a capture)
+        // is drawn sunk too; a forced state is drawn as it is, its color and no sink: a
+        // button drawn pressed while its panel is open stays at its size.
+        let live = forced.is_none() && on_press.is_some();
+        let held = sunk && forced == Some(button::Status::Pressed);
         let hover = hover_fill(&style, forced.is_some(), on_press.is_some());
-        let pressed = hover.and_then(|_| fill_of(&style, button::Status::Pressed));
-        let rest = hover.and_then(|_| fill_of(&style, button::Status::Active));
+        let pressed = live
+            .then(|| fill_of(&style, button::Status::Pressed))
+            .flatten();
+        let veils = hover.is_some() || pressed.is_some();
+        let rest = veils
+            .then(|| fill_of(&style, button::Status::Active))
+            .flatten();
         let styled = button.style(move |theme, status| {
             let mut s = style(theme, forced.unwrap_or(status));
-            if hover.is_some() && status != button::Status::Disabled {
+            if veils && status != button::Status::Disabled {
                 s.background = None;
             }
             s
         });
-        let content: Element<'a, Message> = match (hover, open) {
-            (None, None) => styled.into(),
-            (hover, open) => {
+        let content: Element<'a, Message> = match (live || held, open) {
+            (false, None) => styled.into(),
+            (_, open) => {
                 let p = color::palette();
                 let fill = hover.map_or(color::TRANSPARENT, Color::from);
                 let mut veiled = crate::animated::hoverable(styled, fill, radius)
-                    .press_scale(if forced.is_some() { 1.0 } else { press_scale });
+                    .press_scale(press_scale)
+                    .held(held);
                 if let Some(rest) = rest {
                     veiled = veiled.rest(rest.into());
                 }
@@ -175,6 +199,22 @@ fn hover_fill(style: &StyleFn<'_>, forced: bool, enabled: bool) -> Option<iced::
         return None;
     }
     fill_of(style, button::Status::Hovered)
+}
+
+/// A button of a program's own, with its own style, that sinks when pressed as the kit's
+/// controls do (lot UX-32): `metrics::PRESS_SCALE`, a quick click and a key shown whole, no
+/// shrink under « Réduire les animations ». Its colors stay its style's. A disabled one is
+/// left as it is.
+pub fn pressable<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    enabled: bool,
+) -> Element<'a, Message> {
+    if !enabled {
+        return content.into();
+    }
+    crate::animated::hoverable(content, color::TRANSPARENT, 0.0)
+        .press_scale(metrics::PRESS_SCALE)
+        .into()
 }
 
 /// Body text of the interface.
@@ -1112,7 +1152,7 @@ pub fn failure<'a, Message: Clone + 'a>(
     .padding([metrics::GAP_TIGHT, metrics::GAP_TIGHT * 2.0])
     .style(theme::icon_button);
     all = all.push(Focusable::new(
-        details,
+        pressable(details, true),
         Some(toggle),
         metrics::ICON_BUTTON_RADIUS,
     ));
