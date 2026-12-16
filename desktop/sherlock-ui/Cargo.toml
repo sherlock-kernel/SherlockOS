@@ -24,7 +24,8 @@ markdown = ["iced", "iced/markdown"]
 probe = ["iced", "dep:iced_test"]
 # Photos the right way up (lot Q-304, `photo`): the EXIF orientation read and applied by the
 # version of `image` the workspace pins, without any codec of its own; each program brings the
-# formats it reads.
+# formats it reads. A HEIC (`photo::heif`, lot Q-307) is decoded by libheif's `heif-dec` and read
+# back as a PNG: a program that shows one enables `image`'s `png`.
 photo = ["dep:image"]
 layer-shell = [
     "iced",
@@ -100,8 +101,9 @@ tracing = "=0.1.44"
 image = { version = "=0.25.10", optional = true, default-features = false }
 
 [dev-dependencies]
-# The tests of `photo`: JPEGs made and read in the test, the eight orientations.
-image = { version = "=0.25.10", default-features = false, features = ["jpeg"] }
+# The tests of `photo`: JPEGs made and read in the test, the eight orientations; the PNG that
+# `heif-dec` writes (`photo::heif`).
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png"] }
 # Headless rendering of the gallery, for the snapshot test and the mouse test.
 iced_test = "=0.14.0"
 # Windowless interface to run the focus operations in, for the keyboard test. Already pulled

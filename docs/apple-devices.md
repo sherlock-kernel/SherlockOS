@@ -184,7 +184,9 @@ offers it.
 `sherlockos-share --preview`, bounded to 512 MiB of address space and 3 s of processor, killed
 after 2 s, 4096 pixels a side at most, JPEG, PNG or JPEG 2000 (`hayro-jpeg2000`, pure Rust),
 then made 256 pixels at most and turned as its EXIF tag says (lot Q-304, `sherlock_ui::photo`):
-a JPEG of a photo taken upright shows upright. Anything else is « Aperçu indisponible ».
+a JPEG of a photo taken upright shows upright. A HEIC preview is decoded by libheif's
+`heif-dec`, started by the decoder process and bound as it is, which turns it itself (lot Q-307,
+`sherlock_ui::photo::heif`). Anything else is « Aperçu indisponible ».
 
 **The notifications** (`notice.rs`): files received, listed (three names and how many more),
 a click shows the first in Evidence; only files really in the downloads folder are named or

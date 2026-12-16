@@ -152,7 +152,10 @@ impl Entry {
     /// An image the preview can show.
     pub fn is_image(&self) -> bool {
         self.kind == Kind::File
-            && matches!(self.extension().as_deref(), Some("png" | "jpg" | "jpeg"))
+            && matches!(
+                self.extension().as_deref(),
+                Some("png" | "jpg" | "jpeg" | "heic" | "heif" | "hif")
+            )
     }
 
     /// Icon of the row.
@@ -421,5 +424,9 @@ mod tests {
             "Dossier"
         );
         assert!(file("photo.JPG").is_image());
+        assert!(
+            file("IMG_0001.HEIC").is_image(),
+            "an iPhone's photo (lot Q-307)"
+        );
     }
 }

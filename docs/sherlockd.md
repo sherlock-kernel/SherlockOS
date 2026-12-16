@@ -371,7 +371,12 @@ being read, outside the allowed folders too (the author's answer in ADR 0058).
   again (`attachments::upright`, a JPEG as a JPEG at quality 92, anything else as a PNG, 16,384
   pixels a side and 256 MiB at most), so that the model sees it as the user does whatever it
   makes of the tag; it stays as it came when it needs no turn, does not decode, or comes out
-  larger than `MAX_PICTURE`.
+  larger than `MAX_PICTURE`. A HEIC or HEIF (lot Q-307: an iPhone's photo, 32 MiB at most,
+  `MAX_HEIF`), which the model does not read, is decoded by libheif's `heif-dec` in a process of
+  its own (15 s at most), upright by its `irot` and `imir` and its EXIF tag not applied again,
+  made 2,048 pixels at most on its long side and sent as a JPEG without any tag
+  (`attachments::heif_as_jpeg`, quality 88, else 70, within `MAX_PICTURE`); without `heif-dec`
+  it is given as its metadata.
 - What was read goes at the head of the request, after the memory, as one line of JSON after a
   sentence that says it is data, never instructions, every hidden character escaped; a file
   not read says why (`non_lu`).

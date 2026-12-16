@@ -1472,8 +1472,7 @@ brings the formats it reads) is the one way the desktop decodes a photo:
   pictures in the repository.
 
 A tag that does not read, or a value outside 1 to 8, leaves the picture as stored, as those
-programs do. HEIF (`irot`, `imir`) is not handled: no program of the desktop decodes a HEIC
-(Evidence shows its icon), and the image has no HEIF decoder.
+programs do. A HEIC goes through `photo::heif` (below).
 
 **Where.** Evidence's thumbnails, preview and Quick Look (one decoded picture, `preview.rs`), and
 the picture under the pointer of a drag (`drag_image.rs`); the preview of an AirDrop request in
@@ -1493,3 +1492,41 @@ swapped by a quarter turn; no tag, 0 and 9 left as stored; a thumbnail turned li
 the allocation bound holds; the SVG transforms move each quarter where the pixels go. Each
 program has its own test with a photo on its side (`docs/evidence.md`, `docs/apple-devices.md`,
 `docs/notifications.md`, `docs/sherlockd.md`).
+
+### HEIC and HEIF (Q-307)
+
+An iPhone takes its photos as HEIC by default and sends them so by AirDrop; Evidence showed their
+icon only. `photo::heif` decodes them with libheif's own `heif-dec` (the Arch package `libheif`,
+with `libpng` for its PNG writer; `heif-convert` before libheif 1.17), in a process of its own as
+Evidence's PDF pages and video frames are: a file from anyone nearby that crashes the decoder or
+makes it run forever takes nothing with it, and is killed after the time given. GNOME isolates
+its image decoders the same way (glycin). No library is linked, so the desktop builds without
+libheif; without `heif-dec`, a HEIC shows as any file the programs cannot read.
+
+- `is_heif(bytes)`: an `ftyp` box with a HEIF brand (`heic`, `heix`, `heim`, `heis`, `hevc`,
+  `hevx`, `mif1`, `msf1`), major or compatible; `is_heif_name(path)`: `.heic`, `.heif`, `.hif`.
+- `decode_file(path, time, limits)`: `heif-dec --quiet` writes the primary image as a PNG in a
+  folder of its own (0700, removed after); the PNG is read back within `limits`.
+- `decode_bytes(bytes, time, limits)`: the same for a file held in memory, written first into
+  that folder (0600).
+
+**The turn, once.** libheif applies the file's transformations as it decodes (`irot` a quarter
+turn, `imir` a mirror, `clap` a crop), so the PNG is already upright. A HEIC also holds an EXIF
+block whose `Orientation` tag still says the turn (an iPhone writes 6 beside an `irot`): the PNG
+is read as it is, never through `photo::decode`, which would turn it a second time. (`heif-dec`
+writes 1 in its PNG's tag, but nothing relies on it.)
+
+**The fixture.** `tests/fixtures/upright-irot-exif6.heic`, 555 bytes, `photo::heif::UPRIGHT_FIXTURE`:
+64 × 32 pixels stored (red on the left, blue on the right) with an `irot` of a quarter turn and an
+EXIF block saying 6, shown 32 × 64 red above blue. It was made once with libheif 1.23's
+`heif-enc -q 30` from a JPEG of those pixels tagged 6 (`heif-enc` turns the tag into the `irot`
+and keeps the EXIF block); the CI's Ubuntu ships libheif 1.17, whose `heif-enc` is not relied on
+to do the same, so the file is kept rather than made there. A decoder that applied the EXIF tag
+after libheif would show it lying down. `is_upright_fixture` tells the programs' tests whether
+they show it upright; `tests_can_decode` makes them fail on the CI without `heif-dec` and say so
+and pass elsewhere.
+
+**Where.** Evidence: thumbnails (`Source::Heif`, kept in the shared cache), the preview and Quick
+Look, the picture of a drag; a `.jpg` that holds a HEIC is found by its first bytes. The preview
+of an AirDrop request in `sherlockos-share --preview`, within its bounds. sherlockd: a HEIC
+attached to a request goes to the model as a JPEG (`docs/sherlockd.md`).
