@@ -33,6 +33,9 @@ pub enum Phase {
     Receiving,
     Finishing,
     Restoring,
+    /// Files going to a device (lot AD-06): the tile says so and a click stops it; the agent's
+    /// sheet shows the progress, no indicator.
+    Sending,
 }
 
 impl Phase {
@@ -45,6 +48,7 @@ impl Phase {
             "receiving" => Phase::Receiving,
             "finishing" => Phase::Finishing,
             "restoring" => Phase::Restoring,
+            "sending" => Phase::Sending,
             _ => Phase::Absent,
         }
     }
@@ -284,6 +288,9 @@ mod tests {
         assert!(apple.shown() && !apple.on());
         apple.apply("State", &value("receiving"));
         assert!(apple.on() && apple.phase.listening());
+        apple.apply("State", &value("sending"));
+        assert_eq!(apple.phase, Phase::Sending);
+        assert!(apple.on() && !apple.phase.listening());
         apple.apply("State", &value("restoring"));
         assert!(apple.on() && !apple.phase.listening());
     }

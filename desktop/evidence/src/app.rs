@@ -6,6 +6,10 @@ use std::process::Command as Process;
 
 /// The sandboxes' command (`docs/sandboxes.md`), there when the module Development is.
 const SANDBOX_COMMAND: &str = "/usr/bin/sherlockos-sandbox";
+/// The sharing agent (ADR 0072): `--send -- FILES` asks it to send them to an Apple device.
+const SHARE_COMMAND: &str = "/usr/lib/sherlockos/sherlockos-share";
+/// The files sent at once, at most (the agent's own bound).
+const SHARE_FILES_MAX: usize = 100;
 
 mod drag;
 pub(crate) use drag::{Place as DropPlace, crumb_id, device_id, place_id, tab_id};
@@ -234,6 +238,8 @@ pub enum Command {
     OpenTerminal,
     /// « Ouvrir dans un bac à sable » (lot L-19): the file examined in a throwaway microVM.
     OpenInSandbox,
+    /// « Envoyer à un appareil Apple… » (lot AD-06): the files selected, to the sharing agent.
+    SendToApple,
     Rename,
     Duplicate,
     /// Archives (lot E-28): the ones selected extracted beside themselves, or a zip made.
@@ -815,6 +821,10 @@ pub struct App {
     pub(crate) always: bool,
     /// The sandboxes' command, offered in « Ouvrir avec » when installed (lot L-19).
     pub(crate) sandbox_command: PathBuf,
+    /// The sharing agent, and the file that says the card can (lot AD-06): the entry shows
+    /// only then, absent rather than greyed out.
+    pub(crate) share_command: PathBuf,
+    pub(crate) share_marker: Option<PathBuf>,
     /// The chooser of every application is open, with its search.
     pub(crate) chooser: Option<String>,
     /// Application icons, by desktop id.
@@ -953,6 +963,11 @@ impl App {
             open_with: Vec::new(),
             always: false,
             sandbox_command: PathBuf::from(SANDBOX_COMMAND),
+            share_command: PathBuf::from(SHARE_COMMAND),
+            share_marker: std::env::var_os("XDG_RUNTIME_DIR")
+                .map(PathBuf::from)
+                .filter(|dir| dir.is_absolute())
+                .map(|dir| dir.join("sherlockos-share").join("available")),
             chooser: None,
             icons: Arc::default(),
             type_icons: type_icons::Known::default(),
@@ -2648,6 +2663,17 @@ impl App {
                         checked: false,
                     },
                 ];
+                // Files with Apple devices (lot AD-06), after « Demander à Sherlock ».
+                if self.apple_offered() {
+                    items.insert(
+                        3,
+                        MenuItem::action(
+                            sherlock_ui::share::text::SEND_TO.get(),
+                            None,
+                            Command::SendToApple,
+                        ),
+                    );
+                }
                 // Archives (lot E-28): extracted beside themselves, after « Ouvrir avec ».
                 if !self.selected_archives().is_empty() {
                     let extract = [
@@ -2799,6 +2825,27 @@ impl App {
             checked: self.always,
         });
         items
+    }
+
+    /// « Envoyer à un appareil Apple… », in a folder's menu (never the trash's): files only, on
+    /// this computer, and the sharing agent saying the card can (ADR 0072).
+    fn apple_offered(&self) -> bool {
+        let selected: Vec<_> = self
+            .selection
+            .iter()
+            .filter_map(|i| self.entries.get(i))
+            .collect();
+        !selected.is_empty()
+            && selected.len() <= SHARE_FILES_MAX
+            && selected.iter().all(|entry| entry.kind != Kind::Folder)
+            && !self
+                .current_dir()
+                .is_some_and(|dir| crate::remote::is_remote(&dir))
+            && self.share_command.exists()
+            && self
+                .share_marker
+                .as_ref()
+                .is_some_and(|marker| marker.exists())
     }
 
     /// « Ouvrir dans un bac à sable »: one file selected, not in the trash, and the sandboxes'
@@ -3354,6 +3401,12 @@ impl App {
                     .arg("open")
                     .arg(file);
                 return self.launch(terminal);
+            }
+            Command::SendToApple if !in_trash && !selected.is_empty() => {
+                // The agent shows the devices nearby and the progress; this ends at once.
+                let mut send = Process::new(&self.share_command);
+                send.arg("--send").arg("--").args(&selected);
+                return self.launch(send);
             }
             Command::Rename if !in_trash => return self.start_rename(),
             Command::Duplicate if !in_trash && !selected.is_empty() => {

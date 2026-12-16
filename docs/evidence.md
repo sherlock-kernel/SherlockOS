@@ -740,6 +740,24 @@ drag never began, with nothing in the log (`a_file_is_dragged_onto_a_place_of_th
 failing in CI). Before the window's surface reaches the thread, a drag starts from the surface
 the button was pressed on, which the thread's own `wl_pointer` knows from its `enter`.
 
+The thread never reads the socket (lot Q-297): the runtime is the connection's only reader.
+The runtime looks at its queue, then waits on the socket (`blocking_dispatch` in `exwlshellev`
+as it starts, its calloop source afterwards). The thread read the socket too, every 16 ms, and
+when it took the runtime's events off it between that look and that wait, they lay in the
+runtime's queue while the runtime waited on a socket with nothing more to say: no window, the
+log stopping at `drag and drop: the pointer is followed` (main's user journey, 15/12, run
+49600442235). Now the runtime's reads put the thread's events in its queue, whose waker wakes it
+(`poll_dispatch_pending`); between two events it wakes every 16 ms for its commands. Under
+winit, winit reads, and the same dispatch moves the events of the display's own state into the
+queue. The interface waits for the text of the clipboard (`SessionText::read`) while it does
+not read the socket: the text Evidence put on the clipboard or the primary selection itself is
+answered by the thread from what it keeps (`clipped`, `selected`, forgotten when another
+selection replaces it), without the compositor's request to write it. `tests/startup.rs` checks
+that the runtime's answer waits in the socket while the thread lives, and reads the runtime's
+way 30 000 times without a wait on a silent socket (it waited forever after some 17 000 when the
+thread read too). The user's journey says where each thread of a program that showed no window
+waits (`waiting`).
+
 One connection on Wayland (lot Q-63). Under `iced_exwlshell` (lot E-02a), Evidence opens the
 Wayland connection itself and gives it to the runtime (`ExWlSettings::with_connection`); the
 thread of the drag and drop reads it on a queue of its own, as one state of the protocol. The

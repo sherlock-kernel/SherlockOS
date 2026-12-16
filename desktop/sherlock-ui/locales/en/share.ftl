@@ -66,3 +66,24 @@ share-indicator-starting = Apple devices
 share-indicator-stop = Stop receiving
 share-wifi-cut = Wi-Fi off while receiving
 share-wifi-cut-short = Off while receiving
+
+# Sending (lot AD-06): the menus, the picker, the progress, the notifications.
+share-send-to = Send to an Apple device…
+share-send-title = { $count ->
+    [one] Send a file to an Apple device
+   *[other] Send { $count } files to an Apple device
+}
+share-send-searching = Looking for devices nearby…
+share-send-none = No device found. Unlock the device and open its AirDrop sharing, then look again.
+share-send-wifi = The Wi-Fi is off while sending, then reconnects by itself.
+share-search-again = Look again
+share-progress-title = Sending to { $name }
+share-progress-waiting = Waiting for { $name } to accept…
+share-progress-sending = Sending…
+share-sent = Sent to { $name }
+share-sent-body = The device received the files.
+share-declined = { $name } declined
+share-declined-body = The files were not sent.
+share-send-failed = Could not send
+share-send-failed-body = The device did not answer. Check that it is unlocked and near the computer, then try again.
+share-indicator-sending = Sending…
