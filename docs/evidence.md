@@ -690,10 +690,14 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   the first two as chips (and how many more), the sidebar lists them under their server, a
   step to the right; a click connects if needed and goes there (`SavedHost::at`). Captures:
   `evidence-servers-bookmarks-{dark-1366,light-720}`. « Ouvrir un terminal ici » (the menu of
-  an SSH server's folder, and « Fichier ») starts Inquiry, `sherlockos-terminal -e ssh -t --
-  <alias> 'cd -- '<folder>' && exec "${SHELL:-/bin/sh}" -l'`, by the host's alias when the
-  vault has it (OpenSSH's file says its machine, keys and jump hosts), else `-p`, `-l` and
-  the machine; a local folder opens the desktop's terminal there, as before. A saved SSH host
+  an SSH server's folder, and « Fichier ») starts Inquiry on that host's tab in the folder
+  (lot E-42, Inquiry's options of lot T-25): `sherlockos-terminal --host <alias> --cwd
+  <folder>` when the vault has the host, which Inquiry connects as its « Serveurs » does (the
+  key checked, the secret from the keyring, the host's colour on the tab, its files beside
+  it); else `sherlockos-terminal ssh://[user@]machine[:port]/<folder>`, the folder
+  percent-encoded, what ssh knows by that name, in a remote tab all the same. An IPv6 machine,
+  which that address cannot name, still gets `-e ssh -t …` in a plain tab. A local folder
+  opens the desktop's terminal there, as before. A saved SSH host
   is reached by its alias and its connection named after its machine: `connect_address`
   knows them for the same server and never mounts it twice. `evidence sftp://nas/srv` (and
   `ftp`, `ftps`, `dav`, `davs`, `smb`, `ssh`; never `http` nor `file`) connects at start
