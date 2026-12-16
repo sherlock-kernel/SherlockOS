@@ -44,6 +44,11 @@ pub enum Bac {
     Network(NetworkChoice),
     Domains(String),
     Ports(String),
+    /// A sandbox's variables and start command, in its settings (lot L-28).
+    Variable(usize, String),
+    AddVariable,
+    RemoveVariable(usize),
+    Command(String),
     Persistent(bool),
     ChooseFolder,
     FolderChosen(Result<Option<PathBuf>, String>),
@@ -239,6 +244,9 @@ pub struct Form {
     pub folder: Option<PathBuf>,
     pub writable: bool,
     pub file: Option<PathBuf>,
+    /// Its variables, `NAME=value` each, and its start command (lot L-28).
+    pub variables: Vec<String>,
+    pub command: String,
     /// The engine is making it (pulling its image, starting its VM), and its step.
     pub creating: bool,
     pub step: Option<Step>,
@@ -274,6 +282,8 @@ impl Form {
             folder: None,
             writable: preset.folder == Some(true),
             file: None,
+            variables: Vec::new(),
+            command: String::new(),
             creating: false,
             step: None,
             failed: None,
@@ -311,6 +321,8 @@ impl Form {
             persistent: !made.throwaway,
             folder: made.folder.as_ref().map(|f| f.host.clone()),
             writable: made.folder.as_ref().is_some_and(|f| f.writable),
+            variables: made.env.clone(),
+            command: made.command.clone().unwrap_or_default(),
             ..Self::new(preset, &[])
         }
     }
@@ -359,6 +371,18 @@ impl Form {
             host,
             writable: self.writable,
         });
+        made.env = self
+            .variables
+            .iter()
+            .map(|v| v.trim())
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+            .collect();
+        if !made.env.iter().all(|v| spec::valid_variable(v)) {
+            return Err(sandbox_engine::text::invalid(spec::Invalid::Variables));
+        }
+        let command = self.command.trim();
+        made.command = (!command.is_empty()).then(|| command.to_owned());
         Ok(made)
     }
 }
@@ -659,6 +683,22 @@ impl App {
             Bac::Network(network) => edit(s, |f| f.network = network),
             Bac::Domains(domains) => edit(s, |f| f.domains = domains),
             Bac::Ports(ports) => edit(s, |f| f.ports = ports),
+            Bac::Variable(at, variable) => edit(s, |f| {
+                if let Some(v) = f.variables.get_mut(at) {
+                    *v = variable;
+                }
+            }),
+            Bac::AddVariable => edit(s, |f| {
+                if f.variables.len() < spec::MAX_VARIABLES {
+                    f.variables.push(String::new());
+                }
+            }),
+            Bac::RemoveVariable(at) => edit(s, |f| {
+                if at < f.variables.len() {
+                    f.variables.remove(at);
+                }
+            }),
+            Bac::Command(command) => edit(s, |f| f.command = command),
             Bac::Persistent(persistent) => edit(s, |f| f.persistent = persistent),
             Bac::Writable(writable) => edit(s, |f| f.writable = writable),
             Bac::NoFolder => edit(s, |f| f.folder = None),

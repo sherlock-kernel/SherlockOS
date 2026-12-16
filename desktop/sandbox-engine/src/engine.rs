@@ -371,9 +371,10 @@ impl Engine {
                 step(Step::Pulling { done, total })
             })?;
         }
-        let service = match spec.run_image_command {
-            true => self.image_command(spec.runs())?,
-            false => Vec::new(),
+        let service = match (&spec.command, spec.run_image_command) {
+            (Some(line), _) => start_command(line),
+            (None, true) => self.image_command(spec.runs())?,
+            (None, false) => Vec::new(),
         };
         step(Step::Network);
         let proxy = self.make_network(&spec)?;
@@ -743,9 +744,10 @@ impl Engine {
         let isolation = self.ready()?;
         let name = sandbox.spec.name.clone();
         let was_running = matches!(sandbox.state, State::Running | State::Frozen);
-        let service = match spec.run_image_command {
-            true => self.image_command(&spec.image)?,
-            false => Vec::new(),
+        let service = match (&spec.command, spec.run_image_command) {
+            (Some(line), _) => start_command(line),
+            (None, true) => self.image_command(&spec.image)?,
+            (None, false) => Vec::new(),
         };
         self.podman
             .run(&["rm", "-f", "-t", "0", &container(&name)], QUICK)?;
@@ -1063,6 +1065,11 @@ pub fn proxy(name: &str) -> String {
     format!("sbx-{name}-proxy")
 }
 
+/// A start command of one's own (lot L-28), run by the image's shell.
+pub fn start_command(line: &str) -> Vec<String> {
+    ["/bin/sh", "-c", line].map(str::to_owned).to_vec()
+}
+
 /// `podman create`'s arguments for a sandbox: the guest as its entrypoint, its key, its
 /// labels, its runtime and resources, its network, folder and ports.
 pub fn create_args(
@@ -1160,6 +1167,9 @@ pub fn create_args(
                 push(&["--unsetenv", var]);
             }
         }
+    }
+    for pair in &spec.env {
+        push(&["--env", pair]);
     }
     if let Some(folder) = &spec.folder {
         let mode = match folder.writable {

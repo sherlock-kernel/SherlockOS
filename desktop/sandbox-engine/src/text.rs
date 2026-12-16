@@ -37,6 +37,8 @@ pub fn invalid(invalid: Invalid) -> String {
         Invalid::Disk => t!("sandbox-invalid-disk"),
         Invalid::Ports => t!("sandbox-invalid-ports"),
         Invalid::Domains => t!("sandbox-invalid-domains"),
+        Invalid::Variables => t!("sandbox-invalid-variables"),
+        Invalid::Command => t!("sandbox-invalid-command"),
     }
 }
 

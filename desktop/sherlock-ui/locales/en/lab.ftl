@@ -164,6 +164,14 @@ lab-sbx-applying = Applying the settings…
 lab-sbx-apply = Apply
 lab-sbx-revert = Undo the changes
 lab-sbx-settings-line = The sandbox is made again with these settings: its disk is kept, and it starts again if it was running.
+lab-sbx-variables = Environment variables
+lab-sbx-variables-line = Every command run in the sandbox has them. They stay on this computer, in the sandbox's settings.
+lab-sbx-variable = NAME=value
+lab-sbx-variable-add = Add a variable
+lab-sbx-variable-remove = Remove the variable
+lab-sbx-command = Start command
+lab-sbx-command-hint = For instance npm run dev
+lab-sbx-command-line = Run at each start, beside the terminal, in place of the image's; what it writes is in « Journal ».
 lab-sbx-settings-same = Nothing changed.
 lab-sbx-fact-state = State
 lab-sbx-fact-isolation = Isolation
