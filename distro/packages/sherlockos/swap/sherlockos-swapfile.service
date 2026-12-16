@@ -1,0 +1,19 @@
+# SherlockOS (lot Q-310, docs/disk.md): the swap file fstab names is checked before its swap unit
+# turns it on. fstab lives in @, which a rollback takes back in time, and the file in @swap, which
+# no rollback touches: a file that is not there, or not a swap, is made again, or its line removed
+# when the disk has no room for it, by sherlockos-swapfile --repair. Started by the swap unit of
+# /swap/swapfile only (swap-swapfile.swap.d), which exists only when fstab names the file.
+[Unit]
+Description=The swap file of /swap, checked before it is turned on
+Documentation=https://github.com/sherlock-kernel/SherlockOS/blob/main/docs/disk.md
+DefaultDependencies=no
+# /swap mounted, and / writable for fstab.
+RequiresMountsFor=/swap
+After=systemd-remount-fs.service
+Before=swap-swapfile.swap shutdown.target
+Conflicts=shutdown.target
+ConditionPathIsMountPoint=/swap
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/sherlockos/sherlockos-swapfile --repair

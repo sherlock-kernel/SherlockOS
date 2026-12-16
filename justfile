@@ -378,6 +378,7 @@ test-update:
     distro/update/tests/test-migrate.sh
     distro/update/tests/test-migration-containers.sh
     distro/update/tests/test-migration-swap.sh
+    distro/update/tests/test-migration-swapfile.sh
     distro/update/tests/test-migration-modules.sh
     distro/update/tests/test-modules.sh
     distro/update/tests/test-apps.sh
