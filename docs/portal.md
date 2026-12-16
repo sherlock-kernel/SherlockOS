@@ -29,6 +29,7 @@ application ──D-Bus──▶ xdg-desktop-portal ──D-Bus──▶ sherloc
 | `files.rs` | `org.freedesktop.impl.portal.FileChooser`: the options read into a request for `evidence --choose`, its answer turned into results, `Close`, GTK's backend when Evidence cannot start |
 | `access.rs` | `org.freedesktop.impl.portal.Access`: the question written to the access sheet and its answer, `Close`, GTK's backend when the sheet cannot show (lot UX-07a) |
 | `account.rs` | `org.freedesktop.impl.portal.Account`: who the user is, read from AccountsService, told once the access sheet said yes; GTK's backend when the sheet cannot show or the user cannot be read (lot UX-07b) |
+| `opener.rs` | `org.freedesktop.impl.portal.AppChooser`: « Ouvrir avec », the applications named and pictured from their desktop entries, chosen in the access sheet; GTK's backend when the sheet cannot show or none of them is installed (lot UX-07c) |
 | `asker.rs` | The access sheet (`sherlock-portal --ask`) |
 | `session/` | `sherlockos.portal` and the D-Bus service file |
 
@@ -245,8 +246,37 @@ access sheet, the same process and the same rules as above.
 A sheet that cannot show, and a user that cannot be read (no AccountsService), hand the call
 to GTK's backend, named second for this portal in `sherlockos-portals.conf`.
 
-Left to GTK's backend, as before: « Ouvrir avec » (`AppChooser`), printing. Screenshots are
-still served by nobody. They are the next parts of lot UX-07.
+## « Ouvrir avec » (lot UX-07c)
+
+An application that opens a file or a link through the portal (`OpenURI`; every Flatpak
+application does) lets `xdg-desktop-portal` pick the application. When several can take it
+and none has been chosen often enough, the frontend asks its backend
+(`org.freedesktop.impl.portal.AppChooser`, `ChooseApplication`). GTK's backend drew a GTK
+dialog; `sherlock-portal` now asks in the access sheet, with a list.
+
+![« Ouvrir avec », in the dark theme](../desktop/visual-check/references/access-sheet-open-dark.png)
+
+- **What is opened** is named: « Choisis l'application qui ouvre « rapport.pdf ». » A link
+  shows its scheme and its host (`https://example.org`), never its whole address, which can
+  hold what should not be read over a shoulder; a file its name, never its folder.
+- **The applications** are the ones the frontend offers, in its order, each with its icon and
+  its name in the user's language, read from the desktop entries and the icon themes of the
+  session. One the machine has no entry for is left out. Six rows show; a longer list
+  scrolls, 48 at most.
+- **The last choice** for this kind of file is the chosen row when the sheet shows.
+- **Choosing**: a click on a row, or the arrows (the list follows). « Ouvrir » and Enter open
+  with the chosen row, 0.6 s after the sheet shows at the earliest, as every answer of the
+  sheet; « Annuler » and Escape open nothing. Enter still answers no permission.
+- **The answer** is the id of an application of the list, and nothing else: the sheet's word
+  is checked against what was offered.
+
+The sheet keeps the list it was started with: an application installed while it shows
+(`UpdateChoices`) is in the next one. A sheet that cannot show, and a list of which nothing
+is installed here, hand the call to GTK's backend, named second for this portal in
+`sherlockos-portals.conf`.
+
+Left to GTK's backend, as before: printing. Screenshots are still served by nobody, and a
+share is not remembered. They are the next parts of lot UX-07.
 
 ## Tests
 
@@ -268,6 +298,16 @@ still served by nobody. They are the next parts of lot UX-07.
   without one the call fails and tells nothing. `asker.rs`: the account's question in our
   words, in both languages; its captures `access-sheet-account-*` are compared
   (`desktop/visual-check/references`).
+- `opener.rs`: the applications in the portal's order, what is not installed left out, the
+  list bounded; what is opened named by a file's name or a link's host, never its whole
+  address. `tests/opener.rs`: `AppChooser` on a private bus with fictitious applications and
+  a script in the place of the sheet: the choice is the sheet's word and one of the list
+  (the word of a permission, an application that was not offered, two words choose
+  nothing); a sheet that cannot show and a list of which nothing is installed go to another
+  backend, the second without the sheet being started; without one the call fails.
+  `asker.rs`: the list with the last choice chosen, a click and the arrows, « Ouvrir » and
+  Enter after the delay, the word that names the application; captures `access-sheet-open-*`,
+  compared. `access.rs`: the list reads back in its order and is bounded.
 - `pod.rs`: the format laid out word by word as SPA writes it; the buffers padded to 8 bytes.
 - `picker.rs`: a request reads back without tabs nor line ends; the answer chooses among what
   is offered, one unless several are allowed; a picker that fails fails the request, one that

@@ -10,8 +10,10 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use iced::Task;
+use iced::futures::channel::mpsc;
+use iced::futures::{StreamExt as _, stream};
 use sandbox_engine::spec::{self, Folder, Network, PRESETS, Preset, PresetNetwork};
-use sandbox_engine::{Engine, Failure, Readiness, Sandbox, Snapshot, State, Usage};
+use sandbox_engine::{Engine, Failure, Readiness, Sandbox, Snapshot, State, Step, Usage};
 
 use super::{App, Message};
 
@@ -50,7 +52,15 @@ pub enum Bac {
     FileChosen(Result<Option<PathBuf>, String>),
     Create,
     Cancel,
+    /// A step of the creation under way (the image's download and its share), then its end.
+    Step(String, Step),
     Created(String, Result<(), Failure>),
+    /// The images on the machine, read; a preset's image prepared ahead (lot L-21): its
+    /// download's share, its end; « Préparer tous les modèles ».
+    Images(Result<Vec<String>, Failure>),
+    Preparing(&'static str, u64, u64),
+    Prepared(&'static str, Result<(), Failure>),
+    PrepareAll,
     /// An action on a sandbox, and the engine's answer.
     Do(String, Act),
     Done(String, Result<(), Failure>),
@@ -69,6 +79,34 @@ pub enum Bac {
     Snapshot(String),
     Restore(String, String),
     Clone(String, String),
+    /// A sandbox's page (lot L-23): opened from its card, closed; its tab; its settings
+    /// applied (the sandbox made again with them) or put back as they are. The fields of the
+    /// settings are the form's messages, taken by the page while it is open.
+    Open(String),
+    Close,
+    Tab(Tab),
+    Apply,
+    Revert,
+}
+
+/// The tabs of a sandbox's page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tab {
+    Overview,
+    Snapshots,
+    Settings,
+}
+
+impl Tab {
+    pub const ALL: [Self; 3] = [Self::Overview, Self::Snapshots, Self::Settings];
+}
+
+/// A sandbox's page: its name, its tab, its settings while they are changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Page {
+    pub name: String,
+    pub tab: Tab,
+    pub settings: Option<Form>,
 }
 
 /// What the engine answered on a read.
@@ -79,6 +117,8 @@ pub struct Read {
     pub usage: Vec<(String, Usage)>,
     /// The sandboxes stopped for their disk.
     pub full: Vec<String>,
+    /// Each running sandbox's cgroup, by its container's id: asked of Podman once per start.
+    pub cgroups: HashMap<String, String>,
 }
 
 /// An action on a sandbox; the last three come from its timeline.
@@ -92,6 +132,9 @@ pub enum Act {
     Snapshot,
     Restore,
     Clone,
+    /// Stopped and started again; made again with its new settings (its page, lot L-23).
+    Restart,
+    Change,
 }
 
 /// A memory size of the advanced panel, shown as « 2 Gio ».
@@ -153,8 +196,9 @@ pub struct Form {
     pub folder: Option<PathBuf>,
     pub writable: bool,
     pub file: Option<PathBuf>,
-    /// The engine is making it (pulling its image, starting its VM).
+    /// The engine is making it (pulling its image, starting its VM), and its step.
     pub creating: bool,
+    pub step: Option<Step>,
     /// Why it was not made.
     pub failed: Option<String>,
 }
@@ -188,13 +232,58 @@ impl Form {
             writable: preset.folder == Some(true),
             file: None,
             creating: false,
+            step: None,
             failed: None,
+        }
+    }
+
+    /// The settings of a sandbox made, as its page changes them: its spec's sizes, network,
+    /// ports and folder.
+    pub fn of(sandbox: &Sandbox) -> Self {
+        let made = &sandbox.spec;
+        let preset = made
+            .preset
+            .as_deref()
+            .and_then(spec::preset)
+            .unwrap_or(&PRESETS[0]);
+        let (network, domains) = match &made.network {
+            Network::Cut => (NetworkChoice::Cut, String::new()),
+            Network::Open => (NetworkChoice::Open, String::new()),
+            Network::Allow { domains } => (NetworkChoice::Allow, domains.join(", ")),
+        };
+        Self {
+            name: made.name.clone(),
+            advanced: true,
+            cpus: made.cpus,
+            memory: made.memory_mib,
+            disk: made.disk_gib,
+            network,
+            domains,
+            ports: made
+                .ports
+                .iter()
+                .map(u16::to_string)
+                .collect::<Vec<_>>()
+                .join(", "),
+            persistent: !made.throwaway,
+            folder: made.folder.as_ref().map(|f| f.host.clone()),
+            writable: made.folder.as_ref().is_some_and(|f| f.writable),
+            ..Self::new(preset, &[])
         }
     }
 
     /// The spec it makes, or what is wrong with it, said.
     pub fn spec(&self) -> Result<spec::Spec, String> {
-        let mut made = self.preset.spec(self.name.trim());
+        let made = self.apply(self.preset.spec(self.name.trim()))?;
+        if self.preset.takes_file && self.file.is_none() {
+            return Err(sherlock_ui::lab::text::SBX_FILE_NEEDED.get().to_owned());
+        }
+        made.check().map_err(sandbox_engine::text::invalid)?;
+        Ok(made)
+    }
+
+    /// `made` with what the form says: its sizes, network, ports, folder and kind.
+    pub fn apply(&self, mut made: spec::Spec) -> Result<spec::Spec, String> {
         made.cpus = self.cpus;
         made.memory_mib = self.memory;
         made.disk_gib = self.disk;
@@ -227,10 +316,6 @@ impl Form {
             host,
             writable: self.writable,
         });
-        if self.preset.takes_file && self.file.is_none() {
-            return Err(sherlock_ui::lab::text::SBX_FILE_NEEDED.get().to_owned());
-        }
-        made.check().map_err(sandbox_engine::text::invalid)?;
         Ok(made)
     }
 }
@@ -269,6 +354,10 @@ pub struct Sandboxes {
     pub failed: Option<(String, String)>,
     /// The sandbox whose « Supprimer » waits for its confirmation.
     pub confirm: Option<String>,
+    /// The sandbox whose page is open (lot L-23), and the one whose terminal opens once it
+    /// started (« Terminal » on a stopped sandbox starts it first).
+    pub page: Option<Page>,
+    pub shell_after: Option<String>,
     /// The sandbox whose timeline is open, its snapshots once read, the note of the next.
     pub timeline: Option<String>,
     pub snapshots: Option<Result<Vec<Snapshot>, Failure>>,
@@ -277,6 +366,17 @@ pub struct Sandboxes {
     pub full: Vec<String>,
     /// The sandbox whose terminal did not open.
     pub shell_failed: Option<String>,
+    /// The images on the machine, once read (the presets' tiles say which are ready).
+    pub images: Option<Vec<String>>,
+    /// The preset whose image is prepared now, and its download (bytes come, bytes in all);
+    /// the presets waiting; the last that failed, said.
+    pub preparing: Option<(&'static str, u64, u64)>,
+    pub queue: Vec<&'static Preset>,
+    pub prepare_failed: Option<(&'static str, String)>,
+    /// The images were asked for, and the light presets queued, once, as the window opened.
+    asked: bool,
+    queued: bool,
+    cgroups: HashMap<String, String>,
     reading: bool,
     reads: u32,
 }
@@ -292,14 +392,34 @@ impl Sandboxes {
             busy: None,
             failed: None,
             confirm: None,
+            page: None,
+            shell_after: None,
             timeline: None,
             snapshots: None,
             note: String::new(),
             full: Vec::new(),
             shell_failed: None,
+            images: None,
+            preparing: None,
+            queue: Vec::new(),
+            prepare_failed: None,
+            asked: false,
+            queued: false,
+            cgroups: HashMap::new(),
             reading: false,
             reads: 0,
         }
+    }
+
+    /// Whether a preset's image is on the machine, once the images were read.
+    pub fn image_ready(&self, preset: &Preset) -> Option<bool> {
+        let images = self.images.as_ref()?;
+        Some(images.iter().any(|i| i == preset.image))
+    }
+
+    /// A pull of ours is under way: the slow reads wait.
+    fn pulling(&self) -> bool {
+        self.preparing.is_some() || self.form.as_ref().is_some_and(|f| f.creating)
     }
 
     /// The sandboxes listed, when the engine could list them.
@@ -325,9 +445,12 @@ impl Sandboxes {
             return Task::none();
         }
         self.reading = true;
-        let sizes = self.reads.is_multiple_of(SIZES_EVERY);
+        // The disk's sizes (`podman ps --size`, which walks each sandbox's files) wait for a
+        // pull to end.
+        let sizes = self.reads.is_multiple_of(SIZES_EVERY) && !self.pulling();
         self.reads = self.reads.wrapping_add(1);
         let engine = self.engine.clone();
+        let mut cgroups = self.cgroups.clone();
         Task::perform(
             async move {
                 let readiness = engine.readiness();
@@ -342,9 +465,20 @@ impl Sandboxes {
                         full = engine.enforce_disks(list);
                         let _ = engine.collect(list);
                     }
-                    for running in list.iter().filter(|s| s.state == State::Running) {
-                        if let Some(used) = engine.usage(running.name()) {
-                            usage.push((running.name().to_owned(), used));
+                    let running: Vec<&Sandbox> =
+                        list.iter().filter(|s| s.state == State::Running).collect();
+                    cgroups.retain(|id, _| running.iter().any(|s| s.id == *id));
+                    for sandbox in running {
+                        if !cgroups.contains_key(&sandbox.id)
+                            && let Some(path) = engine.cgroup(sandbox.name())
+                        {
+                            cgroups.insert(sandbox.id.clone(), path);
+                        }
+                        let used = cgroups.get(&sandbox.id).and_then(|path| {
+                            sandbox_engine::engine::read_usage(&engine.cgroups, path)
+                        });
+                        if let Some(used) = used {
+                            usage.push((sandbox.name().to_owned(), used));
                         }
                     }
                 }
@@ -353,6 +487,7 @@ impl Sandboxes {
                     list,
                     usage,
                     full,
+                    cgroups,
                 }
             },
             |read| Message::Sandbox(Bac::Read(Box::new(read))),
@@ -363,6 +498,7 @@ impl Sandboxes {
     fn take(&mut self, read: Read) {
         self.reading = false;
         self.readiness = Some(read.readiness);
+        self.cgroups = read.cgroups;
         let mut live = HashMap::new();
         for (name, used) in read.usage {
             let cpu = self
@@ -395,6 +531,30 @@ impl Sandboxes {
         if gone(&self.confirm) {
             self.confirm = None;
         }
+        if gone(&self.page.as_ref().map(|p| p.name.clone())) {
+            self.page = None;
+        }
+        // The settings shown again as they are, once applied.
+        let fresh = match &self.page {
+            Some(Page {
+                name,
+                tab: Tab::Settings,
+                settings: None,
+            }) => self.get(name).map(Form::of),
+            _ => None,
+        };
+        if let (Some(page), Some(fresh)) = (self.page.as_mut(), fresh) {
+            page.settings = Some(fresh);
+        }
+    }
+
+    /// The fields being changed: the open page's settings, else the form's.
+    fn fields(&mut self) -> Option<&mut Form> {
+        match self.page.as_mut() {
+            Some(page) => page.settings.as_mut(),
+            None => self.form.as_mut(),
+        }
+        .filter(|f| !f.creating)
     }
 }
 
@@ -402,7 +562,14 @@ impl App {
     pub(super) fn update_sandboxes(&mut self, message: Bac) -> Task<Message> {
         let s = &mut self.sandboxes;
         match message {
-            Bac::Read(read) => s.take(*read),
+            Bac::Read(read) => {
+                s.take(*read);
+                // The images read once the engine is known ready, as the window opens.
+                if s.ready() && !s.asked {
+                    s.asked = true;
+                    return self.read_images();
+                }
+            }
             Bac::New | Bac::NewFrom(_) => {
                 let preset = match message {
                     Bac::NewFrom(id) => spec::preset(id),
@@ -443,7 +610,7 @@ impl App {
             Bac::Persistent(persistent) => edit(s, |f| f.persistent = persistent),
             Bac::Writable(writable) => edit(s, |f| f.writable = writable),
             Bac::NoFolder => edit(s, |f| f.folder = None),
-            Bac::ChooseFolder if editing(s).is_some() => {
+            Bac::ChooseFolder if s.fields().is_some() => {
                 let start = self.home();
                 return Task::perform(
                     crate::chooser::folder(
@@ -455,7 +622,7 @@ impl App {
             }
             Bac::FolderChosen(chosen) => {
                 let home = self.home();
-                if let Some(form) = editing(&mut self.sandboxes) {
+                if let Some(form) = self.sandboxes.fields() {
                     match chosen {
                         Ok(Some(folder)) => match sandbox_engine::places::check(&folder, &home) {
                             Ok(_) => {
@@ -491,34 +658,106 @@ impl App {
             },
             Bac::Create => return self.create(),
             Bac::Cancel => s.form = s.form.take().filter(|f| f.creating),
+            Bac::Step(name, step) => {
+                if let Some(form) = s.form.as_mut().filter(|f| f.creating && f.name == name) {
+                    form.step = Some(step);
+                }
+            }
+            Bac::Images(images) => {
+                s.images = images.ok();
+                return self.queue_light();
+            }
+            Bac::Preparing(id, done, total) => {
+                if s.preparing.is_some_and(|(p, _, _)| p == id) {
+                    s.preparing = Some((id, done, total));
+                }
+            }
+            Bac::Prepared(id, done) => {
+                s.preparing = None;
+                if let Err(failure) = done {
+                    s.prepare_failed =
+                        Some((id, sandbox_engine::text::failure(&failure, &self.user)));
+                }
+                return Task::batch([self.read_images(), self.prepare_next()]);
+            }
+            Bac::PrepareAll => {
+                if let Some(images) = &s.images {
+                    for preset in s.engine.to_prepare(images, true) {
+                        if !s.queue.contains(&preset)
+                            && s.preparing.is_none_or(|(id, _, _)| id != preset.id)
+                        {
+                            s.queue.push(preset);
+                        }
+                    }
+                }
+                s.prepare_failed = None;
+                return self.prepare_next();
+            }
             Bac::Created(name, made) => {
                 match (made, s.form.as_mut()) {
                     (Ok(()), _) => s.form = None,
                     (Err(failure), Some(form)) => {
                         form.creating = false;
+                        form.step = None;
                         form.failed = Some(sandbox_engine::text::failure(&failure, &self.user));
                     }
                     (Err(failure), None) => {
                         s.failed = Some((name, sandbox_engine::text::failure(&failure, &self.user)))
                     }
                 }
-                return self.sandboxes.read();
+                return Task::batch([self.sandboxes.read(), self.read_images()]);
             }
             Bac::AskRemove(name) if s.busy.is_none() => s.confirm = Some(name),
             Bac::CancelRemove => s.confirm = None,
             Bac::Do(name, act) => return self.act(name, act),
             Bac::Done(name, done) => {
-                s.busy = None;
+                let act = s.busy.take().map(|(_, act)| act);
                 s.confirm = None;
-                if let Err(failure) = done {
-                    s.failed = Some((name, sandbox_engine::text::failure(&failure, &self.user)));
+                let shell = s.shell_after.take().filter(|n| *n == name && done.is_ok());
+                match done {
+                    Err(failure) => {
+                        let said = sandbox_engine::text::failure(&failure, &self.user);
+                        match s.page.as_mut().and_then(|p| p.settings.as_mut()) {
+                            Some(settings) if act == Some(Act::Change) => {
+                                settings.failed = Some(said)
+                            }
+                            _ => s.failed = Some((name, said)),
+                        }
+                    }
+                    // Applied: the settings read again from the sandbox made again.
+                    Ok(()) if act == Some(Act::Change) => {
+                        if let Some(page) = s.page.as_mut() {
+                            page.settings = None;
+                        }
+                    }
+                    Ok(()) => {}
                 }
+                if let Some(name) = shell {
+                    self.open_shell(&name, None);
+                }
+                let s = &mut self.sandboxes;
                 if s.timeline.is_some() {
                     return Task::batch([self.read_snapshots(), self.sandboxes.read()]);
                 }
                 return self.sandboxes.read();
             }
-            Bac::Shell(name) => self.shell(&name, None),
+            Bac::Shell(name) => {
+                // A stopped or frozen sandbox is started first, its terminal opened once it
+                // runs: « Terminal » works at the first click.
+                let first = match s.get(&name).map(|f| f.state) {
+                    Some(State::Running) => {
+                        self.shell(&name, None);
+                        return Task::none();
+                    }
+                    Some(State::Frozen) => Act::Thaw,
+                    Some(State::Stopped | State::Created) => Act::Start,
+                    _ => return Task::none(),
+                };
+                if s.busy.is_none() {
+                    s.shell_after = Some(name.clone());
+                }
+                return self.act(name, first);
+            }
             Bac::Install(name, id) => {
                 let command = self
                     .sandboxes
@@ -539,13 +778,68 @@ impl App {
                 if s.timeline.as_deref() == Some(name.as_str()) {
                     s.timeline = None;
                     s.snapshots = None;
+                    if let Some(page) = s.page.as_mut() {
+                        page.tab = Tab::Overview;
+                    }
                     return Task::none();
                 }
+                // The snapshots are a tab of the sandbox's page.
+                s.page = Some(Page {
+                    name: name.clone(),
+                    tab: Tab::Snapshots,
+                    settings: None,
+                });
                 s.timeline = Some(name);
                 s.snapshots = None;
                 s.note.clear();
                 return self.read_snapshots();
             }
+            Bac::Open(name) if s.get(&name).is_some() => {
+                s.page = Some(Page {
+                    name,
+                    tab: Tab::Overview,
+                    settings: None,
+                });
+                s.timeline = None;
+                s.snapshots = None;
+            }
+            Bac::Close => {
+                s.page = None;
+                s.timeline = None;
+                s.snapshots = None;
+            }
+            Bac::Tab(tab) => {
+                let Some(page) = s.page.as_mut() else {
+                    return Task::none();
+                };
+                page.tab = tab;
+                let name = page.name.clone();
+                s.timeline = None;
+                s.snapshots = None;
+                match tab {
+                    Tab::Overview => {}
+                    Tab::Snapshots => {
+                        s.timeline = Some(name);
+                        s.note.clear();
+                        return self.read_snapshots();
+                    }
+                    Tab::Settings => {
+                        let fresh = s.get(&name).map(Form::of);
+                        if let Some(page) = s.page.as_mut()
+                            && page.settings.is_none()
+                        {
+                            page.settings = fresh;
+                        }
+                    }
+                }
+            }
+            Bac::Revert => {
+                let fresh = s.page.as_ref().and_then(|p| s.get(&p.name)).map(Form::of);
+                if let (Some(page), Some(fresh)) = (s.page.as_mut(), fresh) {
+                    page.settings = Some(fresh);
+                }
+            }
+            Bac::Apply => return self.apply_settings(),
             Bac::Snapshots(name, read) => {
                 if s.timeline.as_deref() == Some(name.as_str()) {
                     s.snapshots = Some(read);
@@ -607,18 +901,74 @@ impl App {
             }
         };
         form.creating = true;
+        form.step = None;
         form.failed = None;
         let engine = s.engine.clone();
-        Task::perform(
-            async move {
-                let done = engine.create(&made, &mut |_| {}).and_then(|_| match &file {
+        // The engine works on a thread of its own and tells each step as it comes: the form
+        // shows the download's share and the VM starting, never a frozen « Création… ».
+        on_thread(move |steps| {
+            let name = made.name.clone();
+            let mut told = None;
+            let done = engine
+                .create(&made, &mut |step| {
+                    // A download's share once a percent, not at each of Podman's frames.
+                    let shown = (std::mem::discriminant(&step), step.percent());
+                    if told != Some(shown) {
+                        told = Some(shown);
+                        let _ = steps.unbounded_send(Bac::Step(name.clone(), step));
+                    }
+                })
+                .and_then(|_| match &file {
                     Some(file) => engine.copy_in(&made.name, file).map(|_| ()),
                     None => Ok(()),
                 });
-                (made.name, done)
-            },
-            |(name, done)| Message::Sandbox(Bac::Created(name, done)),
-        )
+            let _ = steps.unbounded_send(Bac::Created(name, done));
+        })
+    }
+
+    /// The images on the machine, read off the interface thread.
+    pub(super) fn read_images(&self) -> Task<Message> {
+        if !self.sandboxes.ready() {
+            return Task::none();
+        }
+        let engine = self.sandboxes.engine.clone();
+        Task::perform(async move { engine.images() }, |images| {
+            Message::Sandbox(Bac::Images(images))
+        })
+    }
+
+    /// Once, the images first read: the light presets' images missing or of an older version
+    /// are prepared, one after the other, in the background.
+    fn queue_light(&mut self) -> Task<Message> {
+        let s = &mut self.sandboxes;
+        let Some(images) = s.images.as_ref().filter(|_| !s.queued) else {
+            return Task::none();
+        };
+        s.queued = true;
+        s.queue = s.engine.to_prepare(images, false);
+        self.prepare_next()
+    }
+
+    /// The next preset of the queue prepared, its download told as it goes.
+    fn prepare_next(&mut self) -> Task<Message> {
+        let s = &mut self.sandboxes;
+        if s.preparing.is_some() || s.queue.is_empty() {
+            return Task::none();
+        }
+        let preset = s.queue.remove(0);
+        s.preparing = Some((preset.id, 0, 0));
+        let engine = s.engine.clone();
+        on_thread(move |said| {
+            let mut shown = None;
+            let done = engine.prepare(preset, &mut |done, total| {
+                let percent = (total > 0).then(|| done.min(total) * 100 / total);
+                if shown != Some(percent) {
+                    shown = Some(percent);
+                    let _ = said.unbounded_send(Bac::Preparing(preset.id, done, total));
+                }
+            });
+            let _ = said.unbounded_send(Bac::Prepared(preset.id, done));
+        })
     }
 
     /// An action on `name`, when it fits its state and nothing else is under way; « Supprimer »
@@ -634,7 +984,8 @@ impl App {
             Act::Freeze => found.state == State::Running,
             Act::Thaw => found.state == State::Frozen,
             Act::Remove => s.confirm.as_deref() == Some(name.as_str()),
-            Act::Snapshot | Act::Restore | Act::Clone => false,
+            Act::Restart => matches!(found.state, State::Running | State::Frozen),
+            Act::Snapshot | Act::Restore | Act::Clone | Act::Change => false,
         };
         if !fits {
             return Task::none();
@@ -646,7 +997,47 @@ impl App {
             Act::Freeze => engine.freeze(name),
             Act::Thaw => engine.thaw(name),
             Act::Remove => engine.remove(name),
-            Act::Snapshot | Act::Restore | Act::Clone => Ok(()),
+            Act::Restart => engine.stop(name).and_then(|()| engine.start(name)),
+            Act::Snapshot | Act::Restore | Act::Clone | Act::Change => Ok(()),
+        })
+    }
+
+    /// « Appliquer »: the page's settings checked, then the sandbox made again with them
+    /// (`Engine::change`: its disk kept, started again if it ran).
+    fn apply_settings(&mut self) -> Task<Message> {
+        let s = &mut self.sandboxes;
+        let Some(page) = s.page.as_ref() else {
+            return Task::none();
+        };
+        let Some(sandbox) = s.get(&page.name) else {
+            return Task::none();
+        };
+        let Some(settings) = page.settings.as_ref() else {
+            return Task::none();
+        };
+        let made = settings.apply(sandbox.spec.clone()).and_then(|made| {
+            made.check().map_err(sandbox_engine::text::invalid)?;
+            Ok(made)
+        });
+        let same = made.as_ref().is_ok_and(|m| *m == sandbox.spec);
+        let name = page.name.clone();
+        let Some(settings) = s.page.as_mut().and_then(|p| p.settings.as_mut()) else {
+            return Task::none();
+        };
+        let made = match made {
+            Ok(_) if same => {
+                settings.failed = Some(sherlock_ui::lab::text::SBX_SETTINGS_SAME.get().to_owned());
+                return Task::none();
+            }
+            Ok(made) => made,
+            Err(said) => {
+                settings.failed = Some(said);
+                return Task::none();
+            }
+        };
+        settings.failed = None;
+        self.engine_task(name, Act::Change, move |engine, name| {
+            engine.change(name, made)
         })
     }
 
@@ -692,14 +1083,18 @@ impl App {
     /// tinted as a sandbox's (`docs/terminal.md`), in a process group of its own, reaped on a
     /// thread; with `command`, that command in the shell (an agent's install, then the agent).
     fn shell(&mut self, name: &str, command: Option<&str>) {
-        let Some(found) = self
+        if self
             .sandboxes
             .get(name)
-            .filter(|s| s.state == State::Running)
-        else {
-            return;
-        };
-        let name = found.name().to_owned();
+            .is_some_and(|s| s.state == State::Running)
+        {
+            self.open_shell(name, command);
+        }
+    }
+
+    /// The terminal opened on `name`, known running (or just started).
+    fn open_shell(&mut self, name: &str, command: Option<&str>) {
+        let name = name.to_owned();
         let mut terminal = Command::new(&self.terminal);
         terminal.args([
             "--sandbox",
@@ -730,6 +1125,17 @@ impl App {
     }
 }
 
+/// Runs `work` on a thread of its own once the task runs (never in a test that only looks at
+/// the task), each message it sends taken as it comes.
+fn on_thread(work: impl FnOnce(&mpsc::UnboundedSender<Bac>) + Send + 'static) -> Task<Message> {
+    let (sender, events) = mpsc::unbounded();
+    let start = stream::once(async move {
+        std::thread::spawn(move || work(&sender));
+    })
+    .filter_map(|()| async { None });
+    Task::run(stream::select(start, events), Message::Sandbox)
+}
+
 /// The names of the sandboxes listed.
 fn names(s: &Sandboxes) -> Vec<String> {
     s.listed()
@@ -742,8 +1148,9 @@ fn editing(s: &mut Sandboxes) -> Option<&mut Form> {
     s.form.as_mut().filter(|f| !f.creating)
 }
 
+/// A field changed: the open page's settings, else the form's.
 fn edit(s: &mut Sandboxes, change: impl FnOnce(&mut Form)) {
-    if let Some(form) = s.form.as_mut().filter(|f| !f.creating) {
+    if let Some(form) = s.fields() {
         change(form);
         form.failed = None;
     }

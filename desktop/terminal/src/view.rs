@@ -27,7 +27,12 @@ use crate::pane::{GridSize, Inside, Pane, PaneId};
 use crate::project::{ServiceState, Toolchain};
 
 /// An icon of the board's own paths (`look::FLASK`, `look::PLUS`).
-fn path_icon<'a>(path: &str, size: f32, stroke: f32, tint: color::Color) -> Element<'a, Message> {
+pub(crate) fn path_icon<'a>(
+    path: &str,
+    size: f32,
+    stroke: f32,
+    tint: color::Color,
+) -> Element<'a, Message> {
     svg(svg::Handle::from_memory(
         look::icon_svg(path, stroke).into_bytes(),
     ))
@@ -141,12 +146,17 @@ impl App {
     pub fn view(&self) -> Element<'_, Message> {
         let highlights = self.highlights();
         let mut body = Row::new().height(Length::Fill);
-        body = body.push(self.panes(highlights));
-        if self.sidebar_shown() {
-            body = body.push(rule_vertical()).push(self.sidebar());
-        }
-        if self.panel.as_ref().is_some_and(|p| !p.fix) {
-            body = body.push(self.panel());
+        if self.home.shown {
+            // « Serveurs », a tab of its own (lot T-17).
+            body = body.push(self.servers_home());
+        } else {
+            body = body.push(self.panes(highlights));
+            if self.sidebar_shown() {
+                body = body.push(rule_vertical()).push(self.sidebar());
+            }
+            if self.panel.as_ref().is_some_and(|p| !p.fix) {
+                body = body.push(self.panel());
+            }
         }
         let window = column![
             self.title_bar(),
@@ -167,11 +177,17 @@ impl App {
         if let Some(editor) = &self.hosts.editor {
             layers.push(self.host_editor(editor));
         }
+        if let Some(editor) = &self.home.keys.editor {
+            layers.push(self.identity_editor(editor));
+        }
         if let Some(prompt) = &self.hosts.prompt {
             layers.push(self.host_key_card(prompt));
         }
         if let Some(menu) = &self.menu {
             layers.push(self.menu_layer(menu));
+        }
+        if let Some(x) = self.home.menu {
+            layers.push(self.new_tab_menu(x));
         }
         stack(layers).into()
     }
@@ -208,6 +224,7 @@ impl App {
             line = line.push(ui::description(notice.clone()));
         }
         let line = line
+            .push(self.servers_button())
             .push(ui::icon_button(
                 Icon::Search,
                 t::SEARCH.get(),
@@ -258,8 +275,11 @@ impl App {
         let p = color::palette();
         let now = sherlock_ui::animated::clock();
         let mut tabs = Row::new().spacing(metrics::GAP_TIGHT).height(Length::Fill);
+        if self.home.open {
+            tabs = tabs.push(self.home_tab());
+        }
         for (index, tab) in self.tabs.iter().enumerate() {
-            let active = index == self.active;
+            let active = index == self.active && !self.home.shown;
             let pane = tab.panes.get(tab.focus).and_then(|id| self.panes.get(id));
             let label = pane
                 .map(|pane| self.pane_name(pane))
@@ -345,15 +365,31 @@ impl App {
             .padding(0)
             .on_press(Message::Action(Action::NewTab))
             .style(look::new_tab);
-        let tabs = tabs.push(container(new).center_y(Length::Fill).padding(Padding {
-            left: metrics::GAP_TIGHT,
-            ..Padding::ZERO
-        }));
-        container(tabs)
+        // Beside « + », its menu: a tab, « Serveurs », the recent hosts (lot T-17).
+        let more = button(
+            container(path_icon(look::CHEVRON_DOWN, 12.0, 2.0, p.text_secondary))
+                .center(Length::Fill),
+        )
+        .width(height * 0.75)
+        .height(height)
+        .padding(0)
+        .on_press(Message::Home(crate::servers::HomeMsg::NewTabMenu))
+        .style(look::new_tab);
+        let tabs = tabs.push(
+            container(row![new, more].spacing(2.0))
+                .center_y(Length::Fill)
+                .padding(Padding {
+                    left: metrics::GAP_TIGHT,
+                    ..Padding::ZERO
+                }),
+        );
+        let bar = container(tabs)
             .width(Length::Fill)
             .height(look::TAB_BAR_HEIGHT)
             .padding([0.0, metrics::GAP_ICON])
-            .style(look::tab_bar)
+            .style(look::tab_bar);
+        mouse_area(bar)
+            .on_move(|at| Message::Home(crate::servers::HomeMsg::TabBarPointer(at.x)))
             .into()
     }
 
@@ -1002,12 +1038,26 @@ impl App {
         let mut line = Row::new()
             .spacing(look::HINT_GAP)
             .align_y(Alignment::Center);
-        for hint in [
-            t::HINT_COMPLETE,
-            t::HINT_HISTORY,
-            t::HINT_PALETTE,
-            t::HINT_ASK,
-        ] {
+        // « Serveurs » says its own keys (lot T-17).
+        let hints: &[_] = if self.home.shown && self.home.section == crate::servers::Section::Hosts
+        {
+            &[
+                crate::servers::text::HINT_MOVE,
+                crate::servers::text::HINT_CONNECT,
+                crate::servers::text::HINT_BACK,
+                t::HINT_PALETTE,
+            ]
+        } else if self.home.shown {
+            &[crate::servers::text::HINT_BACK, t::HINT_PALETTE]
+        } else {
+            &[
+                t::HINT_COMPLETE,
+                t::HINT_HISTORY,
+                t::HINT_PALETTE,
+                t::HINT_ASK,
+            ]
+        };
+        for hint in hints {
             line = line.push(small(hint.get(), tint));
         }
         let shell = self
@@ -1310,7 +1360,7 @@ fn rule<'a>() -> Element<'a, Message> {
         .into()
 }
 
-fn rule_vertical<'a>() -> Element<'a, Message> {
+pub(crate) fn rule_vertical<'a>() -> Element<'a, Message> {
     container(Space::new())
         .width(metrics::BORDER_WIDTH)
         .height(Length::Fill)
