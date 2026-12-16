@@ -42,15 +42,15 @@ pub const COMPOSER_RADIUS: f32 = 16.0;
 pub const COMPOSER_MAX_HEIGHT: f32 = 240.0;
 pub const COMPOSER_MIN_HEIGHT: f32 = 46.0;
 /// The composer's row of controls (lot SH-03): its gap, the model's dropdown, the hint's size.
-pub const COMPOSER_ROW_GAP: f32 = 6.0;
+pub const COMPOSER_ROW_GAP: f32 = crate::metrics::GAP_TIGHT * 3.0;
 pub const MODEL_WIDTH: f32 = 132.0;
-pub const HINT_SIZE: f32 = 11.5;
+pub const HINT_SIZE: f32 = crate::typography::SMALL_SIZE - 0.5;
 /// The column's room from which the keys' hint shows in the composer's row (lot SH-03).
 pub const HINT_FROM: f32 = 700.0;
 /// The welcome around the composer (lot SH-03): his head, the cards of the suggestions.
 pub const WELCOME_MARK: f32 = 44.0;
 pub const SUGGESTION_HEIGHT: f32 = 64.0;
-pub const SUGGESTION_GAP: f32 = 10.0;
+pub const SUGGESTION_GAP: f32 = crate::metrics::GAP_ICON;
 /// The round button of the field, « Envoyer » or « Arrêter » (lot A-50), and its glyph.
 pub const SEND_SIZE: f32 = 34.0;
 pub const SEND_GLYPH: f32 = 18.0;
