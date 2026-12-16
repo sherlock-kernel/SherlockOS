@@ -1,0 +1,146 @@
+# Every day, and by hand: the kernel set (distro/kernels/set, ADR 0042) against Arch's current
+# `linux`, `linux-lts`, `nvidia-utils` and `broadcom-wl-dkms` (lot K-04, docs/kernels.md). When
+# one moved, a pull request moves its line; the CI then builds our NVIDIA and Broadcom modules for
+# the new kernels and boots the images with them. Nothing is merged here: the repository has no
+# auto-merge, and a merge by this workflow's token would start no workflow on main, so nothing
+# would be published. It is merged by hand once green, as the pull request says. Where the
+# repository does not let Actions open a pull request, one issue asks a person to open it.
+name: Kernel watch
+
+on:
+  schedule:
+    # Every day at 05:37 UTC: Arch's kernels reach [core] at any hour, the archive keeps them by
+    # the next morning.
+    - cron: "37 5 * * *"
+  workflow_dispatch:
+  # The script's own checks, when a pull request changes it; nothing is pushed then.
+  pull_request:
+    paths:
+      - .github/watch/kernel-watch.py
+      - .github/watch/arch-watch.py
+      - .github/workflows/kernel-watch.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kernel-watch
+  cancel-in-progress: false
+
+jobs:
+  self-test:
+    name: self-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the script
+        run: python3 -I .github/watch/kernel-watch.py --self-test
+
+  advance:
+    name: advance
+    needs: self-test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Push the branch, open the pull request, start the CI on it.
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+      issues: write
+    env:
+      BRANCH: auto/kernel-set
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Compare with Arch and move the set
+        id: set
+        run: |
+          python3 -I .github/watch/kernel-watch.py check --write \
+            --summary "$RUNNER_TEMP/summary.md" --moved "$RUNNER_TEMP/moved"
+          cat "$RUNNER_TEMP/summary.md" >>"$GITHUB_STEP_SUMMARY"
+          echo "moved=$(cat "$RUNNER_TEMP/moved")" >>"$GITHUB_OUTPUT"
+
+      # One branch and one pull request, replaced while it is not merged; left as it is when it
+      # carries this set already, so that its CI does not run again every day.
+      - name: Push the branch and open the pull request
+        id: push
+        if: steps.set.outputs.moved != ''
+        env:
+          MOVED: ${{ steps.set.outputs.moved }}
+        run: |
+          open="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')"
+          if [[ -n "$open" ]] && git fetch --quiet --depth=1 origin "$BRANCH" &&
+            git diff --quiet FETCH_HEAD -- distro/kernels/set; then
+            echo "Pull request #$open carries this set already."
+            echo "pushed=no" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$BRANCH"
+          title="K-04: the kernel set moves: $MOVED"
+          git commit -am "$title"
+          git push --force origin "$BRANCH"
+          {
+            echo "Moves \`distro/kernels/set\` to Arch's current versions (workflow Kernel watch, $(date -u +%F)):"
+            echo
+            cat "$RUNNER_TEMP/summary.md"
+            echo
+            echo "The CI builds our \`nvidia-open\`, \`nvidia-open-lts\`, \`broadcom-wl\` and \`broadcom-wl-lts\` for these kernels and boots the images with each (\`docs/kernels.md\`)."
+            echo
+            echo "**Merge when green**: \`verify\`, \`checks\`, \`test-boot\`, and CI distro's \`kernels\`, \`repository\`, \`image\`, \`install\`, \`upgrade\`. Squash-merge it by hand: the repository has no auto-merge, and a merge by the CI's own token would start no workflow on \`main\`, so the set would never be published. A red \`kernels\` usually means NVIDIA's or Broadcom's sources do not build for the new kernel yet: leave it open, the next day's run replaces it when Arch moves again."
+          } >"$RUNNER_TEMP/body.md"
+          echo "title=$title" >>"$GITHUB_OUTPUT"
+          if [[ -n "$open" ]]; then
+            gh pr edit "$open" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          elif ! gh pr create --base main --head "$BRANCH" --title "$title" \
+            --body-file "$RUNNER_TEMP/body.md"; then
+            # The repository's settings may refuse Actions the right to open a pull request
+            # (« Allow GitHub Actions to create and approve pull requests », off): the branch is
+            # pushed, an issue asks a person to open it, and that pull request runs the CI itself.
+            echo "refused=yes" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "pushed=yes" >>"$GITHUB_OUTPUT"
+
+      # The pull request could not be opened: ONE issue says the branch is ready, with the link
+      # that opens it; updated by the next runs while open.
+      - name: Ask for the pull request in an issue
+        if: steps.push.outputs.refused == 'yes'
+        env:
+          # The title the author chose, in French, as the issue is read by the project.
+          # check-language: allow-next-line
+          ISSUE: "Noyaux : la mise à jour attend sa pull request"
+          TITLE: ${{ steps.push.outputs.title }}
+        run: |
+          {
+            echo "Kernel watch pushed \`$BRANCH\` ($(date -u +%F)), but GitHub refuses Actions the right to open its pull request in this repository."
+            echo
+            echo "Open it: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$BRANCH?expand=1, titled « $TITLE », with the text below; its CI then runs by itself. To let the workflow open it, turn on « Allow GitHub Actions to create and approve pull requests » (Settings, Actions, General)."
+            echo
+            cat "$RUNNER_TEMP/body.md"
+          } >"$RUNNER_TEMP/issue.md"
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"$ISSUE\"" \
+            --json number,title --jq "map(select(.title == env.ISSUE)) | .[0].number // empty")
+          if [[ -n "$number" ]]; then
+            gh issue edit "$number" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/issue.md"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$ISSUE" --body-file "$RUNNER_TEMP/issue.md"
+          fi
+
+      # A pull request opened with the CI's own token starts no workflow: they are started here,
+      # on the branch, and their checks show on the pull request's commit.
+      - name: Start the CI on the branch
+        if: steps.push.outputs.pushed == 'yes'
+        run: |
+          for workflow in ci-rust.yml ci-boot.yml ci-distro.yml; do
+            gh workflow run "$workflow" --ref "$BRANCH"
+          done
