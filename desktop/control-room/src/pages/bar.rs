@@ -1,5 +1,5 @@
 //! The « Barre » page (lot D-26s): what the top bar shows beside its icons, the date, the
-//! seconds and the battery's percentage, in `[Bar]` of `bar.conf`, which the bar follows live.
+//! seconds, the battery's percentage and the earbuds' battery (lot EB-10), in `[Bar]` of `bar.conf`, which the bar follows live.
 //! Its other settings live where they belong: Sherlock's head on « Sherlock », the icons kept
 //! from the notification area dragged in the bar itself (said in a note).
 
@@ -35,15 +35,27 @@ impl App {
                 false,
             ),
         ];
-        let battery = vec![self.row(
-            Setting::BarPercent,
-            width,
-            t::BAR_PERCENT_HELP.get(),
-            switch(bar.battery_percent, |on| {
-                Message::Set(Change::BarPercent(on))
-            }),
-            false,
-        )];
+        let battery = vec![
+            self.row(
+                Setting::BarPercent,
+                width,
+                t::BAR_PERCENT_HELP.get(),
+                switch(bar.battery_percent, |on| {
+                    Message::Set(Change::BarPercent(on))
+                }),
+                false,
+            ),
+            // Lot EB-10: the connected earbuds' level among the indicators.
+            self.row(
+                Setting::BarEarbuds,
+                width,
+                t::BAR_EARBUDS_HELP.get(),
+                switch(bar.earbuds_battery, |on| {
+                    Message::Set(Change::BarEarbuds(on))
+                }),
+                false,
+            ),
+        ];
         let note = container(ui::description(t::BAR_NOTE)).padding([metrics::GAP_ICON, 0.0]);
         vec![
             self.card(Some(t::CLOCK_CARD.get()), clock),

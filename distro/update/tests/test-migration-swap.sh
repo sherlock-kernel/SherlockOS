@@ -4,7 +4,8 @@
 # zram started and the kernel's settings read again; @swap made and mounted from the line of @log,
 # then the swap file made by sherlockos-swapfile --now; run twice; a swap of the user's (their zram
 # settings, another tool's zram, a partition) left; a root that is not btrfs, or not SherlockOS's
-# layout, gets zram only. `just test-update`, and the `scripts` job of the CI.
+# layout, gets zram only; /swap's line there but not mounted: mounted before the file is made.
+# `just test-update`, and the `scripts` job of the CI.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,7 +41,7 @@ if [ "$1" = /swap ]; then : >"$FAKE_STATE/swap-mounted"; fi'
     stub btrfs 'echo "btrfs $*" >>"$FAKE_CALLS"
 case "$1 $2" in
 "subvolume create") mkdir "$3" ;;
-"filesystem mkswapfile") : >"$7" ;;
+"filesystem mkswapfile") head -c $(($(getconf PAGESIZE) - 10)) /dev/zero >"$7"; printf SWAPSPACE2 >>"$7" ;;
 esac'
     stub swapon 'echo "swapon $*" >>"$FAKE_CALLS"
 if [ "$1" = --show=NAME ]; then cat "$FAKE_STATE/active"; exit 0; fi
@@ -117,6 +118,18 @@ check "  fstab unchanged" cmp -s "$root/etc/fstab" "$work/fstab.first"
 check "  nothing mounted, nothing made" not grep -qE '^(mount|btrfs)' "$FAKE_CALLS"
 check "  zram not started again" not grep -q 'systemctl start' "$FAKE_CALLS"
 check "  said" grep -q 'zram: on already (/dev/zram0)' "$work/out"
+
+# Run again with /swap's line there but /swap not mounted (lot Q-310): @swap made and mounted
+# before the file, which never goes into the folder of @ that the mount hides at the next start.
+system line-unmounted
+printf '%s\n' "$mount_line" >>"$root/etc/fstab"
+run
+check "/swap's line there, not mounted: status 0" test "$code" == 0
+check "  @swap made and mounted" test -d "$FAKE_TOP/@swap" -a -e "$FAKE_STATE/swap-mounted"
+check "  before the file is made" test "$(grep -n '^mount /swap' "$FAKE_CALLS" | cut -d: -f1)" -lt \
+    "$(grep -n 'mkswapfile' "$FAKE_CALLS" | cut -d: -f1)"
+check "  its line not added twice" test "$(grep -c ' /swap btrfs ' "$root/etc/fstab")" == 1
+check "  the swap file listed" grep -qx "$swap_line" "$root/etc/fstab"
 
 # zram that does not start now: it will at the next start; the rest goes on.
 system zram-later

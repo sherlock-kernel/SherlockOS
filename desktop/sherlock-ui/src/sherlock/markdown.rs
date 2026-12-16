@@ -142,7 +142,24 @@ impl<'a, M: Actions + Clone + 'a> markdown::Viewer<'a, M> for Viewer<M> {
             .style(theme::toolbar_button)
         };
         let insert = M::insert(code.trim_end().to_owned()).map(|m| quiet(t::INSERT.get(), m));
-        let copy = M::copy(code.to_owned()).map(|m| quiet(t::COPY.get(), m));
+        // « Copier » says « Copié » for a moment once pressed (lot UX-33).
+        let copy = M::copy(code.to_owned()).map(|copy| {
+            let words = crate::confirm::swap(
+                crate::confirm::words(
+                    t::COPY.get(),
+                    look::ACTION_SIZE,
+                    color::palette().text_secondary,
+                ),
+                crate::confirm::done_label(crate::confirm::COPIED.get(), look::ACTION_SIZE),
+            );
+            crate::confirm::said(crate::component::pressable(
+                button(words)
+                    .padding([2.0, look::ACTION_PADDING])
+                    .on_press(copy)
+                    .style(theme::toolbar_button),
+                true,
+            ))
+        });
         let header = container(
             row![
                 text(language)

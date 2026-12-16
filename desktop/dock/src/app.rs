@@ -220,6 +220,8 @@ pub struct Dock {
     pub poofs: Vec<Poof>,
     /// The left button held on an icon: a click, or a drag.
     pub(crate) press: Option<Press>,
+    /// The icon last pressed and when: drawn pressed for `dock::PRESS_HELD` at least (UX-32c).
+    pub(crate) pressed: Option<(crate::items::Target, Duration)>,
     /// Opacity of the label, and the icon it names.
     pub(crate) label: Fade,
     pub(crate) label_item: Option<usize>,
@@ -263,6 +265,8 @@ pub struct Dock {
     pub(crate) dnd: Option<crate::dnd::Link>,
     /// Files dragged over the dock (lot D-21n).
     pub file_drop: Option<crate::drop::FileDrop>,
+    /// The icon under a drag, which brings its window forward once held there (lot D-81).
+    pub spring: crate::spring::Spring,
     /// The item of the stack's content under the pointer, the press on one of them, and whether
     /// one is dragged out (lot D-21k2).
     stack_drag: crate::stack::DragOut,
@@ -303,6 +307,7 @@ impl Dock {
             dropping: None,
             poofs: Vec::new(),
             press: None,
+            pressed: None,
             // Hidden, and already still: no frame for it at startup.
             label: Fade::new(0.0, 0.0, Duration::ZERO, Duration::ZERO),
             label_item: None,
@@ -329,6 +334,7 @@ impl Dock {
             saver: crate::save::Saver::default(),
             dnd: None,
             file_drop: None,
+            spring: crate::spring::Spring::default(),
             stack_drag: crate::stack::DragOut::default(),
         };
         dock.rebuild(false);
@@ -394,7 +400,7 @@ impl Dock {
     }
 
     /// Distance from the screen edge to the surface, as the dock slides.
-    fn margin(&self) -> i32 {
+    pub(crate) fn margin(&self) -> i32 {
         let depth = if self.geometry.position.is_vertical() {
             self.surface_size.width
         } else {
@@ -455,7 +461,7 @@ impl Dock {
 
     /// Tells the compositor what changed of the margin, the exclusive zone and the input
     /// region as the dock hides or comes back.
-    fn apply_hide(&mut self) -> Task<Message> {
+    pub(crate) fn apply_hide(&mut self) -> Task<Message> {
         let Some(id) = self.surface else {
             return Task::none();
         };
@@ -718,6 +724,25 @@ impl Dock {
             || self.tracks.iter().any(|t| !t.is_done(self.now))
             || self.hide.running(self.busy())
             || self.previews.waiting()
+            || self.spring.running(self.now)
+            || self
+                .pressed
+                .as_ref()
+                .is_some_and(|(_, at)| self.now < *at + dock::PRESS_HELD)
+    }
+
+    /// Whether the icon of `target` is drawn pressed (lot UX-32c): the button is down on it
+    /// and it does not follow the pointer, or it was pressed less than `PRESS_HELD` ago.
+    pub(crate) fn shows_press(&self, target: &crate::items::Target) -> bool {
+        let held = self
+            .press
+            .as_ref()
+            .is_some_and(|p| !p.dragging && &p.target == target);
+        let recent = self
+            .pressed
+            .as_ref()
+            .is_some_and(|(t, at)| t == target && self.now < *at + dock::PRESS_HELD);
+        held || recent
     }
 
     /// Waits until the pinned list handed to the writer is in the file, `patience` at most:
@@ -1249,7 +1274,12 @@ impl Dock {
         if let Some(target) = self.previews.tick(self.now) {
             self.ask_previews(crate::previews::Step::Show(target), false);
         }
-        Task::batch([settled, self.apply_hide()])
+        // A drag held on an icon long enough: its window comes forward (lot D-81).
+        if let Some(target) = self.spring.tick(self.now) {
+            self.spring_open(&target);
+        }
+        let hide = self.apply_hide();
+        Task::batch([settled, hide, self.follow_drag()])
     }
 
     /// The launches that failed before their first window (issue #948): their icon stops
@@ -1664,6 +1694,7 @@ impl Dock {
                 match (button, target, self.pointer) {
                     (mouse::Button::Left, Some(index), Some(point)) => {
                         let target = self.items[index].target();
+                        self.pressed = Some((target.clone(), now));
                         let shown = self.shown_pins();
                         self.press = Some(Press::new(target, point, self.pinned.clone(), shown));
                     }
@@ -1687,7 +1718,7 @@ impl Dock {
     }
 
     /// Tells the compositor where the dock takes the pointer (`Geometry::input_region`).
-    fn input_region(&self) -> Task<Message> {
+    pub(crate) fn input_region(&self) -> Task<Message> {
         let Some(id) = self.surface else {
             return Task::none();
         };
@@ -2731,6 +2762,8 @@ impl Dock {
             Event::FilesKnown(paths) => self.files_known(paths),
             Event::FilesLeft => self.files_left(),
             Event::FilesDropped(paths) => self.files_dropped(paths),
+            Event::Dragged { x, y, springs } => self.dragged(Point::new(x, y), springs),
+            Event::DragGone => self.drag_gone(),
             // A file dragged out of the stack: its content closes once it is dropped.
             Event::DragEnded(_) if self.stack_drag.ended() => self.close_menu(),
             Event::DragEnded(_) => Task::none(),

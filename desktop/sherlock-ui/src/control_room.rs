@@ -261,6 +261,15 @@ pub mod texts {
     pub const DISCONNECT: Tr = Tr("cr-disconnect");
     pub const PAIR: Tr = Tr("cr-pair");
     pub const RENAME: Tr = Tr("cr-rename");
+    /// The values a page shows to copy (lot UX-33b).
+    pub const IP_ADDRESS: Tr = Tr("cr-ip-address");
+    pub const ROUTER: Tr = Tr("cr-router");
+    pub const HARDWARE_ADDRESS: Tr = Tr("cr-hardware-address");
+    pub const BLUETOOTH_ADDRESS: Tr = Tr("cr-bluetooth-address");
+    /// A line of what « Copier » puts on the clipboard: « Version : 0.9 ».
+    pub fn copied_line(name: &str, value: &str) -> String {
+        crate::t!("cr-copied-line", name = name, value = value)
+    }
     pub const CONFIRM: Tr = Tr("cr-confirm");
     pub const OK: Tr = Tr("cr-ok");
     pub const DEVICE_NAME: Tr = Tr("cr-device-name");
@@ -390,6 +399,11 @@ pub mod texts {
     pub const MCP_COMMAND: Tr = Tr("cr-mcp-command");
     pub const MCP_ENV: Tr = Tr("cr-mcp-env");
     pub const MCP_ENV_PLACEHOLDER: Tr = Tr("cr-mcp-env-placeholder");
+    pub const MCP_TOKEN: Tr = Tr("cr-mcp-token");
+    pub const MCP_TOKEN_PLACEHOLDER: Tr = Tr("cr-mcp-token-placeholder");
+    pub const MCP_BAD_ADDRESS: Tr = Tr("cr-mcp-bad-address");
+    pub const MCP_BAD_TOKEN: Tr = Tr("cr-mcp-bad-token");
+    pub const MCP_TOKEN_NOT_KEPT: Tr = Tr("cr-mcp-token-not-kept");
     pub const MCP_SAVE: Tr = Tr("cr-mcp-save");
     pub const MCP_BAD_COMMAND: Tr = Tr("cr-mcp-bad-command");
     pub const MCP_BAD_ENV: Tr = Tr("cr-mcp-bad-env");
@@ -408,9 +422,10 @@ pub mod texts {
         crate::t!("cr-mcp-failed", error = error)
     }
 
-    /// A remote server, kept and not started.
-    pub fn mcp_url(url: &str) -> String {
-        crate::t!("cr-mcp-url", url = url)
+    /// The label of a server's token in the keyring (lot A-57), as the keyring's own window
+    /// shows it.
+    pub fn mcp_token_label(name: &str) -> String {
+        crate::t!("cr-mcp-token-label", name = name)
     }
 
     /// What « Importer de Claude Desktop » took.
@@ -680,6 +695,14 @@ pub mod texts {
     pub const X11_KEYS_NEVER_HELP: Tr = Tr("cr-x11-keys-never-help");
     pub const X11_KEYS_SAFE_HELP: Tr = Tr("cr-x11-keys-safe-help");
     pub const X11_KEYS_ALL_HELP: Tr = Tr("cr-x11-keys-all-help");
+    /// « Verr. Num au démarrage » (lot D-80c).
+    pub const NUM_LOCK: Tr = Tr("cr-num-lock");
+    pub const NUM_LOCK_AUTO: Tr = Tr("cr-num-lock-auto");
+    pub const NUM_LOCK_ON: Tr = Tr("cr-num-lock-on");
+    pub const NUM_LOCK_OFF: Tr = Tr("cr-num-lock-off");
+    pub const NUM_LOCK_AUTO_HELP: Tr = Tr("cr-num-lock-auto-help");
+    pub const NUM_LOCK_ON_HELP: Tr = Tr("cr-num-lock-on-help");
+    pub const NUM_LOCK_OFF_HELP: Tr = Tr("cr-num-lock-off-help");
 
     /// The shortcuts of the desktop, as the compositor takes them: the keys, what they do.
     pub const SHORTCUT_LIST: [(Tr, Tr); 16] = [
@@ -767,7 +790,15 @@ pub mod texts {
     pub const INPUT_DEVICE: Tr = Tr("cr-input-device");
     pub const INPUT_DEVICE_HELP: Tr = Tr("cr-input-device-help");
     pub const INPUT_VOLUME: Tr = Tr("cr-input-volume");
+    /// The microphone in calls (ADR 0073, lot EB-06).
+    pub const CALL_MICROPHONE: Tr = Tr("cr-call-microphone");
+    pub const CALL_MICROPHONE_COMPUTER: Tr = Tr("cr-call-microphone-computer");
+    pub const CALL_MICROPHONE_EARBUDS: Tr = Tr("cr-call-microphone-earbuds");
+    pub const CALL_MICROPHONE_HELP: Tr = Tr("cr-call-microphone-help");
+    pub const CALL_MICROPHONE_NONE: Tr = Tr("cr-call-microphone-none");
     pub const VOLUME_HELP: Tr = Tr("cr-volume-help");
+    pub const MICROPHONE_GUARD: Tr = Tr("cr-microphone-guard");
+    pub const MICROPHONE_GUARD_HELP: Tr = Tr("cr-microphone-guard-help");
     pub const NO_DEVICE: Tr = Tr("cr-no-device");
     pub const SOUND_UNAVAILABLE: Tr = Tr("cr-sound-unavailable");
     pub const SOUND_LOADING: Tr = Tr("cr-sound-loading");
@@ -893,6 +924,34 @@ pub mod texts {
     /// A point of a curve: a temperature and the speed asked.
     pub fn fan_point(temp: u32, percent: u32) -> String {
         crate::t!("cr-fan-point", temp = temp, percent = percent)
+    }
+
+    // The « Appareils Apple » page (lot AD-07).
+    pub const APPLE: Tr = Tr("cr-apple");
+    pub const APPLE_ABOUT: Tr = Tr("cr-apple-about");
+    pub const APPLE_NONE: Tr = Tr("cr-apple-none");
+    pub const APPLE_RECEIVE_CARD: Tr = Tr("cr-apple-receive-card");
+    pub const APPLE_THIS_CARD: Tr = Tr("cr-apple-this-card");
+    pub const APPLE_RECEIVE: Tr = Tr("cr-apple-receive");
+    pub const APPLE_RECEIVE_NOW: Tr = Tr("cr-apple-receive-now");
+    pub const APPLE_STOP: Tr = Tr("cr-apple-stop");
+    pub const APPLE_CLOSED: Tr = Tr("cr-apple-closed");
+    pub const APPLE_BUSY: Tr = Tr("cr-apple-busy");
+    pub const APPLE_WIFI_CUT: Tr = Tr("cr-apple-wifi-cut");
+    pub const APPLE_WIFI_KEPT: Tr = Tr("cr-apple-wifi-kept");
+    pub const APPLE_NAME: Tr = Tr("cr-apple-name");
+    pub const APPLE_NAME_HELP: Tr = Tr("cr-apple-name-help");
+    pub const APPLE_WHO: Tr = Tr("cr-apple-who");
+    pub const APPLE_WHO_HELP: Tr = Tr("cr-apple-who-help");
+    pub const APPLE_EVERYONE: Tr = Tr("cr-apple-everyone");
+    pub const APPLE_FOLDER: Tr = Tr("cr-apple-folder");
+    pub const APPLE_FOLDER_HELP: Tr = Tr("cr-apple-folder-help");
+    pub const APPLE_DOWNLOADS: Tr = Tr("cr-apple-downloads");
+    pub const APPLE_WORDS: Tr = Tr("cr-apple-words");
+
+    /// The receiving window, open for `minutes` more.
+    pub fn apple_open(minutes: u64) -> String {
+        crate::t!("cr-apple-open", minutes = minutes)
     }
 
     /// A fan the chip does not name: its number.
@@ -1024,6 +1083,9 @@ pub mod texts {
     /// The games' card (issue #944).
     pub const APPS_GAMES: Tr = Tr("cr-apps-games");
     pub const GAMES_ON_DESKTOP: Tr = Tr("cr-games-on-desktop");
+    /// Wear detection of the earbuds (ADR 0073), on the Bluetooth page.
+    pub const PAUSE_ON_REMOVAL: Tr = Tr("cr-pause-on-removal");
+    pub const PAUSE_ON_REMOVAL_HELP: Tr = Tr("cr-pause-on-removal-help");
     pub const GAMES_ON_DESKTOP_HELP: Tr = Tr("cr-games-on-desktop-help");
     pub const BROWSER: Tr = Tr("cr-browser");
     pub const BROWSER_HELP: Tr = Tr("cr-browser-help");
@@ -1136,11 +1198,14 @@ pub mod texts {
     pub const TOUCHPAD_WORDS: Tr = Tr("cr-touchpad-words");
     pub const SOUND_WORDS: Tr = Tr("cr-sound-words");
     pub const MICROPHONE_WORDS: Tr = Tr("cr-microphone-words");
+    pub const CALL_MICROPHONE_WORDS: Tr = Tr("cr-call-microphone-words");
+    pub const MICROPHONE_GUARD_WORDS: Tr = Tr("cr-microphone-guard-words");
     pub const LOCK_WORDS: Tr = Tr("cr-lock-words");
     pub const KEYBOARD_WORDS: Tr = Tr("cr-keyboard-words");
     pub const REPEAT_WORDS: Tr = Tr("cr-repeat-words");
     pub const SHORTCUT_WORDS: Tr = Tr("cr-shortcut-words");
     pub const X11_KEYS_WORDS: Tr = Tr("cr-x11-keys-words");
+    pub const NUM_LOCK_WORDS: Tr = Tr("cr-num-lock-words");
     pub const GESTURE_WORDS: Tr = Tr("cr-gesture-words");
     pub const CLIPBOARD_WORDS: Tr = Tr("cr-clipboard-words");
     pub const MOTION_WORDS: Tr = Tr("cr-motion-words");
@@ -1149,6 +1214,7 @@ pub mod texts {
     pub const EFFECTS_WORDS: Tr = Tr("cr-effects-words");
     pub const APPS_WORDS: Tr = Tr("cr-apps-words");
     pub const GAMES_ON_DESKTOP_WORDS: Tr = Tr("cr-games-on-desktop-words");
+    pub const PAUSE_ON_REMOVAL_WORDS: Tr = Tr("cr-pause-on-removal-words");
 
     // « Sécurité » (ADR 0059).
     pub const SECURITY: Tr = Tr("cr-security");
@@ -1672,6 +1738,9 @@ pub mod texts {
     pub const BAR_SECONDS_HELP: Tr = Tr("cr-bar-seconds-help");
     pub const BAR_PERCENT: Tr = Tr("cr-bar-percent");
     pub const BAR_PERCENT_HELP: Tr = Tr("cr-bar-percent-help");
+    /// The earbuds' battery among the indicators (lot EB-10).
+    pub const BAR_EARBUDS: Tr = Tr("cr-bar-earbuds");
+    pub const BAR_EARBUDS_HELP: Tr = Tr("cr-bar-earbuds-help");
     pub const BAR_NOTE: Tr = Tr("cr-bar-note");
     pub const BAR_WORDS: Tr = Tr("cr-bar-words");
 
@@ -1888,7 +1957,7 @@ mod tests {
         assert_eq!(texts::hertz(60_000), "60 Hz");
         assert_eq!(texts::hertz(59_951), "59,95 Hz");
         assert_eq!(texts::hertz(143_981), "143,98 Hz");
-        assert_eq!(texts::percent(1.25), "125\u{a0}%");
+        assert_eq!(texts::percent(1.25), "125\u{202F}%");
         for (scale, label) in SCALES.iter().zip(texts::SCALE_LABELS) {
             assert_eq!(texts::percent(*scale), label);
         }

@@ -32,7 +32,8 @@ tracing-subscriber = { version = "=0.3.23", default-features = false, features =
 ] }
 # Icons looked up by name in the session's themes, as the Applications view (workspace crate).
 icon-theme = { path = "../icon-theme" }
-sherlock-ui = { path = "../sherlock-ui" }
+# `photo`: the screenshots the right way up (lot Q-304).
+sherlock-ui = { path = "../sherlock-ui", features = ["photo"] }
 # The screenshots of a sheet, decoded within bounds (lot ST-05): the version and features the
 # other programs pin, PNG and JPEG as Flathub's mirror serves them.
 image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png"] }

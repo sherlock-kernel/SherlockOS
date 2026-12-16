@@ -310,16 +310,19 @@ impl App {
         .spacing(look::CARD_LINE_GAP)
         .width(Length::Fill);
         let open = Message::OpenSheet(entry.id().to_owned());
-        let card = button(
-            row![picture, texts]
-                .spacing(look::CARD_ICON_GAP)
-                .align_y(Alignment::Start),
-        )
-        .width(Length::Fill)
-        .height(look::CARD_HEIGHT)
-        .padding(look::CARD_PADDING)
-        .style(look::tile)
-        .on_press(open.clone());
+        let card = sherlock_ui::component::pressable(
+            button(
+                row![picture, texts]
+                    .spacing(look::CARD_ICON_GAP)
+                    .align_y(Alignment::Start),
+            )
+            .width(Length::Fill)
+            .height(look::CARD_HEIGHT)
+            .padding(look::CARD_PADDING)
+            .style(look::tile)
+            .on_press(open.clone()),
+            true,
+        );
         stop(card, open, look::CARD_RADIUS, Some(place))
     }
 }
@@ -431,12 +434,15 @@ fn category_tile<'a>(category: Category, count: usize, place: Place) -> Element<
     ]
     .spacing(metrics::GAP_TIGHT);
     let open = Message::Open(Section::Category(category));
-    let tile = button(content)
-        .width(Length::Fill)
-        .height(look::TILE_HEIGHT)
-        .padding(look::CARD_PADDING)
-        .style(look::tile)
-        .on_press(open.clone());
+    let tile = sherlock_ui::component::pressable(
+        button(content)
+            .width(Length::Fill)
+            .height(look::TILE_HEIGHT)
+            .padding(look::CARD_PADDING)
+            .style(look::tile)
+            .on_press(open.clone()),
+        true,
+    );
     stop(tile, open, look::CARD_RADIUS, Some(place))
 }
 

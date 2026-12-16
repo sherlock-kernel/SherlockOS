@@ -63,6 +63,15 @@ pub enum Action {
     Rerun,
     /// Ctrl + Shift + H: the saved SSH hosts (lot T-05).
     Hosts,
+    /// The palette of the hosts, to connect by typing a name (lot T-05).
+    QuickConnect,
+    /// The snippets, offered in the palette (lot T-20).
+    Snippets,
+    /// Ctrl + Shift + O: the files of the tab's host (lot T-22). Ctrl + Shift + F is the
+    /// search's already.
+    Files,
+    /// Ctrl + Shift + M: what is typed goes to every pane of the tab (lot T-23).
+    Broadcast,
     /// Ctrl + Shift + Up and Down: the block of the command before, or after, down to the
     /// prompt (lot T-09).
     PreviousBlock,
@@ -147,6 +156,9 @@ pub fn shortcut(key: &Key, physical: Physical, modifiers: Modifiers) -> Option<A
             "s" => Some(Action::Ask),
             "b" => Some(Action::ToggleSidebar),
             "h" => Some(Action::Hosts),
+            "i" => Some(Action::Snippets),
+            "o" => Some(Action::Files),
+            "m" => Some(Action::Broadcast),
             "+" | "=" => Some(Action::ZoomIn),
             _ => None,
         };

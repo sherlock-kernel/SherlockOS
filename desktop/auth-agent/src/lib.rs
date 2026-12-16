@@ -177,6 +177,8 @@ pub fn run_with(helper: Helper) -> Result<bool, iced_exwlshell::Error> {
     let boot = move || {
         let mut sheet = Sheet::new(who::Apps::of_session);
         sheet.no_agent = Some(told.clone());
+        // « Verr. Maj activé » under the password (lot D-80d).
+        sheet.caps_lock = sherlock_ui::caps_lock::CapsLock::session();
         let warm = sheet.warm_up();
         (sheet, warm)
     };

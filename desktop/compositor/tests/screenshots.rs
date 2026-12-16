@@ -303,6 +303,46 @@ mod tests {
     }
 
     #[test]
+    fn sherlock_s_button_on_the_thumbnail_hands_the_file_to_his_application() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let Some(renderer) = renderer_or_skip() else {
+            return;
+        };
+        let mut h = Harness::start("ask", renderer);
+        // A stand-in for Sherlock's application: it writes its arguments, nothing else.
+        let asked = h.dir.join("asked");
+        let program = h.dir.join("sherlock-app");
+        let script = format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", asked.display());
+        std::fs::write(&program, script).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        h.state.set_sherlock_app_program(program);
+        h.key(PRINT, KeyState::Pressed);
+        h.key(PRINT, KeyState::Released);
+        h.run_until("the notification", |h| !h.sent.lock().unwrap().is_empty());
+        let shot = h.shots().remove(0);
+        std::thread::sleep(sherlock_ui::screenshot_tool::ENTER + Duration::from_millis(50));
+        let thumb = h.state.thumbnail_rect().unwrap();
+        let r = sherlock_ui::screenshot_tool::Rect::new(
+            thumb.loc.x,
+            thumb.loc.y,
+            thumb.size.w,
+            thumb.size.h,
+        );
+        let button = sherlock_ui::screenshot_tool::thumbnail_ask(&r);
+        let at = (button.x + button.w / 2.0, button.y + button.h / 2.0);
+        h.state.pointer_motion(at.into(), 10);
+        h.state.pointer_button(BTN_LEFT, ButtonState::Pressed, 11);
+        h.state.pointer_button(BTN_LEFT, ButtonState::Released, 12);
+        assert!(h.state.thumbnail_rect().is_none());
+        h.run_until("Sherlock's application", |_| {
+            std::fs::read_to_string(&asked).is_ok_and(|a| a.lines().count() == 2)
+        });
+        let args = std::fs::read_to_string(&asked).unwrap();
+        let args: Vec<&str> = args.lines().collect();
+        assert_eq!(args, ["--attach", shot.to_str().unwrap()]);
+    }
+
+    #[test]
     fn shift_print_screen_takes_the_area_drawn_with_the_mouse_on_enter() {
         let Some(renderer) = renderer_or_skip() else {
             return;
@@ -744,7 +784,17 @@ mod tests {
                 });
             }
 
-            pub fn draw(&mut self, surface: &WlSurface, (w, h): (i32, i32), color: [u8; 3]) {
+            pub fn draw(&mut self, surface: &WlSurface, size: (i32, i32), color: [u8; 3]) {
+                self.paint(surface, size, |_, _| color);
+            }
+
+            /// Draws `surface` of `(w, h)` pixels, each of the color `pixel` gives for it.
+            pub fn paint(
+                &mut self,
+                surface: &WlSurface,
+                (w, h): (i32, i32),
+                pixel: impl Fn(i32, i32) -> [u8; 3],
+            ) {
                 static NEXT: AtomicUsize = AtomicUsize::new(0);
                 let n = NEXT.fetch_add(1, Ordering::Relaxed);
                 let path = std::env::temp_dir()
@@ -758,8 +808,12 @@ mod tests {
                     .unwrap();
                 std::fs::remove_file(&path).unwrap();
                 // Argb8888 is stored blue, green, red, alpha.
-                let [r, g, b] = color;
-                let pixels: Vec<u8> = (0..w * h).flat_map(|_| [b, g, r, 255]).collect();
+                let pixels: Vec<u8> = (0..w * h)
+                    .flat_map(|i| {
+                        let [r, g, b] = pixel(i % w, i / w);
+                        [b, g, r, 255]
+                    })
+                    .collect();
                 (&file).write_all(&pixels).unwrap();
                 let qh = self.queue.handle();
                 let pool = self
@@ -796,6 +850,16 @@ mod tests {
 
             /// A window of `size`, in `WINDOW_COLOR`, once shown.
             pub fn window(&mut self, h: &mut Harness, size: (i32, i32)) -> XdgToplevel {
+                self.painted_window(h, size, |_, _| WINDOW_COLOR)
+            }
+
+            /// A window of `size`, each pixel of the color `pixel` gives for it, once shown.
+            pub fn painted_window(
+                &mut self,
+                h: &mut Harness,
+                size: (i32, i32),
+                pixel: impl Fn(i32, i32) -> [u8; 3],
+            ) -> XdgToplevel {
                 let qh = self.queue.handle();
                 let surface = self.bind::<WlCompositor>().create_surface(&qh, ());
                 let xdg = self.bind::<XdgWmBase>().get_xdg_surface(&surface, &qh, ());
@@ -803,7 +867,7 @@ mod tests {
                 let before = self.seen.configures;
                 surface.commit();
                 self.run_until(h, "the window configure", |c, _| c.seen.configures > before);
-                self.draw(&surface, size, WINDOW_COLOR);
+                self.paint(&surface, size, pixel);
                 let id = surface.id().protocol_id();
                 self.run_until(h, "the window shown", |_, h| {
                     h.state.space.elements().any(|w| {
@@ -935,6 +999,127 @@ mod tests {
             "{:?}",
             screen.get_pixel(ix, iy)
         );
+    }
+
+    /// `taken` is `expected`, pixel for pixel (within 2 a channel), or the first pixel that is
+    /// not.
+    fn same_pixels(taken: &image::RgbaImage, expected: &capture::Image) -> Result<(), String> {
+        let size = (expected.width, expected.height);
+        if taken.dimensions() != size {
+            return Err(format!("{:?} taken, {size:?} expected", taken.dimensions()));
+        }
+        let row = expected.width as usize;
+        let differs = (taken.as_raw().chunks(4))
+            .zip(expected.rgba.chunks(4))
+            .position(|(a, b)| (0..4).any(|i| a[i].abs_diff(b[i]) > 2));
+        match differs {
+            Some(i) => Err(format!("first different pixel at {:?}", (i % row, i / row))),
+            None => Ok(()),
+        }
+    }
+
+    /// Lot Q-309: an area taken with Ctrl + C or with Enter is the pixels the tool outlined,
+    /// nothing above, below or beside: on a screen right of the first and lower, at 1, 1.25,
+    /// 1.5 and 2, and on the first screen. Under the area, a window of a pattern of its own;
+    /// the area high on the screen, so that the same area counted from the bottom shows
+    /// something else. Each image is compared with the screen as drawn just before the tool
+    /// opened, cut where the area's corners fall.
+    #[test]
+    fn the_area_taken_is_the_area_outlined_at_every_scale_and_place() {
+        use client::Client;
+        use smithay::utils::{Logical, Point, Rectangle};
+        // The screen the area is on (0, the first, at 1; 1, the second) and the second's scale.
+        for (on, scale) in [(0, 1.25), (1, 1.0), (1, 1.25), (1, 1.5), (1, 2.0)] {
+            let Some(renderer) = renderer_or_skip() else {
+                return;
+            };
+            let case = format!("screen {on}, second at {scale}");
+            let mut h = Harness::start(&format!("exact-{on}-{scale}"), renderer);
+            let size = ((800.0 * scale) as i32, (600.0 * scale) as i32);
+            let second = h.state.add_output(size.into(), scale);
+            h.state.space.map_output(&second, (800, 240));
+            let output = match on {
+                0 => (h.state.space.outputs())
+                    .find(|o| **o != second)
+                    .cloned()
+                    .unwrap(),
+                _ => second.clone(),
+            };
+            let place = h.state.space.output_geometry(&output).unwrap().loc;
+            let s = output.current_scale().fractional_scale();
+            let at = |x: f64, y: f64| -> Point<f64, Logical> {
+                (f64::from(place.x) + x, f64::from(place.y) + y).into()
+            };
+            // A window whose pixels are told apart by their place, under the area's bottom.
+            let mut c = Client::connect(&mut h);
+            let _window = c.painted_window(&mut h, (420, 300), |x, y| {
+                [
+                    (x % 256) as u8,
+                    (y % 256) as u8,
+                    ((x / 7 + y / 5) % 2 * 255) as u8,
+                ]
+            });
+            let window = h.state.space.elements().next().cloned().unwrap();
+            let window_at = (place.x + 120, place.y + 140);
+            h.state.space.map_element(window, window_at, false);
+            h.state.pointer_motion(at(700.0, 40.0), 1);
+            h.state
+                .draw_target(&capture::Target::Screen(output.clone()));
+            std::thread::sleep(sherlock_ui::motion::WINDOW_OPEN + Duration::from_millis(100));
+            c.settle(&mut h);
+            // Drawn from the bottom right to the top left, its edges between pixels.
+            let (x0, y0, x1, y1) = (91.3, 70.6, 471.7, 290.2);
+            let px = |v: f64| (v * s).round() as i32;
+            let expected = Rectangle::new(
+                (px(x0), px(y0)).into(),
+                (px(x1) - px(x0), px(y1) - px(y0)).into(),
+            );
+            // The screen as it shows, then the area drawn over it frozen, then `keys`.
+            let take = |h: &mut Harness, c: &mut Client, keys: &[u32]| {
+                h.state.pointer_motion(at(700.0, 40.0), 2);
+                c.settle(h);
+                let target = capture::Target::Screen(output.clone());
+                let whole = h.state.draw_target(&target).unwrap();
+                h.key(SHIFT, KeyState::Pressed);
+                h.key(PRINT, KeyState::Pressed);
+                h.key(PRINT, KeyState::Released);
+                h.key(SHIFT, KeyState::Released);
+                c.run_until(h, "the screens frozen", |_, h| {
+                    h.state.frozen_screens() == 2
+                });
+                h.state.pointer_motion(at(x1, y1), 3);
+                h.state.pointer_button(BTN_LEFT, ButtonState::Pressed, 4);
+                h.state.pointer_motion(at(x0, y0), 5);
+                h.state.pointer_button(BTN_LEFT, ButtonState::Released, 6);
+                assert_eq!(h.state.screenshot_area_pixels(), Some(expected), "{case}");
+                let sent = h.sent.lock().unwrap().len();
+                for &key in keys {
+                    h.key(key, KeyState::Pressed);
+                }
+                for &key in keys.iter().rev() {
+                    h.key(key, KeyState::Released);
+                }
+                c.run_until(h, "the image taken", |_, h| {
+                    h.sent.lock().unwrap().len() > sent
+                });
+                whole.crop(expected).unwrap()
+            };
+            // Ctrl + C: into the clipboard.
+            let selected = take(&mut h, &mut c, &[CTRL, C]);
+            h.run_until("the clipboard", |h| h.clipboard().is_some());
+            let copied = image::load_from_memory(&h.clipboard().unwrap())
+                .unwrap()
+                .to_rgba8();
+            same_pixels(&copied, &selected).unwrap_or_else(|e| panic!("Ctrl + C, {case}: {e}"));
+            // Enter: into a file, the thumbnail of the first one in its corner by then.
+            std::thread::sleep(sherlock_ui::screenshot_tool::ENTER + Duration::from_millis(50));
+            let selected = take(&mut h, &mut c, &[ENTER]);
+            let shots = h.shots();
+            assert_eq!(shots.len(), 1, "{shots:?}");
+            let saved = image::open(&shots[0]).unwrap().to_rgba8();
+            same_pixels(&saved, &selected).unwrap_or_else(|e| panic!("Enter, {case}: {e}"));
+            assert_eq!(saved, copied, "{case}");
+        }
     }
 
     /// Lot D-78: while the tool is open, the dock hears nothing of the pointer, not even that
