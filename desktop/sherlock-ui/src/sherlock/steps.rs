@@ -173,6 +173,12 @@ impl Steps {
         self.lines.is_empty()
     }
 
+    /// The steps of the plan Sherlock announced, in order, each in the state of the call that
+    /// took it (lot SH-02: the context panel's checklist).
+    pub fn plan(&self) -> &[Line] {
+        &self.lines[..self.planned.min(self.lines.len())]
+    }
+
     /// Takes an event of the request, `now` when it comes live: the plan, a call, a decision of
     /// the broker or the call's end. Returns whether it was one of those.
     pub fn apply(&mut self, event: &Value, now: Option<Duration>) -> bool {

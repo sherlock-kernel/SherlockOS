@@ -12,10 +12,19 @@ pub const MIN_WINDOW: (f32, f32) = (560.0, 420.0);
 /// Below this width the list of the conversations folds away, a button of the title bar
 /// shows it over the conversation (lot A-36).
 pub const FOLD_WIDTH: f32 = 860.0;
-/// Width of the list of the conversations.
+/// Width of the list of the conversations; it runs the window's whole height, its top row the
+/// window's (lot SH-02).
 pub const SIDEBAR_WIDTH: f32 = 260.0;
-/// Widest the conversation grows: its lines stay readable on a wide window.
-pub const THREAD_MAX_WIDTH: f32 = 760.0;
+/// Widest the conversation grows: its lines stay readable on a wide window; the composer has
+/// the same width (lot SH-02, `docs/design/sherlock-v2.md`).
+pub const THREAD_MAX_WIDTH: f32 = 720.0;
+/// The context panel on the right (lot SH-02): its width, and the narrowest the conversation
+/// may get beside it; narrower, the panel lies over the conversation.
+pub const PANEL_WIDTH: f32 = 300.0;
+pub const MIN_COLUMN: f32 = 520.0;
+/// The panel's padding, the gap between its sections, the size of its sections' names.
+pub const PANEL_PADDING: f32 = 16.0;
+pub const PANEL_GAP: f32 = 20.0;
 /// Padding of the conversation, gap between its parts.
 pub const THREAD_PADDING: f32 = 24.0;
 pub const PART_GAP: f32 = 14.0;
@@ -59,10 +68,11 @@ pub const FAILURE_RADIUS: f32 = 12.0;
 pub const MARKDOWN_SPACING: f32 = 10.0;
 pub const CODE_PADDING: f32 = 12.0;
 pub const INLINE_CODE_PADDING: f32 = 2.0;
-/// The header of the conversation open: its height, its padding on the sides, its title.
-pub const HEADER_HEIGHT: f32 = 56.0;
-pub const HEADER_PADDING: f32 = 20.0;
-pub const HEADER_TITLE_SIZE: f32 = 17.0;
+/// The header of the conversation open, which is the window's title bar since lot SH-02: its
+/// height, its padding on the sides, its title.
+pub const HEADER_HEIGHT: f32 = 52.0;
+pub const HEADER_PADDING: f32 = 12.0;
+pub const HEADER_TITLE_SIZE: f32 = 14.5;
 /// Sherlock's mark above his words (lot A-31): his head, as in the launcher (lot A-34).
 pub const MARK_SIZE: f32 = 22.0;
 /// The excerpt under a conversation found.
@@ -196,6 +206,20 @@ pub mod text {
     pub const MORE_SETTINGS_LINE: Tr = Tr("sherlock-app-more-settings-line");
     pub const NO_SETTINGS: Tr = Tr("sherlock-app-no-settings");
     pub const FOLD: Tr = Tr("sherlock-app-fold");
+    /// The layout of lot SH-02: the list folded or shown, the context panel and its sections.
+    pub const HIDE_LIST: Tr = Tr("sherlock-app-hide-list");
+    pub const PANEL: Tr = Tr("sherlock-app-panel");
+    pub const SHOW_PANEL: Tr = Tr("sherlock-app-show-panel");
+    pub const HIDE_PANEL: Tr = Tr("sherlock-app-hide-panel");
+    pub const PANEL_PROJECT: Tr = Tr("sherlock-app-panel-project");
+    pub const PANEL_PLAN: Tr = Tr("sherlock-app-panel-plan");
+    pub const PANEL_NO_PLAN: Tr = Tr("sherlock-app-panel-no-plan");
+    pub const PANEL_FILES: Tr = Tr("sherlock-app-panel-files");
+    pub const PANEL_NO_FILES: Tr = Tr("sherlock-app-panel-no-files");
+    /// How far the plan is: « 2 sur 4 ».
+    pub fn plan_progress(done: usize, count: usize) -> String {
+        crate::t!("sherlock-app-plan-progress", done = done, count = count)
+    }
     /// The days of the list (lot A-31c).
     pub const TODAY: Tr = Tr("sherlock-app-today");
     pub const YESTERDAY: Tr = Tr("sherlock-app-yesterday");
@@ -475,6 +499,18 @@ mod styles {
                 .color(p.amber)
                 .rounded(super::FAILURE_RADIUS),
             text_color: Some(p.text_primary.into()),
+            ..container::Style::default()
+        }
+    }
+
+    /// A step of the plan no call took yet, in the context panel (lot SH-02): a quiet ring,
+    /// as in the stream of steps.
+    pub fn plan_ring(theme: &Theme) -> container::Style {
+        let p = theme::palette(theme);
+        container::Style {
+            border: border::width(metrics::BORDER_WIDTH * 1.5)
+                .color(p.text_tertiary)
+                .rounded(crate::sherlock::steps::RING / 2.0),
             ..container::Style::default()
         }
     }

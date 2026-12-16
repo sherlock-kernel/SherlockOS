@@ -4642,13 +4642,27 @@ fn saved_and_mounted_servers_show_with_their_state() {
         parse("sftp://ada@nas.local/srv"),
         parse("ftp://ftp.example.org/"),
     );
-    bench.app.remote.saved = vec![nas.clone(), ftp.clone()];
+    let saved = |address: &Address| crate::hosts::SavedHost {
+        address: address.clone(),
+        target: address.clone(),
+        name: address.display(),
+        alias: address.host.clone(),
+        group: None,
+        favourite: false,
+    };
     // An SSH host saved in Inquiry, mounted by its machine's address.
-    bench.app.remote.ssh = vec![crate::ssh_hosts::SshHost {
-        address: parse("sftp://pi/"),
-        target: parse("sftp://pi@pi.local:2222/"),
-        name: "Raspberry".into(),
-    }];
+    bench.app.remote.hosts = vec![
+        crate::hosts::SavedHost {
+            address: parse("sftp://pi/"),
+            target: parse("sftp://pi@pi.local:2222/"),
+            name: "Raspberry".into(),
+            alias: "pi".into(),
+            group: None,
+            favourite: false,
+        },
+        saved(&nas),
+        saved(&ftp),
+    ];
     let gvfs = bench.path("run/gvfs");
     crate::remote::set_test_root(&gvfs);
     let root = gvfs.join("sftp:host=nas.local,user=ada");
@@ -4685,7 +4699,216 @@ fn saved_and_mounted_servers_show_with_their_state() {
         ..crate::app::ConnectSheet::from_address(&ftp)
     });
     bench.send(Message::Server(ServerMessage::Forget));
-    assert_eq!(bench.app.remote.saved, [nas]);
+    let names: Vec<String> = bench
+        .app
+        .remote
+        .hosts
+        .iter()
+        .map(|h| h.name.clone())
+        .collect();
+    assert_eq!(names, ["Raspberry", "ada@nas.local"]);
+}
+
+/// Lot E-38: « Serveurs » as a page in place of the files. Empty, it says what it is for; with
+/// the vault, the cards come by section (the favourites, each group, the others), searched; the
+/// arrows choose a card, Enter opens it, Escape and any place leave the page. Captures, dark and
+/// light, at 1366 × 768 and 720 × 460: `target/tmp/evidence-servers-page-{dark,light}-{1366,720}`
+/// and `evidence-servers-empty-{dark-1366,light-720}`.
+#[test]
+fn the_servers_page_shows_the_vault_as_cards() {
+    use crate::app::{Section, ServerMessage};
+    use crate::hosts::SavedHost;
+    use crate::remote::Address;
+    let mut bench = Bench::new("servers-page");
+    let parse = |text: &str| Address::parse(text).expect("an address").0;
+    // Nothing saved: the sidebar's entry opens the page all the same, with its empty state.
+    bench.send(Message::Server(ServerMessage::ShowPage));
+    assert!(bench.app.remote.page.is_some());
+    assert!(bench.app.remote.page_rows().is_empty());
+    for (which, theme, size) in [
+        (Theme::Dark, "dark", (1366.0, 768.0)),
+        (Theme::Light, "light", (720.0, 460.0)),
+    ] {
+        let _theme = crate::testing::in_theme(which);
+        bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+        bench.app.settle();
+        let _ = capture_at(
+            &bench.app,
+            &format!("evidence-servers-empty-{theme}-{}", size.0),
+            size,
+        );
+    }
+    bench.press(Named::Escape);
+    assert!(bench.app.remote.page.is_none(), "Escape leaves the page");
+
+    let host = |name: &str, address: &str, group: Option<&str>, favourite: bool| {
+        let address = parse(address);
+        SavedHost {
+            target: address.clone(),
+            address,
+            name: name.into(),
+            alias: name.to_lowercase().replace(' ', "-"),
+            group: group.map(str::to_owned),
+            favourite,
+        }
+    };
+    bench.app.remote.hosts = vec![
+        host("Raspberry", "sftp://pi@pi.local/", Some("Maison"), false),
+        host(
+            "Imprimante",
+            "smb://scanner.local/scans",
+            Some("Maison"),
+            false,
+        ),
+        host(
+            "Freebox",
+            "ftp://freebox.local/Disque",
+            Some("Maison"),
+            false,
+        ),
+        host(
+            "NAS du salon",
+            "sftp://ada@nas.local:2222/",
+            Some("Maison"),
+            true,
+        ),
+        host(
+            "Site vitrine",
+            "ftps://lea@ftp.vitrine.example/www",
+            Some("Travail/Clients"),
+            false,
+        ),
+        host(
+            "Nextcloud",
+            "davs://cloud.example.org/",
+            Some("Travail"),
+            false,
+        ),
+        host("Photos", "smb://nas.local/photos", None, false),
+        host("Archives", "ftp://ftp.example.org/pub", None, false),
+    ];
+    let gvfs = bench.path("run/gvfs");
+    crate::remote::set_test_root(&gvfs);
+    let root = gvfs.join("sftp:host=nas.local,port=2222,user=ada");
+    fs::create_dir_all(&root).expect("folders");
+    bench.send(Message::Server(ServerMessage::Mounts(vec![(
+        parse("sftp://ada@nas.local:2222/"),
+        root.clone(),
+    )])));
+    // Ctrl+Maj+K, as « Aller › Serveurs ».
+    bench.key(
+        Key::Character("k".into()),
+        Modifiers::CTRL | Modifiers::SHIFT,
+    );
+    assert!(bench.app.remote.page.is_some());
+    let rows = bench.app.remote.page_rows();
+    let order: Vec<(&str, Section)> = rows
+        .iter()
+        .map(|r| (r.name.as_str(), r.section()))
+        .collect();
+    let group = |name: &str| Section::Group(name.into());
+    assert_eq!(
+        order,
+        [
+            ("NAS du salon", Section::Favourites),
+            ("Raspberry", group("Maison")),
+            ("Imprimante", group("Maison")),
+            ("Freebox", group("Maison")),
+            ("Nextcloud", group("Travail")),
+            ("Site vitrine", group("Travail/Clients")),
+            ("Photos", Section::Others),
+            ("Archives", Section::Others),
+        ]
+    );
+    // Each section starts a line of its own.
+    assert_eq!(
+        crate::app::card_places(&rows, 3),
+        [
+            (0, 0),
+            (1, 0),
+            (1, 1),
+            (1, 2),
+            (2, 0),
+            (3, 0),
+            (4, 0),
+            (4, 1)
+        ]
+    );
+    assert!(rows[0].connected.is_some() && rows[1].connected.is_none());
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        for size in [(1366.0, 768.0), (720.0, 460.0)] {
+            bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+            bench.app.settle();
+            let _ = capture_at(
+                &bench.app,
+                &format!("evidence-servers-page-{theme}-{}", size.0),
+                size,
+            );
+        }
+    }
+    // The search: by name, machine, protocol or group, each word.
+    bench.send(Message::Server(ServerMessage::Query("ftps".into())));
+    let found: Vec<String> = bench
+        .app
+        .remote
+        .page_rows()
+        .into_iter()
+        .map(|r| r.name)
+        .collect();
+    assert_eq!(found, ["Site vitrine"], "FTPS only, not SFTP");
+    bench.send(Message::Server(ServerMessage::Query("maison pi".into())));
+    let found: Vec<String> = bench
+        .app
+        .remote
+        .page_rows()
+        .into_iter()
+        .map(|r| r.name)
+        .collect();
+    assert_eq!(found, ["Raspberry"]);
+    bench.send(Message::Server(ServerMessage::Query("rien de tel".into())));
+    assert!(bench.app.remote.page_rows().is_empty());
+    bench.send(Message::Server(ServerMessage::Query(String::new())));
+    // The keyboard: down chooses the first card, then goes a line down, right the next card,
+    // left back; up from the first line goes back to the search; Enter opens the card chosen,
+    // connected already.
+    bench.send(Message::Resized(iced::Size::new(1366.0, 768.0)));
+    assert_eq!(bench.app.servers_columns(), 3);
+    let chosen = |bench: &Bench| bench.app.remote.page.as_ref().and_then(|p| p.chosen);
+    bench.press(Named::ArrowDown);
+    assert_eq!(chosen(&bench), Some(0));
+    bench.press(Named::ArrowRight);
+    bench.press(Named::ArrowDown);
+    bench.press(Named::ArrowDown);
+    bench.press(Named::ArrowDown);
+    assert_eq!(chosen(&bench), Some(6));
+    bench.press(Named::ArrowRight);
+    bench.press(Named::ArrowRight);
+    bench.press(Named::ArrowDown);
+    assert_eq!(chosen(&bench), Some(7), "the last card stays chosen");
+    bench.press(Named::ArrowUp);
+    assert_eq!(chosen(&bench), Some(5), "the shorter line's last card");
+    bench.press(Named::ArrowLeft);
+    bench.press(Named::ArrowUp);
+    bench.press(Named::ArrowUp);
+    assert_eq!(chosen(&bench), Some(0));
+    bench.press(Named::ArrowUp);
+    assert_eq!(chosen(&bench), None);
+    bench.press(Named::ArrowDown);
+    bench.press(Named::Enter);
+    assert!(
+        bench.app.remote.page.is_none(),
+        "the folder in place of the page"
+    );
+    assert_eq!(bench.app.location, Location::Folder(root.clone()));
+    // A card's click does the same; a place of the sidebar leaves the page, even the folder
+    // already shown under it.
+    bench.send(Message::Server(ServerMessage::ShowPage));
+    bench.send(Message::Server(ServerMessage::Go(rows[0].address.clone())));
+    assert!(bench.app.remote.page.is_none());
+    bench.send(Message::Server(ServerMessage::ShowPage));
+    bench.send(Message::Go(Location::Folder(root)));
+    assert!(bench.app.remote.page.is_none());
 }
 
 /// Lot E-35: a network machine that announces SFTP. Only SFTP: a click opens the sheet filled
