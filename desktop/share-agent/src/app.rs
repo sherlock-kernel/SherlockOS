@@ -595,10 +595,9 @@ impl Sheet {
 fn view_preview<'a>(preview: &Preview) -> Element<'a, Message> {
     let p = color::palette();
     let inside: Element<'a, Message> = match preview {
-        Preview::Shown(handle) => image(handle.clone())
-            .width(shown::PREVIEW)
-            .height(shown::PREVIEW)
-            .content_fit(iced::ContentFit::Contain)
+        // It fades with the card, drawn under its `Reveal` (lot D-79h).
+        Preview::Shown(handle) => sherlock_ui::picture::picture(handle.clone(), shown::PREVIEW)
+            .fit(iced::ContentFit::Contain)
             .into(),
         Preview::Coming => ui::spinner(metrics::ICON_SIZE_SMALL),
         Preview::Unavailable => ui::description(texts::NO_PREVIEW.get())
