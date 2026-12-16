@@ -1986,6 +1986,42 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Lot T-25: `sherlockos-terminal --host vps --cwd /etc/nginx` (Evidence's « Ouvrir un
+    /// terminal ici ») connects the saved host as « Serveurs » does, its key checked first,
+    /// with no tab of this machine opened before; the folder waits for that host's tab.
+    #[test]
+    fn a_host_asked_on_the_command_line_is_connected_as_from_the_servers() {
+        let (dir, hosts) = home_hosts("start");
+        let mut app = App::new(Launch::default(), None);
+        app.hosts = hosts;
+        app.hosts.start = Some(terminal::args::HostStart {
+            alias: "vps".into(),
+            port: None,
+            folder: Some("/etc/nginx".into()),
+        });
+        let (sender, _receiver) = mpsc::unbounded();
+        let _ = app.update(Message::Ready(sender));
+        assert!(app.tabs.is_empty(), "no tab of this machine first");
+        assert!(app.hosts.start.is_none());
+        assert_eq!(
+            app.hosts.folder,
+            Some(("vps".to_owned(), "/etc/nginx".to_owned()))
+        );
+        assert!(
+            app.notice
+                .as_deref()
+                .is_some_and(|n| n.contains("VPS de production")),
+            "{:?}",
+            app.notice
+        );
+        // Without a host asked, the first tab is this machine's, as before.
+        let mut local = App::new(Launch::default(), None);
+        let (sender, _receiver) = mpsc::unbounded();
+        let _ = local.update(Message::Ready(sender));
+        assert_eq!(local.tabs.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Lot T-22: Ctrl + Shift + O shows the files of the tab's host beside its terminal: its
     /// folder read over the tab's connection, entered and left with the keyboard; a local
     /// tab says where the files come from; an error says what to do.

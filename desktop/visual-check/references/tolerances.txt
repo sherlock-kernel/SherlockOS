@@ -15,3 +15,6 @@ evidence-archive-password-dark-1366 0.003
 evidence-archive-password-dark-720 0.003
 evidence-archive-password-light-1366 0.003
 evidence-archive-password-light-720 0.003
+# The transfers' window at 1366 lists three files with their dates, the time of the run again:
+# 1 626 pixels (0.039 %) moved between two runs a few hours apart, more when four digits change.
+evidence-transfers-dark-1366 0.003
