@@ -361,16 +361,21 @@ size and margins, and computes the work area.
   `fullscreen_on` skips a fullscreen window without a buffer (a game before its first frame, a
   window left with nothing to show), which used to hide the bar behind nothing. Minimized, on
   another workspace or out of fullscreen, it covers nothing either.
-- **The bar's watchdog** (lot Q-300, `src/bar_watchdog.rs`). The bar is the client of the shell
-  socket whose process is named `bar`, or the one that created a `bar` surface. Every 2 s the
-  compositor looks whether one of its `bar` surfaces has a buffer on a screen of the space; after
-  15 s without (`PATIENCE`) while a screen is lit, the screens not dark and not on the login
-  screen, it sends SIGTERM to that process, which only ever signals a process named `bar`, and
-  the session's `keep` starts it again. Its surface closed, never configured or forgotten, its
-  renderer stuck: all come back this way. Log: `bar watchdog: the bar is watched`, `… the bar
-  shows nothing on a lit screen, waiting`, then `bar watchdog: the bar has shown nothing on a lit
-  screen: stopped, the session starts it again pid=… seconds=… surfaces=…` (`surfaces=0`: it had
-  no surface left; 1: one that never drew).
+- **The bar's watchdog** (lot Q-300, `src/bar_watchdog.rs`). The bar is a process: the one
+  named `bar` among the clients of the shell socket, or the one that created a `bar` surface. It
+  holds two connections there (its surfaces on one, the workspaces and windows of
+  `source::shell` on the other), and is judged as a whole (lot Q-300b): every 2 s the compositor
+  looks whether a `bar` surface of any of its connections has a buffer on a screen of the space.
+  While a screen is lit, the screens not dark and not on the login screen, a bar that shows
+  nothing is stopped with SIGTERM (only ever a process named `bar`), and the session's `keep`
+  starts it again: after 15 s (`PATIENCE`) once it has drawn its first frame (its surface lost,
+  closed or forgotten since), after 60 s (`FIRST_FRAME_PATIENCE`) before it (its renderer
+  starting: lavapipe on a loaded virtual machine took 17 s in CI). Log: `bar watchdog: the bar is
+  watched`, `bar watchdog: the bar drew its first frame`, `… the bar shows nothing on a lit
+  screen, waiting`, then `bar watchdog: the bar has shown nothing on a lit screen: stopped, the
+  session starts it again pid=… seconds=… surfaces=… drawn=…` (`surfaces=0`: no surface left;
+  `drawn=false`: it never drew). Lot Q-300 judged each connection alone: the one without a
+  surface had the bar stopped every 16 s, on every machine (CI's install journey, PR #1202).
 
 Tests: `tests/bar_surface.rs` (lot Q-300): the bar started before any screen waits for one and
 shows on the first; the only screen unplugged and plugged in again, the bar is parked then back
@@ -379,7 +384,9 @@ parked before its first commit is configured at that commit; no configure of 0 i
 a fullscreen window without a buffer leaves the bar in front, a drawn one covers it, leaving
 fullscreen or a game minimizing itself brings it back in front; the watchdog stops a bar
 configured but never drawn and a bar whose surface is gone, and leaves alone a bar shown or one
-without a screen. Unit tests of `bar_watchdog::verdict`.
+without a screen; it judges the bar by its process, not by its connection without a surface,
+and waits for the first frame with its own patience (lot Q-300b). Unit tests of
+`bar_watchdog::verdict` and `patience_for`.
 
 ### Security notes
 
