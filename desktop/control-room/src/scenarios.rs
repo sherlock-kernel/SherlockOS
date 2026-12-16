@@ -2643,6 +2643,7 @@ fn the_updates_page_says_the_state_and_asks_the_service() {
 mod ask;
 mod bar;
 mod containers;
+mod devices;
 mod fans;
 mod graphics;
 mod keylight;

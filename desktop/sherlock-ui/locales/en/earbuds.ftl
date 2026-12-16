@@ -2,6 +2,9 @@
 # control centre and Control Room.
 
 earbuds-left = Left
+# The initials of each earbud's level in the bar, when they are far apart (lot EB-10).
+earbuds-side-left = L
+earbuds-side-right = R
 earbuds-right = Right
 earbuds-case = Case
 earbuds-headset = Headset
