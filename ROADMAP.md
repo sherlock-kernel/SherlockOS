@@ -661,8 +661,8 @@ screenshots.
 | AD-02 | The `owly` package (pinned, upstream pull request 149, the preview in JSON, the MT7921 tested) with `hostapd`, in `sherlockos-hardware`; nothing enabled, the radio for the active local session only; merged once green with the owner's go, his test on the reference laptop after the update (`docs/apple-devices-test-plan.md`) | Done (#1149); his test to come |
 | AD-03 | `owly-session`: the card, the events, the processes and their time limits, tested against a fake `owly` | Done: AD-03a the card, the events and the cleaning (#1153), AD-03b the processes (#1155), AD-03c the receiving window (#1158) |
 | AD-04 | `sherlockos-share`, the sharing agent: receiving, the confirmation and request sheets, the notifications | Done (#1171) |
-| AD-05 | The bar: the « Appareils Apple » tile, the indicator while receiving is open, the Wi-Fi line | In review (#1192) |
-| AD-06 | Sending: the device picker and the progress, from Evidence, the launcher and the screenshots | Planned |
+| AD-05 | The bar: the « Appareils Apple » tile, the indicator while receiving is open, the Wi-Fi line | Done (#1192) |
+| AD-06 | Sending: the device picker and the progress, from Evidence and the launcher (the screenshots have no menu for it) | In review (#1200) |
 | AD-07 | Control Room's « Appareils Apple » page: the card, the name others see, who can send | Planned |
 | AD-08 | The documentation and the manual test plan for the reference laptop | Planned |
 
