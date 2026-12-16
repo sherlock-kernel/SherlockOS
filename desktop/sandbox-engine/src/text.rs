@@ -3,7 +3,7 @@
 
 use sherlock_ui::t;
 
-use crate::engine::{Fallback, Isolation, Readiness, State};
+use crate::engine::{Fallback, Isolation, Readiness, State, Step};
 use crate::places::Refusal;
 use crate::podman::Failure;
 use crate::spec::{Invalid, Network};
@@ -22,6 +22,8 @@ pub fn failure(failure: &Failure, user: &str) -> String {
         Failure::Refused(message) => t!("sandbox-podman-refused", message = message.as_str()),
         Failure::TimedOut => t!("sandbox-podman-timeout"),
         Failure::Guest(message) => t!("sandbox-guest-silent", message = message.as_str()),
+        Failure::Exited(message) if message.is_empty() => t!("sandbox-exited-silent"),
+        Failure::Exited(message) => t!("sandbox-exited", message = message.as_str()),
         Failure::Io(message) => t!("sandbox-io", message = message.as_str()),
     }
 }
@@ -52,6 +54,20 @@ pub fn folder(refusal: &Refusal) -> String {
     }
 }
 
+/// A step of a creation, as the Lab and the command say it while it runs: « Téléchargement de
+/// l'image… 43 % ».
+pub fn step(step: Step) -> String {
+    match (step, step.percent()) {
+        (Step::Pulling { .. }, Some(percent)) => {
+            t!("sandbox-step-pulling-percent", percent = u32::from(percent))
+        }
+        (Step::Pulling { .. }, None) => t!("sandbox-step-pulling"),
+        (Step::Network, _) => t!("sandbox-step-network"),
+        (Step::Creating, _) => t!("sandbox-step-creating"),
+        (Step::Starting, _) => t!("sandbox-step-starting"),
+    }
+}
+
 /// « microVM » or « conteneur ».
 pub fn isolation(isolation: Isolation) -> String {
     match isolation {
@@ -75,6 +91,24 @@ pub fn fallback(fallback: Fallback) -> String {
     match fallback {
         Fallback::NoKvm => t!("sandbox-fallback-nokvm"),
         Fallback::NoKrun => t!("sandbox-fallback-nokrun"),
+    }
+}
+
+/// What to do for a real microVM, after `fallback`: nothing to add without `krun` (its text
+/// says it), the firmware's switch or the group without KVM.
+pub fn fallback_advice(fallback: Fallback) -> Option<String> {
+    match fallback {
+        Fallback::NoKrun => None,
+        Fallback::NoKvm => Some(kvm_advice(crate::engine::kvm_cause_here())),
+    }
+}
+
+pub fn kvm_advice(cause: crate::engine::KvmCause) -> String {
+    use crate::engine::KvmCause;
+    match cause {
+        KvmCause::Closed => t!("sandbox-kvm-closed"),
+        KvmCause::Firmware => t!("sandbox-kvm-firmware"),
+        KvmCause::NoCpu => t!("sandbox-kvm-nocpu"),
     }
 }
 
@@ -106,6 +140,7 @@ pub fn preset(id: &str) -> (String, String) {
         ),
         "node" => (t!("sandbox-preset-node"), t!("sandbox-preset-node-line")),
         "rust" => (t!("sandbox-preset-rust"), t!("sandbox-preset-rust-line")),
+        "go" => (t!("sandbox-preset-go"), t!("sandbox-preset-go-line")),
         "agent" => (t!("sandbox-preset-agent"), t!("sandbox-preset-agent-line")),
         "browser" => (
             t!("sandbox-preset-browser"),
@@ -138,6 +173,8 @@ mod tests {
             Failure::Refused("x".into()),
             Failure::TimedOut,
             Failure::Guest("x".into()),
+            Failure::Exited("x".into()),
+            Failure::Exited(String::new()),
             Failure::Io("x".into()),
         ];
         for language in [Language::French, Language::English] {
@@ -146,9 +183,21 @@ mod tests {
                 let said = failure(f, "ana");
                 assert!(!said.starts_with("sandbox-"), "{said}");
                 // Podman's own message and a file's error end as they end.
-                if !matches!(f, Failure::Refused(_) | Failure::Io(_)) {
+                if !matches!(f, Failure::Refused(_) | Failure::Io(_) | Failure::Exited(_)) {
                     assert!(said.ends_with(['.', '»', '"']), "{said}");
                 }
+            }
+            for step in [
+                Step::Pulling { done: 0, total: 0 },
+                Step::Pulling {
+                    done: 43,
+                    total: 100,
+                },
+                Step::Network,
+                Step::Creating,
+                Step::Starting,
+            ] {
+                assert!(!self::step(step).starts_with("sandbox-"));
             }
             for p in &crate::PRESETS {
                 let (name, line) = preset(p.id);
@@ -179,6 +228,13 @@ mod tests {
             "liste autorisée (2 domaines)"
         );
         assert!(failure(&Failure::NoSubuid, "ana").contains("--add-subgids 100000-165535 ana"));
+        assert_eq!(
+            step(Step::Pulling {
+                done: 43,
+                total: 100
+            }),
+            "Téléchargement de l'image… 43\u{a0}%"
+        );
         set_thread_language(None);
     }
 }

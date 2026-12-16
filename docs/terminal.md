@@ -136,7 +136,7 @@ only as a build-time dependency of a macro crate).
 
 | Feature | How |
 | --- | --- |
-| Shell | The user's login shell on a new pseudo-terminal, `TERM=xterm-256color`, `COLORTERM=truecolor` |
+| Shell | The user's login shell on a new pseudo-terminal, `TERM=xterm-256color`, `COLORTERM=truecolor`; without Inquiry's own renderer choice (lot Q-294, ADR 0018): the variables Inquiry set for its drawing are unset by `env -u` in front of the shell, those it unset are given back, so `vulkaninfo`, Steam or a game run here see every card. A new window and Sherlock's application get the same through `gpu::for_child` |
 | Tabs | Ctrl+Shift+T opens one in the folder of the current pane; the bar shows from two tabs on, as on the Terminal board (the active one underlined in green, with its dot) |
 | Split panes | Ctrl+Shift+D beside, Ctrl+Shift+E below; the gap between two panes drags; Ctrl+Alt+arrows move the keyboard; the pane with the keyboard has a green ring |
 | Scrollback | 10,000 lines; the wheel (3 lines a notch, smooth on a touchpad), Shift+PageUp/PageDown, Shift+Home/End; Ctrl+Shift+K clears it |
@@ -203,14 +203,100 @@ offers.
   typed. Without the portal, or when it gives none, the list is typed as before. A source that
   offers only the key is accepted.
 
+## « Serveurs » (lot T-17)
+
+The home of remote machines, a tab of its own as Termius's vault
+(`docs/design/remote-workspace.md`). Found without knowing a shortcut: the « Serveurs » button
+of the title bar, the menu of the chevron beside « + » (« Nouvel onglet », « Serveurs », the five
+hosts offered first), « Serveurs » in the palette and in the bar's « Fichier » menu, and
+Ctrl+Shift+H. Its tab comes first, a server's glyph and a cross; closing the last terminal's tab
+leaves the window on it.
+
+- **Hosts.** A card each: the square of its system (its letters, `De` for Debian, `Ub` for
+  Ubuntu…, else the name's first letter) in the host's colour, else the system's; its name and
+  `user@host:port`; « Modifier »; its first three tags; whether it answers and its last
+  connection (« Joignable · il y a 2 h », « Injoignable », « Par bastion » behind a jump host).
+  Favourites first under « Favoris », then each group (`Travail › Production`), those without
+  one under « Sans groupe ». A click connects, as the quick connect does (the key checked
+  first). The search takes a name, an address, a tag or a group.
+- **Whether a host answers** (`remote_hosts::probe`): a TCP connection to its port within 3 s
+  when the home shows, not again within 30 s; the SSH banner often names the system, kept as
+  the host's when it had none. Nothing else is sent, no login is tried; a host behind a jump
+  host is not tried from here.
+- **History.** The connections of Inquiry and Evidence, the latest first, a failed one marked
+  « Échec »; a click connects again.
+- **Empty.** « Aucun serveur pour l'instant », what the home is for, « Nouvel hôte… » and
+  « Importer depuis ~/.ssh » (the file is read, never rewritten).
+- **Keyboard.** The search field has the keyboard when the home shows; the arrows choose a
+  card (up and down by rows), Enter connects, Escape goes back to the terminal. The hint bar
+  says so.
+
+![« Serveurs »](terminal/terminal-servers-dark.png)
+
+### Keys, identities and known hosts (lot T-18)
+
+Two more pages of « Serveurs », as Termius's keychain:
+
+- **« Clés et identités ».** An identity joins a name, a user and a key that several hosts
+  share; a host chooses it in its form (« Identité »), and takes its user and key where its own
+  fields are empty, in Inquiry and for OpenSSH alike. Its form offers the keys of `~/.ssh`, or
+  « Générer une clé ed25519 » (`~/.ssh/id_ed25519_<identity>`, made with the passphrase typed,
+  on a pseudo-terminal). The passphrase goes to the keyring under the identity (`@<id>`), never
+  in a file: ssh asks it of Inquiry for every host that uses the identity. Below, the keys of
+  `~/.ssh` with their kind, their `SHA256:` fingerprint and comment: « Copier la clé publique »,
+  « Installer sur un serveur… », which shows the hosts to choose from under the key; the one
+  chosen gets a tab running `ssh-copy-id`, where its password is asked once.
+- **« Hôtes connus ».** The lines of `~/.ssh/known_hosts`: the machines they name (« Nom
+  chiffré » when hashed), the key's kind and fingerprint, `cert-authority` or `revoked` marked.
+  « Oublier » asks first (« Oublier la clé de … ? »), then takes that line out, only if it is
+  still the same, the file as it was kept in `known_hosts.old`: the next connection asks again.
+  A file that cannot be read says so.
+
+`~/.ssh` is read again, off the window's thread, each time one of these pages shows.
+
+![Keys and identities](terminal/terminal-servers-keys.png)
+
+### Port forwards, groups and startup commands (lot T-19)
+
+- **In a host's form.** « Groupe » (`Travail/Production`, the heading « Serveurs » files it
+  under); « Commande au démarrage », run by the server's shell at each connection of Inquiry
+  (`ssh -t <alias> '<command>; exec "${SHELL:-/bin/sh}" -l'`: the shell stays after it, a
+  `tmux new -A -s main` finds its session again); « Redirections », each a kind (« Locale »
+  `-L`, « Distante » `-R`, « SOCKS » `-D`), a name, a port and where it goes, « Au démarrage » or
+  not. A rule ssh could not read as one option is refused, said under the form.
+- **With the connection.** The rules « Au démarrage » go on the tab's `ssh` command line; the
+  file written for OpenSSH holds none, so Evidence's SFTP and `ssh-copy-id` do not take them.
+- **« Redirections ».** A page of « Serveurs » listing every host's rules, by host: kind, name,
+  `5432 → db:5432`, `SOCKS 1080`. « Ouvrir le tunnel » opens the rule alone in a tab of its own
+  (`ssh -N -o ExitOnForwardFailure=yes`, after the host's key is checked, its secret asked of
+  the keyring as for a shell), named `Postgres · VPS de production`; closing the tab closes it.
+- **The tab.** A tab connected to a saved host carries the host's square (its system's letters
+  in its colour) instead of the dot, and its line in its colour.
+
+![Port forwards](terminal/terminal-servers-forwards.png)
+
+### Snippets (lot T-20)
+
+Commands kept with a name and tags, in the file shared with Evidence (`remote_hosts`'s
+`snippets`). « Extraits », a page of « Serveurs », lists them; « Nouvel extrait… » and a row's
+« Modifier » open their form (name, command, tags), Escape closes it. Ctrl + Shift + I
+(« Insérer un extrait » in the palette and in the bar's « Fichier » menu) offers them in the
+palette, searched by name, command or tag, those already used on the focused tab's host first;
+with none yet, it opens « Extraits ». The one chosen replaces the line and waits on it, pasted
+as the shell asks (bracketed): nothing is run, the user presses Enter. A snippet of several lines
+is refused in a shell that would run each line as it gets it. Each insertion in a connected tab
+notes the host (the last eight).
+
+![Snippets](terminal/terminal-servers-snippets.png)
+
 ## Saved hosts (lot T-05)
 
-![The saved hosts, Ctrl+Shift+H](terminal/terminal-hosts.png)
+![The saved hosts' quick connect](terminal/terminal-hosts.png)
 
 A connection manager in the manner of Termius, on OpenSSH. The hosts are those of
 `desktop/remote-hosts` (`docs/remote-hosts.md`), which Evidence's SFTP reads too.
 
-- **Quick connect.** Ctrl+Shift+H (or « Se connecter à un hôte » in the palette) lists the
+- **Quick connect.** « Se connecter à un hôte » in the palette lists the
   hosts: favourites first, then the most recent, then by name; each with its color and its
   address, filtered by name, address or tag as typed. Enter opens a new tab running
   `ssh <alias>`, named after the host, its dot and line in the host's color. « Modifier » on a
@@ -356,7 +442,8 @@ Before lot Q-199 (issue #835) the keypad sent Home, arrows and Insert with Num L
 | Ctrl+K / Ctrl+R (at the prompt) | Command palette / history |
 | Ctrl+Shift+S | Ask Sherlock |
 | Ctrl+Shift+B | Project sidebar |
-| Ctrl+Shift+H | Saved SSH hosts |
+| Ctrl+Shift+H | « Serveurs », the saved hosts |
+| Ctrl+Shift+I | Insert a snippet |
 | Ctrl+Shift+Up / Down | The block of the command before / after, down to the prompt |
 | Right arrow (at the end of the line) | Accept the history's suggestion |
 | Ctrl+Tab, Ctrl+PageDown / Ctrl+Shift+Tab, Ctrl+PageUp | Next / previous tab |
@@ -646,6 +733,10 @@ ordinary terminal, by lots:
 | T-13 | The kitty keyboard protocol (progressive enhancement), for Neovim, Helix, Kakoune and fish 4 | Done |
 | T-14 | Drops from Flatpak applications through the document portal's key | Done |
 | T-15 | Assumed, not hidden: ligatures and the commands asked in words on by default (an explicit « off » kept), the hint in the empty prompt, the first card that says what is sent where, « Désactiver » | Done |
+| T-17 | « Serveurs », the home of remote machines: hosts by group with their system, state and last connection, history, found from the title bar, the new tab's menu, the palette and the bar's menu | Done |
+| T-18 | « Serveurs »'s keys, identities and known hosts: identities shared by hosts, their passphrase in the keyring; the keys of `~/.ssh` with their fingerprints, copied, installed on a host, a new ed25519 one; `known_hosts` listed and a line forgotten | Done |
+| T-19 | Port forwards set in a host's form, started with its connection or alone from « Redirections »; its group and startup command in the form; the host's square on its tab | Done |
+| T-20 | Snippets: « Extraits » in « Serveurs », their form; Ctrl+Shift+I offers them in the palette, those used on the tab's host first, the one chosen waiting on the line | Done |
 
 ## Not yet
 

@@ -29,6 +29,11 @@ case "$1" in
     if [ "$2" = inspect ]; then echo 'null'; echo '["/init"]'; fi ;;
   network) [ "$2" = inspect ] && echo '10.89.7.0/24 ' ;;
   inspect) echo '/user.slice/test.scope' ;;
+  pull) printf 'Copying blob 15bd0a17d3ab [==>---] 1.0MiB / 4.0MiB | 9 MiB/s\r\n'
+        printf '\033[1ACopying blob 15bd0a17d3ab done   |\r\n' ;;
+  logs) [ "$2" = --timestamps ] || exit 0
+        printf '2026-12-15T22:01:02.100000000+01:00 serveur prêt\n2026-12-15T22:01:04.000000000+01:00 GET /\n'
+        printf '2026-12-15T22:01:03.000000000+01:00 avertissement\n' >&2 ;;
   create) for a in "$@"; do case "$a" in sbx-*) touch "$FAKE/exists-$a"; break;; esac; done ;;
 esac
 exit 0
@@ -134,6 +139,28 @@ fn guest() -> u16 {
 
 fn spec(name: &str) -> Spec {
     Spec::new(name, "docker.io/library/debian:stable-slim")
+}
+
+#[test]
+fn without_kvm_the_way_to_a_microvm_is_said() {
+    use crate::engine::{KvmCause, kvm_cause};
+    let intel = "processor\t: 0\nflags\t\t: fpu vme vmx sse2\n";
+    let amd = "flags\t\t: fpu svm sse2\n";
+    let none = "flags\t\t: fpu sse2 hypervisor\n";
+    assert_eq!(kvm_cause(intel, true), KvmCause::Closed);
+    assert_eq!(kvm_cause(intel, false), KvmCause::Firmware);
+    assert_eq!(kvm_cause(amd, false), KvmCause::Firmware);
+    assert_eq!(kvm_cause(none, false), KvmCause::NoCpu);
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let said = crate::text::kvm_advice(KvmCause::Firmware);
+    assert!(
+        said.contains("Intel VT-x (ou AMD SVM)") && said.contains("redémarre"),
+        "{said}"
+    );
+    assert!(crate::text::kvm_advice(KvmCause::NoCpu).contains("virtualisation imbriquée"));
+    assert!(crate::text::kvm_advice(KvmCause::Closed).contains("groupe kvm"));
+    assert_eq!(crate::text::fallback_advice(Fallback::NoKrun), None);
+    sherlock_ui::i18n::set_thread_language(None);
 }
 
 #[test]
@@ -267,7 +294,20 @@ fn a_sandbox_is_pulled_made_started_and_answers() {
         .unwrap();
     assert_eq!(
         steps,
-        [Step::Pulling, Step::Network, Step::Creating, Step::Starting]
+        [
+            Step::Pulling { done: 0, total: 0 },
+            Step::Pulling {
+                done: 1 << 20,
+                total: 4 << 20
+            },
+            Step::Pulling {
+                done: 4 << 20,
+                total: 4 << 20
+            },
+            Step::Network,
+            Step::Creating,
+            Step::Starting
+        ]
     );
     assert_eq!(made.state, State::Running);
     assert_eq!(made.host_port(3000), Some(41000));
@@ -275,19 +315,21 @@ fn a_sandbox_is_pulled_made_started_and_answers() {
     let calls = fake.calls();
     let order: Vec<&str> = calls.iter().map(|c| c.split('|').next().unwrap()).collect();
     assert_eq!(
-        order[..6],
+        order[..7],
         [
             "container",
+            "image",
             "image",
             "pull",
             "network",
             "create",
-            "container"
+            "start"
         ]
     );
+    // Asked again once the pull's lock is held: pulled meanwhile by another.
     assert_eq!(
         fake.call("pull"),
-        "pull|-q|docker.io/library/debian:stable-slim"
+        "pull|docker.io/library/debian:stable-slim"
     );
     assert_eq!(
         fake.call("network"),
@@ -361,10 +403,10 @@ fn an_allow_list_gets_its_proxy_and_its_variables() {
         .unwrap();
     assert!(sandbox.contains("|--env|HTTPS_PROXY=http://10.89.7.254:3128|"));
     assert!(sandbox.ends_with("|docker.io/library/debian:stable-slim|agent|--|/init"));
-    // The proxy starts before the sandbox.
+    // The proxy starts before the sandbox, in the same command.
     let calls = fake.calls();
     let starts: Vec<&String> = calls.iter().filter(|c| c.starts_with("start|")).collect();
-    assert_eq!(starts, ["start|sbx-agent-proxy", "start|sbx-agent"]);
+    assert_eq!(starts, ["start|sbx-agent-proxy|sbx-agent"]);
 }
 
 #[test]
@@ -408,7 +450,7 @@ fn a_bad_spec_a_bad_folder_or_a_taken_name_asks_nothing_of_podman() {
     );
     assert!(
         fake.calls()
-            .contains(&"rm|-f|-t|1|sbx-essai-proxy".to_owned())
+            .contains(&"rm|-f|-t|0|sbx-essai-proxy".to_owned())
     );
     assert!(fake.calls().contains(&"network|rm|-f|sbx-essai".to_owned()));
 
@@ -429,29 +471,33 @@ fn a_throwaway_sandbox_goes_whole_when_stopped() {
     .unwrap();
     fake.engine.stop("jetable").unwrap();
     let calls = fake.calls();
+    // Removed at once, frozen or not: its VM powered off by the removal itself.
     let wanted = [
-        "unpause|sbx-jetable",
-        "stop|-t|3|sbx-jetable",
-        "rm|-f|-t|1|sbx-jetable",
-        "rm|-f|-t|1|sbx-jetable-proxy",
+        "rm|-f|--ignore|-t|0|sbx-jetable|sbx-jetable-proxy",
         "network|rm|-f|sbx-jetable",
-        "rmi|-f|localhost/sherlockos-sandbox/jetable:s1",
-        "rmi|-f|localhost/sherlockos-sandbox/jetable:disk-2",
+        "rmi|-f|localhost/sherlockos-sandbox/jetable:s1|localhost/sherlockos-sandbox/jetable:disk-2",
     ];
     for call in wanted {
         assert!(calls.contains(&call.to_owned()), "{call} in {calls:?}");
     }
+    assert!(!calls.iter().any(|c| c.starts_with("stop|")), "{calls:?}");
 
-    // A persistent one stays.
+    // A persistent one stays: thawed, then its VM powered off at once (no `SIGTERM` that a
+    // VM ignores for the whole delay), its proxy with it.
     let mut kept = spec("garde");
     kept.throwaway = false;
-    fake.lists(&kept, "running", 1);
+    kept.network = Network::Allow {
+        domains: vec!["pypi.org".into()],
+    };
+    fake.lists(&kept, "paused", 1);
     fake.clear();
     fake.engine.stop("garde").unwrap();
-    assert!(
-        !fake.calls().iter().any(|c| c.starts_with("rm|")),
-        "{:?}",
-        fake.calls()
+    let calls = fake.calls();
+    let order: Vec<&str> = calls.iter().map(|c| c.split('|').next().unwrap()).collect();
+    assert_eq!(order, ["ps", "unpause", "ps", "stop"], "{calls:?}");
+    assert_eq!(
+        fake.call("stop"),
+        "stop|--ignore|-t|0|sbx-garde|sbx-garde-proxy"
     );
     assert_eq!(
         fake.engine.stop("autre"),
@@ -511,7 +557,7 @@ fn snapshots_are_taken_listed_restored_and_cloned() {
     fake.clear();
     fake.engine.restore("labo", "s100").unwrap();
     let calls = fake.calls();
-    assert!(calls.contains(&"rm|-f|-t|1|sbx-labo".to_owned()));
+    assert!(calls.contains(&"rm|-f|-t|0|sbx-labo".to_owned()));
     assert!(
         calls.contains(
             &"network|create|--label|org.sherlockos.sandbox.network=labo|sbx-labo".to_owned()
@@ -575,6 +621,116 @@ fn a_suspect_file_is_copied_in_never_shared() {
 }
 
 #[test]
+fn a_sandbox_s_files_are_listed_put_and_taken() {
+    use crate::files::{self, Entry, Kind};
+    let out = "directory\t4096\t1765790000\tsrc\n\
+               regular file\t12\t1765790100\tREADME.md\n\
+               regular empty file\t0\t1765790200\t.env\n\
+               symbolic link\t7\t1765790300\tlien\n\
+               garbage\n\
+               directory\t4096\t1765790000\tDocs\n";
+    let listed = files::parse(out);
+    let names: Vec<&str> = listed.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["Docs", "src", ".env", "lien", "README.md"]);
+    assert_eq!(
+        listed[4],
+        Entry {
+            name: "README.md".into(),
+            kind: Kind::File,
+            size: 12,
+            modified: 1_765_790_100,
+        }
+    );
+    assert_eq!(listed[2].kind, Kind::File, "an empty file is a file");
+    assert_eq!(
+        files::inside("/projet/", "a.txt").as_deref(),
+        Some("/projet/a.txt")
+    );
+    for (dir, name) in [("projet", "a"), ("/p", ".."), ("/p", "a/b"), ("/p", "")] {
+        assert_eq!(files::inside(dir, name), None, "{dir} {name}");
+    }
+    assert_eq!(files::parent("/projet/src"), "/projet");
+    assert_eq!(files::parent("/projet"), "/");
+    assert_eq!(files::parent("/"), "/");
+
+    let fake = Fake::new("files");
+    let port = guest();
+    fake.lists(&spec("labo"), "running", port);
+    // The guest runs here: it lists a folder of this machine with this machine's `stat`.
+    let shown = fake.dir.join("shown");
+    std::fs::create_dir_all(shown.join("src")).unwrap();
+    std::fs::write(shown.join("notes.txt"), "bonjour").unwrap();
+    std::fs::write(shown.join(".cache"), "").unwrap();
+    let listed = fake.engine.files("labo", shown.to_str().unwrap()).unwrap();
+    let names: Vec<(&str, Kind, u64)> = listed
+        .iter()
+        .map(|e| (e.name.as_str(), e.kind, e.size))
+        .collect();
+    assert_eq!(names[0].0, "src");
+    assert!(names.contains(&("notes.txt", Kind::File, 7)), "{names:?}");
+    assert!(names.contains(&(".cache", Kind::File, 0)), "{names:?}");
+    assert!(matches!(
+        fake.engine
+            .files("labo", shown.join("notes.txt").to_str().unwrap()),
+        Err(Failure::Io(_))
+    ));
+    assert!(matches!(
+        fake.engine.files("labo", "relatif"),
+        Err(Failure::Io(_))
+    ));
+
+    fake.clear();
+    let put = fake
+        .engine
+        .put("labo", &shown.join("notes.txt"), "/projet")
+        .unwrap();
+    assert_eq!(put, "/projet/notes.txt");
+    assert_eq!(
+        fake.call("cp"),
+        format!(
+            "cp|--|{}|sbx-labo:/projet/notes.txt",
+            shown.join("notes.txt").display()
+        )
+    );
+    // Taken out under a name free in the folder.
+    fake.clear();
+    let taken = fake
+        .engine
+        .take("labo", "/projet/notes.txt", &shown)
+        .unwrap();
+    assert_eq!(taken, shown.join("notes (2).txt"));
+    assert_eq!(
+        fake.call("cp"),
+        format!("cp|--|sbx-labo:/projet/notes.txt|{}", taken.display())
+    );
+    assert!(fake.engine.take("labo", "/projet/..", &shown).is_err());
+}
+
+#[test]
+fn a_sandbox_s_journal_is_its_output_and_errors_in_order() {
+    let fake = Fake::new("logs");
+    fake.lists(&spec("web"), "running", 4242);
+    let lines = fake.engine.logs("web", 2).unwrap();
+    let shown: Vec<(&str, &str, bool)> = lines
+        .iter()
+        .map(|l| (l.at.as_str(), l.text.as_str(), l.error))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("22:01:03", "avertissement", true),
+            ("22:01:04", "GET /", false)
+        ],
+        "the last two, errors among them"
+    );
+    assert_eq!(fake.call("logs"), "logs|--timestamps|--tail|2|sbx-web");
+    assert!(matches!(
+        fake.engine.logs("absent", 2),
+        Err(Failure::NotFound(_))
+    ));
+}
+
+#[test]
 fn the_list_and_the_images_are_read_from_podman() {
     let fake = Fake::new("list");
     let mut s = spec("plein");
@@ -595,7 +751,7 @@ fn the_list_and_the_images_are_read_from_podman() {
     // Over its disk, it is stopped.
     fake.clear();
     assert_eq!(fake.engine.enforce_disks(&listed), ["plein"]);
-    assert_eq!(fake.calls(), ["stop|-t|3|sbx-plein"]);
+    assert_eq!(fake.calls(), ["stop|-t|0|sbx-plein"]);
     // A container that is not a sandbox, or a label that does not read, is left out.
     assert!(
         engine::parse_list(
@@ -647,4 +803,62 @@ fn small_things_hold() {
     assert!(!engine::has_subuid(&dir, "bob", 1002));
     assert!(!engine::has_subuid(Path::new("/nonexistent"), "ana", 1000));
     std::fs::remove_file(&dir).unwrap();
+}
+
+#[test]
+fn the_presets_images_are_prepared_ahead_once_per_version() {
+    let fake = Fake::new("prepare");
+    let engine = &fake.engine;
+    // Nothing there: the light presets, one per image (« Tester un fichier suspect » runs
+    // Linux's image), in their order; all of them when asked.
+    let ids = |presets: Vec<&crate::Preset>| presets.iter().map(|p| p.id).collect::<Vec<_>>();
+    assert_eq!(
+        ids(engine.to_prepare(&[], false)),
+        ["linux", "python", "node"]
+    );
+    assert_eq!(
+        ids(engine.to_prepare(&[], true)),
+        ["linux", "python", "node", "rust", "go", "agent", "browser"]
+    );
+    // Prepared: the pull's progress read from Podman's bars, its version kept for the presets
+    // of its image.
+    let linux = crate::spec::preset("linux").unwrap();
+    let mut seen = Vec::new();
+    engine
+        .prepare(linux, &mut |done, total| seen.push((done, total)))
+        .unwrap();
+    assert_eq!(seen, [(0, 0), (1 << 20, 4 << 20), (4 << 20, 4 << 20)]);
+    assert_eq!(
+        fake.call("pull"),
+        "pull|docker.io/library/debian:stable-slim"
+    );
+    assert_eq!(
+        std::fs::read_to_string(fake.dir.join("data/prepared")).unwrap(),
+        "linux 1\nsuspect 1\n"
+    );
+    let there = vec![linux.image.to_owned()];
+    assert_eq!(ids(engine.to_prepare(&there, false)), ["python", "node"]);
+    // Prepared, then removed by a prune: prepared again.
+    assert_eq!(
+        ids(engine.to_prepare(&[], false)),
+        ["linux", "python", "node"]
+    );
+    // Podman's refusal of a pull is its own line.
+    std::fs::write(fake.dir.join("fail-pull"), "Error: manifest unknown\n").unwrap();
+    let python = crate::spec::preset("python").unwrap();
+    assert_eq!(
+        engine.prepare(python, &mut |_, _| {}),
+        Err(Failure::Refused("manifest unknown".into()))
+    );
+}
+
+#[test]
+fn a_vm_gone_as_it_starts_is_said_with_its_last_words() {
+    let fake = Fake::new("exited");
+    let s = spec("casse");
+    fake.lists(&s, "exited", 1);
+    assert_eq!(
+        fake.engine.wait_guest("casse"),
+        Err(Failure::Exited(String::new()))
+    );
 }

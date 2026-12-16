@@ -8,7 +8,7 @@ mod tests {
 
     use iced_test::Simulator;
     use serde_json::json;
-    use sherlock_app::app::{App, Message};
+    use sherlock_app::app::{App, Message, PanelPlace};
     use sherlock_conversations::client::Client;
     use sherlock_conversations::service::{self, Service};
     use sherlock_conversations::{Id, Source, Store};
@@ -145,14 +145,19 @@ mod tests {
         let _ = app.update(Message::Journal);
         let _ = app.update(Message::Key(Shortcut::Escape));
         assert!(
-            app.renaming.is_none() && app.journal.is_some(),
+            app.renaming.is_none() && app.journal.is_some() && app.panel,
             "the new name first"
         );
+        // Lot SH-02: the journal is in the context panel. Beside the conversation it stays;
+        // over it, on a window too narrow for both, « Échap » closes it.
+        let _ = app.update(Message::Resized(iced::Size::new(900.0, 720.0)));
+        assert_eq!(app.panel_place(), PanelPlace::Over);
         let _ = app.update(Message::Key(Shortcut::Escape));
         assert!(
-            app.journal.is_none() && app.thread.running,
-            "then the journal"
+            app.journal.is_none() && !app.panel && app.thread.running,
+            "then the panel"
         );
+        let _ = app.update(Message::Resized(iced::Size::new(1100.0, 720.0)));
 
         assert!(!app.narrow());
         let _ = app.update(Message::Resized(iced::Size::new(700.0, 600.0)));
@@ -423,6 +428,72 @@ mod tests {
         assert!(!found(&app, "Installer Steam"), "folded again");
     }
 
+    /// Lot SH-02: three zones. Ctrl + B folds the list away on a wide window and the header
+    /// shows it again; Ctrl + Maj + P shows the context panel beside the conversation, or over
+    /// it when both do not fit: the project, the plan as a checklist that follows the broker,
+    /// the files attached, the journal.
+    #[test]
+    fn the_list_folds_and_the_context_panel_shows_the_plan() {
+        use iced::keyboard::{Key, Modifiers};
+        use sherlock_app::app::shortcut;
+        let key = |c: &str| Key::Character(c.into());
+        assert!(matches!(
+            shortcut(&key("b"), Modifiers::CTRL),
+            Some(Message::Sidebar)
+        ));
+        assert!(matches!(
+            shortcut(&key("P"), Modifiers::CTRL | Modifiers::SHIFT),
+            Some(Message::Panel)
+        ));
+        let (mut app, _) = App::new(None, None);
+        let id = Id::new().unwrap();
+        let summary = json!({"id": id.as_str(), "title": "Prépare tout pour Steam",
+            "created": 1, "updated": 2, "project": null, "source": "app"});
+        let _ = app.update(Message::Listed(Ok(vec![
+            serde_json::from_value(summary).unwrap(),
+        ])));
+        let _ = app.update(Message::Open(id));
+        for event in [
+            json!({"event": "request", "text": "Prépare tout pour lancer Steam",
+                "attachments": ["/home/toi/Jeux/steam-erreur.log"]}),
+            json!({"event": "plan", "steps": [
+                {"title": "Vérifier les paquets", "description": "", "tool": "lister_paquets"},
+                {"title": "Installer Steam", "description": "", "tool": "installer_paquets"},
+                {"title": "Activer la pile 32 bits", "description": "", "tool": "installer_paquets"}]}),
+            json!({"event": "step", "id": "a", "tool": "lister_paquets", "summary": "{}", "state": "waiting", "plan": 0}),
+            json!({"event": "state", "id": "a", "state": "granted", "level": "lecture"}),
+            json!({"event": "state", "id": "a", "state": "done"}),
+            json!({"event": "step", "id": "b", "tool": "installer_paquets", "summary": "{}", "state": "waiting", "plan": 1}),
+            json!({"event": "live", "running": true}),
+        ] {
+            let _ = app.update(Message::Event(event));
+        }
+        assert!(app.list_beside());
+        let _ = app.update(Message::Sidebar);
+        assert!(!app.list_beside(), "Ctrl + B folds the list");
+        assert!(!found(&app, "Nouveau projet"));
+        let _ = app.update(Message::Sidebar);
+        assert!(found(&app, "Nouveau projet"), "and shows it again");
+
+        assert_eq!(app.panel_place(), PanelPlace::Hidden);
+        let _ = app.update(Message::Panel);
+        assert_eq!(app.panel_place(), PanelPlace::Beside);
+        for shown in [
+            "Contexte",
+            "Plan",
+            "1 sur 3",
+            "Activer la pile 32 bits",
+            "Fichiers joints",
+            "steam-erreur.log",
+            "Journal",
+        ] {
+            assert!(found(&app, shown), "{shown}");
+        }
+        capture(&mut app, "sherlock-app-panel");
+        let _ = app.update(Message::Panel);
+        assert!(!app.panel && app.journal.is_none());
+    }
+
     #[test]
     fn a_request_runs_its_words_come_and_stop_shows() {
         let (mut app, _) = App::new(None, None);
@@ -671,7 +742,7 @@ mod tests {
             summary("Quelle heure à Tokyo ?", None, Source::Launcher),
         ])));
         let _ = app.update(Message::Project(Edit::Listed(Ok(vec![project]))));
-        assert!(found(&app, "PROJETS") && found(&app, "Nouveau projet"));
+        assert!(found(&app, "Projets") && found(&app, "Nouveau projet"));
         assert!(
             found(&app, "Depuis le lanceur"),
             "a launcher's question is marked"
@@ -729,7 +800,7 @@ mod tests {
         assert_eq!(app.journal_shown().len(), 2, "only this conversation's");
         assert!(found(
             &app,
-            "TOUTES LES ACTIONS DE SHERLOCK SONT ENREGISTRÉES."
+            "Toutes les actions de Sherlock sont enregistrées."
         ));
         // What was done, in the consent window's words (lot A-35), not the tools' names.
         assert!(found(&app, "Lecture\u{a0}: Lire ~/notes.txt"));

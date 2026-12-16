@@ -6,6 +6,9 @@ sandbox-isolation-container = container
 sandbox-ready-microvm = Sandboxes are microVMs: each has its own kernel.
 sandbox-fallback-nokvm = Reduced isolation. This computer does not offer KVM, so the sandbox shares the system's kernel.
 sandbox-fallback-nokrun = Reduced isolation. krun is not installed, so the sandbox shares the system's kernel. Reinstall the Development module in Control Room.
+sandbox-kvm-closed = For a real virtual machine: /dev/kvm exists but your account cannot open it. Add your account to the kvm group, then log in again.
+sandbox-kvm-firmware = For a real virtual machine: the processor can virtualise, but virtualisation is turned off. Turn on Intel VT-x (or AMD SVM) in the computer's UEFI settings, often under "Advanced" or "CPU Configuration", then restart.
+sandbox-kvm-nocpu = For a real virtual machine: the processor offers no virtualisation. If the computer allows it, turn on Intel VT-x (or AMD SVM) in its UEFI settings, then restart. If SherlockOS itself runs in a virtual machine, turn on nested virtualisation there.
 sandbox-no-podman = Podman is not installed. Add the Development module in Control Room, on the Modules page.
 sandbox-no-guest = The sandboxes' program is missing. Reinstall the Development module in Control Room.
 sandbox-no-subuid = Your account has no range of subordinate IDs, and Podman needs one to run without root. An administrator can add it with "sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 { $user }".
@@ -26,12 +29,17 @@ sandbox-not-running = This sandbox is not running. Start it first.
 sandbox-podman-refused = Podman refused. { $message }
 sandbox-podman-timeout = Podman did not answer in time. Try again in a moment.
 sandbox-guest-silent = The sandbox does not answer ({ $message }). Stop it, then start it again.
+sandbox-exited = The virtual machine stopped as it started. It wrote: "{ $message }"
+sandbox-exited-silent = The virtual machine stopped as it started, without a word. Check that the image has /bin/sh.
 sandbox-io = Could not read or write a file. { $message }
 
 sandbox-step-pulling = Downloading the image…
+sandbox-step-pulling-percent = Downloading the image… { $percent }%
 sandbox-step-network = Preparing the network…
 sandbox-step-creating = Creating…
 sandbox-step-starting = Starting the virtual machine…
+sandbox-prepared-none = The presets' images are already there.
+sandbox-preparing = Preparing the preset "{ $preset }"…
 sandbox-made = Sandbox "{ $name }" ready ({ $isolation }).
 sandbox-stopped = Sandbox "{ $name }" stopped.
 sandbox-thrown = Sandbox "{ $name }" deleted.
@@ -67,6 +75,7 @@ sandbox-usage = Usage: sherlockos-sandbox <command> …
     status                      What sandboxes offer on this computer
     ls                          The sandboxes
     presets                     The ready-made presets
+    prepare [--all | <preset>…]  Downloads the presets' images ahead
     create <name> [options]     Creates a sandbox and starts it
         --preset <id>  --image <image>  --cpus <n>  --memory <MiB>  --disk <GiB>
         --network cut|open|<domain>,<domain>…  --folder <folder>[:rw]
@@ -89,6 +98,8 @@ sandbox-preset-node = Node
 sandbox-preset-node-line = Node.js 22, npm and GitHub, port 3000 published.
 sandbox-preset-rust = Rust
 sandbox-preset-rust-line = Stable Rust, crates.io and GitHub, your project mounted.
+sandbox-preset-go = Go
+sandbox-preset-go-line = Go and its module proxy, your project mounted, port 8080 published.
 sandbox-preset-agent = AI agent
 sandbox-preset-agent-line = Claude Code, Codex and the others, your project mounted writable, only their services reachable.
 sandbox-preset-browser = Throwaway browser
