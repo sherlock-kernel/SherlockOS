@@ -265,7 +265,7 @@ the user made the default wins; the earbuds' microphone waited for a few rounds 
 Firefox, Chromium or a native application keeps the A2DP profile with the switch off and takes
 the built-in microphone; how fast the earbuds' microphone appears once the switch is back; the
 quality of the call profile WirePlumber then picks (mSBC on the AirPods per ADR 0073). **This
-lot changes every call of every machine: it is merged only after the owner's test below.**
+lot changes every call of every machine: its steps below are to run on the reference laptop.**
 
 ## The case opening: what is read (lot EB-07a)
 
@@ -448,7 +448,7 @@ what must be seen.
   2. Switch it off: `~/.config/sherlockos/earbuds.conf` says `pause-on-removal = off`, and an
      earbud out no longer pauses the video. Switch it on: it pauses again.
   3. Search « écouteur » in Control Room: the setting is found.
-- EB-06, the microphone in calls (**to run before merging**):
+- EB-06, the microphone in calls (**to run first on the reference laptop**):
   1. Before installing: `wpctl settings bluetooth.autoswitch-to-headset-profile` says
      `Value: true`. Note it.
   2. Install the update, log out and in, AirPods connected and playing music. After 5 s the same
