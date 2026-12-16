@@ -123,6 +123,7 @@ pub const SOURCES: &[(Language, &str, &str)] = domains![
     "auth",
     "earbuds",
     "access",
+    "share",
     "dynamic-lock",
 ];
 

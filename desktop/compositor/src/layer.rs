@@ -64,17 +64,37 @@ impl WlrLayerShellHandler for State {
         _layer: Layer,
         namespace: String,
     ) {
+        // The bar's process is watched from its first surface (lot Q-300).
+        if namespace == "bar"
+            && let Some(client) = surface.wl_surface().client()
+        {
+            self.watch_bar_client(&client);
+        }
         let output_named = output.as_ref().and_then(Output::from_resource);
+        let follows = output_named.is_none()
+            && crate::projection::MAIN_SCREEN_LAYERS.contains(&namespace.as_str());
         let Some(output) = output_named
             .clone()
             .or_else(|| self.screen_for_layer(&namespace))
         else {
-            surface.send_close();
+            // No screen lit yet, or none left (lot Q-300): the bar, the dock and the
+            // notifications wait for one rather than being closed, which would only stop
+            // their program and have the session start it again into the same void.
+            if follows {
+                let layer = LayerSurface::new(surface, namespace);
+                layer.user_data().insert_if_missing(|| FollowsMainScreen);
+                tracing::info!(
+                    namespace = layer.namespace(),
+                    "anchored surface parked: no screen lit yet"
+                );
+                self.parked_layers.push(layer);
+            } else {
+                tracing::info!(namespace, "anchored surface closed: no screen for it");
+                surface.send_close();
+            }
             return;
         };
         tracing::debug!(namespace, output = output.name(), "anchored surface");
-        let follows = output_named.is_none()
-            && crate::projection::MAIN_SCREEN_LAYERS.contains(&namespace.as_str());
         let layer = LayerSurface::new(surface, namespace);
         if follows {
             layer.user_data().insert_if_missing(|| FollowsMainScreen);
@@ -104,6 +124,7 @@ impl WlrLayerShellHandler for State {
         let surface = surface.wl_surface();
         self.unmapped_layers
             .retain(|(l, _)| l.wl_surface() != surface);
+        self.parked_layers.retain(|l| l.wl_surface() != surface);
         if let Some((output, _)) = self.layer_for(surface) {
             let mut map = layer_map_for_output(&output);
             let layer = map
@@ -144,6 +165,15 @@ impl State {
     /// maps it again with a new configure. When the exclusive zone changes, maximized and
     /// snapped windows follow, and the keyboard follows what the surface accepts.
     pub(crate) fn layer_commit(&mut self, surface: &WlSurface) -> bool {
+        // Parked, without a screen (lot Q-300): configured once it has one.
+        if let Some(layer) = self
+            .parked_layers
+            .iter()
+            .find(|l| l.wl_surface() == surface)
+        {
+            layer.user_data().insert_if_missing(|| CommittedParked);
+            return true;
+        }
         let (output, layer, remapped) = match self.layer_for(surface) {
             Some((output, _)) => {
                 let map = layer_map_for_output(&output);
@@ -200,7 +230,15 @@ impl State {
                 tracing::warn!("anchored surface: {err}");
             }
             map.arrange();
-            if remapped {
+            if !sized(&layer) {
+                // Never a configure of 0 × 0 (lot Q-300): the client would wait for a size
+                // forever. The next arrangement gives it one.
+                tracing::warn!(
+                    namespace = layer.namespace(),
+                    screen = output.name(),
+                    "anchored surface: no size for it yet, its configure waits"
+                );
+            } else if remapped {
                 layer.layer_surface().send_configure();
             } else {
                 layer.layer_surface().send_pending_configure();
@@ -234,6 +272,7 @@ impl State {
         let Some(main) = self.main_screen() else {
             return;
         };
+        self.unpark_layers(&main);
         let others: Vec<Output> = self
             .space
             .outputs()
@@ -294,6 +333,83 @@ impl State {
         }
         map.arrange();
         true
+    }
+
+    /// The last screen goes (lot Q-300): the surfaces that follow the main screen on `from`,
+    /// those waiting for their next commit too, are parked until a screen comes, rather than
+    /// closed. Whether one was.
+    pub(crate) fn park_following_layers(&mut self, from: &Output) -> bool {
+        let follows = |layer: &LayerSurface| layer.user_data().get::<FollowsMainScreen>().is_some();
+        let waiting: Vec<LayerSurface> = self
+            .unmapped_layers
+            .iter()
+            .filter(|(l, o)| o == from && follows(l))
+            .map(|(l, _)| l.clone())
+            .collect();
+        self.unmapped_layers
+            .retain(|(l, o)| !(o == from && follows(l)));
+        let mut map = layer_map_for_output(from);
+        let moving: Vec<LayerSurface> = map.layers().filter(|l| follows(l)).cloned().collect();
+        for layer in &moving {
+            map.unmap_layer(layer);
+        }
+        drop(map);
+        for layer in moving.iter().chain(&waiting) {
+            tracing::info!(
+                namespace = layer.namespace(),
+                from = from.name(),
+                "anchored surface parked: no screen left"
+            );
+        }
+        let parked = !(moving.is_empty() && waiting.is_empty());
+        self.parked_layers.extend(moving);
+        self.parked_layers.extend(waiting);
+        parked
+    }
+
+    /// A screen is lit again (lot Q-300): the parked surfaces go to the main screen, `main`.
+    /// One that committed already is configured at once; the others at their first commit.
+    pub(crate) fn unpark_layers(&mut self, main: &Output) {
+        let parked: Vec<LayerSurface> = std::mem::take(&mut self.parked_layers)
+            .into_iter()
+            .filter(IsAlive::alive)
+            .collect();
+        if parked.is_empty() {
+            return;
+        }
+        let mut map = layer_map_for_output(main);
+        let mut placed = Vec::new();
+        for layer in parked {
+            if let Err(err) = map.map_layer(&layer) {
+                tracing::warn!("anchored surface: {err}");
+                continue;
+            }
+            tracing::info!(
+                namespace = layer.namespace(),
+                screen = main.name(),
+                "anchored surface back on a screen"
+            );
+            placed.push(layer);
+        }
+        map.arrange();
+        for layer in &placed {
+            let committed = layer.user_data().get::<CommittedParked>().is_some()
+                || configured_once(layer.wl_surface());
+            if committed && sized(layer) {
+                layer.layer_surface().send_pending_configure();
+            }
+        }
+        drop(map);
+        self.reflow(main);
+        self.queue_redraw();
+    }
+
+    /// The parked surfaces (lot Q-300), by namespace: for the tests.
+    pub fn parked_namespaces(&self) -> Vec<String> {
+        self.parked_layers
+            .iter()
+            .map(|l| l.namespace().to_owned())
+            .collect()
     }
 
     /// Maximized, fullscreen and snapped windows of `output` take its new geometry, Wayland
@@ -473,6 +589,29 @@ fn check_reserves(
         return Err("exclusive zone larger than the screen");
     }
     Ok(())
+}
+
+/// A parked surface committed (lot Q-300): it is configured as soon as it has a screen.
+struct CommittedParked;
+
+/// The surface's next configure has a size in both directions: a configure of 0 means « choose
+/// your size », which a bar asking for the screen's width cannot (lot Q-300).
+fn sized(layer: &LayerSurface) -> bool {
+    layer
+        .layer_surface()
+        .with_pending_state(|state| state.size)
+        .is_some_and(|size| size.w > 0 && size.h > 0)
+}
+
+/// The surface was configured at least once.
+fn configured_once(surface: &WlSurface) -> bool {
+    smithay::wayland::compositor::with_states(surface, |states| {
+        states
+            .data_map
+            .get::<smithay::wayland::shell::wlr_layer::LayerSurfaceData>()
+            .and_then(|data| data.lock().ok().map(|a| a.initial_configure_sent))
+            .unwrap_or(false)
+    })
 }
 
 /// The surface has a buffer: it shows something.
