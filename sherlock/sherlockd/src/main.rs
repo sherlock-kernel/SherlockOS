@@ -35,7 +35,7 @@ const USAGE: &str = "usage: sherlockd --demo | --claude-code < request | --ask <
      | --system-server | --notifications-server \
      | --packages-server | --games-server [<socket>] | --watch \
      | --memory-server [--project <file>] \
-     | --sandboxes-server [--home <folder>] [--bwrap <program>] [--memory-max <MiB>] \
+     | --sandboxes-server [--home <folder>] [--bwrap <program>] [--memory-max <MiB>] [--microvm no] \
      | --mcp-check <server>";
 
 /// The longest request read on standard input.
