@@ -17,7 +17,11 @@ path = "src/main.rs"
 iced = { version = "=0.14.0", default-features = false, features = ["thread-pool"] }
 # Wayland runtime (ADR 0029): an `xdg_toplevel` window, as Sherlock's application. Same version.
 iced_exwlshell = { version = "=0.21.4", default-features = false, features = ["macros"] }
-sherlock-ui = { path = "../sherlock-ui" }
+# `layer-shell`: the text clipboard and the files dropped from Evidence (lot L-33), on the
+# window's connection (`text_clipboard`).
+sherlock-ui = { path = "../sherlock-ui", features = ["layer-shell"] }
+# That connection, opened once and given to the runtime: the version Control Room pins.
+wayland-client = "=0.31.15"
 # Docker's API on its socket, the client Control Room shares (workspace crate, ADR 0034).
 docker-engine = { path = "../docker-engine" }
 # The sandboxes in microVMs (lot L-18, ADR 0069): Podman and krun, through the engine and its

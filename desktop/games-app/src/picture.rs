@@ -145,11 +145,11 @@ fn read(path: &Path) -> Option<image::DynamicImage> {
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(8192);
     limits.max_image_height = Some(8192);
-    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+    let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
-    reader.limits(limits);
-    reader.decode().ok()
+    // The right way up, as the EXIF tag of a photo asks (lot Q-304).
+    sherlock_ui::photo::decode(reader, limits).ok()
 }
 
 fn rgba(picture: &image::DynamicImage, height: u32) -> Option<Pic> {

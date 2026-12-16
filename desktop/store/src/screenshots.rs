@@ -160,15 +160,15 @@ pub fn draw(file: &Path) -> Option<Drawn> {
     if bytes.len() as u64 > MOST_BYTES.max(MAX_PICTURE_BYTES) {
         return None;
     }
-    let mut reader = ::image::ImageReader::new(Cursor::new(bytes))
+    let reader = ::image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
     let mut limits = ::image::Limits::default();
     limits.max_image_width = Some(MAX_PICTURE_SIDE);
     limits.max_image_height = Some(MAX_PICTURE_SIDE);
     limits.max_alloc = Some(256 * 1024 * 1024);
-    reader.limits(limits);
-    let mut picture = reader.decode().ok()?;
+    // The right way up, as the EXIF tag of a photo asks (lot Q-304).
+    let mut picture = sherlock_ui::photo::decode(reader, limits).ok()?;
     if picture.width() > SIDE {
         let height = (u64::from(picture.height()) * u64::from(SIDE) / u64::from(picture.width()))
             .max(1) as u32;

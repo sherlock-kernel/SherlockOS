@@ -81,6 +81,9 @@ mod tests {
             &bwrap,
             "--memory-max",
             "128",
+            // Bubblewrap's sandboxes, even where the engine makes microVMs (lot L-35).
+            "--microvm",
+            "no",
         ];
         let config = ServerConfig::new("sandboxes", EXE, &args)
             .timeout(Duration::from_secs(60))

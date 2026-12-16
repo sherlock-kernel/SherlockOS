@@ -11,7 +11,7 @@ use iced::{Alignment, Length};
 use sherlock_ui::games::{self as look, text as t};
 use sherlock_ui::typography;
 
-use super::{Part, fraction, label, muted};
+use super::{Part, fraction, label, muted, pressing};
 use crate::app::library::{BAR_HEIGHT, Filter};
 use crate::app::{App, Message, Picture, Target};
 
@@ -279,17 +279,20 @@ impl App {
                     .style(look::cover_ring),
             );
         }
-        let tile = button(layers)
-            .padding(0)
-            .width(Length::Fill)
-            .height(height)
-            .on_press(Message::Activate(Target::Open(game.id.clone())))
-            .style(look::cover(focused));
+        let tile = pressing(
+            self.shows_press(&Target::Open(game.id.clone())),
+            button(layers)
+                .padding(0)
+                .width(Length::Fill)
+                .height(height)
+                .on_press(Message::Activate(Target::Open(game.id.clone()))),
+            look::cover(focused),
+        );
         let scale = self.motion.focus_scale();
         let tile: Part<'a> = if focused && scale > 1.0 && self.motion.entered() >= 1.0 {
             super::grown(tile, scale)
         } else {
-            tile.into()
+            tile
         };
         column![tile, self.under_cover(game, &state, focused)]
             .spacing(look::TIGHT + 2.0)
@@ -371,10 +374,13 @@ impl App {
                 .into(),
             None => Space::new().width(width).height(height).into(),
         };
-        let tile = button(picture)
-            .padding(0)
-            .on_press(Message::Activate(Target::Open(game.id.clone())))
-            .style(look::cover(false));
+        let tile = pressing(
+            self.shows_press(&Target::Open(game.id.clone())),
+            button(picture)
+                .padding(0)
+                .on_press(Message::Activate(Target::Open(game.id.clone()))),
+            look::cover(false),
+        );
         column![tile, self.under_cover(game, &state, false)]
             .spacing(look::TIGHT + 2.0)
             .width(width)

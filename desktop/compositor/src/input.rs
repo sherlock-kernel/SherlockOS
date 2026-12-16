@@ -1387,6 +1387,10 @@ impl State {
         let screen_before = self.pointer_output();
         // Locked: only a lock surface may have the pointer (lot D-25a). During a gesture, no
         // client has it.
+        // A button of the card of a window that does not answer lights (lot UX-16b).
+        if !self.is_locked() {
+            self.unresponsive_motion(location);
+        }
         let under = if self.is_locked() {
             self.lock_hit(location)
         } else if self.gesture_active() {
@@ -1584,6 +1588,11 @@ impl State {
             if button == BTN_LEFT && state == ButtonState::Pressed {
                 self.projection_click(location);
             }
+            return;
+        }
+        // The card of a window that does not answer takes the press on it (lot UX-16b).
+        if button == BTN_LEFT && self.unresponsive_button(state == ButtonState::Pressed, location) {
+            pointer.frame(self);
             return;
         }
         // The bubble of a screen plugged in: « Changer » opens the chooser (lot D-39c).

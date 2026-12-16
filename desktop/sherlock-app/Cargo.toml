@@ -47,6 +47,9 @@ tracing-subscriber = { version = "=0.3.23", default-features = false, features =
 [dev-dependencies]
 # Headless rendering for the captures, as Control Room.
 iced_test = "=0.14.0"
+# The compositor of the startup test (lot Q-312): a `wayland-server` without any global, as
+# Evidence's (lot Q-297). Same version as the compositor's: nothing new is built.
+smithay = { version = "=0.7.0", default-features = false, features = ["wayland_frontend"] }
 
 [lints]
 workspace = true

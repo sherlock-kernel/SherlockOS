@@ -45,6 +45,7 @@ Without it, the compositor still starts, and only Wayland applications show up.
 | `src/xwayland.rs` | XWayland: startup and shutdown, X11 window manager (`X11Wm`), surface association, clipboard as seen from X11 |
 | `src/clipboard_history/` | Clipboard history of Super + V: what is read of each copy, off the loop, and the history (lot D-42) |
 | `src/x11_keys.rs` | Keys and side buttons given to XWayland for Discord's push to talk while another window has the keyboard (lot J-16) |
+| `src/selection_ask.rs` | Sherlock's key over text just selected: the primary selection of the focused window, read and written in his panel (lot A-49) |
 | `src/x11_paste.rs` | Non-text X11 selections pasted in Wayland, read by the compositor as an X11 client (lot D-29) |
 | `src/dmabuf.rs` | GPU buffers (`zwp_linux_dmabuf_v1`): global with its default feedback, import through the renderer, refusal of a buffer it cannot draw, size check before smithay's (lot D-06) |
 | `src/focus.rs` | Keyboard target: Wayland surface or X11 window |
@@ -350,6 +351,42 @@ size and margins, and computes the work area.
 - **Blur.** `Scene::push_backdrop` is the place where the blur behind glass surfaces comes, with
   lot D-11b: it is called for each anchored surface, behind it, with its rectangle in the
   frame. It draws nothing yet: a translucent surface shows a sharp desktop behind it.
+
+- **Never a configure of 0** (lot Q-300). A configure whose width or height is 0 means
+  « choose your size », which a bar asking for the screen's width cannot: exwlshellev then never
+  draws and waits for another configure forever. `layer_commit` holds a configure without a size
+  in both directions (`anchored surface: no size for it yet, its configure waits`); the next
+  arrangement gives it one.
+- **A fullscreen window covers the top layer only once it shows something** (lot Q-300):
+  `fullscreen_on` skips a fullscreen window without a buffer (a game before its first frame, a
+  window left with nothing to show), which used to hide the bar behind nothing. Minimized, on
+  another workspace or out of fullscreen, it covers nothing either.
+- **The bar's watchdog** (lot Q-300, `src/bar_watchdog.rs`). The bar is a process: the one
+  named `bar` among the clients of the shell socket, or the one that created a `bar` surface. It
+  holds two connections there (its surfaces on one, the workspaces and windows of
+  `source::shell` on the other), and is judged as a whole (lot Q-300b): every 2 s the compositor
+  looks whether a `bar` surface of any of its connections has a buffer on a screen of the space.
+  While a screen is lit, the screens not dark and not on the login screen, a bar that shows
+  nothing is stopped with SIGTERM (only ever a process named `bar`), and the session's `keep`
+  starts it again: after 15 s (`PATIENCE`) once it has drawn its first frame (its surface lost,
+  closed or forgotten since), after 60 s (`FIRST_FRAME_PATIENCE`) before it (its renderer
+  starting: lavapipe on a loaded virtual machine took 17 s in CI). Log: `bar watchdog: the bar is
+  watched`, `bar watchdog: the bar drew its first frame`, `… the bar shows nothing on a lit
+  screen, waiting`, then `bar watchdog: the bar has shown nothing on a lit screen: stopped, the
+  session starts it again pid=… seconds=… surfaces=… drawn=…` (`surfaces=0`: no surface left;
+  `drawn=false`: it never drew). Lot Q-300 judged each connection alone: the one without a
+  surface had the bar stopped every 16 s, on every machine (CI's install journey, PR #1202).
+
+Tests: `tests/bar_surface.rs` (lot Q-300): the bar started before any screen waits for one and
+shows on the first; the only screen unplugged and plugged in again, the bar is parked then back
+on the top layer with its buffer, configured at the width of a screen of another size; a bar
+parked before its first commit is configured at that commit; no configure of 0 in any of these;
+a fullscreen window without a buffer leaves the bar in front, a drawn one covers it, leaving
+fullscreen or a game minimizing itself brings it back in front; the watchdog stops a bar
+configured but never drawn and a bar whose surface is gone, and leaves alone a bar shown or one
+without a screen; it judges the bar by its process, not by its connection without a surface,
+and waits for the first frame with its own patience (lot Q-300b). Unit tests of
+`bar_watchdog::verdict` and `patience_for`.
 
 ### Security notes
 
@@ -859,6 +896,17 @@ Lot G-04 gives it to everything else that has to pick a screen:
   (`an anchored surface follows the main screen` in the log). A surface that named its screen
   stays on it. The launcher, the panels, the volume's pill, snapping and new windows stay on the
   pointer's screen.
+- **No screen lit** (lot Q-300): when the last screen goes (unplugged, its card probed again,
+  switched off) or before the first one, these three are **parked** (`State::parked_layers`),
+  not closed: closing only stopped their program, which the session started again into the same
+  void after 1, 2, 4 and 8 s, then gave up (`session: … stopped 5 times within 60 s`). The
+  first screen lit takes them (`State::unpark_layers`, from `follow_main_screen`): mapped on its
+  top layer, configured at its width, with `wl_surface.enter`. A surface parked before its first
+  commit gets its first configure at that commit, never before. Log: `anchored surface parked:
+  no screen left` (or `no screen lit yet`), then `anchored surface back on a screen`. The other
+  anchored surfaces are closed as before; those waiting for their next commit on the screen
+  that went are closed too, where they used to be forgotten, their program keeping a surface no
+  screen would ever show.
 - **When the pointer is on no screen**, `pointer_output` gives the main screen, not the first in
   the space; a screen unplugged under the pointer sends it to the centre of the new main screen.
 - **The game mode** places new windows on the main screen whatever the pointer
@@ -1148,7 +1196,8 @@ the window itself and answers (`consent.rs`):
     characters, and only ever shown inside its pill, so that the model's text cannot pass for
     the window's own words. A tool of another server is said « Utiliser l'outil … », its name
     a value. The arguments as they came stay one click away, under « Détails » (the code font,
-    8 lines of 58 characters at most);
+    8 lines of 58 characters at most), followed by the kit's chevron, drawn: right while
+    closed, down once open (lot UX-24a; until then it was a « › » and a « ⌄ » of the font);
   - a read is marked « Lecture seule »; a destructive step has a soft red line, « Irréversible »
     and, in a plan, its own « Maintenir » button whose ring fills while it is held 1.5 s, then
     a check and « Accord donné »;
@@ -2119,6 +2168,37 @@ radius 10, padding 2) of three buttons, 9 from the right edge, with the icons of
 (`decorations::RESTORE_ICON`). The colors are those of the palette shown, which follows the
 theme with a fade (see "Theme").
 
+**The active window is told apart (lot UX-16a).** As on macOS and Windows, only the window
+with the keyboard draws its title in `text_primary` and its icons in `text_secondary`; the
+others draw them a step quieter, the title in `text_secondary` (still 4.5 to 1 on its bar)
+and the icons in `text_tertiary`. While the launcher, a panel or a menu has the keyboard, the
+window that had it last stays active, as the front application's window under Spotlight;
+with nobody holding the keyboard, none is (`State::active_window`). The pointer on an inactive
+window's pill lights its buttons as an active one's. Test: `an_inactive_bar_is_a_step_quieter`.
+
+**A window that does not answer (lot UX-16b).** Applications that stopped answering used to
+show nothing at all; the only way out was « Forcer à quitter » in the dock. Now, after a key or
+a click reaches a Wayland application, the compositor pings it (`xdg_wm_base.ping`, answered by
+its event loop), at most once a second (`unresponsive.rs`). If no answer comes within 5 s
+(GNOME's `check-alive-timeout`), its windows are dimmed (`shadow_base` at 45 %, faded in over
+200 ms, at once under « Réduire les animations »). The window of that application in front
+carries a card in its middle: « « Titre » ne répond pas », a sentence on what can be
+done, and two buttons, « Attendre » and « Forcer à quitter » (destructive, in `salmon_text`),
+in the projection bubble's glass. The card takes the press on itself and its release; the
+rest of the window still gets the pointer. « Attendre » hides the card, and it comes back if
+the application stays silent for 10 s more. « Forcer à quitter » is the dock's (lot D-21i):
+SIGKILL to the process of the connection. When the answer comes, at whatever time, the veil
+and the card go away. The state lives in the data of the client's `xdg_wm_base`, so it goes
+when the client does. X11 windows are not pinged (`_NET_WM_PING` is left for a later lot), nor
+is the lock program, which has its own watch (lot D-25f). The measures and texts are in
+`sherlock_ui::unresponsive`. Tests: `a_window_that_does_not_answer_is_dimmed_and_asks_what_to_do`
+(`tests/unresponsive.rs`, a client whose loop stops answering), the card's layout and drawing
+in both themes.
+
+The bubble of a screen plugged in (lot D-39c) draws its « Changer » under the pointer in
+`chip_hover`. The opaque mix it used before turned the translucent chip into a white pill in
+the dark theme, and a navy one in the light theme.
+
 **Buttons (lot C-01).** The author found them too small and too still. They are now 32 by 28
 (radius 8, 2 apart; the boards draw 28 by 24), the pill 104 by 32, and their icons 16 px with
 the stroke of 2 of the boards' window buttons (1.3 px), in `text_secondary`. The pointer on the
@@ -2668,11 +2748,13 @@ How it works (`src/udev.rs`):
   `State::console_left`): the curtain is down at once, nothing of the desktop frozen (nothing can
   be drawn while away), and the lock program starts; coming back shows the lock and nothing
   else, and only this session's password opens it. The login screen locks nothing.
-- **Memory closed** (lot D-25k, ADR 0023). In the real session the compositor makes itself
-  non-dumpable at start (`PR_SET_DUMPABLE` at 0): every key typed passes through it, so no
-  other process of the user may trace it or read its memory, and no core dump of it is written.
-  The programs it starts are dumpable again (`execve`). Nested and headless, it stays open to a
-  debugger.
+- **Memory closed** (lots D-25k, Q-293, ADR 0023). Every key typed passes through the
+  compositor, so no other process of the user may trace it or read its memory, whatever
+  `kernel.yama.ptrace_scope` says (SherlockOS leaves it at 0, for Wine and Proton). Packaged,
+  its file is mode 0711, not readable by the user, so the kernel makes it not dumpable from its
+  `execve` on; in the real session it also sets `PR_SET_DUMPABLE` to 0 itself, for a build by
+  hand. The programs it starts are dumpable again (`execve`). Nested and headless, a build by
+  hand stays open to a debugger.
 - **Way out.** **Ctrl + Alt + Backspace stops the compositor**, whatever has the keyboard: the
   emergency exit when nothing answers any more. Not while locked (lot D-25j): it then goes to
   the lock as a Backspace, and if the compositor stops or crashes while locked, the session
@@ -2895,8 +2977,13 @@ itself: it refused `WM_TAKE_FOCUS` and drew nothing (black screen, measured on t
 laptop). A window minimized is now `IconicState`, `NormalState` again before it gets the
 keyboard back; a window mapped with the initial state iconic (`WM_HINTS`) is `IconicState` until
 it shows. Each time an X11 window gets the keyboard, `WM_TAKE_FOCUS` is handed again with the
-server's time (a `PropertyNotify` on a window of the compositor's own connection carries it), after
-smithay's own message with `CurrentTime`. In the game mode, a game (`steam_app_<id>`) that
+server's time (a `PropertyNotify` on a window of the compositor's own connection carries it).
+smithay's own message with `CurrentTime` goes through smithay's connection, and the X server
+orders the requests of one connection, not those of two: it may reach the window before the
+compositor's or after it (seen in `game_front`'s test, 3 times in 768 runs under load; Q-306).
+Either takes the focus for a window already normal. The one with the time follows `NormalState`
+on the same connection, so Wine, which refuses the focus while minimized, always gets one it
+accepts. In the game mode, a game (`steam_app_<id>`) that
 minimizes itself while it, the Games interface or nothing has the keyboard never leaves the
 screen: no minimize nor restore effect, drawn in place; only `WM_STATE` goes iconic, then normal
 400 ms later with the keyboard given again (Wine restores), three times within 20 s at most.
@@ -3079,7 +3166,11 @@ installed. Each choice is written in the session log (`~/.local/state/sherlockos
   and `XDG_DATA_DIRS`, with `--systemd` on the user's shared bus (the portals are systemd user
   services there), and since lot D-55 the language (`LANG`, `LANGUAGE`, `LC_*` when set) and
   `DCONF_PROFILE`, so that the open and save dialogs follow the session's theme and language
-  (see "Open and save dialogs" in `docs/portal.md`). The setting is never written into the home folder. Reading it from
+  (see "Open and save dialogs" in `docs/portal.md`). Never the shell's renderer choice (lot
+  Q-294, ADR 0018): before anything starts, the script removes it from its own environment and
+  from the user's systemd manager when its mark (`SHERLOCKOS_SHELL_GPU`) or Mesa's
+  `vk_wsi_force_bgra8_unorm_first` is there, so no service, nor an application D-Bus starts,
+  sees only the chip that drives the screen. The setting is never written into the home folder. Reading it from
   `XDG_DATA_DIRS` needs xdg-desktop-portal 1.18 or later (Debian 13 has 1.20).
 - **Screen sharing and screenshots** through the portals are not there yet. Since lot D-28b
   the compositor offers a capture protocol to the shell socket (see "Screen capture"); the

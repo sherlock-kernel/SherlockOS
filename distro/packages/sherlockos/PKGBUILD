@@ -74,10 +74,11 @@ _target="${SHERLOCKOS_CARGO_TARGET_DIR:-target}"
 
 # The binaries of the workspace that the packages ship.
 _programs=(
-  compositor bar dock launcher apps clipboard-panel companion auth-agent notifications lock
-  autostart dynamic-lock
+  compositor bar dock launcher apps clipboard-panel companion auth-agent share-agent
+  notifications lock autostart dynamic-lock
   evidence control-room portal sherlockd toolkit-theme greeter install-engine installer
   sherlock-app sherlock-conversations games-app gpu-run terminal lab store sandbox-engine
+  earbuds
 )
 
 prepare() {
@@ -126,12 +127,24 @@ _install_programs() {
   done
 }
 
+# The programs that see the user's password (ADR 0023, lot Q-293): their files cannot be read by
+# the user, only run, so the kernel makes them not dumpable from the execve on (would_dump):
+# nothing of the user can trace them nor open their memory, not even before their first
+# instruction. ptrace_scope stays at 0, for Wine and Proton.
+_install_private_programs() {
+  local program
+  for program in "$@"; do
+    install -Dm711 "$_target/release/$program" "$pkgdir/usr/lib/sherlockos/$program"
+  done
+}
+
 package_sherlockos-compositor() {
   pkgdesc='Wayland compositor of SherlockOS'
   depends=(libgcc glibc libxkbcommon libinput seatd systemd-libs mesa xorg-xwayland)
   cd "sherlockos-$pkgver"
-  _install_programs compositor
-  # No program of the user may trace the lock screen or the compositor (lot D-25k).
+  _install_private_programs compositor
+  # ptrace_scope at 0, where Arch's kernel starts at 1: Wine and Proton need it (lot Q-293);
+  # the programs that see the password close their memory themselves (ADR 0023).
   install -Dm644 distro/sysctl.d/60-sherlockos-ptrace.conf \
     "$pkgdir/usr/lib/sysctl.d/60-sherlockos-ptrace.conf"
 }
@@ -142,8 +155,10 @@ package_sherlockos-shell() {
   # the language of the session, which Evidence's sidebar, the dock and captures use (Q-105).
   # polkit: the password sheet is the session's polkit agent (sherlockos-auth, lot UX-01), which
   # hands the password to polkit's own helper.
+  # libheif and libpng: the preview of an AirDrop request sent as a HEIC, decoded by libheif's
+  # heif-dec into a PNG (sherlockos-share, lot Q-307; libpng is heif-dec's PNG writer).
   depends=(sherlockos-compositor sherlockos-themes libgcc glibc sh pam dbus wayland libxkbcommon
-    vulkan-icd-loader mesa xdg-user-dirs polkit)
+    vulkan-icd-loader mesa xdg-user-dirs polkit libheif libpng)
   optdepends=(
     'sherlockos-evidence: the file manager'
     'sherlockos-control-room: the settings'
@@ -156,9 +171,13 @@ package_sherlockos-shell() {
   backup=(etc/pam.d/sherlockos-lock)
   cd "sherlockos-$pkgver"
   _install_programs bar dock launcher sherlockos-apps sherlockos-gpu-run sherlockos-clipboard sherlockos-companion \
-    sherlockos-auth sherlockos-dynamic-lock \
-    notifications sherlockos-lock sherlockos-autostart sherlock-app sherlock-conversations \
-    sherlockos-games
+    sherlockos-share sherlockos-dynamic-lock notifications sherlockos-autostart sherlock-app \
+    sherlock-conversations sherlockos-games sherlockos-earbuds
+  _install_private_programs sherlockos-auth sherlockos-lock
+  # The sharing agent (ADR 0072), started by the session bus when the bar first asks it; it
+  # offers nothing unless Owly (sherlockos-hardware) says the card can.
+  install -Dm644 desktop/share-agent/session/org.sherlockos.Share1.service \
+    "$pkgdir/usr/share/dbus-1/services/org.sherlockos.Share1.service"
   install -Dm755 desktop/compositor/session/sherlockos-session \
     "$pkgdir/usr/lib/sherlockos/sherlockos-session"
   install -Dm755 desktop/compositor/session/sherlockos-mode \
@@ -169,6 +188,10 @@ package_sherlockos-shell() {
     "$pkgdir/usr/share/wayland-sessions/sherlockos-game.desktop"
   install -Dm644 desktop/compositor/session/sherlockos-portals.conf \
     "$pkgdir/usr/share/sherlockos/xdg-desktop-portal/sherlockos-portals.conf"
+  # The microphone's guard, which sherlockos-session copies into the user's drop-ins of
+  # pipewire-pulse (lot Q-296, docs/sound.md).
+  install -Dm644 desktop/system-services/pipewire/50-sherlockos-microphone.conf \
+    "$pkgdir/usr/share/sherlockos/pipewire/50-sherlockos-microphone.conf"
   install -Dm644 desktop/lock/pam/sherlockos-lock "$pkgdir/etc/pam.d/sherlockos-lock"
   install -Dm644 -t "$pkgdir/usr/share/sherlockos/lock" assets/lock/lock-dark.jpg \
     assets/lock/lock-light.jpg
@@ -191,8 +214,10 @@ package_sherlockos-evidence() {
   # gvfs mounts the servers (ADR 0069, lots E-07 and E-33): SFTP, FTP and FTPS are in gvfs
   # itself, WebDAV in gvfs-dnssd (Arch puts dav.mount there), SMB in gvfs-smb; openssh is the
   # ssh that gvfs's SFTP runs.
+  # libheif and libpng: an iPhone's HEIC photos, their thumbnails, preview and Quick Look,
+  # decoded by libheif's heif-dec into a PNG (lot Q-307).
   depends=(libgcc glibc wayland libxkbcommon vulkan-icd-loader mesa libarchive gvfs gvfs-dnssd
-    gvfs-smb openssh)
+    gvfs-smb openssh libheif libpng)
   cd "sherlockos-$pkgver"
   _install_programs evidence
   # The one program meant for the user, in the PATH: its desktop entry runs `evidence`.
@@ -320,7 +345,8 @@ package_sherlockd() {
   pkgdesc="Sherlock's daemon: the agent loop and its MCP servers"
   # The packages server (docs/sherlockd.md): pacman and its vercmp, pkexec of polkit; the updates
   # it reads and installs are those of sherlockos-update.
-  depends=(libgcc glibc pacman polkit)
+  # libheif and libpng: a HEIC attached to a request, sent to the model as a JPEG (lot Q-307).
+  depends=(libgcc glibc pacman polkit libheif libpng)
   optdepends=('sherlockos-update: the updates Sherlock reads and installs')
   cd "sherlockos-$pkgver"
   # Where the launcher looks for it (SHERLOCKOS_BIN), beside the session's programs.
@@ -481,6 +507,10 @@ package_sherlockos-base() {
     sherlockos-mascot sherlockos-hardware sherlockos-boot-theme sherlockos-plymouth
     mesa vulkan-icd-loader vulkan-radeon vulkan-intel vulkan-swrast libinput xorg-xwayland
     pipewire pipewire-pulse pipewire-alsa wireplumber
+    # RTKit (lot Q-303, docs/sound.md): the realtime priority PipeWire's and WirePlumber's
+    # module-rt ask for on the system bus. Without it they ran at an ordinary priority, and the
+    # sound crackled under load, in games first.
+    rtkit
     xdg-desktop-portal xdg-desktop-portal-gtk gnome-keyring
     # The accounts of Control Room's Users page, started by D-Bus when asked (lot D-26r).
     accountsservice
@@ -512,8 +542,27 @@ package_sherlockos-base() {
     "$pkgdir/usr/lib/systemd/zram-generator.conf"
   install -D -m 644 distro/sysctl.d/60-sherlockos-zram.conf \
     "$pkgdir/usr/lib/sysctl.d/60-sherlockos-zram.conf"
+  # NTSYNC for Wine and Proton (lot K-02, docs/games.md): Arch's module, which nothing loads by
+  # itself, loaded at each start by systemd-modules-load. In the base, as every Wine program
+  # (Bottles, a Flatpak's Wine) takes it, not only the module Gaming's.
+  install -D -m 644 distro/modules-load.d/sherlockos-ntsync.conf \
+    "$pkgdir/usr/lib/modules-load.d/sherlockos-ntsync.conf"
   install -D -m 755 distro/packages/sherlockos/swap/sherlockos-swapfile \
     "$pkgdir/usr/lib/sherlockos/sherlockos-swapfile"
+  # zswap off before zram's swap comes on (lot K-03): Arch's kernels turn it on, and in front of
+  # zram it compresses the same pages again. Tied to zram0's swap unit, so a system without zram
+  # keeps it.
+  install -D -m 644 distro/packages/sherlockos/swap/sherlockos-zswap-off.service \
+    "$pkgdir/usr/lib/systemd/system/sherlockos-zswap-off.service"
+  install -D -m 644 distro/packages/sherlockos/swap/dev-zram0.swap.d/50-sherlockos-zswap-off.conf \
+    "$pkgdir/usr/lib/systemd/system/dev-zram0.swap.d/50-sherlockos-zswap-off.conf"
+  # The swap file fstab names checked at each start, before it is turned on, and made again if a
+  # rollback of @ left its line without it (lot Q-310). Tied to the swap unit of /swap/swapfile,
+  # which exists only when fstab names it.
+  install -D -m 644 distro/packages/sherlockos/swap/sherlockos-swapfile.service \
+    "$pkgdir/usr/lib/systemd/system/sherlockos-swapfile.service"
+  install -D -m 644 distro/packages/sherlockos/swap/swap-swapfile.swap.d/50-sherlockos-swapfile.conf \
+    "$pkgdir/usr/lib/systemd/system/swap-swapfile.swap.d/50-sherlockos-swapfile.conf"
 }
 
 package_sherlockos-module-office() {
@@ -659,7 +708,8 @@ package_sherlockos-greeter() {
   provides=(greetd-greeter)
   backup=(etc/greetd/sherlockos.toml)
   cd "sherlockos-$pkgver"
-  _install_programs sherlockos-greeter sherlockos-switch-user
+  _install_programs sherlockos-switch-user
+  _install_private_programs sherlockos-greeter
   install -Dm644 distro/packages/sherlockos/greeter/sherlockos.toml \
     "$pkgdir/etc/greetd/sherlockos.toml"
   install -Dm644 distro/packages/sherlockos/greeter/greetd-sherlockos.conf \
@@ -684,9 +734,14 @@ package_sherlockos-greeter() {
     "$pkgdir/usr/lib/sherlockos/sherlockos-login-screens"
   install -Dm644 distro/packages/sherlockos/greeter/org.sherlockos.login-screens.policy \
     "$pkgdir/usr/share/polkit-1/actions/org.sherlockos.login-screens.policy"
+  # Num Lock kept for the login screen (lot D-80b), the same way.
+  install -Dm755 distro/packages/sherlockos/greeter/sherlockos-login-numlock \
+    "$pkgdir/usr/lib/sherlockos/sherlockos-login-numlock"
+  install -Dm644 distro/packages/sherlockos/greeter/org.sherlockos.login-numlock.policy \
+    "$pkgdir/usr/share/polkit-1/actions/org.sherlockos.login-numlock.policy"
   # The keyring opens with the session (lot UX-04b): the program that adds two optional lines
   # to greetd's PAM service, and takes them out. The install recipe runs it on a new system,
-  # the migration 0016-login-keyring on one installed before; pacman keeps the file as it is
+  # the migration 0017-login-keyring on one installed before; pacman keeps the file as it is
   # changed (greetd lists it in its backup).
   install -Dm755 distro/packages/sherlockos/greeter/sherlockos-login-keyring \
     "$pkgdir/usr/lib/sherlockos/sherlockos-login-keyring"
