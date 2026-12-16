@@ -232,6 +232,15 @@ modèle » on each, the preset they came from and their network said; a click fi
 the model (its sizes, network, ports, folder, variables, start command), named after it.
 « Retirer ce modèle », beside « Créer et démarrer » while a model is chosen, forgets it.
 
+**Models from a Dockerfile (lot L-36).** The last tile, « Depuis un Dockerfile… » (« Un modèle
+construit à partir du Dockerfile d'un projet. », `podman build` under it), opens the portal's
+chooser; the file's folder names the model and is the build's context. While it builds, the
+tile shows its name, a spinner, the step under way (« Étape 2 sur 5 : RUN apt-get install… »)
+and a bar; once built, « Modèle « api » construit : … », the model among the tiles, chosen in
+the open form. A failure is said under the tiles in plain words (which line of the Dockerfile,
+the image of `FROM` not found, no network, a file to copy missing, the step that failed with
+its code), the step's last lines under it in the code font (`docs/sandboxes.md`).
+
 **A sandbox's page** (lot L-23): « Détails » on its card opens it, « Retour » or Escape
 closes it. Its title is the sandbox's name, its preset and image; a card says its isolation,
 kind and state (« En marche depuis 3 h ») with its actions: « Terminal » always, which starts a

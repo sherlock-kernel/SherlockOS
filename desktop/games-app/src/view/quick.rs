@@ -14,7 +14,7 @@ use sherlock_ui::icon::Icon;
 use sherlock_ui::typography;
 
 use super::panel::{Choice, End, Lead};
-use super::{label, muted, overline, title};
+use super::{label, muted, overline, pressing, title};
 use crate::app::{App, Message, Picture};
 use crate::quick::{DiscordState, Item, Page, Panel};
 
@@ -236,14 +236,19 @@ impl App {
         .width(Length::Fill)
         .style(look::panel_card);
         let height = self.quick_row_height();
-        let resume = button(
-            container(label(t::BACK_TO_GAME.get(), look::BODY_SIZE).font(typography::UI_SEMIBOLD))
+        let resume = pressing(
+            focused == Some(&Item::Resume) && self.just_selected(),
+            button(
+                container(
+                    label(t::BACK_TO_GAME.get(), look::BODY_SIZE).font(typography::UI_SEMIBOLD),
+                )
                 .center_y(Length::Fill),
-        )
-        .height(height)
-        .padding([0.0, look::QUICK_CELL_PADDING + 6.0])
-        .on_press(Message::QuickItem(Item::Resume))
-        .style(look::play(focused == Some(&Item::Resume)));
+            )
+            .height(height)
+            .padding([0.0, look::QUICK_CELL_PADDING + 6.0])
+            .on_press(Message::QuickItem(Item::Resume)),
+            look::play(focused == Some(&Item::Resume)),
+        );
         column![
             card,
             row![
@@ -545,12 +550,14 @@ impl App {
         if let Some(share) = share {
             parts = parts.push(sherlock_ui::component::progress_bar(share));
         }
-        button(parts)
-            .padding([look::TIGHT + 4.0, look::QUICK_CELL_PADDING])
-            .width(Length::Fill)
-            .on_press(Message::QuickItem(item.clone()))
-            .style(look::panel_row(focused))
-            .into()
+        pressing(
+            focused && self.just_selected(),
+            button(parts)
+                .padding([look::TIGHT + 4.0, look::QUICK_CELL_PADDING])
+                .width(Length::Fill)
+                .on_press(Message::QuickItem(item.clone())),
+            look::panel_row(focused),
+        )
     }
 
     /// The panel's hints: choose (or hold), then close, or back from a second page.

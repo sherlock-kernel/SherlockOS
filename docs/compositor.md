@@ -2167,6 +2167,14 @@ radius 10, padding 2) of three buttons, 9 from the right edge, with the icons of
 (`decorations::RESTORE_ICON`). The colors are those of the palette shown, which follows the
 theme with a fade (see "Theme").
 
+**The active window is told apart (lot UX-16a).** As on macOS and Windows, only the window
+with the keyboard draws its title in `text_primary` and its icons in `text_secondary`; the
+others draw them a step quieter, the title in `text_secondary` (still 4.5 to 1 on its bar)
+and the icons in `text_tertiary`. While the launcher, a panel or a menu has the keyboard, the
+window that had it last stays active, as the front application's window under Spotlight;
+with nobody holding the keyboard, none is (`State::active_window`). The pointer on an inactive
+window's pill lights its buttons as an active one's. Test: `an_inactive_bar_is_a_step_quieter`.
+
 **Buttons (lot C-01).** The author found them too small and too still. They are now 32 by 28
 (radius 8, 2 apart; the boards draw 28 by 24), the pill 104 by 32, and their icons 16 px with
 the stroke of 2 of the boards' window buttons (1.3 px), in `text_secondary`. The pointer on the

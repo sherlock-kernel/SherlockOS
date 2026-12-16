@@ -993,6 +993,7 @@ impl App {
             || self.network.arriving(now)
             || self.network.around.moving(now)
             || self.bluetooth.rows_moving(now)
+            || self.users.others.moving(now)
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
@@ -1123,6 +1124,7 @@ impl App {
         // The devices listed arrive and leave (lot UX-12).
         self.bluetooth.sync_rows(self.now());
         self.network.sync_rows(self.now());
+        self.users.sync_rows(self.now());
         // The Bluetooth page reads BlueZ and scans while it is open, and stops when it is left.
         let follow = match (before == Page::Bluetooth, self.page == Page::Bluetooth) {
             (false, true) => self.bluetooth.open(),
@@ -1314,6 +1316,7 @@ impl App {
                 self.tick_displays(instant);
                 self.bluetooth.tick_rows(now);
                 self.network.around.tick(now);
+                self.users.others.tick(now);
                 if self
                     .leaving
                     .is_some_and(|(_, at)| now >= at + cr::PAGE_FADE)
@@ -1713,6 +1716,7 @@ impl App {
         self.network.around.settle();
         self.bluetooth.mine.settle();
         self.bluetooth.around.settle();
+        self.users.others.settle();
     }
 }
 

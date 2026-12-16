@@ -121,6 +121,23 @@ Tests: `places` (a folder or a parent swapped for a link, `.git` a folder, a fil
 (a hook and `HEAD` not written through `umount`, `umount -l`, a remount nor `unshare -m`; an
 absolute and a relative link of the folder do not reach a file of the machine).
 
+## Models from a Dockerfile (lot L-36)
+
+`Engine::build_model(dockerfile, name, step)` runs `podman build --pull=missing --layers
+--runtime=<krun|crun> -f <file> -t localhost/sherlockos-model/<id>:1 -- <its folder>`: the
+folder is the build's context, checked as a shared folder (never the home folder nor a place of
+secrets); the `RUN` steps run with the sandboxes' runtime, in microVMs where the engine makes
+them. `Podman::stream` hands each line as it comes: `STEP 2/5: RUN …` is told to `step`
+(`build::step_of`). The model is kept as those saved from a sandbox (`models.json`), its
+settings the « Linux » preset's, its image's own command run, its name the folder's.
+
+A failure is said as the user can act on it (`build::build_error`, `text::build`): the line of
+the file Podman cannot read; the image of `FROM` not found or asking a login; no network; a
+file to `COPY` missing from the folder; a step that failed, with its instruction, its code and
+its last lines; the disk full; otherwise Podman's own words. Tests: the reading of steps and of
+each failure (`build.rs`), a build against the fake Podman (`tests.rs`), a real one in a VM
+(`tests/microvm.rs`: its `RUN` written, a sandbox of it, a step failing with its code).
+
 ## The guest
 
 krun refuses `podman exec`: an exec would run beside the VM, on the host. The guest is the way

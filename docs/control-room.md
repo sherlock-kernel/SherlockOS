@@ -678,7 +678,8 @@ full name, its username and whether it is an administrator (in `wheel`, `Account
   `removeFiles` false) or delete it. The user's own account and the last administrator cannot be
   removed, and the last administrator, the user or another, cannot be made standard: the button
   (or the segment) is disabled and the reason said; `Users::update` checks it again on what was
-  read last.
+  read last. An account made opens its place in the list, one removed folds where it was
+  (lot UX-12b, `sherlock_ui::rows`; checked in `the_users_page_lists_the_accounts_and_changes_them`).
 - « Ajouter un compte »: full name, username (suggested from the first word of the name, without
   case nor accents, until typed; lowercase letters, digits, `-` and `_`, a letter first, 32 at
   most; one taken is said at once), the password twice, « Administrateur »: `CreateUser`, then

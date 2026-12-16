@@ -12,7 +12,7 @@ use sherlock_ui::games_compat::{self as words, text as said};
 use sherlock_ui::icon::Icon;
 use sherlock_ui::typography;
 
-use super::{Part, label, muted, title, when};
+use super::{Part, label, muted, pressing, title, when};
 use crate::app::page::EARLY_END;
 use crate::app::sherlock::{Case, JOURNAL, Phase};
 use crate::app::{App, Message, Target};
@@ -190,16 +190,18 @@ impl App {
         if fix.level() == Level::Destructive {
             return self.held_fix(focused, after);
         }
-        button(
-            row![label(words, look::BODY_SIZE).width(Length::Fill), after]
-                .spacing(look::SMALL_GAP)
-                .align_y(Alignment::Center),
+        pressing(
+            self.shows_press(&target),
+            button(
+                row![label(words, look::BODY_SIZE).width(Length::Fill), after]
+                    .spacing(look::SMALL_GAP)
+                    .align_y(Alignment::Center),
+            )
+            .padding(look::CHOICE_PADDING)
+            .width(Length::Fill)
+            .on_press(Message::Activate(target)),
+            look::row(focused),
         )
-        .padding(look::CHOICE_PADDING)
-        .width(Length::Fill)
-        .on_press(Message::Activate(target))
-        .style(look::row(focused))
-        .into()
     }
 
     /// The destructive fix: held with the controller, the keyboard or the pointer.
@@ -334,12 +336,13 @@ impl App {
             } else {
                 Box::new(look::action(focused))
             };
-            buttons = buttons.push(
+            buttons = buttons.push(pressing(
+                self.shows_press(&target),
                 button(label(words.get(), look::BODY_SIZE).font(typography::UI_SEMIBOLD))
                     .padding(look::ACTION_PADDING)
-                    .on_press(Message::Activate(target))
-                    .style(style),
-            );
+                    .on_press(Message::Activate(target)),
+                style,
+            ));
         }
         buttons.into()
     }
@@ -389,11 +392,11 @@ impl App {
                 _ => None,
             };
             bar = bar.push(match pressed {
-                Some(target) => button(words)
-                    .padding(0)
-                    .on_press(Message::Activate(target))
-                    .style(look::choice(false, false))
-                    .into(),
+                Some(target) => pressing(
+                    self.shows_press(&target),
+                    button(words).padding(0).on_press(Message::Activate(target)),
+                    look::choice(false, false),
+                ),
                 None => Part::from(words),
             });
         }

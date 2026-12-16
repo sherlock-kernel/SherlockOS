@@ -96,6 +96,17 @@ All tokens are named by their role, in English like the rest of the code.
   `PAGE_PADDING`) and durations. The ranges of the design (button from 28 to 36, radius from 8
   to 10, icon stroke from 1.6 to 1.7…) are checked at compile time.
 - **`typography`**: families, sizes, weights, and the three font files to load.
+
+**The scales do not grow apart (lot UX-14a).** A program that writes its own number beside the
+scales (`const CARD_GAP: f32 = 14.0;`) is how a card's padding came to be 12 in one window and
+14 in the next, and a sidebar 208, 232, 240, 260 or 264 pixels wide. `just check-tokens`, in
+the CI's first job, runs `distro/tests/check-scales.py`: it counts the local constants whose
+value is a bare number, outside `typography.rs` and `metrics.rs`, by kind, and refuses a count
+above its ceiling. On 16 December 2026: 79 text and icon sizes, 193 spacings, 77 radii, 6
+sidebar widths. A new measure takes a token, or is derived from one (`metrics::GAP_ROW + 2.0`
+is not counted); a lot that moves constants to the scales lowers the ceiling in the same pull
+request, and the check says when a count is below it. The audit's goal is under ten of each
+(`docs/design/ux-plan.md`, « Consistency »).
 - **`strings`** (added by D-20): shared interface texts. Abbreviated days and months, short
   date (« mar. 24 nov. »), time, percentage with the narrow no-break space, workspace label
   (« 1 · Code ») and the Sherlock menu entries (`strings::top_bar`). D-09 adds the names
@@ -114,6 +125,14 @@ All tokens are named by their role, in English like the rest of the code.
   it their decoration: `INSET` (42: border, bar of 40, divider), title, pill and buttons taken
   from `metrics` and `typography`, `RESTORE_ICON`, `DOUBLE_CLICK` (400 ms), and `Colors::of`, the
   colors of a palette, those of the title bar of Evidence.
+- **Light or dark, by luminance (lot UX-17a).** What picks colors of its own for a light or a
+  dark palette reads the luminance of its window (`palette.window.luminance() > 0.5`), never an
+  equality with `Palette::LIGHT`: the panels' veils (`panels::Colors::of`) went dark on light
+  glass under « Augmenter le contraste », « Réduire la transparence » and halfway through a
+  theme's fade. The consent window's and the screen-share picker's hover
+  (`consent::hovered`, `projection::hovered`) lights a fill towards the palette's text: white
+  on the dark theme as before, night blue on the light one, where white on a light card did
+  not show. Tests: `the_veils_follow_the_light_of_the_palette`, `a_hover_shows_in_both_themes`.
 - **`click`** (Q-13): `DoubleClick`, a double click recognised in the state of the
   application, two presses on one target within `decorations::DOUBLE_CLICK` and
   `DOUBLE_CLICK_DISTANCE` (6 px). A widget's own detection is lost when iced rebuilds its tree.
@@ -189,11 +208,12 @@ each row in `rows::slot`, asks for frames while `moving`, and calls `tick` at ea
   taken, the rest cut off below.
 - At rest a row is its content: nothing is added to the tree.
 
-Used by Control Room's « Bluetooth » (the devices) and, since lot UX-12c, its « Réseau » (the
-networks around). Still to move to it: Control Room's accounts, the notification center, the
-clipboard (lot UX-12b), the conversations. The launcher's results are left as they are: they
-follow each key typed, and the best launchers (Spotlight, Raycast) replace them at once; a
-result that faded out under the next one would read as lag.
+Used by Control Room's « Bluetooth » (the devices), since lot UX-12b its « Autres
+comptes », the bar's notification centre (its cards, and the notifications of each card) and
+the clipboard's panel, and since lot UX-12c its « Réseau » (the networks around). Still to
+move to it: the conversations. The launcher's results are left as they are: they follow each
+key typed, and the best launchers (Spotlight, Raycast) replace them at once; a result that
+faded out under the next one would read as lag.
 
 **« Réduire les animations »** (and « Effets visuels : Aucun ») is read by every helper
 itself, through `motion::still()`: a thing is in place or gone at once, nothing is staggered,
@@ -352,7 +372,12 @@ around a picture and a title, and `component::text_link(text, message)` for a li
 that acts (secondary grey, primary under the pointer, back to grey and sunk under a press).
 
 Left as they are: a tab (it is a selection: its color says it), a file of Evidence (the
-selection says it, as in Finder), the companion (it is dragged), and the game mode, lot UX-32d.
+selection says it, as in Finder), the companion (it is dragged).
+
+The game mode (lot UX-32d): every button sinks under the pointer, and each style of
+`games::style` has a press fill of its own, tested against the game mode's background
+(`a_press_of_the_game_mode_changes_the_fill`). A controller gives no pointer press: what A or
+Enter chooses is drawn pressed for 180 ms (`docs/games.md`, « Look and movement »).
 
 **The states told apart.** `tests/press.rs` holds, for ten styles in both themes, that at
 rest, hovered, pressed and disabled never look the same, and that the press changes the fill

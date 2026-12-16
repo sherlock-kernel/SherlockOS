@@ -214,7 +214,7 @@ pub fn panel(panel: RectF, cards: &[RectF; 4], colors: &Colors, look: &Look) -> 
     for (i, card) in cards.iter().enumerate() {
         let area = local(*card);
         let bg = match look.hovered == Some(i) {
-            true => colors.card.mix(Color::rgb(255, 255, 255), ui::HOVER_LIGHT),
+            true => ui::hovered(colors.card, sherlock_ui::color::palette()),
             false => colors.card,
         };
         rect(&mut pixmap, area, ui::CARD_RADIUS * s, bg);
@@ -340,9 +340,7 @@ pub fn bubble(
     let by = (button.loc.y - bubble.loc.y) as f32 * s;
     let (bw, bh) = (button.size.w as f32 * s, button.size.h as f32 * s);
     let bg = match hovered {
-        true => colors
-            .button
-            .mix(Color::rgb(255, 255, 255), ui::HOVER_LIGHT),
+        true => ui::hovered(colors.button, sherlock_ui::color::palette()),
         false => colors.button,
     };
     rect(&mut pixmap, (bx, by, bw, bh), bh / 2.0, bg);
