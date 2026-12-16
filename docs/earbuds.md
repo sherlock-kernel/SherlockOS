@@ -341,6 +341,47 @@ the `fast-pair` family published then removed.
 Message Stream of real earbuds on connection, and whether they send « Battery updated » without
 being asked, are not known.
 
+## Wear detection on real AirPods (lot EB-09)
+
+The owner's first test on real AirPods: the service spoke AAP, `Devices()` followed the wear, and
+yet nothing paused, without a line in `session.log`. What changed:
+
+- **A line at each step**, at `INFO`: the wear changed (before, after, the decision, whether
+  `pause-on-removal` is on); then, for a pause, what was seen and chosen (« an earbud left the ear:
+  the players to pause »: the earbuds' sinks, the default output, the number of streams and
+  those on the earbuds, the players that play, the reason, the players chosen); each player
+  paused or resumed, and why one is not resumed.
+- **The earbuds' sink is found whatever its separators**: `bluez_output.74_77_…`, `…74:77:…`,
+  `.1`, `.a2dp-sink` (`playback::is_earbuds_sink`). Before, only the underscores were.
+- **A Flatpak's stream** is also matched by `pipewire.sec.pid`, the process PipeWire saw connect
+  outside the sandbox.
+- **A fallback, never worse than nothing** (`playback::decide`): no stream tied to a player that
+  plays, but the earbuds are the default output, or everything that plays goes to them: the
+  players that play are paused, as an iPhone pauses what plays through its AirPods. Streams on
+  the earbuds and others elsewhere, none tied to a player: nothing is guessed (`Unmatched` in the
+  log).
+- **The handshake tells other AirPods only the minimum.** The host's capabilities (`0x4D`, an
+  Apple host's) are sent only to AirPods with the adaptive mode (AirPods Pro 2), which need them
+  for it. Other AirPods get the handshake, the notifications and the keys, as LibrePods' minimum,
+  so that they keep the pause they do themselves with any phone (AVRCP). Whether the `0x4D`
+  frame is what made them stop was not measured: it is the one frame that tells them the host is
+  an Apple one. When the earbuds paused already, the service finds no player that plays and
+  pauses nothing; the earbuds resume it themselves.
+- An earbud reported `0x03` (not connected, as LibrePods reads it) is out of the ear instead of
+  the whole frame refused.
+- The service's object is served before its name is taken (zbus's warning at start).
+
+**Tests.** `playback`: the sink in every naming; a Flatpak matched by `pipewire.sec.pid`; the
+fallback by default output, by everything on the earbuds, and nothing guessed otherwise.
+`tests/playback.rs`: a browser whose stream names its sandbox's pid, on a private bus with a
+stand-in `pactl` whose sink has colons, paused then resumed through the blocking connection the
+service uses, and a player stopped meanwhile not resumed. `driver`: the exact frames sent to
+AirPods without the adaptive mode (handshake, notifications, keys, no `0x4D`) and to AirPods Pro 2
+(with it). `aap`: `0x03` read as out of the ear.
+
+**Not tried for real.** The fallback and the minimum handshake on the owner's AirPods; whether
+they pause by themselves again with it.
+
 ## Manual test plan (reference laptop)
 
 To be run by the owner, with AirPods paired, as each lot lands. Each line says what to do and
@@ -348,7 +389,8 @@ what must be seen.
 
 - EB-02, EB-03a, EB-03b: nothing to try by hand, no program of their own.
 - EB-03c, the service:
-  1. Install the update, log out and in. `pgrep -a sherlockos-earbud` shows one process.
+  1. Install the update, log out and in. `pgrep -af sherlockos-earbuds` shows one process (`-f`:
+     without it, `pgrep` compares only the first 15 characters of the name).
   2. Put the AirPods in the ears; wait for the connection sound.
   3. `busctl --user call org.sherlockos.Earbuds /org/sherlockos/Earbuds org.sherlockos.Earbuds Devices`:
      one entry, `apple`, the left and right batteries as an iPhone shows them, the case absent,
@@ -370,7 +412,7 @@ what must be seen.
   3. Click « Réduction »: it is chosen at once, the noise cancellation comes on, and « Mode
      d'écoute » says « Réduction de bruit ». Change the mode from the stem: the control follows
      within about a second, the panel open.
-  4. Stop the service (`pkill sherlockos-earbud`): the batteries and the modes go, the line
+  4. Stop the service (`pkill -f sherlockos-earbuds`): the batteries and the modes go, the line
      stays; it comes back by itself once the session restarts the service.
 - EB-04b, Control Room:
   1. With the AirPods in the ears, open Control Room › Bluetooth: under the AirPods, their
@@ -429,3 +471,14 @@ what must be seen.
   3. `busctl --user call org.sherlockos.Earbuds /org/sherlockos/Earbuds org.sherlockos.Earbuds
      Devices`: their entry, family `fast-pair`.
   4. Disconnect them: the entry goes, the batteries disappear.
+- EB-09, wear detection on real AirPods:
+  1. Play a YouTube video in the browser with the AirPods as the output. Take one earbud out: it
+     pauses within about a second; put it back: it plays again.
+  2. `grep -E 'wear changed|players to pause|paused|resumed' ~/.local/state/sherlockos/session.log`:
+     one « wear changed » per earbud moved; for the pause, the sinks seen, the default output,
+     `reason` (`Streams`, `DefaultOutput` or `OnlyEarbudsPlay`) and the player chosen.
+  3. `pause-on-removal = off` in `~/.config/sherlockos/earbuds.conf`: an earbud out no longer
+     pauses through the service; the log says `pause_on_removal = false`. Note whether the
+     AirPods pause by themselves then (their own AVRCP pause, as before the service).
+  4. Play music in a player on the speakers while the AirPods are connected but not the default
+     output: an earbud out pauses nothing; the log says `NotOnEarbuds`.
