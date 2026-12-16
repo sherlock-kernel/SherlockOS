@@ -781,6 +781,12 @@ pub mod texts {
     pub const INPUT_DEVICE: Tr = Tr("cr-input-device");
     pub const INPUT_DEVICE_HELP: Tr = Tr("cr-input-device-help");
     pub const INPUT_VOLUME: Tr = Tr("cr-input-volume");
+    /// The microphone in calls (ADR 0073, lot EB-06).
+    pub const CALL_MICROPHONE: Tr = Tr("cr-call-microphone");
+    pub const CALL_MICROPHONE_COMPUTER: Tr = Tr("cr-call-microphone-computer");
+    pub const CALL_MICROPHONE_EARBUDS: Tr = Tr("cr-call-microphone-earbuds");
+    pub const CALL_MICROPHONE_HELP: Tr = Tr("cr-call-microphone-help");
+    pub const CALL_MICROPHONE_NONE: Tr = Tr("cr-call-microphone-none");
     pub const VOLUME_HELP: Tr = Tr("cr-volume-help");
     pub const MICROPHONE_GUARD: Tr = Tr("cr-microphone-guard");
     pub const MICROPHONE_GUARD_HELP: Tr = Tr("cr-microphone-guard-help");
@@ -1183,6 +1189,7 @@ pub mod texts {
     pub const TOUCHPAD_WORDS: Tr = Tr("cr-touchpad-words");
     pub const SOUND_WORDS: Tr = Tr("cr-sound-words");
     pub const MICROPHONE_WORDS: Tr = Tr("cr-microphone-words");
+    pub const CALL_MICROPHONE_WORDS: Tr = Tr("cr-call-microphone-words");
     pub const MICROPHONE_GUARD_WORDS: Tr = Tr("cr-microphone-guard-words");
     pub const LOCK_WORDS: Tr = Tr("cr-lock-words");
     pub const KEYBOARD_WORDS: Tr = Tr("cr-keyboard-words");

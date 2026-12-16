@@ -73,12 +73,15 @@ to the handshake within 3 s ends it (`Ended::Silent`). Each change of the `Track
 `Update` (the state; a wear transition with the state before it; the keys); a listening mode asked
 is sent as its frame, never before the handshake. A refused frame is logged, the first eight only,
 and changes nothing. It ends when the other side closes, when it is told to stop, or on an error
-of the channel.
+of the channel. A frame the computer sends to earbuds that already closed (`EPIPE`, `ECONNRESET`,
+`ENOTCONN`: they left between two frames) is their closing, `Ended::Closed`, as a read says it,
+not an error of the channel (Q-306).
 
 **Tests.** `src/link.rs`: addresses written for the kernel; a frame through a socket pair; a packet
 too long dropped with its length; the other side closing. `src/driver.rs`: fake earbuds at the
 other end: the frames in order, the reports, wear transitions, a mode asked after a report and
-confirmed, garbage ignored; earbuds that leave; silent earbuds given up after 3 s.
+confirmed, garbage ignored; earbuds that leave, also before a frame sent to them; silent earbuds
+given up after 3 s.
 
 **Not tried for real.** This code did not open an L2CAP channel: the owner's probe opened the same
 channel with the same frames on the reference laptop.
@@ -222,6 +225,58 @@ to pause the right address, then to resume the players it paused; switched off i
 
 **Not tried for real.** No real player was paused: the processes of Firefox, Chromium, mpv, VLC
 and Spotify (Flatpak) against their streams, and how fast the pause follows the earbud.
+
+## The microphone in calls (lot EB-06)
+
+**What it does.** The service (`earbuds::microphone`, every 5 s on a thread of its own) sets
+WirePlumber's `bluetooth.autoswitch-to-headset-profile` to `false` **at run time**
+(`wpctl settings bluetooth.autoswitch-to-headset-profile false`, never `--save`) when the three
+conditions of ADR 0073 hold:
+
+1. the computer has a microphone of its own: `pactl list sources` gives a source that is not a
+   monitor and whose name does not start with `bluez_`;
+2. `call-microphone = computer` in `~/.config/sherlockos/earbuds.conf` (the default);
+3. WirePlumber's `default.configured.audio.source` (`pw-metadata -n default 0
+   default.configured.audio.source`) names no `bluez_` source: the user did not make a Bluetooth
+   microphone the default himself.
+
+Then an application that records (a call) no longer switches the earbuds to the call profile:
+they keep their listening quality, and the call takes the computer's microphone, the default
+input. When a condition stops holding (the USB microphone unplugged, « Micro des écouteurs »
+chosen, a Bluetooth microphone made the default), the service gives WirePlumber back **the value
+it found** (true, its default, unless the user's files said otherwise). If WirePlumber's switch
+was already off when the service looked, it is left alone and never set back. Nothing is written
+to WirePlumber's files, `/etc` or `/usr`.
+
+**Reversible.** The service gives the value back when it stops (SIGTERM, SIGINT, SIGHUP, waited
+for on a thread of its own: `pkill sherlockos-earbud`, the end of the session). WirePlumber
+restarted (`systemctl --user restart wireplumber`) starts from its own value, and the service
+sets it again within 5 s if the conditions hold. While the switch is the service's,
+`$XDG_RUNTIME_DIR/sherlockos-earbuds-autoswitch` says so, with the value found: a service killed
+without giving it back is followed by one that knows the switch is its own and gives it back
+when it must. Uninstalling the package leaves nothing behind.
+
+**The choice.** Control Room › Son, « Micro pour les appels »: « Micro de l'ordinateur »
+(default) or « Micro des écouteurs », under it « Le son passe en qualité d'appel tant que le micro
+des écouteurs est utilisé. ». Choosing the earbuds gives WirePlumber its switch back, then makes
+their microphone the default input once it exists (WirePlumber creates it within a few seconds;
+waited for 6 rounds); choosing the computer makes its microphone the default input again (when a
+Bluetooth one is the default), then the switch goes off. Without a microphone of the computer
+there is no choice: « Cet ordinateur n'a pas de micro : pendant un appel, celui des écouteurs est
+utilisé et le son passe en qualité d'appel. », and nothing is changed.
+
+**Tests.** `microphone`: the three conditions; `wpctl`'s and `pw-metadata`'s answers read; with
+a microphone of its own the switch off once, given back when the service stops; without one, or
+with the microphones unreadable, nothing; a switch already off left alone and never given back;
+the earbuds chosen then the computer again, the default input following; a Bluetooth microphone
+the user made the default wins; the earbuds' microphone waited for a few rounds only.
+`desktop-config`: `call-microphone`, read and written.
+
+**Not tried for real.** Nothing of this lot ran against a real WirePlumber: whether a call in
+Firefox, Chromium or a native application keeps the A2DP profile with the switch off and takes
+the built-in microphone; how fast the earbuds' microphone appears once the switch is back; the
+quality of the call profile WirePlumber then picks (mSBC on the AirPods per ADR 0073). **This
+lot changes every call of every machine: its steps below are to run on the reference laptop.**
 
 ## The case opening: what is read (lot EB-07a)
 
@@ -446,6 +501,34 @@ what must be seen.
   2. Switch it off: `~/.config/sherlockos/earbuds.conf` says `pause-on-removal = off`, and an
      earbud out no longer pauses the video. Switch it on: it pauses again.
   3. Search « écouteur » in Control Room: the setting is found.
+- EB-06, the microphone in calls (**to run first on the reference laptop**):
+  1. Before installing: `wpctl settings bluetooth.autoswitch-to-headset-profile` says
+     `Value: true`. Note it.
+  2. Install the update, log out and in, AirPods connected and playing music. After 5 s the same
+     command says `Value: false`; `~/.local/state/sherlockos/session.log` says « calls keep the
+     earbuds in listening quality ».
+  3. Start a call with the microphone (a test call in a browser, or `pw-record /tmp/t.wav`): the
+     music in the AirPods keeps its quality (no switch to the narrow call sound);
+     `pactl get-default-source` names the built-in microphone, and the recording has the
+     laptop's microphone. `pactl list cards` shows the AirPods' card on `a2dp-sink`.
+  4. Control Room › Son: « Micro pour les appels », « Micro de l'ordinateur » chosen. Choose
+     « Micro des écouteurs »: within 10 s `Value: true`, then `pactl get-default-source` names a
+     `bluez_input.…` source. Start the call again: the AirPods switch to the call profile (the
+     sound narrows) and the recording has their microphone. Stop it: the music comes back in
+     full quality.
+  5. Choose « Micro de l'ordinateur » again: within 10 s the default input is the built-in
+     microphone and `Value: false`.
+  6. `pkill sherlockos-earbud`: within a second `Value: true` (given back); the session starts
+     the service again and, 5 s later, `Value: false`.
+  7. `systemctl --user restart wireplumber`: `Value: true` at once, `false` again within 5 s.
+  8. Make the AirPods' microphone the default input yourself in the bar's sound panel while
+     « Micro de l'ordinateur » is chosen: within 10 s `Value: true` (your choice wins).
+  9. On a machine without a microphone of its own (or with it disabled in the BIOS): Control
+     Room › Son says « Cet ordinateur n'a pas de micro… », `Value: true` stays, and a call
+     switches the AirPods to their microphone as before this lot.
+  10. Uninstall the package or stop the service for good: `Value: true`, and
+      `~/.local/state/wireplumber/` holds no `bluetooth.autoswitch` setting
+      (`grep -r autoswitch ~/.local/state/wireplumber/` finds nothing written by this lot).
 - EB-07a, the pair's key:
   1. Connect the AirPods. `ls -l ~/.local/state/sherlockos/earbuds/`: one `<ADDRESS>.irk`,
      `-rw-------`, in a folder `drwx------`. `session.log` says « the pair's key kept » once.

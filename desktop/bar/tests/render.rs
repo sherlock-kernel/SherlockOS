@@ -695,6 +695,61 @@ fn the_media_card_renders_in_both_themes() {
     }
 }
 
+/// The cover of « En cours de lecture » fades with its panel as it unfolds and folds, like the
+/// card's words (lot D-79h): it stayed whole and was the last thing seen as the panel closed.
+/// The panel halfway open, with its cover and with the application's initial in its place:
+/// what tells them apart is faded as much as the panel. `calendar-media-opening`, then
+/// `calendar-media-opening-light`.
+#[test]
+fn the_cover_fades_with_its_panel() {
+    let panel_at = |unfold: Option<bar::unfold::Unfold>, with_art: bool, name: Option<&str>| {
+        let mut state = sample();
+        state.panel_margins = panel::margins(false);
+        state.month = Some(Month {
+            year: 2026,
+            month: 11,
+        });
+        media(&mut state, with_art);
+        if let Some(unfold) = unfold {
+            state.unfold = unfold;
+        }
+        let size = panel_size(&state, Panel::Calendar);
+        let ui = Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Calendar));
+        let written = capture(ui, name.unwrap_or("calendar-media-cover-check"));
+        let (path, _) = written.unwrap_or_else(|error| panic!("cannot capture: {error}"));
+        image::open(path).unwrap().to_rgba8()
+    };
+    let apart = |a: &image::RgbaImage, b: &image::RgbaImage| -> f64 {
+        a.pixels()
+            .zip(b.pixels())
+            .map(|(a, b)| (0..4).map(|c| f64::from(a[c].abs_diff(b[c]))).sum::<f64>())
+            .sum()
+    };
+    for (which, suffix) in [(Theme::Dark, ""), (Theme::Light, "-light")] {
+        in_theme(which, || {
+            panel::reserve_media(true);
+            let rest = apart(&panel_at(None, true, None), &panel_at(None, false, None));
+            let start = Duration::from_secs(1);
+            let mut unfold = bar::unfold::Unfold::opening(start);
+            unfold.tick(start + Duration::from_millis(45));
+            let opacity = f64::from(unfold.opacity());
+            assert!(opacity > 0.3 && opacity < 0.9, "{opacity}");
+            let name = format!("calendar-media-opening{suffix}");
+            let mid = apart(
+                &panel_at(Some(unfold), true, Some(&name)),
+                &panel_at(Some(unfold), false, None),
+            );
+            panel::reserve_media(false);
+            assert!(rest > 0.0);
+            let share = mid / rest;
+            assert!(
+                share < opacity + 0.15,
+                "the cover is {share:.2} as visible as at rest, the panel {opacity:.2}"
+            );
+        });
+    }
+}
+
 /// Lot UX-30: the networks already joined once are apart from the others. The one in use on
 /// top, « Réseaux connus » (the saved ones around, though weaker than a stranger), « Autres
 /// réseaux » by signal, « Autre réseau… » after them, « Réglages Wi-Fi… » at the bottom. A
