@@ -13,6 +13,7 @@ use iced::Task;
 use iced::futures::channel::mpsc;
 use iced::futures::{StreamExt as _, stream};
 use sandbox_engine::files::Entry;
+use sandbox_engine::models::Model;
 use sandbox_engine::spec::{self, Folder, Network, PRESETS, Preset, PresetNetwork};
 use sandbox_engine::{Engine, Failure, Readiness, Sandbox, Snapshot, State, Step, Usage};
 
@@ -64,6 +65,17 @@ pub enum Bac {
     /// The images on the machine, read; a preset's image prepared ahead (lot L-21): its
     /// download's share, its end; « Préparer tous les modèles ».
     Images(Result<Vec<String>, Failure>),
+    /// The models of one's own (lot L-30): read with the images; a new sandbox from one;
+    /// « Enregistrer comme modèle » on a sandbox's page, its name, saved; one removed.
+    Models(Vec<Model>),
+    FromModel(String),
+    AskModel,
+    ModelName(String),
+    SaveModel,
+    CancelModel,
+    ModelSaved(String, Box<Result<Model, Failure>>),
+    RemoveModel(String),
+    ModelRemoved(Result<(), Failure>),
     Preparing(&'static str, u64, u64),
     Prepared(&'static str, Result<(), Failure>),
     PrepareAll,
@@ -160,6 +172,8 @@ pub struct Page {
     pub files: Option<Files>,
     /// Its journal once read, or why not, said.
     pub logs: Option<Result<Vec<sandbox_engine::logs::Line>, String>>,
+    /// « Enregistrer comme modèle » asked: the model's name being typed (lot L-30).
+    pub model_name: Option<String>,
 }
 
 /// What the engine answered on a read.
@@ -192,6 +206,8 @@ pub enum Act {
     Duplicate,
     /// Written to a file (lot L-29).
     Export,
+    /// Kept as a model of one's own (lot L-30).
+    SaveModel,
 }
 
 /// A memory size of the advanced panel, shown as « 2 Gio ».
@@ -256,6 +272,8 @@ pub struct Form {
     /// Its variables, `NAME=value` each, and its start command (lot L-28).
     pub variables: Vec<String>,
     pub command: String,
+    /// The model of one's own it starts from, in place of the preset (lot L-30).
+    pub model: Option<Model>,
     /// The engine is making it (pulling its image, starting its VM), and its step.
     pub creating: bool,
     pub step: Option<Step>,
@@ -293,6 +311,7 @@ impl Form {
             file: None,
             variables: Vec::new(),
             command: String::new(),
+            model: None,
             creating: false,
             step: None,
             failed: None,
@@ -302,7 +321,20 @@ impl Form {
     /// The settings of a sandbox made, as its page changes them: its spec's sizes, network,
     /// ports and folder.
     pub fn of(sandbox: &Sandbox) -> Self {
-        let made = &sandbox.spec;
+        Self::of_spec(&sandbox.spec)
+    }
+
+    /// The form of a new sandbox from the model `model` (lot L-30): its settings, a free name.
+    pub fn of_model(model: &Model, taken: &[String]) -> Self {
+        Self {
+            name: free_name(&model.id, taken),
+            advanced: false,
+            model: Some(model.clone()),
+            ..Self::of_spec(&model.spec)
+        }
+    }
+
+    fn of_spec(made: &spec::Spec) -> Self {
         let preset = made
             .preset
             .as_deref()
@@ -338,7 +370,14 @@ impl Form {
 
     /// The spec it makes, or what is wrong with it, said.
     pub fn spec(&self) -> Result<spec::Spec, String> {
-        let made = self.apply(self.preset.spec(self.name.trim()))?;
+        let base = match &self.model {
+            Some(model) => spec::Spec {
+                name: self.name.trim().to_owned(),
+                ..model.spec.clone()
+            },
+            None => self.preset.spec(self.name.trim()),
+        };
+        let made = self.apply(base)?;
         if self.preset.takes_file && self.file.is_none() {
             return Err(sherlock_ui::lab::text::SBX_FILE_NEEDED.get().to_owned());
         }
@@ -456,6 +495,8 @@ pub struct Sandboxes {
     /// made, or why not (lot L-29).
     pub importing: bool,
     pub moved: Option<Result<String, String>>,
+    /// The models of one's own, the latest first (lot L-30).
+    pub models: Vec<Model>,
     /// The images were asked for, and the light presets queued, once, as the window opened.
     asked: bool,
     queued: bool,
@@ -489,6 +530,7 @@ impl Sandboxes {
             prepare_failed: None,
             importing: false,
             moved: None,
+            models: Vec::new(),
             asked: false,
             queued: false,
             cgroups: HashMap::new(),
@@ -777,6 +819,100 @@ impl App {
                 s.images = images.ok();
                 return self.queue_light();
             }
+            Bac::Models(models) => s.models = models,
+            Bac::FromModel(id) => {
+                let taken = names(s);
+                let Some(model) = s.models.iter().find(|m| m.id == id).cloned() else {
+                    return Task::none();
+                };
+                let ready = s.ready();
+                match s.form.as_mut() {
+                    Some(form) if form.creating => {}
+                    Some(form) => {
+                        let advanced = form.advanced;
+                        *form = Form {
+                            advanced,
+                            ..Form::of_model(&model, &taken)
+                        };
+                    }
+                    None if ready => s.form = Some(Form::of_model(&model, &taken)),
+                    None => {}
+                }
+            }
+            Bac::AskModel => {
+                if let Some(page) = s.page.as_mut() {
+                    page.model_name = Some(page.name.clone());
+                }
+            }
+            Bac::ModelName(name) => {
+                if let Some(said) = s.page.as_mut().and_then(|p| p.model_name.as_mut()) {
+                    *said = name
+                        .chars()
+                        .take(sandbox_engine::models::MAX_MODEL_NAME)
+                        .collect();
+                }
+            }
+            Bac::CancelModel => {
+                if let Some(page) = s.page.as_mut() {
+                    page.model_name = None;
+                }
+            }
+            Bac::SaveModel => {
+                let Some(page) = s.page.as_ref() else {
+                    return Task::none();
+                };
+                let Some(model) = page.model_name.clone().filter(|n| !n.trim().is_empty()) else {
+                    return Task::none();
+                };
+                if s.busy.is_some() {
+                    return Task::none();
+                }
+                let name = page.name.clone();
+                s.busy = Some((name.clone(), Act::SaveModel));
+                s.failed = None;
+                s.moved = None;
+                let engine = s.engine.clone();
+                return Task::perform(
+                    async move {
+                        let saved = engine.save_model(&name, &model);
+                        (name, saved)
+                    },
+                    |(name, saved)| Message::Sandbox(Bac::ModelSaved(name, Box::new(saved))),
+                );
+            }
+            Bac::ModelSaved(name, saved) => {
+                s.busy = None;
+                match *saved {
+                    Ok(model) => {
+                        s.moved = Some(Ok(sherlock_ui::lab::text::sbx_model_saved(&model.name)));
+                        if let Some(page) = s.page.as_mut() {
+                            page.model_name = None;
+                        }
+                        s.models.insert(0, model);
+                    }
+                    Err(failure) => {
+                        s.failed =
+                            Some((name, sandbox_engine::text::failure(&failure, &self.user)));
+                    }
+                }
+            }
+            Bac::RemoveModel(id) => {
+                if s.form.as_ref().is_some_and(|f| f.creating) {
+                    return Task::none();
+                }
+                s.form = None;
+                s.models.retain(|m| m.id != id);
+                let engine = s.engine.clone();
+                return Task::perform(async move { engine.remove_model(&id) }, |done| {
+                    Message::Sandbox(Bac::ModelRemoved(done))
+                });
+            }
+            Bac::ModelRemoved(done) => {
+                if let Err(failure) = done {
+                    s.moved = Some(Err(sandbox_engine::text::failure(&failure, &self.user)));
+                }
+                return self.read_images();
+            }
             Bac::Preparing(id, done, total) => {
                 if s.preparing.is_some_and(|(p, _, _)| p == id) {
                     s.preparing = Some((id, done, total));
@@ -912,6 +1048,7 @@ impl App {
                     settings: None,
                     files: None,
                     logs: None,
+                    model_name: None,
                 });
                 s.timeline = Some(name);
                 s.snapshots = None;
@@ -925,6 +1062,7 @@ impl App {
                     settings: None,
                     files: None,
                     logs: None,
+                    model_name: None,
                 });
                 s.timeline = None;
                 s.snapshots = None;
@@ -1341,9 +1479,15 @@ impl App {
             return Task::none();
         }
         let engine = self.sandboxes.engine.clone();
-        Task::perform(async move { engine.images() }, |images| {
-            Message::Sandbox(Bac::Images(images))
-        })
+        let models = engine.clone();
+        Task::batch([
+            Task::perform(async move { engine.images() }, |images| {
+                Message::Sandbox(Bac::Images(images))
+            }),
+            Task::perform(async move { models.models() }, |models| {
+                Message::Sandbox(Bac::Models(models))
+            }),
+        ])
     }
 
     /// Once, the images first read: the light presets' images missing or of an older version
@@ -1395,7 +1539,12 @@ impl App {
             Act::Remove => s.confirm.as_deref() == Some(name.as_str()),
             Act::Restart => matches!(found.state, State::Running | State::Frozen),
             Act::Duplicate => true,
-            Act::Snapshot | Act::Restore | Act::Clone | Act::Change | Act::Export => false,
+            Act::Snapshot
+            | Act::Restore
+            | Act::Clone
+            | Act::Change
+            | Act::Export
+            | Act::SaveModel => false,
         };
         let copy = free_name(&format!("{name}-2"), &names(s));
         if !fits {
@@ -1410,7 +1559,12 @@ impl App {
             Act::Remove => engine.remove(name),
             Act::Restart => engine.stop(name).and_then(|()| engine.start(name)),
             Act::Duplicate => engine.clone_to(name, &copy, None).map(|_| ()),
-            Act::Snapshot | Act::Restore | Act::Clone | Act::Change | Act::Export => Ok(()),
+            Act::Snapshot
+            | Act::Restore
+            | Act::Clone
+            | Act::Change
+            | Act::Export
+            | Act::SaveModel => Ok(()),
         })
     }
 

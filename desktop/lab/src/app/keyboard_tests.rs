@@ -119,6 +119,14 @@ fn escape_closes_what_is_open_one_thing_at_a_time() {
     let _ = app.update(bac(Bac::AskRemove("agent-site".into())));
     let _ = app.update(Message::Back);
     assert!(app.sandboxes.confirm.is_none() && app.sandboxes.page.is_some());
+    let _ = app.update(bac(Bac::AskModel));
+    assert!(app.sandboxes.page.as_ref().unwrap().model_name.is_some());
+    let _ = app.update(Message::Back);
+    let page = app.sandboxes.page.as_ref().unwrap();
+    assert!(
+        page.model_name.is_none(),
+        "the model's name first, then the page"
+    );
     let _ = app.update(Message::Back);
     assert!(app.sandboxes.page.is_none() && app.sandboxes.timeline.is_none());
     assert!(app.sandboxes.form.is_some());

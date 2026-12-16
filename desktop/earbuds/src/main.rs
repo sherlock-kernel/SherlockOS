@@ -14,8 +14,15 @@ use earbuds::{aap, bus, link, service};
 use tracing_subscriber::EnvFilter;
 
 fn main() -> ExitCode {
+    // Nothing is drawn here, but sherlock-ui (the notification's texts) links iced with wgpu:
+    // the renderer is chosen first, as in every program that links it (ADR 0018).
+    let renderer = sherlock_ui::gpu::Choice::detect();
+    // SAFETY: first statements of `main`, no other thread exists yet.
+    unsafe { renderer.apply() };
     // Before any thread: the signals blocked here are blocked in every thread spawned after.
     let signals = block_signals();
+    // The session's language, for the case opening's notification (lot EB-07b).
+    sherlock_ui::i18n::init();
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     tracing_subscriber::fmt()
         .with_env_filter(filter)
@@ -56,14 +63,21 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         settings: desktop_config::earbuds::config_file(|key| std::env::var_os(key)),
         keys: earbuds::keys::dir(|key| std::env::var_os(key)),
     };
-    service::serve(
+    let keys = wearing.keys.clone();
+    let serving = service::serve(
         &session,
         bus::Shared::default(),
-        service::candidates_of(system),
+        service::candidates_of(system.clone()),
         open,
         wearing,
-    )
-    .await?;
+    );
+    // The case opening beside the service; the service ending ends it.
+    let opening = earbuds::opening::run(system, session.clone(), keys);
+    futures::pin_mut!(serving, opening);
+    match futures::future::select(serving, opening).await {
+        futures::future::Either::Left((served, _)) => served?,
+        futures::future::Either::Right(((), _)) => {}
+    }
     Ok(())
 }
 

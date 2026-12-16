@@ -77,6 +77,7 @@ Read on their own sites and documentation on 2026-12-15; they are data here, not
 | A container's terminal, details and removal | L-27 | Done |
 | Environment variables and the start command in « Réglages » | L-28 | Done |
 | Export to a file and import back | L-29 | Done |
-| Presets of one's own (an image, a Dockerfile, « Enregistrer comme modèle ») | | Not yet |
+| Presets of one's own: « Enregistrer comme modèle » | L-30 | Done |
+| Presets of one's own from an image or a Dockerfile | | Not yet |
 | Sherlock's sandbox tools on the engine (ADR 0061's consent kept) | | Not yet |
 

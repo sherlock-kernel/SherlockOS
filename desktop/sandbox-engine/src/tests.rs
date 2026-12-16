@@ -210,6 +210,49 @@ fn a_sandbox_is_exported_to_a_file_and_made_again_from_it() {
     );
 }
 
+#[test]
+fn a_sandbox_is_kept_as_a_model_and_a_sandbox_made_from_it() {
+    use crate::models::IMAGES;
+    let fake = Fake::new("models");
+    let port = guest();
+    let mut s = spec("api");
+    s.env = vec!["DEBUG=1".into()];
+    fake.lists(&s, "running", port);
+    assert!(fake.engine.models().is_empty());
+    let model = fake.engine.save_model("api", "  Mon API ").unwrap();
+    assert_eq!(
+        (model.id.as_str(), model.name.as_str()),
+        ("mon-api", "Mon API")
+    );
+    assert_eq!(
+        fake.call("commit|"),
+        format!("commit|-q|--pause=true|sbx-api|{IMAGES}/mon-api:1")
+    );
+    assert_eq!(model.spec.image, format!("{IMAGES}/mon-api:1"));
+    assert!(!model.spec.throwaway && model.spec.base.is_none());
+    assert_eq!(model.spec.env, ["DEBUG=1"], "its settings kept");
+    // Listed, and a second of the same name has its own id.
+    let again = fake.engine.save_model("api", "Mon API").unwrap();
+    assert_eq!(again.id, "mon-api-2");
+    let ids: Vec<String> = fake.engine.models().into_iter().map(|m| m.id).collect();
+    assert_eq!(ids.len(), 2);
+    let made = fake.engine.model_spec("mon-api", "api-2").unwrap();
+    assert_eq!(
+        (made.name.as_str(), made.image.as_str()),
+        ("api-2", model.spec.image.as_str())
+    );
+    assert!(matches!(
+        fake.engine.model_spec("autre", "x"),
+        Err(Failure::NotFound(_))
+    ));
+    // Removed with its image.
+    fake.clear();
+    fake.engine.remove_model("mon-api").unwrap();
+    assert_eq!(fake.calls(), [format!("rmi|{IMAGES}/mon-api:1")]);
+    assert_eq!(fake.engine.models().len(), 1);
+    assert!(fake.engine.save_model("absent", "x").is_err());
+}
+
 /// A real guest on the loopback, as the sandbox's VM would run it.
 fn guest() -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

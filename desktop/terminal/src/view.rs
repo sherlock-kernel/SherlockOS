@@ -420,6 +420,7 @@ impl App {
                 .into();
         };
         let several = tab.panes.len() > 1;
+        let broadcast = tab.broadcast && several;
         let grid = pane_grid(&tab.panes, move |grid_pane, id, _| {
             let focused = grid_pane == tab.focus;
             let content: Element<'_, Message> = match self.panes.get(id) {
@@ -429,18 +430,27 @@ impl App {
                 }
                 None => space().into(),
             };
-            let style = look::pane(focused && several);
-            pane_grid::Content::new(container(content).style(style))
+            let content = container(content);
+            let content = match broadcast {
+                // Room for the ring: a pane's own background would cover it.
+                true => content
+                    .padding(2.0 * metrics::BORDER_WIDTH)
+                    .style(look::pane_broadcast(focused)),
+                false => content.style(look::pane(focused && several)),
+            };
+            pane_grid::Content::new(content)
         })
         .spacing(look::PANE_GAP)
         .on_resize(metrics::GAP_ICON, Message::Resized);
-        let mut layers: Vec<Element<'_, Message>> = vec![
-            container(grid)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(look::screen)
-                .into(),
-        ];
+        let grid = container(grid)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(look::screen);
+        let grid: Element<'_, Message> = match broadcast {
+            true => column![self.broadcast_band(tab.panes.len()), grid].into(),
+            false => grid.into(),
+        };
+        let mut layers: Vec<Element<'_, Message>> = vec![grid];
         if let Some(search) = &self.search {
             layers.push(
                 container(self.search_bar(search))

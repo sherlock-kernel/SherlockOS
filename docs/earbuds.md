@@ -307,6 +307,52 @@ folder, a broken file ignored. `driver`: the keys asked after the notifications 
 IRK's octets in AAP's answer nor the resolution of a real case's address was checked; the
 advertisement's layout was not checked against a real case either.
 
+## The case opening: what is done (lot EB-07b)
+
+**BlueZ hears it.** At start the service looks for an adapter offering
+`org.bluez.AdvertisementMonitorManager1`. When one does, it serves a monitor
+(`/org/sherlockos/earbuds/monitor0`, under an `ObjectManager` at `/org/sherlockos/earbuds`), of
+type `or_patterns`, one pattern: AD type 0xFF from its start, `4C 00 07` (Apple's identifier,
+then « Proximity Pairing »), and registers it. The monitor is passive: no active scan, ever. BlueZ
+5.88 offers it only when `bluetoothd` runs with its experimental interfaces (`-E`, or
+`Experimental = true` in `/etc/bluetooth/main.conf`): **SherlockOS does not turn them on**; the
+log then says « BlueZ offers no advertisement monitor », and a case opening is heard only while
+something else scans (Control Room's Bluetooth page). The service also follows `PropertiesChanged`
+of `ManufacturerData` on BlueZ's devices.
+
+**The offer** (`earbuds::case::Watcher`). For each device heard, its properties are read; only
+Apple's data of kind `0x07` goes further:
+
+- a paired pair (byte 2 = `0x01`), its lid open, whose address one of the kept keys resolves,
+  BlueZ knowing that pair as paired and not connected: « Connecter », the summary the pair's name
+  as BlueZ gives it (its alias: the device's own name, never one made up from the model), the
+  body « Boîtier ouvert à côté de l'ordinateur » and the batteries the case gives (« Gauche
+  80 % · Droite 70 % · Boîtier 50 % (en charge) »). A neighbour's AirPods of the same model: no key
+  resolves them, nothing shows.
+- a pair in pairing mode (byte 2 = `0x00`), at -60 dBm or stronger: « Écouteurs prêts à être
+  appairés », « Leur boîtier est ouvert à côté de l'ordinateur. », « Appairer ». The threshold
+  was not measured on a real case.
+- at most one offer per pair a minute (one for all pairs in pairing mode, whose addresses
+  change); a new offer replaces the pair's last notification.
+
+**The buttons.** « Connecter » asks BlueZ to connect the pair's own device (`Device1.Connect` on
+its path), not the address heard. « Appairer » opens Control Room's Bluetooth page
+(`control-room --page bluetooth`), where the pairing goes through the existing flow; **the sheet
+of lot UX-07 takes over there** once it is a shared component (`opening.rs`, `Offer::Pair`). The
+service serves no Bluetooth agent.
+
+**Tests.** `case`: one's own case open offers « Connecter » once a minute; a neighbour's pair, no
+key, a pair BlueZ forgot, a connected one, a closed lid, an earbud out of the case, another kind:
+nothing; pairing mode only close by, once a minute whatever its address. `monitor`: the pattern,
+a device's Apple data and strength read, too long refused, the paired devices. `notice`: the
+texts. `tests/opening.rs`: against a fake BlueZ and a fake notification daemon on a private bus,
+the monitor is registered, `DeviceFound` gives « Connecter » with the batteries, the click
+connects the paired device.
+
+**Not tried for real.** No real BlueZ with its experimental interfaces registered the monitor
+here; no real case was heard; whether BlueZ updates `ManufacturerData` of a device the monitor
+found at each opening is not known; the -60 dBm threshold is a guess.
+
 ## Manual test plan (reference laptop)
 
 To be run by the owner, with AirPods paired, as each lot lands. Each line says what to do and
@@ -398,3 +444,20 @@ what must be seen.
      `bluetoothctl scan le` for a few seconds, then `bluetoothctl info <random address>` on the
      line with `ManufacturerData Key: 0x004c` starting with `07`: note the bytes for the test of
      EB-07b.
+- EB-07b, the case opening:
+  1. Without BlueZ's experimental interfaces (the default): `session.log` says « BlueZ offers no
+     advertisement monitor ». AirPods disconnected, Control Room › Bluetooth open (it scans), open
+     the case: within a few seconds, a notification with the AirPods' name, « Boîtier ouvert à
+     côté de l'ordinateur », the batteries, « Connecter ». Close Control Room.
+  2. Click « Connecter »: the AirPods connect; their batteries show in the control centre.
+  3. Close the case, wait a minute, open it again with the AirPods connected: no notification.
+  4. To test the monitor (changes BlueZ's behaviour, to undo after): `sudo systemctl edit
+     bluetooth` with `ExecStart=` then `ExecStart=/usr/lib/bluetooth/bluetoothd -E`, restart
+     bluetooth, log out and in: `session.log` says « BlueZ listens for cases opening ». With
+     nothing scanning, open the case of the disconnected AirPods: the notification shows. Undo with
+     `sudo systemctl revert bluetooth`.
+  5. A friend's AirPods of the same model, never connected here: open their case near the
+     laptop: no notification.
+  6. Put a pair in pairing mode (button on the back of the case) right next to the laptop:
+     « Écouteurs prêts à être appairés », « Appairer » opens Control Room's Bluetooth page. Two
+     metres away: nothing (note the distance where it stops, for the threshold).
