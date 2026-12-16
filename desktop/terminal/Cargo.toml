@@ -65,6 +65,9 @@ image = { version = "=0.25.10", default-features = false, features = ["png"] }
 [dev-dependencies]
 # Headless rendering for the captures, as Sherlock's application.
 iced_test = "=0.14.0"
+# The compositor of the startup test (lot Q-314): a `wayland-server` without any global, as
+# Evidence's (lot Q-297). The version smithay already pulls: nothing new is built.
+wayland-server = "=0.31.14"
 
 # Starts programs from a process given a renderer choice, which needs a single thread: no
 # libtest harness (lot Q-294).

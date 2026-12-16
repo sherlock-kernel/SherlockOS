@@ -3,6 +3,7 @@
 //! (`sherlock/sherlock-conversations`). See `docs/sherlock-app.md`.
 
 pub mod app;
+pub mod chooser;
 pub mod conversations;
 pub mod dnd;
 pub mod dropped;
@@ -14,6 +15,7 @@ pub mod project;
 pub mod shell;
 pub mod thread;
 pub mod view;
+pub mod welcome;
 
 /// The fonts and the text size of the window, for the runtime and the captures.
 pub fn settings() -> iced::Settings {

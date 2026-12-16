@@ -5,9 +5,9 @@ sherlock-app-new = New conversation
 sherlock-app-conversations = Conversations
 sherlock-app-no-conversation = No conversations.
 sherlock-app-untitled = New conversation
-sherlock-app-welcome = Ask Sherlock
+sherlock-app-welcome = What can I do for you?
 sherlock-app-welcome-line = Sherlock acts on the system and asks for your consent before any change.
-sherlock-app-field = Your request
+sherlock-app-field = Ask Sherlock…
 sherlock-app-send = Send
 sherlock-app-stop = Stop
 sherlock-app-stopped = You stopped Sherlock before the end of his answer.
@@ -68,7 +68,6 @@ sherlock-app-this-week = This week
 sherlock-app-older = Earlier
 sherlock-app-suggestion-slow = Why is my computer slow?
 sherlock-app-suggestion-space = Free some space on the disk
-sherlock-app-suggestion-games = Get everything ready to play with Steam
 sherlock-app-suggestion-crash = Explain the system's last error
 sherlock-app-welcome-keys = Enter sends, Shift + Enter starts a new line, Ctrl + K searches a conversation.
 sherlock-app-fix-network = Network settings
@@ -107,3 +106,23 @@ sherlock-app-panel-no-plan = Sherlock announces his plan before acting. It will 
 sherlock-app-panel-files = Attached files
 sherlock-app-panel-no-files = No file attached. Drag a file onto the window to attach it.
 sherlock-app-plan-progress = { $done } of { $count }
+
+# The composer's row and the welcome around it (lot SH-03).
+sherlock-app-attach = Attach files
+sherlock-app-attach-title = Attach to your request
+sherlock-app-hint = Enter to send, Shift + Enter for a new line
+sherlock-app-no-chooser = The file chooser could not open. Drag the files onto the window to attach them.
+sherlock-app-suggestion-space-title = Free some space
+sherlock-app-suggestion-space-line = Find what takes the space
+sherlock-app-suggestion-free = { $size } free in your home folder
+sherlock-app-suggestion-wifi = Why is my Wi-Fi slow?
+sherlock-app-suggestion-wifi-line = The connection, the signal and the network
+sherlock-app-suggestion-slow-line = What keeps the processor and the memory busy
+sherlock-app-suggestion-install = Install an application
+sherlock-app-suggestion-install-line = By its name, or by what it should do
+sherlock-app-suggestion-install-request = Install{" "}
+sherlock-app-suggestion-error = Explain the last error
+sherlock-app-suggestion-error-line = What the system's journal noted
+
+# A code block's button that puts the code in the field (lot SH-04).
+sherlock-app-insert = Insert

@@ -299,6 +299,12 @@
     <event name="app_id">
       <description summary="application identifier">
         The xdg-shell app_id, or the class of an X11 window. Empty when the client gave none.
+
+        A dialog that belongs to another window (its xdg-shell parent, set through xdg-foreign
+        or by its own program, its X11 WM_TRANSIENT_FOR, or a claim of
+        sherlock_dialog_owner_v1) is announced with the app_id and the identity of the window
+        it belongs to, through any number of parents: the file picker that Evidence draws for
+        an application is that application's window, never Evidence's.
       </description>
       <arg name="app_id" type="string"/>
     </event>
@@ -394,5 +400,46 @@
       <arg name="instance" type="string" summary="X11 instance, empty for a Wayland window"/>
       <arg name="pid" type="uint" summary="process of the client, 0 when unknown"/>
     </event>
+  </interface>
+
+  <interface name="sherlock_dialog_owner_v1" version="1">
+    <description summary="the application a program's dialog belongs to">
+      The portal backend draws the dialogs of the applications in programs of its own:
+      Evidence's file picker (`evidence --choose`) is a window of Evidence's process, opened
+      for Firefox, a Flatpak or a game. With a Wayland parent, the picker imports it through
+      xdg-foreign and the compositor knows its owner. An X11 parent (x11: and an XID) cannot
+      be named over Wayland, and an application may give no parent at all: the backend then
+      claims here the windows of the picker's process for the application that asked.
+
+      The compositor gives the windows of the claimed process that show after the claim to,
+      in order: the window of the parent given, the most recently active window of the calling
+      process, the most recently active window whose app_id is the one given, the window that
+      was active when the claim came. Such a window is a dialog of its owner: announced with
+      the owner's app_id and identity, kept above it, minimized, moved and closed with it;
+      modal, its owner does not take the keyboard while it is open.
+
+      A global of its own, offered on the shell socket only, as sherlock_shell_manager_v1
+      (lot Q-316). It sends no event.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="the claims made end">
+        The windows already given to an owner stay its dialogs; new windows of the processes
+        claimed are no longer given.
+      </description>
+    </request>
+
+    <request name="claim">
+      <description summary="the next windows of a process are dialogs of an application">
+        Lasts until the object is destroyed. A later claim for the same process takes the
+        place of an earlier one.
+      </description>
+      <arg name="pid" type="uint" summary="process whose windows are dialogs"/>
+      <arg name="parent" type="string"
+           summary="the portal's parent_window: wayland:handle, x11:xid in hexadecimal, or empty"/>
+      <arg name="caller" type="uint" summary="process of the application that asked, 0 unknown"/>
+      <arg name="app_id" type="string" summary="the portal's app id of the caller, may be empty"/>
+      <arg name="modal" type="uint" summary="1: the owner takes no keyboard while it is open"/>
+    </request>
   </interface>
 </protocol>

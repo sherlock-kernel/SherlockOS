@@ -444,6 +444,12 @@ struct WindowData {
     /// The process of its client, once asked (lot D-74): an X11 one costs a round trip to the
     /// X server, made once.
     client_pid: Cell<Option<u32>>,
+    /// The window it is a dialog of, once found (lot Q-316, `foreign.rs`).
+    owner: RefCell<Option<Window>>,
+    /// A claim of the portal made it modal: its owner does not take the keyboard.
+    modal: Cell<bool>,
+    /// Its owner closed, and it was asked to close too.
+    orphaned: Cell<bool>,
 }
 
 fn window_data(window: &Window) -> &WindowData {
@@ -495,6 +501,8 @@ impl State {
             .map_err(|err| err.error)?;
         // The blur behind glass, asked for by any client (lot D-37, ADR 0027).
         background_effect::create_global(&dh);
+        // Which dialogs are modal, said by GTK 4 (lot Q-316).
+        foreign::create_dialog_global(&dh);
 
         let layer_shell_shared = Arc::new(AtomicBool::new(false));
         Ok(Self {
@@ -775,6 +783,8 @@ impl State {
     pub fn focus(&mut self, window: Option<Window>) {
         static FOCUS_COUNT: AtomicU64 = AtomicU64::new(1);
         self.queue_redraw();
+        // A window with a modal dialog open hands the keyboard to the dialog (lot Q-316).
+        let window = window.map(|w| self.modal_front(w));
         match &window {
             Some(window) => {
                 let count = FOCUS_COUNT.fetch_add(1, Ordering::Relaxed);
@@ -788,7 +798,8 @@ impl State {
                 }
                 // From behind another window, it comes to the front with an animation (lot D-19d).
                 self.start_raise(window);
-                self.space.raise_element(window, true);
+                // Its owners and dialogs come with it, each dialog above its owner (lot Q-316).
+                self.raise_family(window);
             }
             None => self.space.elements().for_each(|w| {
                 w.set_activated(false);

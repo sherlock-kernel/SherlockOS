@@ -178,6 +178,15 @@ serves the text clipboard and the primary selection (`iced_exwlshell::set_text_c
 that smithay-clipboard's second state of the protocol over the same socket does not mix up the
 offers.
 
+That thread never reads the socket (lot Q-314, as Evidence's since Q-297): the runtime is the
+connection's only reader, its reads put the thread's events in the thread's queue and wake it.
+When the thread read too, it could take the runtime's answers off the socket between the
+runtime's look at its queue and its wait, and the window never came. The text Inquiry itself
+copied is read back from the thread, not through the compositor, whose request to write it would
+wait for the runtime's next read while the runtime waits for the text. `tests/startup.rs`: the
+runtime's answer is still in the socket 500 ms after a compositor without globals sent it, and
+the runtime's way of reading runs 30,000 rounds.
+
 - **What it takes**, in this order (`src/dropped.rs`): `text/uri-list` (Evidence, file managers,
   the thumbnail of a saved screenshot), then text (`text/plain;charset=utf-8`, `UTF8_STRING`,
   `text/plain`, `STRING`), then `image/png` alone (a screenshot that was not saved: the picture
@@ -539,6 +548,9 @@ their states); « Ouvrir dans Sherlock » continues it there.
 
 - **Nothing runs by itself.** Sherlock is asked to explain and to propose, not to act. Among
   blocks, « Corriger » proposes his command in the block, run only on « Lancer » (above).
+- **« Insérer »** (lot SH-04): a code block of his answer has « Insérer » beside « Copier »: the
+  code is typed on the prompt of the pane with the keyboard, pasted (several lines are not run),
+  and runs only on the user's Enter. His code is coloured by the shared highlighter.
 
 ## A command asked in words (lot T-10)
 

@@ -416,7 +416,8 @@ impl App {
                 .align_x(Alignment::Center);
                 container(welcome).center(Length::Fill).into()
             } else if self.open.is_none() {
-                self.welcome()
+                // The welcome holds the composer in its middle (lot SH-03).
+                return self.welcome();
             } else {
                 let parts = thread_with(&self.thread, self.now, true);
                 // The words on the composer's width (lot SH-02).
@@ -442,13 +443,26 @@ impl App {
             .into()
     }
 
-    /// The field, and « Envoyer » or « Arrêter »; what went wrong under it. The field takes
-    /// several lines (« Entrée » sends, « Maj + Entrée » goes to the line) and stays writable while
-    /// Sherlock answers: only sending waits (lot A-34). The files attached sit in its card.
+    /// The composer under the conversation, on the column's width (lot SH-02).
     fn composer(&self) -> Element<'_, Message> {
+        container(self.composer_card())
+            .center_x(Length::Fill)
+            .padding(Padding {
+                top: metrics::GAP_TIGHT,
+                bottom: look::COMPOSER_PADDING,
+                left: look::THREAD_PADDING,
+                right: look::THREAD_PADDING,
+            })
+            .into()
+    }
+
+    /// The composer (lot SH-03): the files attached, the field, then its row: « Joindre des
+    /// fichiers », the model, the keys, and « Envoyer » or « Arrêter »; what went wrong under it.
+    /// The field takes two lines at rest and grows (« Entrée » sends, « Maj + Entrée » goes to
+    /// the line), and stays writable while Sherlock answers: only sending waits (lot A-34).
+    fn composer_card(&self) -> Element<'_, Message> {
+        use sherlock_ui::icon::Icon;
         let waiting = self.thread.running || self.sending;
-        let line = typography::UI_SIZE * typography::LINE_HEIGHT;
-        let vertical = ((metrics::FIELD_HEIGHT - line) / 2.0).max(0.0);
         let field = iced::widget::text_editor(&self.field)
             .id(FIELD)
             .placeholder(t::FIELD.get())
@@ -457,34 +471,51 @@ impl App {
             .size(look::TEXT_SIZE)
             .font(typography::UI)
             .height(Length::Shrink)
+            .min_height(look::COMPOSER_MIN_HEIGHT)
             .max_height(look::COMPOSER_MAX_HEIGHT)
-            .padding([vertical, metrics::FIELD_PADDING])
+            .padding([metrics::GAP_TIGHT, metrics::FIELD_PADDING])
             .style(look::composer_editor);
         // A round button (lot A-50): the arrow sends, the square stops.
         let action: Element<'_, Message> = if self.thread.running {
-            look::send_button(
-                sherlock_ui::icon::Icon::Stop,
-                t::STOP.get(),
-                Some(Message::Stop),
-            )
-            .into()
+            look::send_button(Icon::Stop, t::STOP.get(), Some(Message::Stop)).into()
         } else {
             let send = (!self.composer.trim().is_empty() && !waiting).then_some(Message::Send);
-            look::send_button(sherlock_ui::icon::Icon::ArrowUp, t::SEND.get(), send).into()
+            look::send_button(Icon::ArrowUp, t::SEND.get(), send).into()
         };
-        // A single line beside the button's middle; several, the button at their foot.
-        let several = self.composer.contains('\n');
-        let line = row![field, action]
-            .spacing(metrics::GAP_ICON)
-            .align_y(match several {
-                true => Alignment::End,
-                false => Alignment::Center,
-            });
-        let mut inside = Column::new().spacing(metrics::GAP_TIGHT);
+        let models: Vec<ModelChoice> = desktop_config::sherlock::Model::ALL
+            .into_iter()
+            .map(ModelChoice)
+            .collect();
+        let model = iced::widget::pick_list(models, Some(ModelChoice(self.model)), |m| {
+            Message::Model(m.0)
+        })
+        .font(typography::UI)
+        .text_size(look::ACTION_SIZE)
+        .padding([4.0, metrics::GAP_TIGHT])
+        .width(look::MODEL_WIDTH)
+        .style(look::quiet_dropdown)
+        .menu_style(theme::dropdown_menu);
+        let mut controls = row![
+            ui::toolbar_button(Icon::Plus, t::ATTACH.get(), Some(Message::Attach)),
+            model,
+            space::horizontal(),
+        ]
+        .spacing(look::COMPOSER_ROW_GAP)
+        .align_y(Alignment::Center);
+        // The keys, while the column has room for them on the row.
+        if self.column_width() >= look::HINT_FROM {
+            controls = controls.push(
+                text(t::HINT.get())
+                    .size(look::HINT_SIZE)
+                    .color(color::palette().text_tertiary),
+            );
+        }
+        let controls = controls.push(action);
+        let mut inside = Column::new().spacing(metrics::GAP_TIGHT / 2.0);
         if !self.attached.is_empty() {
             inside = inside.push(self.attachments());
         }
-        let card = container(inside.push(line))
+        let card = container(inside.push(field).push(controls))
             .padding(look::REQUEST_PADDING / 2.0)
             .width(Length::Fill)
             .style(look::composer);
@@ -500,30 +531,32 @@ impl App {
             under = under.push(
                 row![
                     ui::icon(
-                        sherlock_ui::icon::Icon::Warning,
+                        Icon::Warning,
                         metrics::ICON_SIZE_SMALL,
                         color::palette().amber_text
                     ),
                     ui::description(notice.get()).width(Length::Fill),
-                    ui::icon_button(
-                        sherlock_ui::icon::Icon::Close,
-                        t::DISMISS.get(),
-                        Some(Message::Dismiss)
-                    ),
+                    ui::icon_button(Icon::Close, t::DISMISS.get(), Some(Message::Dismiss)),
                 ]
                 .spacing(metrics::GAP_ICON)
                 .align_y(Alignment::Center),
             );
         }
-        container(container(under).max_width(look::THREAD_MAX_WIDTH))
-            .center_x(Length::Fill)
-            .padding(Padding {
-                top: metrics::GAP_TIGHT,
-                bottom: look::COMPOSER_PADDING,
-                left: look::THREAD_PADDING,
-                right: look::THREAD_PADDING,
-            })
-            .into()
+        container(under).max_width(look::THREAD_MAX_WIDTH).into()
+    }
+}
+
+/// A model in the composer's dropdown, by its name (lot SH-03).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ModelChoice(desktop_config::sherlock::Model);
+
+impl std::fmt::Display for ModelChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let index = desktop_config::sherlock::Model::ALL
+            .iter()
+            .position(|m| *m == self.0)
+            .unwrap_or_default();
+        f.write_str(t::MODELS[index].0.get())
     }
 }
 
@@ -542,41 +575,81 @@ fn enter_sends(
 }
 
 impl App {
-    /// Nothing open (lot A-38): his head, « Demande à Sherlock » and what he does, four
-    /// requests to start from (a click puts one in the field, to send or to change), and the
+    /// Nothing open (lot SH-03): his head and « Que puis-je faire pour toi ? » over the
+    /// composer in the middle of the column, four suggestions from the machine under it as
+    /// cards (a click puts one in the field, to send or to change; nothing is sent), then the
     /// keys.
     fn welcome(&self) -> Element<'_, Message> {
-        let head = AppIcon::Sherlock.at(look::WELCOME_HEAD, 1.0);
-        let mut suggestions = iced::widget::Row::new().spacing(metrics::GAP_TIGHT);
-        for suggestion in t::SUGGESTIONS {
-            let said = suggestion.get();
-            suggestions = suggestions.push(ui::secondary_button(
-                said,
-                Some(Message::Suggest(said.to_owned())),
-            ));
+        let p = color::palette();
+        let head = AppIcon::Sherlock.at(look::WELCOME_MARK, 1.0);
+        let cards: Vec<Element<'_, Message>> = crate::welcome::suggestions(self.machine)
+            .into_iter()
+            .map(|suggestion| {
+                let tile = container(ui::icon(suggestion.icon, metrics::ICON_SIZE, p.accent_text))
+                    .center(metrics::ICON_SIZE + 2.0 * metrics::GAP_TIGHT)
+                    .style(theme::inset);
+                let words = column![
+                    ui::ellipsis(suggestion.title)
+                        .font(typography::UI_SEMIBOLD)
+                        .width(Length::Fill),
+                    ui::ellipsis(suggestion.line)
+                        .size(look::EXCERPT_SIZE)
+                        .color(p.text_tertiary)
+                        .width(Length::Fill),
+                ]
+                .spacing(2)
+                .width(Length::Fill);
+                button(
+                    container(
+                        row![tile, words]
+                            .spacing(metrics::GAP_ICON)
+                            .align_y(Alignment::Center),
+                    )
+                    .height(Length::Fill)
+                    .align_y(Alignment::Center),
+                )
+                .width(Length::Fill)
+                .height(look::SUGGESTION_HEIGHT)
+                .padding([0.0, look::REQUEST_PADDING])
+                .style(look::suggestion)
+                .on_press(Message::Suggest(suggestion.request))
+                .into()
+            })
+            .collect();
+        let mut grid = Column::new().spacing(look::SUGGESTION_GAP);
+        let mut cards = cards.into_iter();
+        while let Some(first) = cards.next() {
+            let mut line = iced::widget::Row::new()
+                .spacing(look::SUGGESTION_GAP)
+                .push(first);
+            if let Some(second) = cards.next() {
+                line = line.push(second);
+            }
+            grid = grid.push(line);
         }
         let welcome = column![
             svg(svg::Handle::from_memory(head.as_bytes()))
-                .width(look::WELCOME_HEAD)
-                .height(look::WELCOME_HEAD),
+                .width(look::WELCOME_MARK)
+                .height(look::WELCOME_MARK),
             text(t::WELCOME.get())
                 .font(typography::TITLE)
                 .size(look::WELCOME_SIZE),
-            ui::description(t::WELCOME_LINE.get()).align_x(Alignment::Center),
             Space::new().height(metrics::GAP_TIGHT),
-            suggestions
-                .wrap()
-                .vertical_spacing(metrics::GAP_TIGHT)
-                .align_x(Alignment::Center),
+            self.composer_card(),
             Space::new().height(metrics::GAP_TIGHT),
-            text(t::WELCOME_KEYS.get())
+            grid,
+            Space::new().height(metrics::GAP_TIGHT),
+            text(t::WELCOME_LINE.get())
                 .size(typography::SMALL_SIZE)
-                .color(color::palette().text_tertiary),
+                .color(p.text_tertiary),
         ]
         .spacing(metrics::GAP_TIGHT)
-        .max_width(look::WELCOME_WIDTH)
+        .max_width(look::THREAD_MAX_WIDTH)
         .align_x(Alignment::Center);
-        container(welcome).center(Length::Fill).into()
+        container(welcome)
+            .padding([0.0, look::THREAD_PADDING])
+            .center(Length::Fill)
+            .into()
     }
 
     /// The files attached to the next request (lot A-28f): each by its name, with a button
@@ -603,9 +676,15 @@ impl App {
                     .style(theme::inset),
             );
         }
-        column![chips.wrap(), ui::description(t::ATTACHED.get())]
-            .spacing(metrics::GAP_TIGHT)
-            .into()
+        // In line with the field's words.
+        container(
+            column![chips.wrap(), ui::description(t::ATTACHED.get())].spacing(metrics::GAP_TIGHT),
+        )
+        .padding([
+            metrics::GAP_TIGHT,
+            metrics::FIELD_PADDING - metrics::GAP_TIGHT,
+        ])
+        .into()
     }
 }
 
@@ -630,7 +709,6 @@ pub fn thread_with(
             .wrapping(text::Wrapping::WordOrGlyph)
     };
     let mut parts = Column::new().spacing(look::PART_GAP).width(Length::Fill);
-    let mut marked = false;
     // The place of the request whose answer is shown.
     let mut asked: Option<usize> = None;
     for (place, part) in thread.parts.iter().enumerate() {
@@ -643,13 +721,10 @@ pub fn thread_with(
         }
         let born = thread.born.get(&place).copied();
         let t = stream::arrived(born, now);
-        // Sherlock's mark, once above what he says after a request.
-        if !matches!(part, Part::Request(_)) && !std::mem::replace(&mut marked, true) {
-            parts = parts.push(sherlock_ui::animated::reveal(mark()).opacity(t));
-        }
+        // No mark above his words (lot SH-04): his answer starts the turn, as in the
+        // assistants people know; his face stays on the welcome and beside his thinking.
         let shown: Element<'_, Message> = match part {
             Part::Request(asked) => {
-                marked = false;
                 let inside = match thread.rendered.get(&place) {
                     Some(rendered) => crate::markdown::view(rendered.items()),
                     None => words(asked).into(),
@@ -684,9 +759,6 @@ pub fn thread_with(
                 .offset(0.0, stream::APPEAR_OFFSET * (1.0 - t)),
         );
     }
-    if thread.running && !marked {
-        parts = parts.push(mark());
-    }
     // A step that runs says it already: « Sherlock réfléchit… » only when none does.
     let busy = thread
         .parts
@@ -694,13 +766,24 @@ pub fn thread_with(
         .is_some_and(|part| matches!(part, Part::Steps(steps) if steps.busy(now)));
     if !thread.writing.is_empty() {
         let t = stream::arrived(thread.writing_born, now);
+        // The words being written, and under them a dot: more is coming (lot SH-04).
         parts = parts.push(
-            sherlock_ui::animated::reveal(crate::markdown::view(thread.writing_rendered.items()))
-                .opacity(t),
+            sherlock_ui::animated::reveal(
+                column![
+                    crate::markdown::view(thread.writing_rendered.items()),
+                    container(Space::new())
+                        .width(look::CARET_WIDTH)
+                        .height(look::CARET_HEIGHT)
+                        .style(look::caret),
+                ]
+                .spacing(metrics::GAP_TIGHT),
+            )
+            .opacity(t),
         );
     } else if thread.running && !busy {
         parts = parts.push(
             row![
+                mark(),
                 ui::spinner(stream::MARK),
                 words(t::THINKING.get()).color(p.text_tertiary),
             ]
@@ -911,22 +994,13 @@ fn failure_card(failure: Failure, actions: bool) -> Element<'static, Message> {
         .into()
 }
 
-/// Sherlock's mark above his words: his logo and his name.
+/// Sherlock's head beside « Sherlock réfléchit… » (lot SH-04: no longer above each answer).
 fn mark() -> Element<'static, Message> {
-    // His head, as the launcher shows it (lot A-34): the colour logo read as a spinner.
     let head = AppIcon::Sherlock.at(look::MARK_SIZE, 1.0);
-    row![
-        svg(svg::Handle::from_memory(head.as_bytes()))
-            .width(look::MARK_SIZE)
-            .height(look::MARK_SIZE),
-        text(t::APP_NAME.get())
-            .font(typography::UI_SEMIBOLD)
-            .size(typography::SMALL_SIZE)
-            .color(color::palette().text_secondary),
-    ]
-    .spacing(metrics::GAP_TIGHT)
-    .align_y(Alignment::Center)
-    .into()
+    svg(svg::Handle::from_memory(head.as_bytes()))
+        .width(look::MARK_SIZE)
+        .height(look::MARK_SIZE)
+        .into()
 }
 
 impl App {

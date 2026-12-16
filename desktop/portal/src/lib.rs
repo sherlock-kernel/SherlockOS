@@ -11,6 +11,7 @@ pub mod capture;
 pub mod chooser;
 pub mod files;
 pub mod opener;
+pub mod owner;
 pub mod picker;
 pub mod pipewire;
 pub mod pod;

@@ -4562,10 +4562,12 @@ dependencies = [
  "sherlock-conversations",
  "sherlock-memory",
  "sherlock-ui",
+ "smithay",
  "tracing",
  "tracing-subscriber",
  "wayland-client",
  "wayland-protocols",
+ "zbus",
 ]
 
 [[package]]
@@ -5171,6 +5173,7 @@ dependencies = [
  "tracing-subscriber",
  "wayland-client",
  "wayland-protocols",
+ "wayland-server",
  "zbus",
 ]
 
