@@ -996,7 +996,8 @@ changes, not its content.
   row, the newest first, each with
   Evidence's picture for its kind and its name, which ends with « … » when too long; a hover
   veil and a press on each. A click opens the item with its default application (`mime-apps`,
-  on a thread), a folder in Evidence; « Ouvrir dans Evidence » opens the downloads folder.
+  on a thread, in a scope of its own and with the environment the dock started with, not its
+  renderer choice: lot Q-294), a folder in Evidence; « Ouvrir dans Evidence » opens the downloads folder.
 - A right click gives its menu, as macOS's (lot D-21k2): « Trier par » (name, date added (the
   status change: when it came into the folder), modified, created, kind: the folders, then by
   extension), « Afficher comme » (« Dossier », « Pile »), « Présenter le contenu comme »
