@@ -314,6 +314,12 @@ Since lot UX-09:
   the first sends too: `everything_the_pointer_presses_the_keyboard_presses_too` in
   Supplies and in the Lab. The sweep sees what sends a message on a click; a dropdown, which
   opens a menu without one, is not seen.
+- `probe::click_seen(simulator, text, size)` (lot L-39) clicks a text of an `iced_test`
+  simulator as a person would when it lies beyond the window's edge: the wheel turns over the
+  middle of the window until it shows, rests, the pointer moves onto it, a frame is drawn,
+  then the click. `Simulator::click` refuses a target out of sight (`TargetNotVisible`), and
+  the tests made their window taller instead; the rest and the frame are what a scroller and
+  the kit's controls wait for before they take the pointer again.
 
 Since lot UX-09c the slider, the dropdown and the list button take the keyboard; until then
 Tab passed them by, and a volume or a choice among a few could be changed with the pointer
