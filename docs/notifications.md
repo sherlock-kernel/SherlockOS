@@ -294,6 +294,10 @@ got needs no `Close`. The core never waits on the interface.
 right edge; it slides out the same way, and the bubbles below close up. Both follow
 `notifications::SPRING`, the `motion::OPEN_SPRING` of an opening window (stiffness 450, damping
 34, 2 % overshoot, settled in under 300 ms). Frames are asked for only while something moves.
+It fades as it slides (lot UX-18b), as macOS's banners do: its opacity is the share of the way
+still to go (`layout::slid_opacity`), whole in place and in the spring's overshoot, half seen
+half way, gone out of sight; a bubble swiped away fades the same way, its blur with it. Under
+« Réduire les animations » it is in place or gone at once, as before.
 
 **Pointer.** A click closes the bubble or runs its default action; a button runs its action. The
 click counts on release, after a press on the bubble, and the press darkens it: the hover and

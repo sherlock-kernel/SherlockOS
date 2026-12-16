@@ -107,7 +107,9 @@ fn transfer_row(job: &Job) -> Element<'_, Message> {
         State::Running if paused => t::TRANSFER_PAUSED.get().to_owned(),
         // A rename has no bytes to count.
         State::Running if job.is_instant() => t::TRANSFER_RUNNING.get().to_owned(),
-        State::Running => format!("{}\u{a0}%", (fraction * 100.0).round()),
+        State::Running => {
+            sherlock_ui::strings::percent((fraction * 100.0).round().clamp(0.0, 100.0) as u8)
+        }
         State::Waiting => t::TRANSFER_WAITING.get().to_owned(),
         State::Done => t::TRANSFER_DONE.get().to_owned(),
         State::Stopped => t::TRANSFER_STOPPED.get().to_owned(),
