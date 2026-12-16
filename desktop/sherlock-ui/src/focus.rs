@@ -477,6 +477,9 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Focusable<'_, Message>
                     // A key held down activates only once.
                     if !repeat {
                         shell.publish(message.clone());
+                        // The control shows the press, as under a click (lot UX-32).
+                        crate::animated::pulse(layout.bounds());
+                        shell.request_redraw();
                     }
                     shell.capture_event();
                     return;
