@@ -656,7 +656,11 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   enregistré »), then takes the host out of the vault, OpenSSH's file and the keyring. Each
   connection to a saved server goes in the vault's history as Inquiry's do, `by: "evidence"`,
   failed or not (`hosts::record`; a question about the server's identity is no outcome yet):
-  Inquiry's « Historique » shows it. Captures:
+  Inquiry's « Historique » shows it. Since lot E-43b, a long name in the sidebar (a server's,
+  a bookmark's) is cut with « … » to its room (`ellipsis::fit`, its state and eject button
+  counted), whole in a tooltip on hover. A bookmark of the sidebar has its menu,
+  « Renommer » and « Retirer des signets »: renamed in place, its row a field, Enter keeps the
+  name (`hosts::rename_bookmark`), Escape gives up. Captures:
   `evidence-host-edit-{dark-1366,light-720}`, `evidence-host-remove-dark-1366`.
 - The two panes (lot E-39), as Transmit's: a server opened from the « Serveurs » page (a card,
   its « Ouvrir », Enter) comes with a local folder on its left (`app.side`, `app/side.rs`,

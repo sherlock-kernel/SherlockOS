@@ -204,6 +204,10 @@ pub struct Servers {
     pub menu: Option<String>,
     pub editing: Option<super::HostSheet>,
     pub confirm_remove: Option<SavedHost>,
+    /// The bookmark whose menu is open (its server's alias, its path), and the one renamed in
+    /// the sidebar with its name as typed.
+    pub mark_menu: Option<(String, String)>,
+    pub renaming_mark: Option<(String, String, String)>,
 }
 
 /// The « Serveurs » page: what is searched, and the card the keyboard chose.

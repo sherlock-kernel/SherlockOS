@@ -11,8 +11,8 @@ use sherlock_ui::theme;
 use sherlock_ui::{color, metrics, typography};
 
 use crate::app::{
-    App, CONNECT_ADDRESS_FIELD, CONNECT_PASSWORD_FIELD, ConnectSheet, HostMessage, Location,
-    Message, ServerField, ServerMessage,
+    App, BOOKMARK_FIELD, CONNECT_ADDRESS_FIELD, CONNECT_PASSWORD_FIELD, ConnectSheet, HostMessage,
+    Location, Message, ServerField, ServerMessage,
 };
 use crate::remote::Protocol;
 
@@ -23,6 +23,55 @@ const PORT_WIDTH: f32 = 96.0;
 
 fn input(field: ServerField) -> impl Fn(String) -> Message {
     move |text| Message::Server(ServerMessage::Input(field, text))
+}
+
+/// The width of `label` in the sidebar's font, bold when `active`.
+fn label_width(label: &str, active: bool) -> f32 {
+    let font = if active {
+        typography::UI_SEMIBOLD
+    } else {
+        typography::UI
+    };
+    sherlock_ui::ellipsis::width(label, font, typography::UI_SIZE)
+}
+
+/// The room for a name in an item of the sidebar `indent` to the right: its width minus its
+/// padding and its icon.
+fn name_room(indent: f32) -> f32 {
+    let (_, side, _) = metrics::SIDEBAR_PADDING;
+    metrics::SIDEBAR_WIDTH
+        - 2.0 * side
+        - 2.0 * metrics::NAV_ITEM_PADDING
+        - metrics::ICON_SIZE
+        - metrics::GAP_ICON
+        - indent
+}
+
+/// `name` cut to `room` with « … », and the whole name when it was cut.
+fn cut(name: &str, room: f32, active: bool) -> (String, Option<String>) {
+    let shown = sherlock_ui::ellipsis::fit(name, room, |s| label_width(s, active));
+    match shown {
+        std::borrow::Cow::Borrowed(whole) => (whole.to_owned(), None),
+        std::borrow::Cow::Owned(cut) => (cut, Some(name.to_owned())),
+    }
+}
+
+/// `item`, with the whole name `full` beside it on hover when it was cut.
+fn whole_on_hover<'a>(
+    item: ui::Control<'a, Message>,
+    full: Option<String>,
+) -> Element<'a, Message> {
+    match full {
+        Some(full) => iced::widget::tooltip(
+            item,
+            container(ui::body(full))
+                .padding(metrics::MENU_PADDING)
+                .style(theme::tooltip),
+            iced::widget::tooltip::Position::Right,
+        )
+        .into(),
+        None => item.into(),
+    }
 }
 
 impl App {
@@ -237,13 +286,25 @@ impl App {
                 Some(root) => Message::Go(Location::Folder(root.clone())),
                 None => Message::Server(ServerMessage::Go(row.address.clone())),
             };
-            let item = ui::nav_item_owned(Icon::Network, row.name, state, active, Some(open));
+            // A long name cut with « … », whole on hover (lot E-43).
+            let mut room = name_room(0.0);
+            if let Some(state) = &state {
+                room -= label_width(state, false) + metrics::GAP_ICON;
+            }
+            if row.connected.is_some() {
+                room -= metrics::ICON_BUTTON;
+            }
+            let (shown, full) = cut(&row.name, room, active);
+            let item = whole_on_hover(
+                ui::nav_item_owned(Icon::Network, shown, state, active, Some(open)),
+                full,
+            );
             // A saved server's menu: « Modifier… », its star, « Supprimer… » (lot E-43).
             let item: Element<'_, Message> = match row.alias.clone() {
                 Some(alias) => mouse_area(item)
                     .on_right_press(Message::Host(HostMessage::Menu(alias)))
                     .into(),
-                None => item.into(),
+                None => item,
             };
             let mut line = row![container(item).width(Length::Fill)].align_y(Alignment::Center);
             if let Some(connected) = row.connected {
@@ -260,19 +321,61 @@ impl App {
             // Its bookmarks under it, a step to the right (lot E-41): a click connects and
             // goes there.
             for (name, address) in row.bookmarks {
-                let item = ui::nav_item_owned(
-                    Icon::Star,
-                    name,
-                    None,
-                    false,
-                    Some(Message::Server(ServerMessage::Go(address))),
-                );
-                nav = nav.push(container(item).padding(Padding {
+                let indent = Padding {
                     left: look::BOOKMARK_INDENT,
                     ..Padding::ZERO
-                }));
+                };
+                // Renamed in place (lot E-43): its field, Enter keeps, Escape gives up.
+                let path = address.path.clone();
+                if let (Some(alias), Some((renamed, at, typed))) =
+                    (&row.alias, &self.remote.renaming_mark)
+                    && alias == renamed
+                    && *at == path
+                {
+                    let field = ui::text_field(t::HOST_NAME.get(), typed, None)
+                        .id(BOOKMARK_FIELD)
+                        .on_input(|text| Message::Host(HostMessage::MarkInput(text)))
+                        .on_submit(Message::Host(HostMessage::MarkSubmit));
+                    nav = nav.push(container(field).padding(indent));
+                    continue;
+                }
+                let (shown, full) = cut(&name, name_room(look::BOOKMARK_INDENT), false);
+                let item = whole_on_hover(
+                    ui::nav_item_owned(
+                        Icon::Star,
+                        shown,
+                        None,
+                        false,
+                        Some(Message::Server(ServerMessage::Go(address))),
+                    ),
+                    full,
+                );
+                // Its menu: « Renommer », « Retirer des signets ».
+                let item: Element<'_, Message> = match &row.alias {
+                    Some(alias) => mouse_area(item)
+                        .on_right_press(Message::Host(HostMessage::MarkMenu(alias.clone(), path)))
+                        .into(),
+                    None => item,
+                };
+                nav = nav.push(container(item).padding(indent));
             }
         }
         nav
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Lot E-43: a long name is cut with « … » and kept whole for its tooltip; a short one is
+    /// left as it is.
+    #[test]
+    fn a_long_name_is_cut_and_whole_on_hover() {
+        let long = "Serveur de sauvegarde de la maison de campagne";
+        let (shown, full) = cut(long, name_room(0.0), false);
+        assert!(shown.ends_with('…') && shown.len() < long.len());
+        assert_eq!(full.as_deref(), Some(long));
+        assert_eq!(cut("NAS", name_room(0.0), false), ("NAS".to_owned(), None));
     }
 }
