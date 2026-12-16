@@ -199,12 +199,15 @@ fn bookmark_chips(server: &ServerRow) -> Element<'static, Message> {
 
 /// The star of a saved server's card, amber when it is a favourite; its words on hover.
 fn star_button(label: &'static str, tint: Color, press: Message) -> Element<'static, Message> {
-    let star = button(
-        container(ui::icon(Icon::Star, metrics::ICON_SIZE, tint)).center(metrics::ICON_BUTTON),
-    )
-    .padding(0)
-    .style(theme::icon_button)
-    .on_press(press);
+    let star = sherlock_ui::component::pressable(
+        button(
+            container(ui::icon(Icon::Star, metrics::ICON_SIZE, tint)).center(metrics::ICON_BUTTON),
+        )
+        .padding(0)
+        .style(theme::icon_button)
+        .on_press(press),
+        true,
+    );
     iced::widget::tooltip(
         star,
         container(ui::body(label))
@@ -288,17 +291,20 @@ fn server_card(server: ServerRow, chosen: bool, marked: bool) -> Element<'static
         height += look::CARD_BOOKMARKS_HEIGHT + metrics::GAP_ICON;
     }
     let content = content.push(space::vertical()).push(state);
-    let card = button(content)
-        .width(look::SERVER_CARD_WIDTH)
-        .height(height)
-        .padding(look::SERVER_CARD_PADDING)
-        .on_press(send(ServerMessage::Go(server.address)))
-        .style(look::server_card(chosen));
+    let card = sherlock_ui::component::pressable(
+        button(content)
+            .width(look::SERVER_CARD_WIDTH)
+            .height(height)
+            .padding(look::SERVER_CARD_PADDING)
+            .on_press(send(ServerMessage::Go(server.address)))
+            .style(look::server_card(chosen)),
+        true,
+    );
     // A saved server's menu: « Modifier… », its star, « Supprimer… » (lot E-43).
     match server.alias {
         Some(alias) => mouse_area(card)
             .on_right_press(send_host(HostMessage::Menu(alias)))
             .into(),
-        None => card.into(),
+        None => card,
     }
 }

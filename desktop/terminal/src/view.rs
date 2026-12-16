@@ -105,12 +105,14 @@ fn folder_pill<'a>(pane: &Pane, folder: &std::path::Path, label: String) -> Elem
 
 /// A block's small button: « Copier », « Relancer », the fold's.
 fn small_button<'a>(label: String, height: f32, message: Message) -> Element<'a, Message> {
-    button(container(small(label, color::palette().text_secondary)).center_y(Length::Fill))
-        .height(height)
-        .padding([0.0, look::BLOCK_BUTTON_PADDING])
-        .on_press(message)
-        .style(look::small_button)
-        .into()
+    sherlock_ui::component::pressable(
+        button(container(small(label, color::palette().text_secondary)).center_y(Length::Fill))
+            .height(height)
+            .padding([0.0, look::BLOCK_BUTTON_PADDING])
+            .on_press(message)
+            .style(look::small_button),
+        true,
+    )
 }
 
 /// `small_button` for what copies: its words become « Copié » with a check for a moment
@@ -399,22 +401,28 @@ impl App {
         let (width, height) = look::NEW_TAB_BUTTON;
         let plus =
             container(path_icon(look::PLUS, 14.0, 2.0, p.text_secondary)).center(Length::Fill);
-        let new = button(plus)
-            .width(width)
+        let new = sherlock_ui::component::pressable(
+            button(plus)
+                .width(width)
+                .height(height)
+                .padding(0)
+                .on_press(Message::Action(Action::NewTab))
+                .style(look::new_tab),
+            true,
+        );
+        // Beside « + », its menu: a tab, « Serveurs », the recent hosts (lot T-17).
+        let more = sherlock_ui::component::pressable(
+            button(
+                container(path_icon(look::CHEVRON_DOWN, 12.0, 2.0, p.text_secondary))
+                    .center(Length::Fill),
+            )
+            .width(height * 0.75)
             .height(height)
             .padding(0)
-            .on_press(Message::Action(Action::NewTab))
-            .style(look::new_tab);
-        // Beside « + », its menu: a tab, « Serveurs », the recent hosts (lot T-17).
-        let more = button(
-            container(path_icon(look::CHEVRON_DOWN, 12.0, 2.0, p.text_secondary))
-                .center(Length::Fill),
-        )
-        .width(height * 0.75)
-        .height(height)
-        .padding(0)
-        .on_press(Message::Home(crate::servers::HomeMsg::NewTabMenu))
-        .style(look::new_tab);
+            .on_press(Message::Home(crate::servers::HomeMsg::NewTabMenu))
+            .style(look::new_tab),
+            true,
+        );
         let tabs = tabs.push(
             container(row![new, more].spacing(2.0))
                 .center_y(Length::Fill)
@@ -735,19 +743,21 @@ impl App {
                 .width(Length::Fill)
         };
         let action = |label: &str, primary: bool, what: BlockAction| -> Element<'a, Message> {
-            button(
-                container(
-                    text(label.to_owned())
-                        .font(typography::UI_SEMIBOLD)
-                        .size(typography::UI_SIZE),
+            sherlock_ui::component::pressable(
+                button(
+                    container(
+                        text(label.to_owned())
+                            .font(typography::UI_SEMIBOLD)
+                            .size(typography::UI_SIZE),
+                    )
+                    .center_y(Length::Fill),
                 )
-                .center_y(Length::Fill),
+                .height(look::SHERLOCK_BUTTON_HEIGHT)
+                .padding([0.0, look::SHERLOCK_BUTTON_PADDING])
+                .on_press(Message::Block(pane, block, what))
+                .style(look::sherlock_button(primary)),
+                true,
             )
-            .height(look::SHERLOCK_BUTTON_HEIGHT)
-            .padding([0.0, look::SHERLOCK_BUTTON_PADDING])
-            .on_press(Message::Block(pane, block, what))
-            .style(look::sherlock_button(primary))
-            .into()
         };
         let mark = svg(svg::Handle::from_memory(
             sherlock_ui::app_icon::AppIcon::Sherlock
@@ -987,7 +997,7 @@ impl App {
                                 .color(p.text_secondary),
                         );
                     }
-                    list = list.push(
+                    list = list.push(sherlock_ui::component::pressable(
                         button(
                             row![play, words]
                                 .spacing(metrics::GAP_ICON)
@@ -998,7 +1008,8 @@ impl App {
                         .padding([0.0, 10.0])
                         .on_press(Message::RunRecipe(recipe.command()))
                         .style(look::recipe),
-                    );
+                        true,
+                    ));
                 }
             }
             None => list = list.push(small(t::NO_RECIPES.get(), p.text_secondary)),
@@ -1036,7 +1047,7 @@ impl App {
                 if service.state == ServiceState::Running
                     && let Some(container_name) = &service.container
                 {
-                    card = card.push(
+                    card = card.push(sherlock_ui::component::pressable(
                         button(
                             container(small(t::CONTAINER_OPEN.get(), p.text_primary))
                                 .center_y(Length::Fill),
@@ -1045,7 +1056,8 @@ impl App {
                         .padding([0.0, 10.0])
                         .on_press(Message::OpenContainer(container_name.clone()))
                         .style(look::outlined),
-                    );
+                        true,
+                    ));
                 }
                 let (vertical, horizontal) = look::CONTAINER_PADDING;
                 list = list.push(
@@ -1206,7 +1218,7 @@ impl App {
                     line = line.push(small(detail, p.text_tertiary));
                 }
                 if let Entry::Host(host) = entry {
-                    line = line.push(
+                    line = line.push(sherlock_ui::component::pressable(
                         button(small(
                             crate::hosts::text::EDIT.get().to_owned(),
                             p.text_secondary,
@@ -1216,16 +1228,18 @@ impl App {
                             host.alias.clone(),
                         ))))
                         .style(look::outlined),
-                    );
+                        true,
+                    ));
                 }
-                list = list.push(
+                list = list.push(sherlock_ui::component::pressable(
                     button(container(line).center_y(Length::Fill))
                         .width(Length::Fill)
                         .height(look::PALETTE_ITEM_HEIGHT)
                         .padding([0.0, metrics::GAP_ICON])
                         .on_press(Message::PaletteChoose(index))
                         .style(look::palette_item(index == palette.chosen)),
-                );
+                    true,
+                ));
             }
         }
         let panel = ui::floating_panel(

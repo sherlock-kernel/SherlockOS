@@ -300,6 +300,17 @@ field (`list_button`). The bar's buttons and the dock's cells keep their own, de
 program's own button, with its own style, takes the sink with `component::pressable(button,
 enabled)`.
 
+The programs' own buttons that take it (lot UX-32b): in Inquiry, a block's « Relancer » and
+fold, Sherlock's buttons under a failed block, the recipes, « Ouvrir un terminal dedans », the
+palette's rows and its « Modifier », the new tab's button and its menu, the hosts' cards and
+rows, the servers' button of the tab bar, a host's « Aucune » color; in Supplies, the cards
+and the tiles; in the clipboard's panel, its rows, the pin and the bin of a row, its
+clearing button (still when there is nothing to clear); in Sherlock's application, the conversation's title and a
+folded step; in Evidence, a server's card and its star. Left as they are: a tab (it is a
+selection: its color says it), a link drawn as a text, the launcher's rows (the launcher
+closes on the click), and the programs that are not windows of an application (the bar, the
+lock, the login screen, the game mode with its own focus scale).
+
 **The states told apart.** `tests/press.rs` holds, for ten styles in both themes, that at
 rest, hovered, pressed and disabled never look the same, and that the press changes the fill
 (a contrast of 1.04 at least between the hover fill and the press fill; the hover veil on a
