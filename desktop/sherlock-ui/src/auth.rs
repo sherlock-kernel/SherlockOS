@@ -69,8 +69,8 @@ pub fn glyph(path: &str) -> String {
 /// What an action of polkit is, in one plain sentence: the title of the sheet. The first
 /// entry whose name is the action's, or its prefix when it ends with a dot, wins; an action
 /// that is in none keeps polkit's own message.
-pub const ACTIONS: [(&str, Tr); 30] = [
-    // SherlockOS's own (`distro/packages/sherlockos/**/*.policy`).
+pub const ACTIONS: [(&str, Tr); 31] = [
+    // SherlockOS's own (`distro/packages/sherlockos/**/*.policy`, `desktop/control-room`).
     (
         "org.sherlockos.update.settings",
         Tr("auth-action-update-settings"),
@@ -85,6 +85,10 @@ pub const ACTIONS: [(&str, Tr); 30] = [
         Tr("auth-action-login-screens"),
     ),
     ("org.sherlockos.secure-boot", Tr("auth-action-secure-boot")),
+    (
+        "org.sherlockos.wifi.show-password",
+        Tr("auth-action-wifi-password"),
+    ),
     // pkexec without an action of its own.
     ("org.freedesktop.policykit.exec", Tr("auth-action-run")),
     // systemd: `unit_action` is tried first, with the unit and the verb.

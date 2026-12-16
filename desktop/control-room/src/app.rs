@@ -498,6 +498,8 @@ pub enum Message {
     Network(NetworkChange),
     /// Sherlock's memory on its page (lot A-23b).
     Memory(crate::memory::Change),
+    /// The actions Sherlock runs without asking, on his page (lot A-59).
+    Allowed(crate::allowed::Change),
     /// The user's MCP servers on Sherlock's page (lot A-44).
     Mcp(crate::mcp::Change),
     /// Another `control-room` asked for a page: this window shows it.
@@ -679,6 +681,8 @@ pub struct App {
     pub(crate) network: Net,
     /// Sherlock's memory, read when its page opens (lot A-23b).
     pub(crate) memory: crate::memory::Memory,
+    /// The actions Sherlock runs without asking, read when his page opens (lot A-59).
+    pub(crate) allowed: crate::allowed::Allowed,
     /// The user's MCP servers, read when Sherlock's page opens (lot A-44).
     pub(crate) mcp: crate::mcp::Mcp,
     /// The window opened on Wayland (`shell`), else none: iced's only window (lot CR-01).
@@ -774,6 +778,9 @@ impl App {
             displays: Displays::new(crate::pages::displays::has_nvidia()),
             network: Net::default(),
             memory: crate::memory::Memory::at(sherlock_memory::default_path()),
+            allowed: crate::allowed::Allowed::at(desktop_config::consent::config_file(|key| {
+                std::env::var_os(key)
+            })),
             mcp: crate::mcp::Mcp::of_session(),
             zones: zone_choices(
                 std::path::Path::new(system_services::time::ZONES),
@@ -954,6 +961,7 @@ impl App {
             || self.theme.running()
             || self.save_at.is_some()
             || self.displays.confirm.is_some()
+            || self.network.arriving(now)
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
@@ -1165,6 +1173,7 @@ impl App {
                     .map(Message::Recommendations);
             }
             Message::Memory(change) => return self.memory.update(change),
+            Message::Allowed(change) => return self.allowed.update(change),
             Message::Mcp(change) => return self.mcp.update(change),
             Message::Search(query) => {
                 // A page hidden (no lit device) holds nothing to find.
@@ -1188,7 +1197,9 @@ impl App {
             }
             Message::Open(setting) => {
                 let opened = self.go(setting.page());
-                let fade = Fade::new(1.0, 0.0, now, cr::SPOTLIGHT);
+                // The mark on the setting a search found is the answer itself, and moves
+                // nothing: it shows whatever « Réduire les animations » says (lot UX-03).
+                let fade = Fade::new(1.0, 0.0, now, cr::SPOTLIGHT).always();
                 self.spotlight = Some((setting, fade));
                 // The page scrolls to the setting, once it is laid out.
                 let scroll = crate::scroll::find(setting).map(Message::ScrollTo);
@@ -1462,6 +1473,10 @@ impl App {
     fn go(&mut self, page: Page) -> Task<Message> {
         let now = self.now();
         if page != self.page {
+            // A Wi-Fi password shown does not outlive its page (lot UX-30).
+            if self.page == Page::Network {
+                self.network.hide();
+            }
             // The page left fades out under the one coming in.
             self.leaving = Some((self.page, now));
             self.page = page;
@@ -1476,7 +1491,7 @@ impl App {
             // to it (lot A-23b).
             if page == Page::Sherlock {
                 self.sidebar.show(now, false);
-                return Task::batch([self.memory.read(), self.mcp.read()]);
+                return Task::batch([self.memory.read(), self.mcp.read(), self.allowed.read()]);
             }
             // The system and the machine, read as the page opens (lot D-26e).
             if page == Page::About {
@@ -1620,6 +1635,7 @@ impl App {
         self.hits_since = Duration::ZERO;
         self.sidebar = Slide::at_rest(self.sidebar.shown());
         self.spotlight = None;
+        self.network.opened_at = None;
     }
 }
 

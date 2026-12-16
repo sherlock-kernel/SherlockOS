@@ -1,10 +1,11 @@
 # remote-hosts: the saved SSH hosts
 
 Lot T-04. `desktop/remote-hosts`, a library crate without iced: the one list of SSH hosts of
-SherlockOS. Inquiry connects to them (lot T-05, `docs/terminal.md`); Evidence's SFTP reads the
-same list and saves its SFTP servers in it (lot E-35, `desktop/evidence/src/ssh_hosts.rs`): an
+SherlockOS. Inquiry connects to them (lot T-05, `docs/terminal.md`); Evidence reads the same
+list and saves its servers in it (lots E-35 and E-38, `desktop/evidence/src/hosts.rs`): an
 SFTP server saved in Evidence is a host Inquiry lists, under an alias made of its address
-(`ada-nas.local`), its password under that alias. A program that needs the hosts depends on the crate; a program in another language
+(`ada-nas.local`), its password under that alias; since E-38 its FTP, FTPS, WebDAV and SMB
+servers are hosts of their `protocol` too (below). A program that needs the hosts depends on the crate; a program in another language
 reads the file below, which is the contract.
 
 ## The file
@@ -82,6 +83,26 @@ Beside `hosts`:
 Every value is checked as the others: a group, a rule, a variable or a startup command with a
 line end, a quote or a leading `-` is refused (`Host::check`), so none can write an option into
 OpenSSH's file nor onto `ssh`'s command line.
+
+**Evidence's protocols in the store** (lot E-38). Evidence saves every server it connects to
+here, with its `protocol`: `ssh` for SFTP, `ftp`, `ftps`, `webdav` (gvfs's `dav://`),
+`webdavs` (`davs://`), `smb`. Such a host has its `hostname`, `port` (absent for the
+protocol's own: 21, 80, 443, 445), `user`, and `path`, the folder it opens on (an SMB server's
+share: `/photos`). An SMB login in a Windows domain is written `DOMAINE;ada`, as gvfs does;
+the `user` of a host that is not SSH may hold an `@` (an FTP login is often an e-mail
+address), which an SSH host's may not. Their alias is made of the scheme and the address
+(`ftp-lea-ftp.example.org`), free among the saved and hand-written aliases; they are never
+written for OpenSSH, and Inquiry opens a terminal only on SSH hosts (`Protocol::has_shell`).
+Their passwords are not under `org.sherlockos.RemoteHost` but under gvfs's own schema
+(`org.gnome.keyring.NetworkPassword`: protocol, server, port, user, domain), which gvfs reads
+when it mounts them (`docs/evidence.md`).
+
+**Evidence's old file, folded once** (lot E-38). Before E-38, Evidence kept the servers that
+were not SFTP in `$XDG_CONFIG_HOME/evidence/servers`, one address per line. At its start, off
+the window's thread, Evidence adds each of them to this file as a host of its protocol, unless
+a host already reaches that server as that user; then it renames its file `servers.migrated`
+(kept, never deleted). Without the file nothing happens, so the step is idempotent; a store a
+newer SherlockOS wrote is not touched and the old file stays.
 
 **Whether a host answers** (`probe::probe`): a TCP connection to its port within a timeout, and
 for SSH the first line the server sends, which often names the system

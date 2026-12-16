@@ -1866,10 +1866,10 @@ fn new_window() {
     let Ok(program) = std::env::current_exe() else {
         return;
     };
-    match std::process::Command::new(program)
-        .stdin(std::process::Stdio::null())
-        .spawn()
-    {
+    let mut command = std::process::Command::new(program);
+    // Its own renderer choice, made from the user's environment (lot Q-294).
+    sherlock_ui::gpu::for_child(&mut command);
+    match command.stdin(std::process::Stdio::null()).spawn() {
         Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
         Err(error) => tracing::warn!(%error, "no new window"),
     }
@@ -1877,7 +1877,9 @@ fn new_window() {
 
 /// The conversation in Sherlock's application, where it goes on.
 fn open_in_sherlock(id: &Id) {
-    let started = std::process::Command::new("sherlock-app")
+    let mut command = std::process::Command::new("sherlock-app");
+    sherlock_ui::gpu::for_child(&mut command);
+    let started = command
         .args(["--open", id.as_str()])
         .stdin(std::process::Stdio::null())
         .spawn();

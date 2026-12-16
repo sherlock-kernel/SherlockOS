@@ -101,7 +101,8 @@ with the last sheet, and a click in another application (`popup_done`) closes th
 | `probe` | `--measure`: smoothness measurement | no |
 | `log_file` | Its own log beside the session's, `evidence.log`, moved aside past 2 MiB (lot E-21) | no |
 | `remote` | Servers by address (lot E-33): addresses read and written, `gio mount` on a pseudo-terminal, its questions, the FUSE folder | no |
-| `saved_servers` | The servers saved, one address per line, no password | no |
+| `hosts` | The servers saved in the desktop's vault (`desktop/remote-hosts`), every protocol, shared with Inquiry (lots E-35, E-38) | no |
+| `saved_servers` | The old file of servers saved (one address per line), folded into the vault once (lot E-38) | no |
 | `selection` | Selected items, cursor and anchor; clicks with Ctrl and Shift, ranges, the lasso and its scrolling at the edges | no |
 | `app` | State, messages, keyboard, commands, animations | yes |
 | `view` | The window, after the design board | yes |
@@ -555,8 +556,9 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   Then Evidence opens the folder gvfs shows the server in (`gio info`, « local path »), and the
   server joins the sidebar's « Serveurs » section, where a click opens it and the eject button
   disconnects it (leaving its folder first). « Enregistrer le serveur et son mot de passe »
-  (on by default) keeps the address, never the password, in `$XDG_CONFIG_HOME/evidence/servers`
-  (`saved_servers`, one address per line), and the password in the Secret Service keyring under
+  (on by default) keeps the server, never the password, in the desktop's vault (since lot
+  E-38, below; before it, `$XDG_CONFIG_HOME/evidence/servers`), and the password of a server
+  that is not SFTP in the Secret Service keyring under
   gvfs's and Nautilus's schema (`org.gnome.keyring.NetworkPassword`: protocol, server, port
   when it is not the protocol's own, user, domain), so that they share it; the next connection
   reads it first. gvfs, gvfs-dnssd (WebDAV), gvfs-smb (SMB) and openssh (the ssh of gvfs's SFTP)
@@ -567,18 +569,58 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   file chooser, an earlier Evidence): gvfs's FUSE folder is looked at every 3 s on a thread of
   its own (`remote::mounts_stream`), as gvfs says nothing when another program mounts or
   unmounts. The SFTP servers saved are the desktop's SSH hosts, the very list Inquiry shows
-  (`desktop/remote-hosts`, `src/ssh_hosts.rs`): listed first, by the name given in Inquiry;
+  (`desktop/remote-hosts`, `src/hosts.rs`): listed by the name given in Inquiry;
   Evidence connects to `sftp://<alias>/`, which OpenSSH resolves (machine, port, user, key,
   jump host), with the password kept under the alias; a host mounted by its machine's address
   shows on its row. An SFTP server saved from the sheet becomes such a host (alias
   `ada-nas.local`, its password under it), and appears in Inquiry. The list is read again when
-  its file changes (every 3 s, on its own thread). The other servers saved are in
-  `$XDG_CONFIG_HOME/evidence/servers`. A click on a server opens its folder, connecting it
+  its file changes (every 3 s, on its own thread). The other servers saved are in the same
+  vault since lot E-38 (below). A click on a server opens its folder, connecting it
   first: with the password kept, else the sheet comes, filled, the password field focused.
   The sheet of a saved server that is not an SSH host offers « Oublier ce serveur » (out of
   the list, its password out of the keyring); SSH hosts are edited and removed in Inquiry. A
   server's address typed in the path field (Ctrl+L, Maj+Ctrl+G), `sftp://ada@nas/srv`,
   connects it as the sheet does.
+- One vault (lot E-38): every server saved, whatever its protocol, is a host of the desktop's
+  vault (`~/.config/sherlockos/remote-hosts.json`, `docs/remote-hosts.md`), with its
+  `protocol` (`ssh`, `ftp`, `ftps`, `webdav`, `webdavs`, `smb`), machine, port, user and
+  folder (`path`, an SMB server's share); `hosts::SavedHost::of` turns one into Evidence's
+  address. Only an SSH host goes through its alias (`sftp://<alias>/`); the others are
+  reached by their own address and never written for OpenSSH. An SMB login in a Windows
+  domain is kept as `DOMAINE;ada`, as gvfs writes it; an FTP or WebDAV login may be an e-mail
+  address. Saving a server from the sheet adds its host, under an alias after its address
+  (`ada-nas.local` for SFTP, `ftp-lea-ftp.example.org` for the others), and Inquiry lists it
+  in its vault (it opens a terminal only on SSH hosts). Passwords stay where they were: an
+  SSH host's under its alias (`org.sherlockos.RemoteHost`), the others' under gvfs's
+  `org.gnome.keyring.NetworkPassword`, because gvfs reads that schema itself when it mounts
+  the server and Nautilus and the file choosers share it; moving them would mean reading and
+  writing every secret at start, a prompt on a locked keyring. « Oublier ce serveur » takes a
+  server that is not SSH out of the vault and its password out of the keyring; SSH hosts are
+  still removed in Inquiry, with their keys and jump hosts. The old file,
+  `$XDG_CONFIG_HOME/evidence/servers`, is folded into the vault once at start, off the
+  window's thread (`saved_servers::fold`): each address becomes a host unless the vault has
+  that server and user already (`Address::same_server`), the SFTP ones written for OpenSSH;
+  then the file is renamed `servers.migrated`, kept. Without the file nothing is done, so the
+  step runs at every start and works once; a vault a newer SherlockOS wrote leaves the file
+  as it is.
+- The « Serveurs » page (lot E-38), as Inquiry's « Serveurs » and Transmit's favourites:
+  « Tous les serveurs » at the top of the sidebar's « Serveurs » (always there, even with no
+  server), « Aller › Serveurs » in the bar's menu and Ctrl+Maj+K show it in place of the
+  files (`app.remote.page`, the preview hidden). Its header names it and says that Inquiry
+  sees the same servers, with « Se connecter à un serveur… » (the sheet) and a search; then
+  the servers as cards: the favourites first, each group of the vault by name
+  (`Travail › Clients`), the others last (« Sans groupe » when there is another section). A
+  card shows the protocol's square, the name, the machine (`ada@nas.local:2222`), the
+  protocol's badge (SFTP, FTP, FTPS, WebDAV, SMB) and its state: « Déconnecté », or a dot,
+  « Connecté », « Déconnecter » and « Ouvrir ». A click on a card connects the server if
+  needed (the keyring's password, else the sheet) and shows its folder, which leaves the page.
+  The search keeps the cards whose name, machine, protocol or group hold each word typed. The
+  keyboard: down from the search chooses the first card, the arrows go from card to card
+  (up and down a line, the cards of a section starting a line), up from the first line goes
+  back to the search, Enter opens the card chosen (or the first found), Escape leaves the
+  page; any place, Back, Forward or tab leaves it too. Empty, the page says what it is for
+  and offers the sheet. Captures: `evidence-servers-page-{dark,light}-{1366,720}`,
+  `evidence-servers-empty-{dark-1366,light-720}`.
 - Network machines with SFTP (lot E-35): « Réseau » also asks mDNS for `_sftp-ssh._tcp` and
   `_ssh._tcp`. A machine listed for SMB that announces SFTP too gets « Se connecter en
   SFTP… » in its menu; a machine that announces only SFTP is listed as well, and a click on it
@@ -1060,6 +1102,36 @@ steps, each step of a drag and drop, what failed. The file is kept from one star
 created readable by its owner only (it names files); past 2 MiB (`log_file::MAX`) it moves to
 `evidence.log.old` and starts again, at a start as along the way. A panic is logged there before
 its usual message. To follow a drag: `tail -f ~/.local/state/sherlockos/evidence.log`.
+
+
+### What a failure says (lot UX-08)
+
+The status bar never shows the line of a tool. Until this lot it did: « Impossible de se
+connecter : gio: smb://nas/: Failed to mount Windows share: No route to host », « Cette
+archive ne peut pas être lue : Unrecognized archive format », « Le système a refusé
+l'opération : Input/output error (os error 5) ». Now the three sentences are made from what
+the line means (`sherlock_ui::said`, in `texts::evidence::network_failed`,
+`archive_unreadable` and `system_error`):
+
+| The line says | What Evidence says |
+| --- | --- |
+| No route to host, host down, network unreachable | « Ce serveur est injoignable. Vérifie qu'il est allumé et sur le même réseau. » |
+| Connection refused | « Ce serveur refuse la connexion : ce type de partage n'y est peut-être pas activé. » |
+| A name that does not resolve | « Aucun serveur ne porte ce nom. Vérifie l'adresse. » |
+| Timed out | « Le serveur ne répond pas. Vérifie ta connexion, puis réessaie. » |
+| Permission denied on a share | « Ce serveur refuse l'accès à ce dossier. » |
+| No such share | « Ce dossier partagé n'existe pas sur le serveur. » |
+| No backend for the address | « Ce type de serveur n'est pas pris en charge sur cet ordinateur. » |
+| An unknown, damaged or unsupported archive | Its sentence each; a full disk and a closed folder as for a copy |
+| An error number of the system: 5, 16 and 26, 36, 39, 27, 95, a server or disk gone | The disk answered with an error; used by another program; the name too long; the folder not empty; the file too big for the disk; the disk does not allow it; the disk or the server no longer answers |
+| Anything else | « La connexion au serveur a échoué. », « Cette archive ne peut pas être lue. », « L'opération a échoué. » |
+
+The line is written to the journal where the sentence is made (`said::keep`: « the line of
+a failure said in our words », with `line=`): the status
+bar has one line and no room for « Détails », which the Lab and the installer have.
+`smb.rs` now runs `gio` with `LC_ALL=C.UTF-8`, as `remote.rs` does: in a French session
+gvfs answered in French, and neither the words that mean « the server wants a password »
+nor the rules above knew its lines.
 
 ## Performance
 
