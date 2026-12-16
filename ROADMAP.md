@@ -174,7 +174,8 @@ on the desktop, is still to be checked on the reference laptop.
 | D-79c | « En cours de lecture »: the picture of a track from a file, HTTPS (YouTube's thumbnail) or a `data:` address, off the interface thread, bounded in bytes and time, cut square, kept | Done (#1159) |
 | D-79d | « En cours de lecture »: its room in the clock's panel, the notification centre giving it up first; its glyphs (play, pause, previous, next) and words; the picture's corners rounded in its pixels | Done (#1164) |
 | D-79e | « En cours de lecture »: the card's state in the bar, the player shown, its picture and the application's icon asked for while the panel is open, what its buttons ask as the player allows, the time that moves, how it arrives and leaves | Done (#1166) |
-| D-79f | « En cours de lecture »: the card under the calendar, its picture or the application's icon, its title and artist or site, previous, play or pause and next as the player allows, the progress that seeks, a dot per player, a click that raises the player; it arrives and leaves with the motion of a row | In review (#1168) |
+| D-79f | « En cours de lecture »: the card under the calendar, its picture or the application's icon, its title and artist or site, previous, play or pause and next as the player allows, the progress that seeks, a dot per player, a click that raises the player; it arrives and leaves with the motion of a row | Done (#1168) |
+| D-79g | « En cours de lecture »: a click on the card brings the player's window forward through the compositor (the window of its process, else of its desktop entry), the player's own `Raise` last | In review (#1181) |
 
 ### Dock
 

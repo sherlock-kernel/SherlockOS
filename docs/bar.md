@@ -338,7 +338,9 @@ watching connection itself (`shell::Switcher`): requests can go from the interfa
 while the source's thread waits for events, and nothing waits for the compositor, so a click
 never blocks, even on a compositor that hangs. The bar changes when the compositor says the
 workspace changed, not before. The active workspace does nothing. A workspace named after its
-number shows the number alone.
+number shows the number alone. The same connection brings a window forward for the card « En
+cours de lecture » (`Switcher::raise`, D-79g): the bar binds `sherlock_shell_v1` up to version
+11 (`IDENTITY_VERSION`) for the process of each window.
 
 The bar's own screen comes from iced_exwlshell (`shell_broadcast`, `WindowOutputChanged`): the
 `wl_output` name of its surface, the name both protocols use.
@@ -1199,8 +1201,14 @@ glass in both themes:
   on a track that plays, the time moves each second (a tick from a thread of the bar's, only
   then); the bus is never asked for it.
 
-A click on the picture or the title, where the player can be raised (`CanRaise`), asks it to
-bring its window forward (`Raise`) and closes the panel, as a click on a notification does.
+A click on the picture or the title brings the player's window forward and closes the panel,
+as a click on a notification does. The bar asks the compositor first (`shell::raise`,
+`activate` on the watching connection): the window of the player's process (the `identity` of
+`sherlock_shell_v1` version 11 against the process that owns the player's name on the bus),
+else a window whose `app_id` is the player's desktop entry (a Flatpak's player speaks through
+the bus proxy, another process). The player's own `Raise` (`CanRaise`) comes last: it brings
+no activation token, which the compositor takes as a request for attention. The picture and
+the title take the click only where one of the two can work.
 
 **Its place.** When the popup of the clock opens with a player there, it keeps room for the
 card (`panel::reserve_media`): 16 more and the card, the notification centre keeping its 280
@@ -1471,7 +1479,8 @@ Clicks and keys for a test (XTest) go to `:5` only, after checking the display n
   commands from the test: the list, names, active and empty workspaces, the active window's
   title; the bar attached on `eDP-1` and floating on `DP-1`; a click names the workspace,
   `activate` then `commit` reach the compositor, the bar sees the switch, floats again and
-  loses the title of a window left on another workspace. A half batch of either protocol is
+  loses the title of a window left on another workspace; a window brought forward by its
+  process, else by its desktop entry as an `app_id`, none without either. A half batch of either protocol is
   not read while the other one ends a batch; a window that closes, a workspace removed, a
   compositor that goes. Without the protocols, the placeholder; a shell socket that appears
   after start is picked up. Every wait fails the test after 5 s instead of hanging.
