@@ -798,7 +798,7 @@ fn hash(what: impl std::hash::Hash) -> u64 {
 }
 
 /// A glass on `output`: its picture, the glass and its border, the blur behind, its shadow.
-fn glass(
+pub(crate) fn glass(
     items: &mut Vec<Item>,
     view: &View,
     (rect, radius, alpha): (RectF, f32, f32),
