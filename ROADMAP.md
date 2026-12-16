@@ -283,6 +283,7 @@ on the desktop, is still to be checked on the reference laptop.
 | E-39 | Two panes, as Transmit's: a server opened from « Serveurs » comes with a local folder on its left, its own path and items; Tab between them, F6 copies to the other pane, a drag from one to the other copies; « Deux volets » (toolbar, « Présentation », Ctrl+Maj+D) | Done (#1257) |
 | E-40 | The queue of transfers: copies and moves wait their turn, one at a time; « Transferts » (status bar, « Fenêtre », Ctrl+J) lists them with their bar and bytes, « Pause » in the middle of a file and « Reprendre », « Annuler », « Réessayer » for one that failed, its failure in words | Done (#1259) |
 | E-41 | A server's folder in Evidence: « Ajouter aux signets » into the vault's bookmarks, shown on the card and in the sidebar, a click goes there; « Ouvrir un terminal ici » opens Inquiry with ssh by the host's alias; `evidence sftp://…` connects at start | Done (#1258) |
+| E-42 | « Ouvrir un terminal ici » on an SSH server opens Inquiry's tab of that host, not a bare ssh: `--host <alias> --cwd <folder>` for a saved host (its key checked, its secret, its colour, its files beside it), `ssh://[user@]machine[:port]/<folder>` otherwise (lot T-25's options); IPv6 keeps `-e ssh` | Done |
 | UI-12a, UI-12b | Blur behind Evidence's popups, sidebar and sheets | Done |
 
 ### Control Room
