@@ -107,6 +107,45 @@ fn the_saved_networks_are_apart_around_and_all_listed() {
     assert!(ui.find("Rejoindre automatiquement").is_err());
 }
 
+/// Lot UX-33b: the network in use shows its address without its prefix, its router and its
+/// hardware address, each with a button that copies it; none while the Wi-Fi is off.
+#[test]
+fn the_network_in_use_shows_its_addresses_to_copy() {
+    use system_services::network::Details;
+    let _theme = in_theme(Theme::Dark);
+    let (_tmp, mut app) = page("network-details");
+    let details = Details {
+        address: Some(String::from("192.168.1.20/24")),
+        gateway: Some(String::from("192.168.1.1")),
+        frequency: Some(5180),
+        hardware: Some(String::from("3C:22:FB:0A:11:9E")),
+    };
+    let _ = app.update(Message::Network(Change::Details(Ok(details))));
+    {
+        let mut ui = simulator(&app, SIZES[0].0);
+        for text in [
+            "Adresse IP",
+            "192.168.1.20",
+            "Routeur",
+            "192.168.1.1",
+            "Adresse MAC",
+            "3C:22:FB:0A:11:9E",
+        ] {
+            assert!(ui.find(text).is_ok(), "{text} is missing");
+        }
+        assert!(
+            ui.find("192.168.1.20/24").is_err(),
+            "the prefix is not copied"
+        );
+    }
+    // The Wi-Fi off: connected to nothing, no address.
+    let (mut wifi, _) = machine();
+    wifi.enabled = false;
+    let _ = app.update(Message::Network(Change::Read(Ok(wifi))));
+    let mut ui = simulator(&app, SIZES[0].0);
+    assert!(ui.find("Adresse IP").is_err());
+}
+
 #[test]
 fn a_saved_network_opens_on_its_settings_and_asks_before_it_is_forgotten() {
     let _theme = in_theme(Theme::Dark);

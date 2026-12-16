@@ -19,7 +19,7 @@ use sherlock_ui::icon::Icon;
 use sherlock_ui::metrics;
 use sherlock_ui::motion::Appear;
 use system_services::Problem;
-use system_services::network::{Credentials, Eap, Network, Security, Wifi};
+use system_services::network::{Credentials, Details, Eap, Network, Security, Wifi};
 use system_services::saved_wifi::Saved;
 use system_services::secret::Secret;
 
@@ -33,6 +33,9 @@ use crate::view::{busy_line, error_line};
 pub struct Net {
     /// `None` while it is read the first time; `Some(None)`: NetworkManager does not answer.
     pub(crate) wifi: Option<Option<Wifi>>,
+    /// The connected network's address, router and hardware address, to read and to copy
+    /// (lot UX-33b); `None` while connected to none or until read.
+    pub(crate) details: Option<Details>,
     pub(crate) form: Option<Form>,
     /// An action is on its way: the buttons wait.
     pub(crate) busy: bool,
@@ -121,6 +124,8 @@ impl Form {
 #[derive(Debug, Clone)]
 pub enum Change {
     Read(Result<Wifi, Problem>),
+    /// The connected network's details, read.
+    Details(Result<Details, Problem>),
     Tick,
     Toggle(bool),
     Scan,
@@ -200,6 +205,22 @@ impl App {
         match change {
             Change::Read(read) => {
                 n.wifi = Some(read.map_err(|e| tracing::warn!(%e, "Wi-Fi not read")).ok());
+                let on = n
+                    .wifi
+                    .as_ref()
+                    .and_then(|w| w.as_ref())
+                    .filter(|w| w.enabled);
+                match on.and_then(|w| w.device.clone().filter(|_| w.connected().is_some())) {
+                    Some(device) => {
+                        return Task::perform(nm::details(device), |r| net(Change::Details(r)));
+                    }
+                    None => n.details = None,
+                }
+            }
+            Change::Details(read) => {
+                n.details = read
+                    .map_err(|e| tracing::debug!(%e, "details not read"))
+                    .ok();
             }
             Change::Tick => {
                 // A password does not stay on the screen.
@@ -426,6 +447,24 @@ impl App {
             false => t::WIFI_HELP,
         };
         let mut first = vec![self.row(Setting::Wifi, width, help.get(), toggle.into(), false)];
+        // The network in use: its addresses, each copied by its button (lot UX-33b).
+        if let Some(details) = n.details.as_ref().filter(|_| wifi.connected().is_some()) {
+            // The address without its prefix (`/24`): what is typed elsewhere.
+            let address = details
+                .address
+                .as_deref()
+                .map(|a| a.split('/').next().unwrap_or(a).to_owned());
+            let lines = [
+                (t::IP_ADDRESS.get(), address),
+                (t::ROUTER.get(), details.gateway.clone()),
+                (t::HARDWARE_ADDRESS.get(), details.hardware.clone()),
+            ];
+            for (label, value) in lines {
+                if let Some(value) = value {
+                    first.push(Self::copy_line(label, value));
+                }
+            }
+        }
         if n.busy {
             first.push(busy_line(t::WORKING));
         } else if let Some(problem) = n.problem {

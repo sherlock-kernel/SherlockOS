@@ -453,6 +453,8 @@ pub mod text {
     pub const SOUND_DEVICES: Tr = Tr("panel-sound-devices");
     // What opens Control Room on the right page (D-20f).
     pub const WIFI_SETTINGS: Tr = Tr("panel-wifi-settings");
+    /// The address of the network in use, under it, with its copy button (lot UX-33b).
+    pub const IP_ADDRESS: Tr = Tr("panel-ip-address");
     pub const BLUETOOTH_SETTINGS: Tr = Tr("panel-bluetooth-settings");
     pub const SOUND_SETTINGS: Tr = Tr("panel-sound-settings");
     pub const OUTPUT: Tr = Tr("panel-output");

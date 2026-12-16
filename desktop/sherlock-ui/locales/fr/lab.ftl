@@ -253,6 +253,7 @@ lab-ct-remove-ask = Supprimer le conteneur { $name } ? Ses volumes sont gardés
 lab-ct-inspect = Inspecter
 lab-ct-details-reading = Lecture des détails…
 lab-ct-image = Image
+lab-ct-id = Identifiant
 lab-ct-command = Commande
 lab-ct-created = Création
 lab-ct-exit = Code de sortie

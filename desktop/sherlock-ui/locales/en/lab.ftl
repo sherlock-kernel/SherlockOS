@@ -253,6 +253,7 @@ lab-ct-remove-ask = Delete the container { $name }? Its volumes are kept.
 lab-ct-inspect = Inspect
 lab-ct-details-reading = Reading the details…
 lab-ct-image = Image
+lab-ct-id = ID
 lab-ct-command = Command
 lab-ct-created = Made
 lab-ct-exit = Exit code

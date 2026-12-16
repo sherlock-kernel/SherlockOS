@@ -291,6 +291,7 @@ pub mod text {
     pub const CT_INSPECT: Tr = Tr("lab-ct-inspect");
     pub const CT_DETAILS_READING: Tr = Tr("lab-ct-details-reading");
     pub const CT_IMAGE: Tr = Tr("lab-ct-image");
+    pub const CT_ID: Tr = Tr("lab-ct-id");
     pub const CT_COMMAND: Tr = Tr("lab-ct-command");
     pub const CT_CREATED: Tr = Tr("lab-ct-created");
     pub const CT_EXIT: Tr = Tr("lab-ct-exit");
