@@ -459,6 +459,22 @@ mod tests {
         assert_eq!(s.out("conversations").trim(), "--serve", "{log}");
     }
 
+    /// Lot EB-03: the earbuds' service starts with the desktop session, when it is installed.
+    #[test]
+    fn the_earbuds_service_starts_with_the_session() {
+        let s = Session::new("earbuds");
+        let o = s.dir.join("out");
+        write(
+            &s.dir.join("bin/sherlockos-earbuds"),
+            &format!(
+                "#!/bin/sh\necho started > '{}/earbuds'\nsleep 3\n",
+                o.display()
+            ),
+        );
+        let log = s.run(&[]);
+        assert_eq!(s.out("earbuds").trim(), "started", "{log}");
+    }
+
     /// Lot UX-01: the password is asked by SherlockOS's own sheet. `sherlockos-auth`, next to
     /// the script, comes before any other agent installed on the system.
     #[test]
