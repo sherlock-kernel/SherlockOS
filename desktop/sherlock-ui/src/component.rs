@@ -217,6 +217,46 @@ pub fn pressable<'a, Message: 'a>(
         .into()
 }
 
+/// A clickable area that has no press color of its own (a `mouse_area` around a picture and
+/// a title, a menu's header), lot UX-32c: it sinks as `pressable` does and takes the press
+/// veil of the palette over its corners of `radius`, so that a click is seen under « Réduire
+/// les animations » too. Nothing is drawn until a press.
+pub fn pressable_area<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    radius: f32,
+) -> Element<'a, Message> {
+    let veil = color::palette().pressed;
+    // No hover veil: the press fades in from its own color, clear.
+    crate::animated::hoverable(content, Color { a: 0.0, ..veil }, radius)
+        .pressed(veil)
+        .press_scale(metrics::PRESS_SCALE)
+        .into()
+}
+
+/// A line of text that acts when clicked (« 2 autres notifications », « Afficher moins »),
+/// lot UX-32c: in the secondary grey, the primary text under the pointer, back to its grey
+/// and sunk under a press (`pressable`), so that a click is seen under « Réduire les
+/// animations » too. `label` takes its color from here: give it none of its own.
+pub fn text_link<'a, Message: Clone + 'a>(
+    label: Text<'a>,
+    on_press: Message,
+) -> Element<'a, Message> {
+    let link = button(label)
+        .padding(0)
+        .on_press(on_press)
+        .style(|theme, status| {
+            let p = theme::palette(theme);
+            button::Style {
+                text_color: match status {
+                    button::Status::Hovered => p.text_primary.into(),
+                    _ => p.text_secondary.into(),
+                },
+                ..button::Style::default()
+            }
+        });
+    pressable(link, true)
+}
+
 /// Body text of the interface.
 pub fn body<'a>(content: impl text::IntoFragment<'a>) -> Text<'a> {
     text(content).font(typography::UI).size(typography::UI_SIZE)

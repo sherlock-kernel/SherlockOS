@@ -1463,7 +1463,9 @@ impl View {
         place: usize,
         cell: iced::widget::Button<'a, Message>,
     ) -> Element<'a, Message> {
-        let cell = mouse_area(cell.on_press(Message::Launch(place)))
+        // It sinks under a press, as the kit's controls do (lot UX-32c).
+        let cell = ui::pressable(cell.on_press(Message::Launch(place)), true);
+        let cell = mouse_area(cell)
             .on_right_press(Message::Menu(place))
             .on_enter(Message::Hover(place, true))
             .on_exit(Message::Hover(place, false));

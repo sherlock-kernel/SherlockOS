@@ -1760,11 +1760,14 @@ impl App {
                 };
                 let ring = if on { p.text_primary } else { p.menu_glass };
                 let dot = ui::tag_dots(&[*dot], more::TAG_DOT_MENU, ring);
-                iced::widget::button(dot)
-                    .padding(0)
-                    .style(iced::widget::button::text)
-                    .on_press(Message::Run(command))
-                    .into()
+                // It sinks under a press, as the kit's controls do (lot UX-32c).
+                ui::pressable(
+                    iced::widget::button(dot)
+                        .padding(0)
+                        .style(iced::widget::button::text)
+                        .on_press(Message::Run(command)),
+                    true,
+                )
             });
         container(
             Row::with_children(dots)

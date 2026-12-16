@@ -220,6 +220,8 @@ pub struct Dock {
     pub poofs: Vec<Poof>,
     /// The left button held on an icon: a click, or a drag.
     pub(crate) press: Option<Press>,
+    /// The icon last pressed and when: drawn pressed for `dock::PRESS_HELD` at least (UX-32c).
+    pub(crate) pressed: Option<(crate::items::Target, Duration)>,
     /// Opacity of the label, and the icon it names.
     pub(crate) label: Fade,
     pub(crate) label_item: Option<usize>,
@@ -303,6 +305,7 @@ impl Dock {
             dropping: None,
             poofs: Vec::new(),
             press: None,
+            pressed: None,
             // Hidden, and already still: no frame for it at startup.
             label: Fade::new(0.0, 0.0, Duration::ZERO, Duration::ZERO),
             label_item: None,
@@ -718,6 +721,24 @@ impl Dock {
             || self.tracks.iter().any(|t| !t.is_done(self.now))
             || self.hide.running(self.busy())
             || self.previews.waiting()
+            || self
+                .pressed
+                .as_ref()
+                .is_some_and(|(_, at)| self.now < *at + dock::PRESS_HELD)
+    }
+
+    /// Whether the icon of `target` is drawn pressed (lot UX-32c): the button is down on it
+    /// and it does not follow the pointer, or it was pressed less than `PRESS_HELD` ago.
+    pub(crate) fn shows_press(&self, target: &crate::items::Target) -> bool {
+        let held = self
+            .press
+            .as_ref()
+            .is_some_and(|p| !p.dragging && &p.target == target);
+        let recent = self
+            .pressed
+            .as_ref()
+            .is_some_and(|(t, at)| t == target && self.now < *at + dock::PRESS_HELD);
+        held || recent
     }
 
     /// Waits until the pinned list handed to the writer is in the file, `patience` at most:
@@ -1664,6 +1685,7 @@ impl Dock {
                 match (button, target, self.pointer) {
                     (mouse::Button::Left, Some(index), Some(point)) => {
                         let target = self.items[index].target();
+                        self.pressed = Some((target.clone(), now));
                         let shown = self.shown_pins();
                         self.press = Some(Press::new(target, point, self.pinned.clone(), shown));
                     }

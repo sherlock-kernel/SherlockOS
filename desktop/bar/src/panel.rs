@@ -353,13 +353,8 @@ fn card(group: &Group, options: Option<u32>, open: bool) -> Element<'_, Message>
 fn link<'a>(label: String, message: Message) -> Element<'a, Message> {
     let label = text(label)
         .font(typography::UI)
-        .size(typography::SMALL_SIZE)
-        .style(panels::secondary_text);
-    iced::widget::button(label)
-        .padding(0)
-        .style(|_, _| iced::widget::button::Style::default())
-        .on_press(message)
-        .into()
+        .size(typography::SMALL_SIZE);
+    ui::text_link(label, message)
 }
 
 /// One notification of a card: title, body, and its buttons while it is open. `timed`: its
@@ -414,10 +409,11 @@ fn notification(entry: &Entry, timed: bool, options: bool) -> Element<'_, Messag
     // A click on it runs its default action, as on a bubble, and clears it (D-23d); « × » on
     // the right of its title clears it alone.
     let body = Column::with_children(lines).spacing(panels::CARD_GAP);
-    mouse_area(body)
+    let area = mouse_area(body)
         .on_press(Message::OpenNotification(entry.id))
-        .interaction(iced::mouse::Interaction::Pointer)
-        .into()
+        .interaction(iced::mouse::Interaction::Pointer);
+    // It sinks under a press, its veil with it (lot UX-32c).
+    ui::pressable_area(area, sherlock_ui::metrics::MENU_ITEM_RADIUS)
 }
 
 /// The calendar: the month shown and its arrows, the weekday heads, six weeks with today
