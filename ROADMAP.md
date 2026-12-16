@@ -174,7 +174,8 @@ on the desktop, is still to be checked on the reference laptop.
 | D-79c | « En cours de lecture »: the picture of a track from a file, HTTPS (YouTube's thumbnail) or a `data:` address, off the interface thread, bounded in bytes and time, cut square, kept | Done (#1159) |
 | D-79d | « En cours de lecture »: its room in the clock's panel, the notification centre giving it up first; its glyphs (play, pause, previous, next) and words; the picture's corners rounded in its pixels | Done (#1164) |
 | D-79e | « En cours de lecture »: the card's state in the bar, the player shown, its picture and the application's icon asked for while the panel is open, what its buttons ask as the player allows, the time that moves, how it arrives and leaves | Done (#1166) |
-| D-79f | « En cours de lecture »: the card under the calendar, its picture or the application's icon, its title and artist or site, previous, play or pause and next as the player allows, the progress that seeks, a dot per player, a click that raises the player; it arrives and leaves with the motion of a row | In review (#1168) |
+| D-79f | « En cours de lecture »: the card under the calendar, its picture or the application's icon, its title and artist or site, previous, play or pause and next as the player allows, the progress that seeks, a dot per player, a click that raises the player; it arrives and leaves with the motion of a row | Done (#1168) |
+| D-79g | « En cours de lecture »: a click on the card brings the player's window forward through the compositor (the window of its process, else of its desktop entry), the player's own `Raise` last | In review (#1181) |
 
 ### Dock
 
@@ -287,6 +288,7 @@ on the desktop, is still to be checked on the reference laptop.
 | E-41 | A server's folder in Evidence: « Ajouter aux signets » into the vault's bookmarks, shown on the card and in the sidebar, a click goes there; « Ouvrir un terminal ici » opens Inquiry with ssh by the host's alias; `evidence sftp://…` connects at start | Done (#1258) |
 | E-42 | « Ouvrir un terminal ici » on an SSH server opens Inquiry's tab of that host, not a bare ssh: `--host <alias> --cwd <folder>` for a saved host (its key checked, its secret, its colour, its files beside it), `ssh://[user@]machine[:port]/<folder>` otherwise (lot T-25's options); IPv6 keeps `-e ssh` | Done |
 | E-45 | Addresses' `%XX` read strictly: two hexadecimal digits or the `%` kept as typed (`from_str_radix` took a sign, `%+5` became a control character); a `%XX` at the very end is read, which the tests now say (`percent_escapes_are_read_to_the_last_one`) | Done |
+| E-44 | The queue's leftovers: tried again, a transfer goes on after the items it handled (a move called off partway no longer fails with « Ce fichier n'existe plus. »); a move on one disk says it is instant, without « Pause »; the transfers not over are kept in `$XDG_STATE_HOME/sherlockos/evidence-transfers` (atomic writes) and offered again at the next start with « Reprendre » and « Abandonner », a half-written copy to the trash first | Done (#1282) |
 | UI-12a, UI-12b | Blur behind Evidence's popups, sidebar and sheets | Done |
 
 ### Control Room
@@ -691,6 +693,7 @@ calls that keep the earbuds in listening quality when the computer has a microph
 | EB-07a | The case opening, what is read: the pair's key asked over AAP and kept 0600, the advertisement of an open case, its private address resolved | Done (#1193) |
 | EB-07b | The case opening, what is done: BlueZ's advertisement monitor, « Connecter » and « Appairer » as notifications | Done (#1208) |
 | EB-08 | Other families: Fast Pair's battery over its Message Stream; the common base for the rest | Done (#1214) |
+| EB-09 | Wear detection on real AirPods: a log line at each step, the earbuds' sink in every naming, a fallback to the players that play on the default earbuds, the minimum handshake for AirPods without the adaptive mode | In review |
 
 ## Files with Apple devices
 
