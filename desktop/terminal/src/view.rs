@@ -180,6 +180,9 @@ impl App {
         if let Some(editor) = &self.home.keys.editor {
             layers.push(self.identity_editor(editor));
         }
+        if let Some(editor) = &self.home.snippet {
+            layers.push(self.snippet_editor(editor));
+        }
         if let Some(prompt) = &self.hosts.prompt {
             layers.push(self.host_key_card(prompt));
         }
@@ -293,8 +296,15 @@ impl App {
                 Some(Inside::Remote(remote)) => remote.color.map(crate::hosts::tint),
                 _ => None,
             });
-            let dot = active || host_tint.is_some();
-            if dot {
+            // Its host's square, its system's letters in its colour (lot T-19).
+            let host = pane.and_then(|pane| match &pane.inside {
+                Some(Inside::Remote(remote)) => self.hosts.store.get(&remote.alias),
+                _ => None,
+            });
+            let dot = (active || host_tint.is_some()) && host.is_none();
+            if let Some(host) = host {
+                name = name.push(crate::servers_view::os_badge(host, look::TAB_HOST_BADGE));
+            } else if dot {
                 name = name.push(
                     container(space())
                         .width(look::TAB_DOT)
@@ -318,10 +328,9 @@ impl App {
             } else {
                 typography::UI
             };
-            name = name.push(
-                container(ui::ellipsis(label).font(font))
-                    .max_width(look::tab_name_room(dot, flask)),
-            );
+            name = name.push(container(ui::ellipsis(label).font(font)).max_width(
+                look::tab_name_room(dot || host.is_some(), flask || host.is_some()),
+            ));
             // Unlike the board, a cross (#833): a touchpad has no middle button. The middle
             // click and Ctrl + Shift + W still close a tab.
             let shown = active || tab.hovered.on();
@@ -1089,6 +1098,7 @@ impl App {
             PaletteMode::History => t::HISTORY_FIELD.get(),
             PaletteMode::Ask => t::ASK_FIELD.get(),
             PaletteMode::Hosts => crate::hosts::text::FIELD.get(),
+            PaletteMode::Snippets => crate::snippets::text::FIELD.get(),
         };
         let field = ui::text_field(placeholder, &palette.query, Some(Message::PaletteInput))
             .id(PALETTE_FIELD)
@@ -1124,6 +1134,11 @@ impl App {
                         true,
                     ),
                     Entry::Host(host) => (host.name.clone(), Some(host.address()), false),
+                    Entry::Snippet(_, snippet) => (
+                        snippet.name.clone(),
+                        snippet.command.lines().next().map(str::to_owned),
+                        false,
+                    ),
                     Entry::NewHost | Entry::ImportHosts => (entry.label(), None, false),
                 };
                 let font = if code {

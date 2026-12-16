@@ -12,6 +12,7 @@ use std::process::{Command, Stdio};
 use iced::Task;
 use iced::futures::channel::mpsc;
 use iced::futures::{StreamExt as _, stream};
+use sandbox_engine::files::Entry;
 use sandbox_engine::spec::{self, Folder, Network, PRESETS, Preset, PresetNetwork};
 use sandbox_engine::{Engine, Failure, Readiness, Sandbox, Snapshot, State, Step, Usage};
 
@@ -43,6 +44,11 @@ pub enum Bac {
     Network(NetworkChoice),
     Domains(String),
     Ports(String),
+    /// A sandbox's variables and start command, in its settings (lot L-28).
+    Variable(usize, String),
+    AddVariable,
+    RemoveVariable(usize),
+    Command(String),
     Persistent(bool),
     ChooseFolder,
     FolderChosen(Result<Option<PathBuf>, String>),
@@ -87,18 +93,55 @@ pub enum Bac {
     Tab(Tab),
     Apply,
     Revert,
+    /// Its files (lot L-24): a folder opened and read; a file of the machine chosen and sent
+    /// into the folder; an entry copied to the downloads folder.
+    Dir(String),
+    Listed(String, String, Result<Vec<Entry>, Failure>),
+    Send,
+    SendChosen(Result<Option<PathBuf>, String>),
+    Sent(Result<String, Failure>),
+    Download(String),
+    Downloaded(Result<PathBuf, Failure>),
+    /// Its journal (lot L-25), read as its tab opens and at each read while it is open.
+    Logs(String, Result<Vec<sandbox_engine::logs::Line>, Failure>),
+}
+
+/// The files' tab of a page: the folder shown, its entries once read, a copy under way and
+/// what the last one did, said.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Files {
+    pub dir: String,
+    pub entries: Option<Result<Vec<Entry>, String>>,
+    /// Each entry's second line (« Dossier », « Il y a 3 min · 4 Ko »), made as it is read.
+    pub details: Vec<String>,
+    pub copying: Option<Transfer>,
+    pub said: Option<Result<String, String>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Transfer {
+    Send,
+    Download,
 }
 
 /// The tabs of a sandbox's page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
     Overview,
+    Files,
+    Logs,
     Snapshots,
     Settings,
 }
 
 impl Tab {
-    pub const ALL: [Self; 3] = [Self::Overview, Self::Snapshots, Self::Settings];
+    pub const ALL: [Self; 5] = [
+        Self::Overview,
+        Self::Files,
+        Self::Logs,
+        Self::Snapshots,
+        Self::Settings,
+    ];
 }
 
 /// A sandbox's page: its name, its tab, its settings while they are changed.
@@ -107,6 +150,9 @@ pub struct Page {
     pub name: String,
     pub tab: Tab,
     pub settings: Option<Form>,
+    pub files: Option<Files>,
+    /// Its journal once read, or why not, said.
+    pub logs: Option<Result<Vec<sandbox_engine::logs::Line>, String>>,
 }
 
 /// What the engine answered on a read.
@@ -135,6 +181,8 @@ pub enum Act {
     /// Stopped and started again; made again with its new settings (its page, lot L-23).
     Restart,
     Change,
+    /// Copied as a new sandbox from its disk now (lot L-25).
+    Duplicate,
 }
 
 /// A memory size of the advanced panel, shown as « 2 Gio ».
@@ -196,6 +244,9 @@ pub struct Form {
     pub folder: Option<PathBuf>,
     pub writable: bool,
     pub file: Option<PathBuf>,
+    /// Its variables, `NAME=value` each, and its start command (lot L-28).
+    pub variables: Vec<String>,
+    pub command: String,
     /// The engine is making it (pulling its image, starting its VM), and its step.
     pub creating: bool,
     pub step: Option<Step>,
@@ -231,6 +282,8 @@ impl Form {
             folder: None,
             writable: preset.folder == Some(true),
             file: None,
+            variables: Vec::new(),
+            command: String::new(),
             creating: false,
             step: None,
             failed: None,
@@ -268,6 +321,8 @@ impl Form {
             persistent: !made.throwaway,
             folder: made.folder.as_ref().map(|f| f.host.clone()),
             writable: made.folder.as_ref().is_some_and(|f| f.writable),
+            variables: made.env.clone(),
+            command: made.command.clone().unwrap_or_default(),
             ..Self::new(preset, &[])
         }
     }
@@ -316,6 +371,18 @@ impl Form {
             host,
             writable: self.writable,
         });
+        made.env = self
+            .variables
+            .iter()
+            .map(|v| v.trim())
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+            .collect();
+        if !made.env.iter().all(|v| spec::valid_variable(v)) {
+            return Err(sandbox_engine::text::invalid(spec::Invalid::Variables));
+        }
+        let command = self.command.trim();
+        made.command = (!command.is_empty()).then(|| command.to_owned());
         Ok(made)
     }
 }
@@ -358,6 +425,9 @@ pub struct Sandboxes {
     /// started (« Terminal » on a stopped sandbox starts it first).
     pub page: Option<Page>,
     pub shell_after: Option<String>,
+    /// The form was opened by a project's « Ouvrir dans un bac à sable »: its terminal opens
+    /// once it is made (lot L-26).
+    pub open_made: bool,
     /// The sandbox whose timeline is open, its snapshots once read, the note of the next.
     pub timeline: Option<String>,
     pub snapshots: Option<Result<Vec<Snapshot>, Failure>>,
@@ -394,6 +464,7 @@ impl Sandboxes {
             confirm: None,
             page: None,
             shell_after: None,
+            open_made: false,
             timeline: None,
             snapshots: None,
             note: String::new(),
@@ -540,6 +611,7 @@ impl Sandboxes {
                 name,
                 tab: Tab::Settings,
                 settings: None,
+                ..
             }) => self.get(name).map(Form::of),
             _ => None,
         };
@@ -564,11 +636,15 @@ impl App {
         match message {
             Bac::Read(read) => {
                 s.take(*read);
+                // The journal open is read again with each read: live, every 3 s.
+                let logs = self.read_journal();
+                let s = &mut self.sandboxes;
                 // The images read once the engine is known ready, as the window opens.
                 if s.ready() && !s.asked {
                     s.asked = true;
-                    return self.read_images();
+                    return Task::batch([logs, self.read_images()]);
                 }
+                return logs;
             }
             Bac::New | Bac::NewFrom(_) => {
                 let preset = match message {
@@ -607,6 +683,22 @@ impl App {
             Bac::Network(network) => edit(s, |f| f.network = network),
             Bac::Domains(domains) => edit(s, |f| f.domains = domains),
             Bac::Ports(ports) => edit(s, |f| f.ports = ports),
+            Bac::Variable(at, variable) => edit(s, |f| {
+                if let Some(v) = f.variables.get_mut(at) {
+                    *v = variable;
+                }
+            }),
+            Bac::AddVariable => edit(s, |f| {
+                if f.variables.len() < spec::MAX_VARIABLES {
+                    f.variables.push(String::new());
+                }
+            }),
+            Bac::RemoveVariable(at) => edit(s, |f| {
+                if at < f.variables.len() {
+                    f.variables.remove(at);
+                }
+            }),
+            Bac::Command(command) => edit(s, |f| f.command = command),
             Bac::Persistent(persistent) => edit(s, |f| f.persistent = persistent),
             Bac::Writable(writable) => edit(s, |f| f.writable = writable),
             Bac::NoFolder => edit(s, |f| f.folder = None),
@@ -657,7 +749,10 @@ impl App {
                 Err(error) => tracing::warn!(%error, "the file chooser did not answer"),
             },
             Bac::Create => return self.create(),
-            Bac::Cancel => s.form = s.form.take().filter(|f| f.creating),
+            Bac::Cancel => {
+                s.form = s.form.take().filter(|f| f.creating);
+                s.open_made &= s.form.is_some();
+            }
             Bac::Step(name, step) => {
                 if let Some(form) = s.form.as_mut().filter(|f| f.creating && f.name == name) {
                     form.step = Some(step);
@@ -694,6 +789,7 @@ impl App {
                 return self.prepare_next();
             }
             Bac::Created(name, made) => {
+                let open = std::mem::take(&mut s.open_made) && made.is_ok();
                 match (made, s.form.as_mut()) {
                     (Ok(()), _) => s.form = None,
                     (Err(failure), Some(form)) => {
@@ -702,8 +798,19 @@ impl App {
                         form.failed = Some(sandbox_engine::text::failure(&failure, &self.user));
                     }
                     (Err(failure), None) => {
-                        s.failed = Some((name, sandbox_engine::text::failure(&failure, &self.user)))
+                        s.failed = Some((
+                            name.clone(),
+                            sandbox_engine::text::failure(&failure, &self.user),
+                        ))
                     }
+                }
+                if open {
+                    // In the project's folder, the language's tools at hand.
+                    let then = format!(
+                        "cd {}; if command -v bash >/dev/null; then exec bash -l; fi; exec sh -l",
+                        spec::FOLDER_INSIDE
+                    );
+                    self.open_shell(&name, Some(&then));
                 }
                 return Task::batch([self.sandboxes.read(), self.read_images()]);
             }
@@ -788,6 +895,8 @@ impl App {
                     name: name.clone(),
                     tab: Tab::Snapshots,
                     settings: None,
+                    files: None,
+                    logs: None,
                 });
                 s.timeline = Some(name);
                 s.snapshots = None;
@@ -799,6 +908,8 @@ impl App {
                     name,
                     tab: Tab::Overview,
                     settings: None,
+                    files: None,
+                    logs: None,
                 });
                 s.timeline = None;
                 s.snapshots = None;
@@ -818,6 +929,19 @@ impl App {
                 s.snapshots = None;
                 match tab {
                     Tab::Overview => {}
+                    Tab::Logs => return self.read_journal(),
+                    Tab::Files => {
+                        let start = match s.get(&name).and_then(|f| f.spec.folder.as_ref()) {
+                            Some(_) => spec::FOLDER_INSIDE.to_owned(),
+                            None => "/root".to_owned(),
+                        };
+                        let dir = s
+                            .page
+                            .as_ref()
+                            .and_then(|p| p.files.as_ref())
+                            .map_or(start, |f| f.dir.clone());
+                        return self.open_dir(dir);
+                    }
                     Tab::Snapshots => {
                         s.timeline = Some(name);
                         s.note.clear();
@@ -840,6 +964,118 @@ impl App {
                 }
             }
             Bac::Apply => return self.apply_settings(),
+            Bac::Dir(dir) => return self.open_dir(dir),
+            Bac::Logs(name, read) => {
+                let user = self.user.clone();
+                if let Some(page) = s.page.as_mut().filter(|p| p.name == name) {
+                    page.logs = Some(read.map_err(|f| sandbox_engine::text::failure(&f, &user)));
+                }
+            }
+            Bac::Listed(name, dir, listed) => {
+                let user = self.user.clone();
+                let now = match self.now {
+                    0 => appearance_config::epoch_now(),
+                    now => now,
+                };
+                if let Some(files) = s
+                    .page
+                    .as_mut()
+                    .filter(|p| p.name == name)
+                    .and_then(|p| p.files.as_mut())
+                    .filter(|f| f.dir == dir)
+                {
+                    files.details = listed
+                        .iter()
+                        .flatten()
+                        .map(|entry| match entry.kind {
+                            sandbox_engine::files::Kind::Folder => {
+                                sherlock_ui::lab::text::SBX_FOLDER_ENTRY.get().to_owned()
+                            }
+                            _ => {
+                                sherlock_ui::lab::text::sbx_taken(now - entry.modified, entry.size)
+                            }
+                        })
+                        .collect();
+                    files.entries =
+                        Some(listed.map_err(|f| sandbox_engine::text::failure(&f, &user)));
+                }
+            }
+            Bac::Send if s.page.as_ref().is_some_and(|p| p.files.is_some()) => {
+                let start = self.home();
+                return Task::perform(
+                    crate::chooser::file(
+                        sherlock_ui::lab::text::SBX_SEND_TITLE.get().to_owned(),
+                        start,
+                    ),
+                    |chosen| Message::Sandbox(Bac::SendChosen(chosen)),
+                );
+            }
+            Bac::SendChosen(Ok(Some(file))) => {
+                let Some((name, files)) = page_files(s) else {
+                    return Task::none();
+                };
+                if files.copying.is_some() {
+                    return Task::none();
+                }
+                files.copying = Some(Transfer::Send);
+                files.said = None;
+                let dir = files.dir.clone();
+                let engine = s.engine.clone();
+                return Task::perform(async move { engine.put(&name, &file, &dir) }, |sent| {
+                    Message::Sandbox(Bac::Sent(sent))
+                });
+            }
+            Bac::SendChosen(Err(error)) => {
+                tracing::warn!(%error, "the file chooser did not answer")
+            }
+            Bac::Download(path) => {
+                let home = s.engine.home.clone();
+                let Some((name, files)) = page_files(s) else {
+                    return Task::none();
+                };
+                if files.copying.is_some() {
+                    return Task::none();
+                }
+                files.copying = Some(Transfer::Download);
+                files.said = None;
+                let engine = s.engine.clone();
+                return Task::perform(
+                    async move {
+                        let folder = downloads(&home);
+                        engine.take(&name, &path, &folder)
+                    },
+                    |taken| Message::Sandbox(Bac::Downloaded(taken)),
+                );
+            }
+            Bac::Sent(sent) => {
+                let user = self.user.clone();
+                let Some((_, files)) = page_files(s) else {
+                    return Task::none();
+                };
+                files.copying = None;
+                let read = sent.is_ok();
+                files.said = Some(
+                    sent.map(|path| sherlock_ui::lab::text::sbx_sent(&path))
+                        .map_err(|f| sandbox_engine::text::failure(&f, &user)),
+                );
+                if read {
+                    let dir = files.dir.clone();
+                    return self.open_dir(dir);
+                }
+            }
+            Bac::Downloaded(taken) => {
+                let user = self.user.clone();
+                let shown = taken.map(|path| self.home_path(&path));
+                let Some((_, files)) = page_files(&mut self.sandboxes) else {
+                    return Task::none();
+                };
+                files.copying = None;
+                files.said = Some(
+                    shown
+                        .map(|path| sherlock_ui::lab::text::sbx_downloaded(&path))
+                        .map_err(|f| sandbox_engine::text::failure(&f, &user)),
+                );
+            }
             Bac::Snapshots(name, read) => {
                 if s.timeline.as_deref() == Some(name.as_str()) {
                     s.snapshots = Some(read);
@@ -872,6 +1108,103 @@ impl App {
     /// The home folder, where the choosers open.
     fn home(&self) -> PathBuf {
         self.sandboxes.engine.home.clone()
+    }
+
+    /// A path under the home folder written from `~`.
+    pub fn home_path(&self, path: &std::path::Path) -> String {
+        match path.strip_prefix(&self.sandboxes.engine.home) {
+            Ok(inside) => format!("~/{}", inside.display()),
+            Err(_) => path.display().to_string(),
+        }
+    }
+
+    /// The open page's journal, read off the interface thread while its tab is open.
+    fn read_journal(&self) -> Task<Message> {
+        let Some(page) = self.sandboxes.page.as_ref().filter(|p| p.tab == Tab::Logs) else {
+            return Task::none();
+        };
+        let name = page.name.clone();
+        let engine = self.sandboxes.engine.clone();
+        Task::perform(
+            async move {
+                let read = engine.logs(&name, sandbox_engine::logs::TAIL);
+                (name, read)
+            },
+            |(name, read)| Message::Sandbox(Bac::Logs(name, read)),
+        )
+    }
+
+    /// The page's files tab on `dir`, read off the interface thread while the sandbox runs.
+    fn open_dir(&mut self, dir: String) -> Task<Message> {
+        let s = &mut self.sandboxes;
+        let Some(page) = s.page.as_mut() else {
+            return Task::none();
+        };
+        let name = page.name.clone();
+        let files = page.files.get_or_insert_with(|| Files {
+            dir: dir.clone(),
+            entries: None,
+            details: Vec::new(),
+            copying: None,
+            said: None,
+        });
+        if files.dir != dir {
+            files.said = None;
+        }
+        files.dir = dir.clone();
+        files.entries = None;
+        let running = s.get(&name).is_some_and(|f| f.state == State::Running);
+        if !running {
+            return Task::none();
+        }
+        let engine = s.engine.clone();
+        Task::perform(
+            async move {
+                let listed = engine.files(&name, &dir);
+                (name, dir, listed)
+            },
+            |(name, dir, listed)| Message::Sandbox(Bac::Listed(name, dir, listed)),
+        )
+    }
+
+    /// « Ouvrir dans un bac à sable » of a project made (lot L-26): « Bacs à sable » shown,
+    /// the form of its language's preset filled (the project's name, its folder writable),
+    /// then made at once; its terminal opens once it runs, in the project's folder.
+    pub(super) fn project_sandbox(&mut self) -> Task<Message> {
+        let Some(made) = self.projects.made.as_ref() else {
+            return Task::none();
+        };
+        let Some(preset) = crate::templates::sandbox_preset(made.template).and_then(spec::preset)
+        else {
+            return Task::none();
+        };
+        let (name, folder) = (made.name.clone(), made.folder.clone());
+        let s = &mut self.sandboxes;
+        if !s.ready() || s.form.as_ref().is_some_and(|f| f.creating) {
+            return Task::none();
+        }
+        let taken = names(s);
+        let mut form = Form::new(preset, &taken);
+        let named: String = name
+            .chars()
+            .map(|c| match c {
+                'a'..='z' | '0'..='9' | '-' => c,
+                _ => '-',
+            })
+            .take(spec::MAX_NAME - 2)
+            .collect();
+        let named = named.trim_end_matches('-');
+        if !named.is_empty() {
+            form.name = free_name(named, &taken);
+        }
+        form.folder = Some(folder);
+        form.writable = true;
+        s.form = Some(form);
+        s.page = None;
+        s.shell_after = None;
+        s.open_made = true;
+        self.section = super::Section::Sandboxes;
+        self.create()
     }
 
     /// « Créer »: the form's spec made, its file copied in.
@@ -985,8 +1318,10 @@ impl App {
             Act::Thaw => found.state == State::Frozen,
             Act::Remove => s.confirm.as_deref() == Some(name.as_str()),
             Act::Restart => matches!(found.state, State::Running | State::Frozen),
+            Act::Duplicate => true,
             Act::Snapshot | Act::Restore | Act::Clone | Act::Change => false,
         };
+        let copy = free_name(&format!("{name}-2"), &names(s));
         if !fits {
             return Task::none();
         }
@@ -998,6 +1333,7 @@ impl App {
             Act::Thaw => engine.thaw(name),
             Act::Remove => engine.remove(name),
             Act::Restart => engine.stop(name).and_then(|()| engine.start(name)),
+            Act::Duplicate => engine.clone_to(name, &copy, None).map(|_| ()),
             Act::Snapshot | Act::Restore | Act::Clone | Act::Change => Ok(()),
         })
     }
@@ -1146,6 +1482,40 @@ fn names(s: &Sandboxes) -> Vec<String> {
 /// The form, while it can be changed.
 fn editing(s: &mut Sandboxes) -> Option<&mut Form> {
     s.form.as_mut().filter(|f| !f.creating)
+}
+
+/// The open page's sandbox and its files' tab.
+fn page_files(s: &mut Sandboxes) -> Option<(String, &mut Files)> {
+    let page = s.page.as_mut()?;
+    let name = page.name.clone();
+    Some((name, page.files.as_mut()?))
+}
+
+/// The downloads folder: `XDG_DOWNLOAD_DIR` of `~/.config/user-dirs.dirs`, else `~/Downloads`,
+/// else the home folder itself. Reads a file: off the interface thread.
+pub fn downloads(home: &std::path::Path) -> PathBuf {
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| home.join(".config"));
+    let named = std::fs::read_to_string(config.join("user-dirs.dirs"))
+        .ok()
+        .and_then(|text| {
+            text.lines().find_map(|line| {
+                let value = line.trim().strip_prefix("XDG_DOWNLOAD_DIR=")?;
+                let value = value.trim().trim_matches('"');
+                let path = match value.strip_prefix("$HOME") {
+                    Some(rest) => home.join(rest.trim_start_matches('/')),
+                    None => PathBuf::from(value),
+                };
+                (path.is_absolute() && path != home).then_some(path)
+            })
+        });
+    named
+        .into_iter()
+        .chain([home.join("Downloads")])
+        .find(|path| path.is_dir())
+        .unwrap_or_else(|| home.to_owned())
 }
 
 /// A field changed: the open page's settings, else the form's.

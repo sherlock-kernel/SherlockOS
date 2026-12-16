@@ -11,6 +11,7 @@ pub mod dnd;
 pub mod dropped;
 pub mod explain;
 pub mod files;
+pub mod forwards;
 pub mod graphics;
 pub mod grid;
 pub mod help;
@@ -39,6 +40,7 @@ pub mod sequences;
 pub mod servers;
 pub mod servers_view;
 pub mod shell;
+pub mod snippets;
 pub mod urls;
 pub mod view;
 

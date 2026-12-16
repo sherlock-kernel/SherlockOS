@@ -1,9 +1,10 @@
 //! The sheet « Se connecter à un serveur… » and the sidebar's « Serveurs » (lot E-33).
 
 use iced::widget::{Column, column, container, opaque, row, space};
-use iced::{Alignment, Element, Length};
+use iced::{Alignment, Element, Length, Padding};
 use sherlock_ui::animated::reveal;
 use sherlock_ui::component as ui;
+use sherlock_ui::evidence as look;
 use sherlock_ui::icon::Icon;
 use sherlock_ui::texts::evidence as t;
 use sherlock_ui::theme;
@@ -249,6 +250,21 @@ impl App {
             }
             let line: Element<'_, Message> = line.into();
             nav = nav.push(line);
+            // Its bookmarks under it, a step to the right (lot E-41): a click connects and
+            // goes there.
+            for (name, address) in row.bookmarks {
+                let item = ui::nav_item_owned(
+                    Icon::Star,
+                    name,
+                    None,
+                    false,
+                    Some(Message::Server(ServerMessage::Go(address))),
+                );
+                nav = nav.push(container(item).padding(Padding {
+                    left: look::BOOKMARK_INDENT,
+                    ..Padding::ZERO
+                }));
+            }
         }
         nav
     }

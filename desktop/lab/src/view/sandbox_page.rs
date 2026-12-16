@@ -11,7 +11,10 @@ use sherlock_ui::{color, metrics, theme, typography};
 
 use super::containers::state_line;
 use super::sandboxes::{advanced, folder_line, network_line, preset_texts};
-use crate::app::{App, Bac, Message, Page, Tab};
+use crate::app::{Act, App, Bac, Message, Page, Tab, Transfer};
+
+/// The entries of a folder shown at most; the others are counted.
+const SHOWN_ENTRIES: usize = 300;
 
 fn bac(message: Bac) -> Message {
     Message::Sandbox(message)
@@ -56,6 +59,8 @@ impl App {
             .fold(Row::new().spacing(metrics::GAP_TIGHT), |tabs, &tab| {
                 let label = match tab {
                     Tab::Overview => t::SBX_TAB_OVERVIEW.get(),
+                    Tab::Files => t::SBX_TAB_FILES.get(),
+                    Tab::Logs => t::SBX_TAB_LOGS.get(),
                     Tab::Snapshots => t::SBX_SNAPSHOTS.get(),
                     Tab::Settings => t::SBX_TAB_SETTINGS.get(),
                 };
@@ -63,6 +68,8 @@ impl App {
             });
         let open = match page.tab {
             Tab::Overview => self.overview(sandbox),
+            Tab::Files => self.files(page, sandbox),
+            Tab::Logs => logs(page),
             Tab::Snapshots => self.timeline(sandbox),
             Tab::Settings => self.settings(page, sandbox),
         };
@@ -208,6 +215,121 @@ impl App {
         facts.into()
     }
 
+    /// « Fichiers »: the folder's path, « Dossier parent » and « Envoyer un fichier… »; its
+    /// entries, folders first: a folder opens on a click, each entry has « Télécharger »
+    /// (copied to the downloads folder); what the last copy did. A stopped sandbox is started
+    /// first.
+    fn files<'a>(&'a self, page: &'a Page, sandbox: &'a Sandbox) -> Element<'a, Message> {
+        use sandbox_engine::files::{Kind, parent};
+        let p = color::palette();
+        let free = self.sandboxes.busy.is_none();
+        if sandbox.state != State::Running {
+            return row![
+                ui::description(t::SBX_FILES_STOPPED.get()),
+                ui::secondary_button(
+                    t::SBX_START.get(),
+                    (free && sandbox.state != State::Frozen)
+                        .then(|| bac(Bac::Do(sandbox.name().to_owned(), Act::Start))),
+                ),
+            ]
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center)
+            .wrap()
+            .vertical_spacing(metrics::GAP_ICON)
+            .into();
+        }
+        let Some(files) = &page.files else {
+            return ui::description(t::SBX_FILES_READING.get()).into();
+        };
+        let idle = files.copying.is_none();
+        let up = (files.dir != "/").then(|| bac(Bac::Dir(parent(&files.dir))));
+        let bar = row![
+            ui::ellipsis(files.dir.as_str())
+                .font(typography::CODE)
+                .size(typography::CODE_SMALL_SIZE)
+                .width(Length::Fill),
+            ui::secondary_button(t::SBX_UP.get(), up),
+            ui::secondary_button(t::SBX_SEND.get(), idle.then(|| bac(Bac::Send))),
+        ]
+        .spacing(metrics::GAP_ICON)
+        .align_y(Alignment::Center);
+        let mut lines = column![bar].spacing(metrics::GAP_ICON);
+        match (&files.copying, &files.said) {
+            (Some(copying), _) => {
+                let said = match copying {
+                    Transfer::Send => t::SBX_SENDING.get(),
+                    Transfer::Download => t::SBX_DOWNLOADING.get(),
+                };
+                lines = lines.push(
+                    row![ui::spinner(metrics::ICON_SIZE), ui::description(said)]
+                        .spacing(metrics::GAP_ICON)
+                        .align_y(Alignment::Center),
+                );
+            }
+            (None, Some(Ok(said))) => lines = lines.push(ui::description(said.as_str())),
+            (None, Some(Err(failed))) => {
+                lines = lines.push(ui::description(failed.as_str()).color(p.salmon_text));
+            }
+            (None, None) => {}
+        }
+        let entries = match &files.entries {
+            None => {
+                return lines
+                    .push(
+                        row![
+                            ui::spinner(metrics::ICON_SIZE),
+                            ui::description(t::SBX_FILES_READING.get())
+                        ]
+                        .spacing(metrics::GAP_ICON)
+                        .align_y(Alignment::Center),
+                    )
+                    .into();
+            }
+            Some(Err(failed)) => {
+                return lines
+                    .push(ui::description(failed.as_str()).color(p.salmon_text))
+                    .into();
+            }
+            Some(Ok(entries)) if entries.is_empty() => {
+                return lines.push(ui::description(t::SBX_FILES_EMPTY.get())).into();
+            }
+            Some(Ok(entries)) => entries,
+        };
+        let mut list = Column::new().spacing(2);
+        for (entry, detail) in entries.iter().zip(&files.details).take(SHOWN_ENTRIES) {
+            let Some(path) = sandbox_engine::files::inside(&files.dir, &entry.name) else {
+                continue;
+            };
+            let folder = entry.kind == Kind::Folder;
+            let glyph = match folder {
+                true => sherlock_ui::icon::Icon::Folder,
+                false => sherlock_ui::icon::Icon::Document,
+            };
+            let download = ui::secondary_button(
+                t::SBX_DOWNLOAD.get(),
+                idle.then(|| bac(Bac::Download(path.clone()))),
+            );
+            // A folder opens; a file is downloaded, as its button does.
+            let open = match folder {
+                true => Some(bac(Bac::Dir(path))),
+                false => idle.then(|| bac(Bac::Download(path))),
+            };
+            list = list.push(ui::list_item(
+                glyph,
+                entry.name.as_str(),
+                Some(detail.as_str()),
+                Some(download.into()),
+                open,
+            ));
+        }
+        if entries.len() > SHOWN_ENTRIES {
+            list = list.push(ui::description(t::sbx_files_more(
+                entries.len() - SHOWN_ENTRIES,
+            )));
+        }
+        lines.push(list).into()
+    }
+
     /// « Réglages »: the folder and the advanced panel, then « Appliquer » and « Annuler les
     /// changements » once something changed; what is wrong, else what « Appliquer » does.
     fn settings<'a>(&'a self, page: &'a Page, sandbox: &'a Sandbox) -> Element<'a, Message> {
@@ -234,15 +356,130 @@ impl App {
             Some(failed) => ui::description(failed.as_str()).color(p.salmon_text),
             None => ui::description(t::SBX_SETTINGS_LINE.get()),
         };
+        // « Appliquer » first: in sight however long the variables are (lot L-28).
         column![
+            buttons,
+            said,
             folder_line(settings, free),
             advanced(settings, free),
-            buttons,
-            said
+            environment(settings, free),
         ]
         .spacing(metrics::GAP_ICON)
         .into()
     }
+}
+
+/// A sandbox's variables, one field each with its « Retirer », « Ajouter une variable »; its
+/// start command (lot L-28).
+fn environment(form: &crate::app::Form, free: bool) -> Element<'_, Message> {
+    let small = |said: &'static str| ui::description(said).size(typography::SMALL_SIZE);
+    let mut variables = column![
+        ui::body(t::SBX_VARIABLES.get()).font(typography::UI_MEDIUM),
+        small(t::SBX_VARIABLES_LINE.get()),
+    ]
+    .spacing(metrics::GAP_TIGHT);
+    for (at, variable) in form.variables.iter().enumerate() {
+        let mut input = ui::text_field(t::SBX_VARIABLE.get(), variable, None)
+            .font(typography::CODE)
+            .width(Length::Fill);
+        if free {
+            input = input.on_input(move |v| bac(Bac::Variable(at, v)));
+        }
+        variables = variables.push(
+            row![
+                input,
+                ui::icon_button(
+                    sherlock_ui::icon::Icon::Trash,
+                    t::SBX_VARIABLE_REMOVE.get(),
+                    free.then(|| bac(Bac::RemoveVariable(at)))
+                ),
+            ]
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center),
+        );
+    }
+    let room = form.variables.len() < sandbox_engine::spec::MAX_VARIABLES;
+    variables = variables.push(ui::secondary_button(
+        t::SBX_VARIABLE_ADD.get(),
+        (free && room).then(|| bac(Bac::AddVariable)),
+    ));
+    let command = column![
+        ui::body(t::SBX_COMMAND.get()).font(typography::UI_MEDIUM),
+        ui::text_field(
+            t::SBX_COMMAND_HINT.get(),
+            &form.command,
+            free.then_some((|c| bac(Bac::Command(c))) as fn(String) -> Message),
+        )
+        .font(typography::CODE),
+        small(t::SBX_COMMAND_LINE.get()),
+    ]
+    .spacing(metrics::GAP_TIGHT);
+    column![variables, command]
+        .spacing(metrics::GAP_ROW)
+        .max_width(look::FACT_MAX_WIDTH * 1.4)
+        .into()
+}
+
+/// « Journaux »: what it is, then its last lines in the code font, each its time; the errors
+/// in red.
+fn logs(page: &Page) -> Element<'_, Message> {
+    let p = color::palette();
+    let lines = column![ui::description(t::SBX_LOGS_LINE.get()).size(typography::SMALL_SIZE)]
+        .spacing(metrics::GAP_ICON);
+    let read = match &page.logs {
+        None => {
+            return lines
+                .push(
+                    row![
+                        ui::spinner(metrics::ICON_SIZE),
+                        ui::description(t::SBX_LOGS_READING.get())
+                    ]
+                    .spacing(metrics::GAP_ICON)
+                    .align_y(Alignment::Center),
+                )
+                .into();
+        }
+        Some(Err(failed)) => {
+            return lines
+                .push(ui::description(failed.as_str()).color(p.salmon_text))
+                .into();
+        }
+        Some(Ok(read)) if read.is_empty() => {
+            return lines.push(ui::description(t::SBX_LOGS_EMPTY.get())).into();
+        }
+        Some(Ok(read)) => read,
+    };
+    let code = |said: &'_ str| {
+        iced::widget::text(said.to_owned())
+            .font(typography::CODE)
+            .size(typography::CODE_SMALL_SIZE)
+            .line_height(iced::widget::text::LineHeight::Absolute(
+                typography::CODE_LINE_HEIGHT.into(),
+            ))
+    };
+    let mut journal = Column::new();
+    for line in read {
+        let tint = match line.error {
+            true => p.salmon_text,
+            false => p.text_code,
+        };
+        journal = journal.push(
+            row![
+                code(&line.at).color(p.text_tertiary),
+                code(&line.text).color(tint).width(Length::Fill),
+            ]
+            .spacing(metrics::GAP_ICON),
+        );
+    }
+    let (vertical, horizontal) = metrics::CODE_BLOCK_PADDING;
+    lines
+        .push(
+            iced::widget::container(journal)
+                .width(Length::Fill)
+                .padding([vertical, horizontal])
+                .style(theme::code_block),
+        )
+        .into()
 }
 
 /// A fact of the overview: its label, then what it is.

@@ -846,17 +846,7 @@ pub fn mount(address: &Address, answers: &Answers) -> Result<Mounted, Error> {
     }
     let root = local_path(&uri)?;
     // The folder asked, under the mount: gvfs's FUSE folder keeps the server's names.
-    let below = address
-        .path
-        .strip_prefix(address.mount_path().as_str())
-        .unwrap_or_default()
-        .trim_start_matches('/');
-    let folder = root.join(below);
-    let folder = if below.is_empty() || folder.is_dir() {
-        folder
-    } else {
-        root.clone()
-    };
+    let folder = folder_below(address, &root);
     Ok(Mounted { root, folder })
 }
 
@@ -1039,20 +1029,43 @@ pub fn server_path(address: &Address, mount: &Path, path: &Path) -> String {
 }
 
 /// The command that opens a shell on the SSH server of `address`, in `folder`, for a terminal:
-/// `ssh -t -p 2222 -l ada -- nas 'cd -- '\''/srv'\'' && exec "$SHELL" -l'`.
-pub fn ssh_command(address: &Address, folder: &str) -> Vec<String> {
+/// `ssh -t -p 2222 -l ada -- nas 'cd -- '\''/srv'\'' && exec "${SHELL:-/bin/sh}" -l'`. With
+/// the server's `alias` in the vault, ssh is given the alias alone (lot E-41): OpenSSH's file
+/// says the rest, its jump hosts and keys included.
+pub fn ssh_command(address: &Address, alias: Option<&str>, folder: &str) -> Vec<String> {
     let mut command = vec!["ssh".to_owned(), "-t".to_owned()];
-    if let Some(port) = address.port.filter(|&p| p != 22) {
-        command.extend(["-p".to_owned(), port.to_string()]);
+    match alias {
+        Some(alias) => command.extend(["--".to_owned(), alias.to_owned()]),
+        None => {
+            if let Some(port) = address.port.filter(|&p| p != 22) {
+                command.extend(["-p".to_owned(), port.to_string()]);
+            }
+            if !address.user.is_empty() {
+                command.extend(["-l".to_owned(), address.user.clone()]);
+            }
+            command.push("--".to_owned());
+            command.push(address.host.clone());
+        }
     }
-    if !address.user.is_empty() {
-        command.extend(["-l".to_owned(), address.user.clone()]);
-    }
-    command.push("--".to_owned());
-    command.push(address.host.clone());
     let quoted = format!("'{}'", folder.replace('\'', "'\\''"));
-    command.push(format!("cd -- {quoted} && exec \"$SHELL\" -l"));
+    command.push(format!("cd -- {quoted} && exec \"${{SHELL:-/bin/sh}}\" -l"));
     command
+}
+
+/// The folder of `address`'s path under the FUSE folder `root` gvfs mounted it at: the path
+/// past the mount's own (an SMB share), the root itself when that folder is not there.
+pub fn folder_below(address: &Address, root: &Path) -> PathBuf {
+    let below = address
+        .path
+        .strip_prefix(address.mount_path().as_str())
+        .unwrap_or_default()
+        .trim_start_matches('/');
+    let folder = root.join(below);
+    if below.is_empty() || folder.is_dir() {
+        folder
+    } else {
+        root.to_path_buf()
+    }
 }
 
 #[cfg(test)]
@@ -1193,7 +1206,7 @@ mod tests {
     fn a_terminal_opens_ssh_in_the_folder() {
         let a = parse("sftp://ada@nas:2222/");
         assert_eq!(
-            ssh_command(&a, "/srv/l'été"),
+            ssh_command(&a, None, "/srv/l'été"),
             [
                 "ssh",
                 "-t",
@@ -1203,9 +1216,32 @@ mod tests {
                 "ada",
                 "--",
                 "nas",
-                "cd -- '/srv/l'\\''été' && exec \"$SHELL\" -l"
+                "cd -- '/srv/l'\\''été' && exec \"${SHELL:-/bin/sh}\" -l"
             ]
         );
+        // A host of the vault: its alias, OpenSSH's file says the rest (lot E-41).
+        assert_eq!(
+            ssh_command(&a, Some("nas"), "/"),
+            [
+                "ssh",
+                "-t",
+                "--",
+                "nas",
+                "cd -- '/' && exec \"${SHELL:-/bin/sh}\" -l"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_server_path_is_found_under_its_mount() {
+        let root = std::env::temp_dir().join(format!("evidence-below-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("2024")).expect("folders");
+        let smb = parse("smb://nas/photos/2024");
+        assert_eq!(folder_below(&smb, &root), root.join("2024"));
+        let gone = parse("sftp://nas/srv/gone");
+        assert_eq!(folder_below(&gone, &root), root);
+        assert_eq!(folder_below(&parse("sftp://nas/"), &root), root);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

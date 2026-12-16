@@ -51,17 +51,30 @@ pub enum Section {
     Keys,
     /// The servers' keys of `known_hosts` (lot T-18).
     Known,
+    /// Every host's port forwards (lot T-19).
+    Forwards,
+    /// The snippets (lot T-20).
+    Snippets,
     History,
 }
 
 impl Section {
-    pub const ALL: [Self; 4] = [Self::Hosts, Self::Keys, Self::Known, Self::History];
+    pub const ALL: [Self; 6] = [
+        Self::Hosts,
+        Self::Keys,
+        Self::Known,
+        Self::Forwards,
+        Self::Snippets,
+        Self::History,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Hosts => text::HOSTS.get(),
             Self::Keys => crate::keys::text::KEYS.get(),
             Self::Known => crate::keys::text::KNOWN.get(),
+            Self::Forwards => crate::forwards::text::TITLE.get(),
+            Self::Snippets => crate::snippets::text::TITLE.get(),
             Self::History => text::HISTORY.get(),
         }
     }
@@ -106,6 +119,10 @@ pub enum HomeMsg {
     TabBarPointer(f32),
     /// The pages of keys and known hosts (lot T-18).
     Keys(crate::keys::KeysMsg),
+    /// Opens a host's rule alone, in a tunnel's tab (lot T-19).
+    Tunnel(String, usize),
+    /// The page of snippets and their form (lot T-20).
+    Snippet(crate::snippets::SnippetMsg),
 }
 
 /// The id of the search field, focused when the home shows.
@@ -134,6 +151,8 @@ pub struct Home {
     pub menu: Option<f32>,
     pub pointer: f32,
     pub keys: crate::keys::Keys,
+    /// A snippet's form (lot T-20).
+    pub snippet: Option<crate::snippets::SnippetEditor>,
 }
 
 impl Home {
@@ -210,6 +229,10 @@ impl App {
                 return self.scan_if_read();
             }
             HomeMsg::Keys(message) => return self.keys_update(message),
+            HomeMsg::Snippet(message) => return self.snippets_update(message),
+            HomeMsg::Tunnel(alias, index) => {
+                return self.hosts_update(HostMsg::Tunnel(alias, index));
+            }
             // The arrows and Enter choose among the hosts' cards only.
             HomeMsg::Move(_) | HomeMsg::Submit if self.home.section != Section::Hosts => {}
             HomeMsg::Query(query) => {

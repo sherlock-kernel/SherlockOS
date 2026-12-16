@@ -184,6 +184,15 @@ pub mod text {
     pub const SBX_APPLY: Tr = Tr("lab-sbx-apply");
     pub const SBX_REVERT: Tr = Tr("lab-sbx-revert");
     pub const SBX_SETTINGS_LINE: Tr = Tr("lab-sbx-settings-line");
+    /// A sandbox's variables and start command, in its settings (lot L-28).
+    pub const SBX_VARIABLES: Tr = Tr("lab-sbx-variables");
+    pub const SBX_VARIABLES_LINE: Tr = Tr("lab-sbx-variables-line");
+    pub const SBX_VARIABLE: Tr = Tr("lab-sbx-variable");
+    pub const SBX_VARIABLE_ADD: Tr = Tr("lab-sbx-variable-add");
+    pub const SBX_VARIABLE_REMOVE: Tr = Tr("lab-sbx-variable-remove");
+    pub const SBX_COMMAND: Tr = Tr("lab-sbx-command");
+    pub const SBX_COMMAND_HINT: Tr = Tr("lab-sbx-command-hint");
+    pub const SBX_COMMAND_LINE: Tr = Tr("lab-sbx-command-line");
     pub const SBX_SETTINGS_SAME: Tr = Tr("lab-sbx-settings-same");
     pub const SBX_FACT_STATE: Tr = Tr("lab-sbx-fact-state");
     pub const SBX_FACT_ISOLATION: Tr = Tr("lab-sbx-fact-isolation");
@@ -198,6 +207,74 @@ pub mod text {
     pub const SBX_STOPPED_USAGE: Tr = Tr("lab-sbx-stopped-usage");
     pub const SBX_ISOLATION_MICROVM: Tr = Tr("lab-sbx-isolation-microvm");
     pub const SBX_ISOLATION_CONTAINER: Tr = Tr("lab-sbx-isolation-container");
+    /// A sandbox's files (lot L-24).
+    pub const SBX_TAB_FILES: Tr = Tr("lab-sbx-tab-files");
+    pub const SBX_FILES_STOPPED: Tr = Tr("lab-sbx-files-stopped");
+    pub const SBX_FILES_READING: Tr = Tr("lab-sbx-files-reading");
+    pub const SBX_FILES_EMPTY: Tr = Tr("lab-sbx-files-empty");
+    pub const SBX_UP: Tr = Tr("lab-sbx-up");
+    pub const SBX_SEND: Tr = Tr("lab-sbx-send");
+    pub const SBX_SEND_TITLE: Tr = Tr("lab-sbx-send-title");
+    pub const SBX_DOWNLOAD: Tr = Tr("lab-sbx-download");
+    pub const SBX_SENDING: Tr = Tr("lab-sbx-sending");
+    pub const SBX_DOWNLOADING: Tr = Tr("lab-sbx-downloading");
+    pub const SBX_FOLDER_ENTRY: Tr = Tr("lab-sbx-folder-entry");
+    /// A sandbox's journal and its copy (lot L-25).
+    pub const SBX_TAB_LOGS: Tr = Tr("lab-sbx-tab-logs");
+    pub const SBX_LOGS_READING: Tr = Tr("lab-sbx-logs-reading");
+    pub const SBX_LOGS_EMPTY: Tr = Tr("lab-sbx-logs-empty");
+    pub const SBX_LOGS_LINE: Tr = Tr("lab-sbx-logs-line");
+    pub const SBX_DUPLICATE: Tr = Tr("lab-sbx-duplicate");
+    pub const SBX_DUPLICATING: Tr = Tr("lab-sbx-duplicating");
+    /// A container's terminal, details and removal (lot L-27).
+    pub const CT_INSPECT: Tr = Tr("lab-ct-inspect");
+    pub const CT_DETAILS_READING: Tr = Tr("lab-ct-details-reading");
+    pub const CT_IMAGE: Tr = Tr("lab-ct-image");
+    pub const CT_COMMAND: Tr = Tr("lab-ct-command");
+    pub const CT_CREATED: Tr = Tr("lab-ct-created");
+    pub const CT_EXIT: Tr = Tr("lab-ct-exit");
+    pub const CT_RESTART: Tr = Tr("lab-ct-restart");
+    pub const CT_MOUNTS: Tr = Tr("lab-ct-mounts");
+    pub const CT_NETWORKS: Tr = Tr("lab-ct-networks");
+    pub const CT_VARIABLES: Tr = Tr("lab-ct-variables");
+    pub const CT_NONE: Tr = Tr("lab-ct-none");
+    /// Docker's restart policies, said.
+    pub const CT_RESTART_NO: Tr = Tr("lab-ct-restart-no");
+    pub const CT_RESTART_ALWAYS: Tr = Tr("lab-ct-restart-always");
+    pub const CT_RESTART_UNLESS_STOPPED: Tr = Tr("lab-ct-restart-unless-stopped");
+    pub const CT_RESTART_ON_FAILURE: Tr = Tr("lab-ct-restart-on-failure");
+
+    pub fn ct_remove_ask(name: &str) -> String {
+        crate::t!("lab-ct-remove-ask", name = name)
+    }
+
+    /// « PATH, HOME (valeurs cachées) ».
+    pub fn ct_variables(names: &str) -> String {
+        crate::t!("lab-ct-variables-hidden", names = names)
+    }
+
+    /// « db-data → /var/lib/postgresql, en écriture ».
+    pub fn ct_mount(from: &str, to: &str, writable: bool) -> String {
+        match writable {
+            true => crate::t!("lab-ct-mount-rw", from = from, to = to),
+            false => crate::t!("lab-ct-mount-ro", from = from, to = to),
+        }
+    }
+
+    /// « Et 120 de plus, non affichés. »: a folder's entries past those shown.
+    pub fn sbx_files_more(count: usize) -> String {
+        crate::t!("lab-sbx-files-more", count = count)
+    }
+
+    /// « Envoyé dans /projet/notes.txt. »
+    pub fn sbx_sent(path: &str) -> String {
+        crate::t!("lab-sbx-sent", path = path)
+    }
+
+    /// « Copié dans ~/Téléchargements/notes.txt. »
+    pub fn sbx_downloaded(path: &str) -> String {
+        crate::t!("lab-sbx-downloaded", path = path)
+    }
 
     /// « 4 processeurs ».
     pub fn sbx_cpus(count: u8) -> String {
@@ -435,6 +512,11 @@ pub mod text {
     pub const TEMPLATE_NODE: Tr = Tr("lab-template-node");
     pub const TEMPLATE_NODE_LINE: Tr = Tr("lab-template-node-line");
     pub const TEMPLATE_NODE_FOLDER: Tr = Tr("lab-template-node-folder");
+    pub const TEMPLATE_GO: Tr = Tr("lab-template-go");
+    pub const TEMPLATE_GO_LINE: Tr = Tr("lab-template-go-line");
+    pub const TEMPLATE_GO_FOLDER: Tr = Tr("lab-template-go-folder");
+    /// « Ouvrir dans un bac à sable »: a project made, in a sandbox of its language (L-26).
+    pub const OPEN_SANDBOX: Tr = Tr("lab-open-sandbox");
     pub const TEMPLATE_WEB: Tr = Tr("lab-template-web");
     pub const TEMPLATE_WEB_LINE: Tr = Tr("lab-template-web-line");
     pub const TEMPLATE_WEB_FOLDER: Tr = Tr("lab-template-web-folder");

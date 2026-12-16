@@ -64,16 +64,11 @@ fn placement_of(id: &str) -> Option<Placement> {
 
 impl Entry {
     pub fn of(device: &str, family: &str, state: &State) -> Self {
-        let b = state.batteries;
-        let batteries = [
-            ("left", b.left),
-            ("right", b.right),
-            ("case", b.case),
-            ("single", b.single),
-        ]
-        .into_iter()
-        .filter_map(|(part, battery)| battery.map(|b| (part.to_owned(), b.level, b.charging)))
-        .collect();
+        let batteries = state
+            .batteries
+            .known()
+            .map(|(part, b)| (part.to_owned(), b.level, b.charging))
+            .collect();
         Self {
             device: device.to_owned(),
             family: family.to_owned(),

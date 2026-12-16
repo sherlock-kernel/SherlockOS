@@ -37,6 +37,8 @@ pub fn invalid(invalid: Invalid) -> String {
         Invalid::Disk => t!("sandbox-invalid-disk"),
         Invalid::Ports => t!("sandbox-invalid-ports"),
         Invalid::Domains => t!("sandbox-invalid-domains"),
+        Invalid::Variables => t!("sandbox-invalid-variables"),
+        Invalid::Command => t!("sandbox-invalid-command"),
     }
 }
 
@@ -94,6 +96,24 @@ pub fn fallback(fallback: Fallback) -> String {
     }
 }
 
+/// What to do for a real microVM, after `fallback`: nothing to add without `krun` (its text
+/// says it), the firmware's switch or the group without KVM.
+pub fn fallback_advice(fallback: Fallback) -> Option<String> {
+    match fallback {
+        Fallback::NoKrun => None,
+        Fallback::NoKvm => Some(kvm_advice(crate::engine::kvm_cause_here())),
+    }
+}
+
+pub fn kvm_advice(cause: crate::engine::KvmCause) -> String {
+    use crate::engine::KvmCause;
+    match cause {
+        KvmCause::Closed => t!("sandbox-kvm-closed"),
+        KvmCause::Firmware => t!("sandbox-kvm-firmware"),
+        KvmCause::NoCpu => t!("sandbox-kvm-nocpu"),
+    }
+}
+
 pub fn state(state: State) -> String {
     match state {
         State::Running => t!("sandbox-state-running"),
@@ -122,6 +142,7 @@ pub fn preset(id: &str) -> (String, String) {
         ),
         "node" => (t!("sandbox-preset-node"), t!("sandbox-preset-node-line")),
         "rust" => (t!("sandbox-preset-rust"), t!("sandbox-preset-rust-line")),
+        "go" => (t!("sandbox-preset-go"), t!("sandbox-preset-go-line")),
         "agent" => (t!("sandbox-preset-agent"), t!("sandbox-preset-agent-line")),
         "browser" => (
             t!("sandbox-preset-browser"),
