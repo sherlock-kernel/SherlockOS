@@ -37,11 +37,13 @@ enum Event {
 }
 
 /// What wear detection needs: how to pause and resume, and the file of its setting
-/// (`earbuds.conf`; `None`: always on).
+/// (`earbuds.conf`; `None`: always on). And where the pairs' keys are kept (`keys::dir`; `None`:
+/// nowhere).
 #[derive(Clone)]
 pub struct Wearing {
     pub playback: Arc<dyn Playback>,
     pub settings: Option<PathBuf>,
+    pub keys: Option<PathBuf>,
 }
 
 impl Wearing {
@@ -238,8 +240,17 @@ pub async fn serve(
                             _ => pair.paused.extend(players),
                         }
                     }
-                    // The case's keys (lot EB-07) hook here.
-                    Event::Update(Update::Keys(_)) => {}
+                    // The pair's key, kept for the case opening (lot EB-07a).
+                    Event::Update(Update::Keys(keys)) => {
+                        let address = known.iter().find(|c| c.path == path).map(|c| c.address.clone());
+                        if let (Some(dir), Some(address)) = (&wearing.keys, address) {
+                            match crate::keys::keep(dir, &address, &keys.irk) {
+                                Ok(true) => tracing::info!(device = %path, "the pair's key kept"),
+                                Ok(false) => {}
+                                Err(error) => tracing::warn!(%error, "the pair's key not kept"),
+                            }
+                        }
+                    }
                     Event::Ended(ended) => {
                         worn.remove(&path);
                         tracing::info!(device = %path, ?ended, "channel to the earbuds ended");

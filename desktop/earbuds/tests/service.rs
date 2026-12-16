@@ -49,6 +49,12 @@ mod tests {
                             link.send(&hex("04 00 04 00 04 00 02 04 01 52 02 01 02 01 4e 01 01"))
                                 .unwrap();
                             link.send(&hex("04 00 04 00 09 00 0d 03 00 00 00")).unwrap();
+                        } else if frame == aap::KEYS_REQUEST {
+                            let mut keys = hex("04 00 04 00 31 00 02 01 00 10 00");
+                            keys.extend([0xAA; 16]);
+                            keys.extend(hex("04 00 10 00"));
+                            keys.extend([0xBB; 16]);
+                            link.send(&keys).unwrap();
                         } else if frame.starts_with(&hex("04 00 04 00 09 00 0d")) {
                             link.send(&frame).unwrap();
                         }
@@ -84,7 +90,11 @@ mod tests {
     }
 
     fn wearing(playback: Arc<FakePlayback>, settings: Option<std::path::PathBuf>) -> Wearing {
-        Wearing { playback, settings }
+        Wearing {
+            playback,
+            settings,
+            keys: None,
+        }
     }
 
     fn candidate() -> Candidate {
@@ -234,8 +244,11 @@ mod tests {
             Ok(computer)
         });
         let settings = tempfile_in("wear");
+        let keys = tempfile_in("keys").with_extension("d");
+        let _ = std::fs::remove_dir_all(&keys);
         let playback = Arc::new(FakePlayback::default());
-        let wear = wearing(playback.clone(), Some(settings.clone()));
+        let mut wear = wearing(playback.clone(), Some(settings.clone()));
+        wear.keys = Some(keys.clone());
         let (found, candidates) = mpsc::unbounded();
         thread::spawn(move || {
             let shared = bus::Shared::default();
@@ -250,6 +263,17 @@ mod tests {
         found.unbounded_send(vec![candidate()]).unwrap();
         wait_for(&client, |e| !e.is_empty());
         let send = |frame: &str| outbox.lock().unwrap().push(hex(frame));
+        // The pair's key, asked once the channel speaks, kept for the case opening (EB-07a).
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while earbuds::keys::read(&keys, "A0:B1:C2:D3:E4:F5").is_none() && Instant::now() < deadline
+        {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(
+            earbuds::keys::read(&keys, "A0:B1:C2:D3:E4:F5"),
+            Some([0xAA; 16])
+        );
+        let _ = std::fs::remove_dir_all(&keys);
 
         // Both in: nothing. One out: its players paused. Back: resumed.
         send("04 00 04 00 06 00 00 00");
