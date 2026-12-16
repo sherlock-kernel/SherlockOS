@@ -208,10 +208,12 @@ each row in `rows::slot`, asks for frames while `moving`, and calls `tick` at ea
   taken, the rest cut off below.
 - At rest a row is its content: nothing is added to the tree.
 
-Used by Control Room's « Bluetooth » (the devices) and, since lot UX-12b, its « Autres
+Used by Control Room's « Bluetooth » (the devices), since lot UX-12b its « Autres
 comptes », the bar's notification centre (its cards, and the notifications of each card) and
-the clipboard's panel. Still to move to it: Control Room's networks, the launcher's list, the
-conversations.
+the clipboard's panel, and since lot UX-12c its « Réseau » (the networks around). Still to
+move to it: the conversations. The launcher's results are left as they are: they follow each
+key typed, and the best launchers (Spotlight, Raycast) replace them at once; a result that
+faded out under the next one would read as lag.
 
 **« Réduire les animations »** (and « Effets visuels : Aucun ») is read by every helper
 itself, through `motion::still()`: a thing is in place or gone at once, nothing is staggered,

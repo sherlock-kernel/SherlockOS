@@ -146,6 +146,47 @@ fn the_network_in_use_shows_its_addresses_to_copy() {
     assert!(ui.find("Adresse IP").is_err());
 }
 
+/// Lot UX-12c: the networks read as the page opens are there whole; one that goes out of
+/// reach folds where it was, without a label of its own; one that comes in reach opens its
+/// place. With « Réduire les animations », a network is there or not at once.
+#[test]
+fn a_network_out_of_reach_folds_and_one_in_reach_arrives() {
+    use sherlock_ui::motion::set_thread_still;
+    let _theme = in_theme(Theme::Dark);
+    set_thread_still(Some(false));
+    let (_tmp, mut app) = page("network-rows");
+    assert!(
+        !app.network.around.moving(app.now()),
+        "the list opens whole"
+    );
+    let (mut wifi, _) = machine();
+    wifi.networks.retain(|n| n.ssid != "eduroam");
+    wifi.networks
+        .push(around("Bbox-77", 30, Security::Psk, false, false));
+    wifi.networks = arranged(wifi.networks);
+    let _ = app.update(Message::Network(Change::Read(Ok(wifi.clone()))));
+    let now = app.now();
+    assert!(app.network.around.moving(now));
+    let drawn = app
+        .network
+        .around
+        .drawn(wifi.networks.iter().map(|n| (&n.path, n)), now);
+    let moving: Vec<(&str, bool)> = drawn
+        .iter()
+        .filter(|r| !r.at_rest())
+        .map(|r| (r.value.ssid.as_str(), r.leaving))
+        .collect();
+    assert_eq!(moving, [("eduroam", true), ("Bbox-77", false)]);
+    app.settle();
+    assert!(!app.network.around.moving(app.now()));
+    // Still: nothing kept.
+    set_thread_still(Some(true));
+    wifi.networks.retain(|n| n.ssid != "Bbox-77");
+    let _ = app.update(Message::Network(Change::Read(Ok(wifi))));
+    assert!(!app.network.around.moving(app.now()));
+    set_thread_still(None);
+}
+
 #[test]
 fn a_saved_network_opens_on_its_settings_and_asks_before_it_is_forgotten() {
     let _theme = in_theme(Theme::Dark);
