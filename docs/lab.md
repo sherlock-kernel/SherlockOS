@@ -200,7 +200,11 @@ closes it. Its title is the sandbox's name, its preset and image; a card says it
 kind and state (« En marche depuis 3 h ») with its actions: « Terminal » always, which starts a
 stopped sandbox (or thaws a frozen one) and opens its shell once it runs; « Figer » or
 « Reprendre », « Redémarrer », « Arrêter » or « Démarrer », an agent's installs, « Dupliquer »
-(lot L-25: a new sandbox, `<name>-2`, from its disk now), « Supprimer ».
+(lot L-25: a new sandbox, `<name>-2`, from its disk now), « Exporter » (lot L-29: written to the
+downloads folder as `<name>.sandbox.tar`, « Exportation… » meanwhile, then « Exporté dans
+~/Téléchargements/site.sandbox.tar. » above the list), « Supprimer ». « Importer… », beside
+« Nouveau bac à sable », asks the portal for an export and makes it again (« Importation du bac
+à sable… », then « Bac à sable « site-2 » importé. » or why not).
 The list's cards keep the first actions and « Détails »; the installs and the snapshots are on
 the page. Three tabs:
 

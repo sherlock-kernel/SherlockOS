@@ -390,6 +390,11 @@ pub mod texts {
     pub const MCP_COMMAND: Tr = Tr("cr-mcp-command");
     pub const MCP_ENV: Tr = Tr("cr-mcp-env");
     pub const MCP_ENV_PLACEHOLDER: Tr = Tr("cr-mcp-env-placeholder");
+    pub const MCP_TOKEN: Tr = Tr("cr-mcp-token");
+    pub const MCP_TOKEN_PLACEHOLDER: Tr = Tr("cr-mcp-token-placeholder");
+    pub const MCP_BAD_ADDRESS: Tr = Tr("cr-mcp-bad-address");
+    pub const MCP_BAD_TOKEN: Tr = Tr("cr-mcp-bad-token");
+    pub const MCP_TOKEN_NOT_KEPT: Tr = Tr("cr-mcp-token-not-kept");
     pub const MCP_SAVE: Tr = Tr("cr-mcp-save");
     pub const MCP_BAD_COMMAND: Tr = Tr("cr-mcp-bad-command");
     pub const MCP_BAD_ENV: Tr = Tr("cr-mcp-bad-env");
@@ -408,9 +413,10 @@ pub mod texts {
         crate::t!("cr-mcp-failed", error = error)
     }
 
-    /// A remote server, kept and not started.
-    pub fn mcp_url(url: &str) -> String {
-        crate::t!("cr-mcp-url", url = url)
+    /// The label of a server's token in the keyring (lot A-57), as the keyring's own window
+    /// shows it.
+    pub fn mcp_token_label(name: &str) -> String {
+        crate::t!("cr-mcp-token-label", name = name)
     }
 
     /// What « Importer de Claude Desktop » took.
@@ -680,6 +686,14 @@ pub mod texts {
     pub const X11_KEYS_NEVER_HELP: Tr = Tr("cr-x11-keys-never-help");
     pub const X11_KEYS_SAFE_HELP: Tr = Tr("cr-x11-keys-safe-help");
     pub const X11_KEYS_ALL_HELP: Tr = Tr("cr-x11-keys-all-help");
+    /// « Verr. Num au démarrage » (lot D-80c).
+    pub const NUM_LOCK: Tr = Tr("cr-num-lock");
+    pub const NUM_LOCK_AUTO: Tr = Tr("cr-num-lock-auto");
+    pub const NUM_LOCK_ON: Tr = Tr("cr-num-lock-on");
+    pub const NUM_LOCK_OFF: Tr = Tr("cr-num-lock-off");
+    pub const NUM_LOCK_AUTO_HELP: Tr = Tr("cr-num-lock-auto-help");
+    pub const NUM_LOCK_ON_HELP: Tr = Tr("cr-num-lock-on-help");
+    pub const NUM_LOCK_OFF_HELP: Tr = Tr("cr-num-lock-off-help");
 
     /// The shortcuts of the desktop, as the compositor takes them: the keys, what they do.
     pub const SHORTCUT_LIST: [(Tr, Tr); 16] = [
@@ -1172,6 +1186,7 @@ pub mod texts {
     pub const REPEAT_WORDS: Tr = Tr("cr-repeat-words");
     pub const SHORTCUT_WORDS: Tr = Tr("cr-shortcut-words");
     pub const X11_KEYS_WORDS: Tr = Tr("cr-x11-keys-words");
+    pub const NUM_LOCK_WORDS: Tr = Tr("cr-num-lock-words");
     pub const GESTURE_WORDS: Tr = Tr("cr-gesture-words");
     pub const CLIPBOARD_WORDS: Tr = Tr("cr-clipboard-words");
     pub const MOTION_WORDS: Tr = Tr("cr-motion-words");

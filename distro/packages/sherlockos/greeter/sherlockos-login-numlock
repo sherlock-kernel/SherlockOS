@@ -1,0 +1,33 @@
+#!/bin/sh
+# Keeps Num Lock for the login screen (lot D-80b), as root through pkexec (polkit action
+# org.sherlockos.login-numlock). The login screen's compositor runs as greetd's user, who cannot
+# read the homes: without a copy, it could only guess from the machine. The session's compositor
+# runs this helper with the state the next session will start with, `on` or `off` (the setting
+# of Control Room's keyboard page, or the last state when it is automatic), a few seconds after
+# it changes; the word is kept in /var/lib/sherlockos/numlock, readable by everyone. Nothing else is
+# accepted. SHERLOCKOS_STATE stands for /var/lib/sherlockos in its test (pkexec clears the
+# environment).
+#
+#   sherlockos-login-numlock on|off
+set -eu
+state=${SHERLOCKOS_STATE:-/var/lib/sherlockos}
+
+fail() {
+	echo "sherlockos-login-numlock: $*" >&2
+	exit 2
+}
+
+[ "$#" -eq 1 ] || fail "one word: on or off"
+case "$1" in
+on | off) ;;
+*) fail "on or off, not: $1" ;;
+esac
+
+umask 022
+mkdir -p "$state"
+tmp=$(mktemp "$state/.numlock.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+printf '%s\n' "$1" >"$tmp"
+chmod 0644 "$tmp"
+mv -f "$tmp" "$state/numlock"
+trap - EXIT

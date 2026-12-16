@@ -174,6 +174,8 @@ impl State {
         tracing::info!(name = device.name(), "input device");
         // A keyboard lights the lock keys' LEDs (lot D-80a).
         self.keyboard_added(&device);
+        // A keypad soon after the start turns Num Lock on (lot D-80b).
+        self.keypad_added(&device);
         if is_touchpad(&device) {
             apply(&mut device, &self.touchpad.config);
             self.touchpad.devices.push(device);

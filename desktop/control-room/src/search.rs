@@ -359,6 +359,7 @@ pub enum Setting {
     RepeatDelay,
     RepeatRate,
     X11Keys,
+    NumLock,
     Shortcuts,
     InterfaceLanguage,
     Region,
@@ -450,7 +451,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 151] = [
+    pub const ALL: [Self; 152] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -509,6 +510,7 @@ impl Setting {
         Self::RepeatDelay,
         Self::RepeatRate,
         Self::X11Keys,
+        Self::NumLock,
         Self::Shortcuts,
         Self::InterfaceLanguage,
         Self::Region,
@@ -674,6 +676,7 @@ impl Setting {
             Self::RepeatDelay => (Keyboard, t::REPEAT_DELAY.get(), t::REPEAT_WORDS.get()),
             Self::RepeatRate => (Keyboard, t::REPEAT_RATE.get(), t::REPEAT_WORDS.get()),
             Self::X11Keys => (Keyboard, t::X11_KEYS.get(), t::X11_KEYS_WORDS.get()),
+            Self::NumLock => (Keyboard, t::NUM_LOCK.get(), t::NUM_LOCK_WORDS.get()),
             Self::Shortcuts => (Keyboard, t::SHORTCUTS.get(), t::SHORTCUT_WORDS.get()),
             Self::InterfaceLanguage => (
                 Language,

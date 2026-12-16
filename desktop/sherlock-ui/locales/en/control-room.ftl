@@ -162,15 +162,20 @@ cr-mcp-checked = { $count ->
    *[other] { $count } tools, checked in { $seconds } s
 }
 cr-mcp-failed = Does not start: { $error }
-cr-mcp-url = Remote server, not supported yet: { $url }
 cr-mcp-invalid-name = Invalid name: letters, digits, “-” or “_”, 32 characters at most.
 cr-mcp-reserved = This name is one of Sherlock's own servers.
 cr-mcp-invalid = Neither a readable command nor an address.
 cr-mcp-too-many = 32 servers at most.
 cr-mcp-name = Name
-cr-mcp-command = Command
+cr-mcp-command = Command or address
 cr-mcp-env = Variables
 cr-mcp-env-placeholder = NAME=value, separated by spaces
+cr-mcp-token = Token
+cr-mcp-token-placeholder = Optional, kept in the keyring
+cr-mcp-token-label = Token of the MCP server { $name }
+cr-mcp-bad-address = An https address, or http on this computer.
+cr-mcp-bad-token = A token, without spaces or accents.
+cr-mcp-token-not-kept = Token not saved: no keyring is open. The server is added without it.
 cr-mcp-save = Add
 cr-mcp-bad-command = A command and its arguments, separated by spaces, in quotes if they hold some.
 cr-mcp-bad-env = Variables as NAME=value, separated by spaces.
@@ -348,6 +353,13 @@ cr-x11-keys-all = All
 cr-x11-keys-never-help = Discord and other X11 apps hear your keys only while their window is in front: push to talk does not work during a game.
 cr-x11-keys-safe-help = Behind another window, Discord and other X11 apps hear keys that type nothing (F1 to F24, arrows…), keys held with Ctrl, Alt or Super, and the mouse's side buttons. Never what you type.
 cr-x11-keys-all-help = Behind another window, Discord and other X11 apps hear every key, what you type included: passwords too.
+cr-num-lock = Num Lock at startup
+cr-num-lock-auto = Automatic
+cr-num-lock-on = On
+cr-num-lock-off = Off
+cr-num-lock-auto-help = As you left it last time. The first time: on if your keyboard has a numeric keypad and the computer is not a laptop. The login screen too.
+cr-num-lock-on-help = The keypad types digits from the login screen on, your password included.
+cr-num-lock-off-help = The keypad moves the cursor at startup, until you press Num Lock.
 cr-output = Output
 cr-output-device = Sound output
 cr-output-device-help = Sound goes through the chosen device.
@@ -433,6 +445,7 @@ cr-keyboard-words = keyboard azerty qwerty bepo language keys
 cr-repeat-words = keyboard keys repeat hold
 cr-shortcut-words = keyboard shortcuts keys super combinations
 cr-x11-keys-words = discord push to talk microphone global shortcuts keybinds game background keys x11 xwayland
+cr-num-lock-words = num lock numeric keypad digits startup login
 cr-gesture-words = gestures fingers trackpad swipe
 cr-clipboard-words = clipboard copy paste history super v privacy
 cr-motion-words = animations motion dizziness accessibility

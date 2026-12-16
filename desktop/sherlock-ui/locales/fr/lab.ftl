@@ -219,6 +219,13 @@ lab-sbx-logs-empty = Rien n'a été écrit pour l'instant.
 lab-sbx-logs-line = Ce que la machine virtuelle et le programme de l'image écrivent : les 200 dernières lignes, relues toutes les 3 secondes. Les erreurs en rouge.
 lab-sbx-duplicate = Dupliquer
 lab-sbx-duplicating = Duplication…
+lab-sbx-export = Exporter
+lab-sbx-exporting = Exportation…
+lab-sbx-exported = Exporté dans { $file }. Ce fichier refait le bac à sable sur un autre ordinateur avec « Importer… ».
+lab-sbx-import = Importer…
+lab-sbx-import-title = Importer un bac à sable
+lab-sbx-importing = Importation du bac à sable…
+lab-sbx-imported = Bac à sable « { $name } » importé.
 
 # A container's terminal, details and removal (lot L-27).
 lab-ct-remove-ask = Supprimer le conteneur { $name } ? Ses volumes sont gardés.
