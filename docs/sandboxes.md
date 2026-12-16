@@ -126,6 +126,16 @@ group, then `SIGKILL` after three seconds.
   said (a soft limit: krun's disk is the image's layers, with no quota of its own).
 - **Throwaway**: `--rm`; stopping it deletes it, its network and its proxy.
 
+## A sandbox's files (lot L-24)
+
+`Engine::files(name, dir)` lists a folder of a running sandbox: the guest runs the image's
+`/bin/sh` with `stat -c '%F\t%s\t%Y\t%n'` on each entry (GNU and BusyBox both have it;
+`LC_ALL=C` keeps the kinds in English), 2000 entries at most, folders first. `Engine::put`
+copies a file or folder of the machine into a folder of the sandbox, `Engine::take` one out
+into a folder of the machine under a free name: both by `podman cp`, which reads and writes the
+container's root on the host (krun shares it with the VM), so a sandbox's files are reached even
+while it runs, never through the guest's network.
+
 ## How long it takes (lot L-21)
 
 The author found the sandboxes slow: « les VM mettent 15 ans à s'allumer ». Lot L-21 measured

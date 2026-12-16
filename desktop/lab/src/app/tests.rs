@@ -341,6 +341,17 @@ fn captures_of_the_lab() {
             &format!("sandbox-page-{theme}-1080p"),
             (1920.0, 1080.0),
         );
+        let _ = page.update(bac(Bac::Tab(Tab::Files)));
+        let _ = page.update(bac(Bac::Listed(
+            "agent-site".into(),
+            "/projet".into(),
+            Ok(project_entries()),
+        )));
+        capture(
+            &page,
+            &format!("sandbox-files-{theme}-small"),
+            (760.0, 520.0),
+        );
         let _ = page.update(bac(Bac::Tab(Tab::Settings)));
         capture(
             &page,
@@ -1283,6 +1294,103 @@ fn a_sandbox_s_page_shows_what_it_is_and_uses_in_its_tabs() {
     let _ = app.update(Message::Back);
     assert_eq!(app.sandboxes.page, None);
     assert!(shows(&app, "Nouveau bac à sable"));
+}
+
+/// The entries of `/projet`, as the engine reads them.
+fn project_entries() -> Vec<sandbox_engine::files::Entry> {
+    sandbox_engine::files::parse(
+        "directory\t4096\t1765700000\tsrc\n\
+         regular file\t2048\t1765790000\tnotes.txt\n\
+         regular file\t180\t1765780000\tpackage.json\n",
+    )
+}
+
+#[test]
+fn a_sandbox_s_files_are_browsed_sent_and_downloaded() {
+    let mut app = with_sandboxes();
+    app.now = 1_765_790_180;
+    let _ = app.update(bac(Bac::Open("agent-site".into())));
+    let _ = app.update(bac(Bac::Tab(Tab::Files)));
+    let files = app.sandboxes.page.as_ref().unwrap().files.clone().unwrap();
+    assert_eq!(files.dir, "/projet", "its shared folder first");
+    assert!(shows(&app, "Lecture du dossier…"));
+    let listed = |dir: &str| {
+        bac(Bac::Listed(
+            "agent-site".into(),
+            dir.into(),
+            Ok(project_entries()),
+        ))
+    };
+    // A late answer for another folder is dropped.
+    let _ = app.update(listed("/ailleurs"));
+    assert!(shows(&app, "Lecture du dossier…"));
+    let _ = app.update(listed("/projet"));
+    for line in [
+        "/projet",
+        "src",
+        "Dossier",
+        "notes.txt",
+        "Il y a 3 min · 2 Ko",
+    ] {
+        assert!(shows(&app, line), "{line} missing");
+    }
+    let mut ui = simulator(&app);
+    ui.click("src").unwrap();
+    ui.click("Dossier parent").unwrap();
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert!(
+        matches!(
+            &messages[..],
+            [Message::Sandbox(Bac::Dir(a)), Message::Sandbox(Bac::Dir(b))]
+                if a == "/projet/src" && b == "/"
+        ),
+        "{messages:?}"
+    );
+    // A download: one at a time, said once done.
+    let _ = app.update(bac(Bac::Download("/projet/notes.txt".into())));
+    assert!(shows(&app, "Copie…"));
+    let _ = app.update(bac(Bac::Download("/projet/package.json".into())));
+    let _ = app.update(bac(Bac::Downloaded(Ok(
+        "/home/alex/Téléchargements/notes.txt".into(),
+    ))));
+    assert!(shows(&app, "Copié dans ~/Téléchargements/notes.txt."));
+    // A file sent: said, the folder read again; a refusal said.
+    let _ = app.update(bac(Bac::SendChosen(Ok(Some("/home/alex/a.txt".into())))));
+    assert!(shows(&app, "Envoi…"));
+    let _ = app.update(bac(Bac::Sent(Ok("/projet/a.txt".into()))));
+    assert!(shows(&app, "Envoyé dans /projet/a.txt."));
+    assert!(shows(&app, "Lecture du dossier…"));
+    let _ = app.update(bac(Bac::SendChosen(Ok(Some("/home/alex/b.txt".into())))));
+    let _ = app.update(bac(Bac::Sent(Err(sandbox_engine::Failure::Refused(
+        "no space left on device".into(),
+    )))));
+    assert!(shows(&app, "Podman a refusé. no space left on device"));
+    // A stopped sandbox is started first.
+    let _ = app.update(bac(Bac::Open("facture-pdf".into())));
+    let _ = app.update(bac(Bac::Tab(Tab::Files)));
+    assert!(shows(
+        &app,
+        "Démarre le bac à sable pour parcourir ses fichiers."
+    ));
+}
+
+#[test]
+fn the_downloads_folder_is_the_user_s() {
+    let home = folder("downloads");
+    assert_eq!(sandboxes::downloads(&home), home, "none: the home folder");
+    std::fs::create_dir_all(home.join("Downloads")).unwrap();
+    assert_eq!(sandboxes::downloads(&home), home.join("Downloads"));
+    std::fs::create_dir_all(home.join(".config")).unwrap();
+    std::fs::create_dir_all(home.join("Téléchargements")).unwrap();
+    std::fs::write(
+        home.join(".config/user-dirs.dirs"),
+        "XDG_DOWNLOAD_DIR=\"$HOME/Téléchargements\"\n",
+    )
+    .unwrap();
+    if std::env::var_os("XDG_CONFIG_HOME").is_none() {
+        assert_eq!(sandboxes::downloads(&home), home.join("Téléchargements"));
+    }
+    std::fs::remove_dir_all(home).unwrap();
 }
 
 #[test]

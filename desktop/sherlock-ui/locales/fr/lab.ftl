@@ -188,6 +188,22 @@ lab-sbx-stopped-usage = Arrêté : il n'utilise rien.
 lab-sbx-isolation-microvm = Machine virtuelle (krun), son propre noyau
 lab-sbx-isolation-container = Conteneur : isolation réduite
 
+# A sandbox's files (lot L-24).
+lab-sbx-tab-files = Fichiers
+lab-sbx-files-stopped = Démarre le bac à sable pour parcourir ses fichiers.
+lab-sbx-files-reading = Lecture du dossier…
+lab-sbx-files-empty = Ce dossier est vide.
+lab-sbx-files-more = Et { $count } de plus, non affichés.
+lab-sbx-up = Dossier parent
+lab-sbx-send = Envoyer un fichier…
+lab-sbx-send-title = Fichier à envoyer dans le bac à sable
+lab-sbx-download = Télécharger
+lab-sbx-sending = Envoi…
+lab-sbx-downloading = Copie…
+lab-sbx-sent = Envoyé dans { $path }.
+lab-sbx-downloaded = Copié dans { $path }.
+lab-sbx-folder-entry = Dossier
+
 # What Docker keeps besides the containers (lot L-20).
 lab-dk-containers = Conteneurs
 lab-dk-images = Images

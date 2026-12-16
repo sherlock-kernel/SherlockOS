@@ -21,7 +21,9 @@ mod tools;
 
 pub use containers::{LOGS, Logs};
 pub use docker::{Dock, Docker, Said, Shelf};
-pub use sandboxes::{Act, Bac, Form, Gib, Mib, NetworkChoice, Page, Sandboxes, Tab};
+pub use sandboxes::{
+    Act, Bac, Files, Form, Gib, Mib, NetworkChoice, Page, Sandboxes, Tab, Transfer,
+};
 pub use templates::{Opener, ProjectForm, Projects};
 pub use tools::{Run, Tools};
 

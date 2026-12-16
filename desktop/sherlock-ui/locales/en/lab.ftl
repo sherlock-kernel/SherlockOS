@@ -188,6 +188,22 @@ lab-sbx-stopped-usage = Stopped: it uses nothing.
 lab-sbx-isolation-microvm = Virtual machine (krun), its own kernel
 lab-sbx-isolation-container = Container: reduced isolation
 
+# A sandbox's files (lot L-24).
+lab-sbx-tab-files = Files
+lab-sbx-files-stopped = Start the sandbox to browse its files.
+lab-sbx-files-reading = Reading the folder…
+lab-sbx-files-empty = This folder is empty.
+lab-sbx-files-more = And { $count } more, not shown.
+lab-sbx-up = Parent folder
+lab-sbx-send = Send a file…
+lab-sbx-send-title = File to send into the sandbox
+lab-sbx-download = Download
+lab-sbx-sending = Sending…
+lab-sbx-downloading = Copying…
+lab-sbx-sent = Sent to { $path }.
+lab-sbx-downloaded = Copied to { $path }.
+lab-sbx-folder-entry = Folder
+
 # What Docker keeps besides the containers (lot L-20).
 lab-dk-containers = Containers
 lab-dk-images = Images
