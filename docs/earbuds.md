@@ -204,6 +204,7 @@ user stopped, played again or closed is left alone.
 paused. Control Room's switch (lot EB-05b): « Mettre en pause quand tu retires un
 écouteur », on the Bluetooth page under the adapter's switch, writes it; the service reads it at
 the next change of wear, so it counts at once.
+paused. Control Room's switch comes with lot EB-05b.
 
 **Tests.** `wear`: one earbud out and back, a single one worn, too late, both in the case,
 earbuds put in. `playback`: the sinks and streams read from `pactl`'s output, the players chosen

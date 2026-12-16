@@ -475,6 +475,9 @@ pub fn init(
         &event_loop.handle(),
         desktop_config::keyboard::config_file(var),
     )?;
+    // Num Lock at the start, from the setting just read (lot D-80b).
+    let greeter = state.is_greeter();
+    state.start_num_lock(crate::num_lock::Places::system(greeter));
     // Caps Lock for the password fields, which iced does not tell (lot D-80d).
     state.tell_lock_keys(sherlock_ui::caps_lock::file(var));
     // The lock after inactivity, and the lock of logind and before the sleep (lot D-25a3). The

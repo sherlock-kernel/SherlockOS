@@ -26,6 +26,7 @@ auth-action-update-settings = Changer les réglages des mises à jour automatiqu
 auth-action-drivers = Installer les pilotes de ton ordinateur
 auth-action-charge-limit = Limiter la charge de la batterie
 auth-action-login-screens = Garder la disposition des écrans pour l'écran de connexion
+auth-action-login-numlock = Garder le verrouillage numérique pour l'écran de connexion
 auth-action-secure-boot = Changer la façon dont cet ordinateur démarre
 auth-action-wifi-password = Afficher le mot de passe d'un réseau Wi-Fi
 auth-action-run = Lancer une commande en tant qu'administrateur
