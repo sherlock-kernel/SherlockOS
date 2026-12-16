@@ -398,6 +398,7 @@ dependencies = [
  "appearance-config",
  "desktop-config",
  "dock-config",
+ "earbuds",
  "iced",
  "iced_exwlshell",
  "iced_runtime",

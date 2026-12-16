@@ -656,7 +656,9 @@ calls that keep the earbuds in listening quality when the computer has a microph
 | EB-03a | The channel (L2CAP, bounded reads) and the conversation with one pair on a thread, tested against fake earbuds on a socket pair | Done (#1160) |
 | EB-03b | Which devices get a channel and when one is tried again; the entries on the session bus and their readers | Done (#1161) |
 | EB-03c | The service's loop, the program, the session and the package | Done (#1162) |
-| EB-04 | The control centre and Control Room's Bluetooth page: the batteries with their charging, the listening mode as a segmented control | Planned |
+| EB-04 | The control centre and Control Room's Bluetooth page: the batteries with their charging, the listening mode as a segmented control | In progress (EB-04a, EB-04b) |
+| EB-04a | The control centre: the batteries and the listening mode under the earbuds' line, the drawing shared with Control Room | Done (#1170) |
+| EB-04b | Control Room's Bluetooth page: the same, with the modes' full names | Planned |
 | EB-05 | Wear detection: the playback paused and resumed through MPRIS, the player that played to the earbuds only, a setting | Planned |
 | EB-06 | The microphone in calls: the computer's when it has one, « Micro des écouteurs » in Control Room › Son; merged after the owner's test | Planned |
 | EB-07 | The case opening: « Connecter » for one's own earbuds, « Appairer » for earbuds in pairing mode | Planned |
