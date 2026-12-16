@@ -63,6 +63,8 @@ pub enum Action {
     Rerun,
     /// Ctrl + Shift + H: the saved SSH hosts (lot T-05).
     Hosts,
+    /// The palette of the hosts, to connect by typing a name (lot T-05).
+    QuickConnect,
     /// Ctrl + Shift + Up and Down: the block of the command before, or after, down to the
     /// prompt (lot T-09).
     PreviousBlock,

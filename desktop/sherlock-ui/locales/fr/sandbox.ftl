@@ -26,13 +26,18 @@ sandbox-not-running = Ce bac à sable n'est pas en marche. Démarre-le d'abord.
 sandbox-podman-refused = Podman a refusé. { $message }
 sandbox-podman-timeout = Podman n'a pas répondu à temps. Réessaie dans un instant.
 sandbox-guest-silent = Le bac à sable ne répond pas ({ $message }). Arrête-le, puis redémarre-le.
+sandbox-exited = La machine virtuelle s'est arrêtée en démarrant. Elle a écrit : « { $message } »
+sandbox-exited-silent = La machine virtuelle s'est arrêtée en démarrant, sans rien écrire. Vérifie que l'image contient /bin/sh.
 sandbox-io = Impossible de lire ou d'écrire un fichier. { $message }
 
 # The command's steps and answers.
 sandbox-step-pulling = Téléchargement de l'image…
+sandbox-step-pulling-percent = Téléchargement de l'image… { $percent } %
 sandbox-step-network = Préparation du réseau…
 sandbox-step-creating = Création…
 sandbox-step-starting = Démarrage de la machine virtuelle…
+sandbox-prepared-none = Les images des modèles sont déjà prêtes.
+sandbox-preparing = Préparation du modèle « { $preset } »…
 sandbox-made = Bac à sable « { $name } » prêt ({ $isolation }).
 sandbox-stopped = Bac à sable « { $name } » arrêté.
 sandbox-thrown = Bac à sable « { $name } » supprimé.
@@ -68,6 +73,7 @@ sandbox-usage = Utilisation : sherlockos-sandbox <commande> …
     status                      Ce que les bacs à sable offrent sur cet ordinateur
     ls                          Les bacs à sable
     presets                     Les modèles prêts à l'emploi
+    prepare [--all | <modèle>…]  Télécharge d'avance les images des modèles
     create <nom> [options]      Crée un bac à sable et le démarre
         --preset <id>  --image <image>  --cpus <n>  --memory <Mio>  --disk <Gio>
         --network cut|open|<domaine>,<domaine>…  --folder <dossier>[:rw]

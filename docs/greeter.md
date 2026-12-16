@@ -289,7 +289,7 @@ has no `auth` or no `session` line (a layout it does not know), or when the modu
 service is missing. The new file is written beside and renamed over the old one, with its
 owner and mode, and only if it has exactly the lines expected more (or less). The install
 recipe runs `apply` in a new system (`distro/disk/sherlockos-install-recipe`); the migration
-`0016-login-keyring` runs it on a system installed before (`docs/updates.md`). pacman keeps
+`0017-login-keyring` runs it on a system installed before (`docs/updates.md`). pacman keeps
 the file as changed: `greetd` lists it in its `backup`, so an update of greetd that changes
 its own file leaves a `.pacnew` beside ours.
 
