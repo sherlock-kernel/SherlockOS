@@ -1059,7 +1059,7 @@ fn a_running_container_shows_its_processor_and_memory() {
     )])));
     assert!(shows(&app, "Mémoire 200 Mio sur 2 Gio"));
     let _ = app.update(dock(Dock::Stats(vec![(front, stats(1_250, 12_000))])));
-    assert!(shows(&app, "Processeur 50\u{a0}% · 200 Mio sur 2 Gio"));
+    assert!(shows(&app, "Processeur 50\u{202F}% · 200 Mio sur 2 Gio"));
 }
 
 #[test]
@@ -1198,7 +1198,7 @@ fn the_sandboxes_show_their_state_isolation_network_and_usage() {
         "en marche",
         "figé",
         "arrêté",
-        "Processeur 12\u{a0}% · 340 Mio sur 4 Gio",
+        "Processeur 12\u{202F}% · 340 Mio sur 4 Gio",
         "Réseau limité à 10 domaines",
         "~/Projets/site partagé en écriture",
         "5800 → 127.0.0.1:41234",
@@ -1387,7 +1387,7 @@ fn a_sandbox_s_page_shows_what_it_is_and_uses_in_its_tabs() {
         "Installer Claude Code",
         "Supprimer",
         "Machine virtuelle (krun), son propre noyau",
-        "12\u{a0}% d'un processeur",
+        "12\u{202F}% d'un processeur",
         "340 Mio sur 4 Gio",
         "~/Projets/site partagé en écriture",
         "Aucun port publié.",
@@ -1851,10 +1851,10 @@ fn a_creation_shows_its_steps_and_the_download_s_share() {
     assert!(shows(&app, "Téléchargement de l'image…"));
     let step = |done, total| bac(Bac::Step("python".into(), Step::Pulling { done, total }));
     let _ = app.update(step(43, 100));
-    assert!(shows(&app, "Téléchargement de l'image… 43\u{a0}%"));
+    assert!(shows(&app, "Téléchargement de l'image… 43\u{202F}%"));
     // Another sandbox's step is not this form's.
     let _ = app.update(bac(Bac::Step("autre".into(), Step::Starting)));
-    assert!(shows(&app, "Téléchargement de l'image… 43\u{a0}%"));
+    assert!(shows(&app, "Téléchargement de l'image… 43\u{202F}%"));
     let _ = app.update(bac(Bac::Step("python".into(), Step::Starting)));
     assert!(shows(&app, "Démarrage de la machine virtuelle…"));
     let _ = app.update(bac(Bac::Created("python".into(), Ok(()))));
@@ -1880,11 +1880,11 @@ fn the_presets_images_are_prepared_ahead_and_said_on_their_tiles() {
     assert!(shows(&app, "Prête"), "Python's tile");
     assert!(shows(&app, "À télécharger"), "Rust's tile");
     let _ = app.update(bac(Bac::Preparing("linux", 43, 100)));
-    assert!(shows(&app, "43\u{a0}%"));
+    assert!(shows(&app, "43\u{202F}%"));
     // A creation of the image being prepared shows the preparation's share.
     let _ = app.update(bac(Bac::Preset("linux")));
     let _ = app.update(bac(Bac::Create));
-    assert!(shows(&app, "Téléchargement de l'image… 43\u{a0}%"));
+    assert!(shows(&app, "Téléchargement de l'image… 43\u{202F}%"));
     let _ = app.update(bac(Bac::Created("linux".into(), Ok(()))));
     // Done: the next one; a failure said with the preset's name.
     let _ = app.update(bac(Bac::Prepared("linux", Ok(()))));

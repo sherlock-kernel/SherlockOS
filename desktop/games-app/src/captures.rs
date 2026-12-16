@@ -1561,7 +1561,7 @@ fn captures_of_the_menu() {
             crate::quick::show_progress(Some(40));
             let shown = [
                 "Compte Steam · non connecté",
-                "Installation de Discord… 40\u{a0}%",
+                "Installation de Discord… 40\u{202F}%",
             ];
             check(&mut app, "signed-out-", theme_name, size_name, laid, &shown);
             // « Revenir au bureau ? » over the menu (lot J-48): the download stops, pressed.
@@ -1755,13 +1755,13 @@ fn captures_of_quick_access() {
             let mut shown = vec![
                 "3 conteneurs sont en pause pendant le jeu.",
                 t::QUICK_TITLE.get(),
-                "80\u{a0}%",
+                "80\u{202F}%",
                 "Nébuleuse",
                 "En cours depuis 42 min",
                 t::BACK_TO_GAME.get(),
                 t::QUIT_GAME.get(),
                 t::VOLUME.get(),
-                "65\u{a0}%",
+                "65\u{202F}%",
                 t::BRIGHTNESS.get(),
                 t::BACK_TO_DESKTOP.get(),
             ];
@@ -1866,7 +1866,7 @@ fn captures_of_quick_access() {
             app.discord = crate::quick::DiscordState::Absent;
             app.discord_install = Some(std::time::Instant::now());
             crate::quick::show_progress(Some(40));
-            let shown = ["Installation de Discord… 40\u{a0}%"];
+            let shown = ["Installation de Discord… 40\u{202F}%"];
             check(
                 &mut app,
                 "discord-installing-",
@@ -2510,7 +2510,7 @@ fn captures_of_the_controllers() {
             capture(&app, &name, laid);
             for words in [
                 "Utilisée",
-                "Bluetooth · Batterie 80\u{a0}%",
+                "Bluetooth · Batterie 80\u{202F}%",
                 "USB · Sur secteur",
                 "Boutons",
                 "Accès rapide, même pendant un jeu",
@@ -3092,7 +3092,7 @@ fn captures_of_the_settings() {
                 laid,
                 &[
                     "Volume",
-                    "60\u{a0}%",
+                    "60\u{202F}%",
                     "Sortie audio",
                     "Téléviseur (HDMI)",
                     "Volume du microphone",

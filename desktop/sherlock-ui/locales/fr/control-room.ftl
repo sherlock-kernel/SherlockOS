@@ -471,11 +471,11 @@ cr-rotations-3 = 270°
 cr-main-cards-0 = Automatique
 cr-main-cards-1 = Intégrée
 cr-main-cards-2 = NVIDIA
-cr-scale-labels-0 = 100 %
-cr-scale-labels-1 = 125 %
-cr-scale-labels-2 = 150 %
-cr-scale-labels-3 = 175 %
-cr-scale-labels-4 = 200 %
+cr-scale-labels-0 = 100 %
+cr-scale-labels-1 = 125 %
+cr-scale-labels-2 = 150 %
+cr-scale-labels-3 = 175 %
+cr-scale-labels-4 = 200 %
 cr-fixed-gestures-0-keys = Trois doigts vers le haut
 cr-fixed-gestures-0-action = Ouvrir Mission Control
 cr-fixed-gestures-1-keys = Trois doigts à gauche ou à droite
@@ -532,7 +532,7 @@ cr-layout-es = Espagnol
 cr-layout-it = Italien
 cr-layout-pt = Portugais
 cr-layout-nl = Néerlandais
-cr-percent = { $value } %
+cr-percent = { $value } %
 cr-reverting-in = Retour aux réglages précédents dans { $seconds } s.
 cr-resolution = { $width } × { $height }
 cr-resolution-preferred = { $width } × { $height } (recommandée)
@@ -798,7 +798,7 @@ cr-update-time-help = Si l'ordinateur est éteint à cette heure, la mise à jou
 cr-update-battery = Sur batterie, au moins
 cr-update-battery-help = En dessous de ce niveau, l'installation attend le branchement sur le secteur.
 cr-update-quiet = Installer sans interrompre
-cr-update-quiet-help = Aucune mise à jour ne s'installe pendant un jeu, une vidéo ou une présentation, ni sur batterie sous { $percent } %. L'installation reprend ensuite.
+cr-update-quiet-help = Aucune mise à jour ne s'installe pendant un jeu, une vidéo ou une présentation, ni sur batterie sous { $percent } %. L'installation reprend ensuite.
 cr-update-refused = Le réglage n'a pas été modifié. Le système a refusé la modification.
 cr-update-failed = Impossible d'enregistrer le réglage. Réessaie dans un instant.
 cr-back-card = Revenir en arrière
@@ -1092,15 +1092,15 @@ cr-reco-snapshot-days = { $count ->
     [one] Le dernier point de retour date d'hier.
    *[other] Le dernier point de retour date de { $count } jours.
 }
-cr-reco-disk = Il reste { $free } sur le disque du système, soit { $percent } %.
-cr-reco-disk-low = Le disque du système se remplit : il reste { $free }, soit { $percent } %.
-cr-reco-disk-critical = Le disque du système est presque plein : il reste { $free }, soit { $percent } %.
+cr-reco-disk = Il reste { $free } sur le disque du système, soit { $percent } %.
+cr-reco-disk-low = Le disque du système se remplit : il reste { $free }, soit { $percent } %.
+cr-reco-disk-critical = Le disque du système est presque plein : il reste { $free }, soit { $percent } %.
 cr-reco-less-than-gb = moins de 1 Go
-cr-reco-battery = La batterie tient { $health } % de sa capacité d'origine.
-cr-reco-battery-worn = La batterie est usée : elle tient { $health } % de sa capacité d'origine.
-cr-reco-battery-very-worn = La batterie est très usée : elle tient { $health } % de sa capacité d'origine.
+cr-reco-battery = La batterie tient { $health } % de sa capacité d'origine.
+cr-reco-battery-worn = La batterie est usée : elle tient { $health } % de sa capacité d'origine.
+cr-reco-battery-very-worn = La batterie est très usée : elle tient { $health } % de sa capacité d'origine.
 cr-reco-battery-good = La batterie est en bon état.
-cr-reco-battery-limit = La charge s'arrête à { $limit } %.
+cr-reco-battery-limit = La charge s'arrête à { $limit } %.
 cr-reco-drivers = { $count ->
     [one] Un pilote convient à cet ordinateur : { $names }.
    *[other] { $count } pilotes conviennent à cet ordinateur : { $names }.
@@ -1123,12 +1123,12 @@ cr-reco-restart-services = Relancer
 cr-reco-add-flathub = Ajouter Flathub
 
 cr-charge-limit = Limite de charge
-cr-charge-limit-help = Arrêter la charge avant 100 % ménage la batterie. À 80 %, elle dure plus longtemps.
+cr-charge-limit-help = Arrêter la charge avant 100 % ménage la batterie. À 80 %, elle dure plus longtemps.
 cr-charge-limit-refused = La limite n'a pas pu être changée.
-cr-charge-limit-other = La charge s'arrête à { $limit } %, réglée par un autre outil. Choisis une limite pour la remplacer.
-cr-charge-limit-60 = 60 %
-cr-charge-limit-80 = 80 %
-cr-charge-limit-100 = 100 %
+cr-charge-limit-other = La charge s'arrête à { $limit } %, réglée par un autre outil. Choisis une limite pour la remplacer.
+cr-charge-limit-60 = 60 %
+cr-charge-limit-80 = 80 %
+cr-charge-limit-100 = 100 %
 cr-charge-limit-words = batterie charge limite seuil 80 usure autonomie branché secteur
 
 cr-keylight = Éclairage du clavier
@@ -1178,7 +1178,7 @@ cr-fan-cpu = Ventilateur du processeur
 cr-fan-gpu = Ventilateur de la carte graphique
 cr-fan-number = Ventilateur { $number }
 cr-fan-rpm = { $rpm } tr/min
-cr-fan-point = { $temp } °C : { $percent } %
+cr-fan-point = { $temp } °C : { $percent } %
 cr-fans-words = ventilateurs ventilateur refroidissement vitesse tours rpm courbe bruit thermique profil asus
 
 ## The AUR packages the user installed himself (ADR 0067, docs/aur.md)

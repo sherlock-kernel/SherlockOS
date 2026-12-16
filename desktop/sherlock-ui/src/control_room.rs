@@ -1948,7 +1948,7 @@ mod tests {
         assert_eq!(texts::hertz(60_000), "60 Hz");
         assert_eq!(texts::hertz(59_951), "59,95 Hz");
         assert_eq!(texts::hertz(143_981), "143,98 Hz");
-        assert_eq!(texts::percent(1.25), "125\u{a0}%");
+        assert_eq!(texts::percent(1.25), "125\u{202F}%");
         for (scale, label) in SCALES.iter().zip(texts::SCALE_LABELS) {
             assert_eq!(texts::percent(*scale), label);
         }
