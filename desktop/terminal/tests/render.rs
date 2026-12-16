@@ -1841,6 +1841,8 @@ mod tests {
             "id_ed25519_travail",
             "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU",
             "lea@portable",
+            // Its key named as the page names the folder, not by the test's own path.
+            "lea · ~/.ssh/id_ed25519_travail",
         ] {
             assert!(found_at(&app, words, BOARD), "{words}");
         }
