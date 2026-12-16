@@ -1,5 +1,5 @@
 //! Thumbnails (lot E-14): pictures (PNG, JPEG, WebP, GIF, through the bounded decoding of the
-//! preview), the first page of a PDF (`pdftoppm`, when installed), a frame of a video
+//! preview; HEIC and HEIF through libheif's `heif-dec`, lot Q-307), the first page of a PDF (`pdftoppm`, when installed), a frame of a video
 //! (`ffmpegthumbnailer`, when installed). They are kept in the freedesktop cache shared with
 //! the other file managers, `$XDG_CACHE_HOME/thumbnails/large`, under the MD5 of the file's
 //! URI, with the `Thumb::URI` and `Thumb::MTime` keys that tell whether one is still good.
@@ -30,6 +30,8 @@ const SOFTWARE_NAME: &str = "SherlockOS Evidence";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
     Picture,
+    /// A HEIC or HEIF photo, an iPhone's (lot Q-307): through libheif's `heif-dec`.
+    Heif,
     Pdf,
     Video,
 }
@@ -39,6 +41,7 @@ pub fn source(path: &Path) -> Option<Source> {
     let extension = path.extension()?.to_str()?.to_lowercase();
     match extension.as_str() {
         "png" | "jpg" | "jpeg" | "webp" | "gif" => Some(Source::Picture),
+        "heic" | "heif" | "hif" => Some(Source::Heif),
         "pdf" => Some(Source::Pdf),
         "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" | "ogv" => Some(Source::Video),
         _ => None,
@@ -314,7 +317,11 @@ fn scratch() -> Option<PathBuf> {
 fn make(path: &Path, source: Source) -> Option<image::RgbaImage> {
     let side = SIDE.to_string();
     let (dir, made, done) = match source {
+        Source::Picture if crate::preview::is_heif_file(path) => {
+            return crate::preview::decode_heif(path, SIDE);
+        }
         Source::Picture => return decode(path),
+        Source::Heif => return crate::preview::decode_heif(path, SIDE),
         Source::Pdf => {
             let dir = scratch()?;
             let done = run(Command::new("pdftoppm")
@@ -469,6 +476,32 @@ pub(crate) mod tests {
         let top = picture.get_pixel(w / 2, h / 4);
         let bottom = picture.get_pixel(w / 2, 3 * h / 4);
         h > w && top[0] > 150 && top[2] < 100 && bottom[2] > 150 && bottom[0] < 100
+    }
+
+    /// Lot Q-307: an iPhone's HEIC gets its thumbnail, upright (libheif's turn, its EXIF tag not
+    /// applied again), kept in the cache; a HEIC named `.jpg` too.
+    #[test]
+    fn a_heic_gets_its_thumbnail_upright() {
+        use sherlock_ui::photo::heif;
+        assert_eq!(source(Path::new("IMG_0001.HEIC")), Some(Source::Heif));
+        if !heif::tests_can_decode() {
+            return;
+        }
+        let tmp = TempDir::new("thumbs-heic");
+        let cache = tmp.path().join("cache/thumbnails");
+        for name in ["IMG_0001.HEIC", "renamed.jpg"] {
+            let photo = tmp.path().join(name);
+            std::fs::write(&photo, heif::UPRIGHT_FIXTURE).expect("write");
+            let modified = std::fs::metadata(&photo).and_then(|m| m.modified()).ok();
+            assert!(
+                thumbnail(&photo, modified, Some(&cache)).is_some(),
+                "{name}"
+            );
+            let kept = cached_path(&cache, &uri(&photo));
+            let mtime = seconds(modified.expect("date"));
+            let found = read_cached(&kept, &uri(&photo), mtime).expect("kept");
+            assert!(heif::is_upright_fixture(&found.into()), "{name}");
+        }
     }
 
     /// Lot Q-304: the thumbnail of a photo is turned as its EXIF tag asks, and one kept by an

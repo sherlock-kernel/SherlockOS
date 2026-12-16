@@ -204,7 +204,11 @@ log, and the check is green in a few seconds on GitHub's machines.
   makes them fail rather than skip when one is missing. `openssh-server` gives `sshd` and
   `sftp-server`, run as the user on the loopback, with their own keys and configuration, by the
   SFTP test of Inquiry's files' panel (`desktop/remote-hosts/tests/sftp.rs`, lot T-21);
-  `INQUIRY_SERVER_TESTS=required` makes it fail rather than skip without them. Any system library added here is also
+  `INQUIRY_SERVER_TESTS=required` makes it fail rather than skip without them.
+  `libheif-examples` gives `heif-dec` (`heif-convert` before libheif 1.17) and
+  `libheif-plugin-libde265` its HEVC decoder: Evidence, the sharing agent and sherlockd decode an
+  iPhone's HEIC with them (`sherlock_ui::photo::heif`, lot Q-307); their tests fail on the CI
+  without them (`CI` set) and say so and pass elsewhere. Any system library added here is also
   added to the prerequisites of the local machine.
 - **Mascot.** `just mascot` downloads the 3D model of Sherlock (`sherlock.glb`, 1.4 MiB) from
   the public repository `dodolereporter/sherlock`, at the revision and SHA-256 pinned in the
@@ -502,7 +506,8 @@ Evidence's archive tests need it), gvfs with its FUSE folder, `rclone` and Pytho
 (`gvfs gvfs-backends gvfs-fuse rclone python3-pyftpdlib` on Debian, `gvfs gvfs-dnssd rclone
 python-pyftpdlib` on Arch; without them Evidence's server tests say so and pass), `sshd` and
 `sftp-server` (`openssh-server` on Debian, `openssh` on Arch; without them the SFTP test of
-`remote-hosts` says so and passes) and, for the
+`remote-hosts` says so and passes), `heif-dec` (`libheif-examples libheif-plugin-libde265` on
+Debian, `libheif libpng` on Arch; without it the HEIC tests say so and pass) and, for the
 mascot's off-screen render on a machine without an AMD chip, Mesa's Vulkan drivers
 (`mesa-vulkan-drivers`). The tests of `sherlock-3d` need `just mascot` first; without the model
 they say so and pass. Inquiry's conformance test needs `just esctest` first; without the suite it

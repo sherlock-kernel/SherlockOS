@@ -10,8 +10,11 @@
 //! `ImageReader::decode`: the tag is read from the JPEG (`APP1`), the PNG (`eXIf`) or the WebP
 //! (`EXIF`) that holds it, and the picture is turned before anything else sees it.
 //!
-//! A tag that does not read leaves the picture as it is stored, as those programs do. HEIF
-//! (`irot`, `imir`) is not decoded on the desktop: no program here reads a HEIC.
+//! A tag that does not read leaves the picture as it is stored, as those programs do. A HEIC or
+//! HEIF photo, an iPhone's own, is decoded by `heif` (lot Q-307), libheif applying its `irot` and
+//! `imir` itself.
+
+pub mod heif;
 
 use std::io::{BufRead, Seek};
 

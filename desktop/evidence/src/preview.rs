@@ -119,9 +119,36 @@ impl<R: Seek> Seek for Cancellable<R> {
     }
 }
 
+/// Whether the file at `path` is a HEIC or HEIF photo: by its name, else by its first bytes (a
+/// photo renamed `.jpg` by a program that did not convert it).
+pub(crate) fn is_heif_file(path: &Path) -> bool {
+    use sherlock_ui::photo::heif;
+    if heif::is_heif_name(path) {
+        return true;
+    }
+    let mut head = [0u8; 64];
+    let read = open_regular(path).and_then(|mut file| file.read(&mut head).ok());
+    read.is_some_and(|n| heif::is_heif(&head[..n]))
+}
+
+/// A HEIC or HEIF photo, decoded by libheif's `heif-dec` in a process of its own within
+/// `TIMEOUT`, the right way up (lot Q-307, `sherlock_ui::photo::heif`), scaled to `side`.
+pub(crate) fn decode_heif(path: &Path, side: u32) -> Option<image::RgbaImage> {
+    // Only a regular file: a named pipe would hold the decoder until it is killed.
+    drop(open_regular(path)?);
+    let picture = sherlock_ui::photo::heif::decode_file(path, TIMEOUT, image_limits())?;
+    Some(picture.thumbnail(side, side).to_rgba8())
+}
+
 /// Decodes an image and scales it down to the panel, keeping its proportions, the right way up.
 /// Its size is read from its header first; a picture too large is never decoded.
 fn decode_image(path: PathBuf) -> Option<Handle> {
+    if is_heif_file(&path) {
+        let side = metrics::PREVIEW_IMAGE_PIXELS;
+        let picture = with_timeout(move || decode_heif(&path, side))?;
+        let (width, height) = picture.dimensions();
+        return Some(Handle::from_rgba(width, height, picture.into_raw()));
+    }
     let ticket = LATEST_IMAGE.fetch_add(1, Ordering::Relaxed) + 1;
     let given_up = Arc::new(AtomicBool::new(false));
     let flag = given_up.clone();
@@ -612,6 +639,34 @@ mod tests {
         let picture = image::RgbaImage::from_raw(width, height, pixels.to_vec()).expect("pixels");
         assert!(
             crate::thumbs::tests::upright(&picture),
+            "{width} × {height}"
+        );
+    }
+
+    /// Lot Q-307: an iPhone's HEIC is previewed (the panel, Quick Look), upright.
+    #[test]
+    fn a_heic_is_previewed_the_right_way_up() {
+        use sherlock_ui::photo::heif;
+        if !heif::tests_can_decode() {
+            return;
+        }
+        let _decoding = decoding();
+        let tmp = TempDir::new("preview-heic");
+        let photo = tmp.path().join("IMG_0001.HEIC");
+        std::fs::write(&photo, heif::UPRIGHT_FIXTURE).expect("write");
+        assert!(entry(photo.clone()).is_image());
+        let Preview::Image(Handle::Rgba {
+            width,
+            height,
+            pixels,
+            ..
+        }) = load(&entry(photo))
+        else {
+            panic!("a preview in pixels");
+        };
+        let picture = image::RgbaImage::from_raw(width, height, pixels.to_vec()).expect("pixels");
+        assert!(
+            heif::is_upright_fixture(&picture.into()),
             "{width} × {height}"
         );
     }
