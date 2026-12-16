@@ -61,6 +61,10 @@ pub struct State {
     pub folder_selected: bool,
     /// The two panes are shown (lot E-39).
     pub dual: bool,
+    /// The folder here is on an SSH server; on a saved server, whether it is a bookmark
+    /// already (lot E-41).
+    pub ssh_here: bool,
+    pub bookmark: Option<bool>,
 }
 
 /// One entry of the tree.
@@ -162,11 +166,27 @@ pub fn tree(state: &State) -> Node {
             usable(
                 entry(
                     12,
-                    texts::TERMINAL_HERE.get(),
+                    // On an SSH server, a shell there (lot E-41).
+                    match state.ssh_here {
+                        true => texts::OPEN_TERMINAL_HERE.get(),
+                        false => texts::TERMINAL_HERE.get(),
+                    },
                     run(Command::OpenTerminal),
                     &[],
                 ),
                 folder,
+            ),
+            usable(
+                entry(
+                    25,
+                    match state.bookmark {
+                        Some(true) => texts::REMOVE_BOOKMARK.get(),
+                        _ => texts::ADD_BOOKMARK.get(),
+                    },
+                    run(Command::ToggleBookmark),
+                    &["Control", "Shift", "b"],
+                ),
+                state.bookmark.is_some(),
             ),
             separator(13),
             usable(
@@ -744,6 +764,25 @@ mod tests {
         let shortcut: Vec<Vec<String>> =
             hidden["shortcut"].try_clone().unwrap().try_into().unwrap();
         assert_eq!(shortcut, [["Control", "h"]]);
+    }
+
+    /// Lot E-41: a server's folder offers its bookmark and a shell there.
+    #[test]
+    fn a_servers_folder_has_its_bookmark_and_terminal() {
+        let mut state = State::default();
+        let root = tree(&state);
+        assert!(!root.find(25).unwrap().enabled);
+        assert_eq!(
+            root.find(25).unwrap().keys.to_vec(),
+            ["Control", "Shift", "b"]
+        );
+        assert_eq!(root.find(12).unwrap().label, "Terminal, dans ce dossier");
+        state.ssh_here = true;
+        state.bookmark = Some(true);
+        let root = tree(&state);
+        let mark = root.find(25).unwrap();
+        assert!(mark.enabled && mark.label == "Retirer des signets");
+        assert_eq!(root.find(12).unwrap().label, "Ouvrir un terminal ici");
     }
 
     /// Lot E-39: « Deux volets » with Ctrl+Maj+D, and its copy across with F6 while shown.

@@ -119,7 +119,7 @@ side (`/containers/{id}/stats?stream=false&one-shot=true`): their row says « Pr
 340 Mio sur 2 Gio » once read twice, the memory without the page cache that can be dropped, as
 `docker stats`.
 
-## The sandboxes (lots L-12, L-18, L-22 to L-24)
+## The sandboxes (lots L-12, L-18, L-22 to L-25)
 
 Since lot L-18, « Bacs à sable » shows the sandboxes of `sandbox-engine` (ADR 0069,
 `docs/sandboxes.md`): microVMs made by rootless Podman with `krun`, from any OCI image. The view
@@ -187,7 +187,8 @@ sizes are not read while an image comes down.
 closes it. Its title is the sandbox's name, its preset and image; a card says its isolation,
 kind and state (« En marche depuis 3 h ») with its actions: « Terminal » always, which starts a
 stopped sandbox (or thaws a frozen one) and opens its shell once it runs; « Figer » or
-« Reprendre », « Redémarrer », « Arrêter » or « Démarrer », an agent's installs, « Supprimer ».
+« Reprendre », « Redémarrer », « Arrêter » or « Démarrer », an agent's installs, « Dupliquer »
+(lot L-25: a new sandbox, `<name>-2`, from its disk now), « Supprimer ».
 The list's cards keep the first actions and « Détails »; the installs and the snapshots are on
 the page. Three tabs:
 
@@ -207,6 +208,10 @@ the page. Three tabs:
   ~/Téléchargements/notes.txt. » or the refusal. The guest lists the folder with the image's
   `stat` (`Engine::files`, 2000 entries at most, 300 shown); a stopped sandbox says « Démarre
   le bac à sable pour parcourir ses fichiers. » with « Démarrer ».
+- « Journaux » (lot L-25): what the VM and the image's program wrote (`Engine::logs`: `podman
+  logs --timestamps`, its output and errors put back in order), the last 200 lines in the code
+  font, each its time, the errors in red; read again with each read of the engine, every 3 s,
+  while the tab is open.
 - « Instantanés »: the timeline below, read as the tab opens.
 - « Réglages »: the folder and the advanced panel of the form, filled from the sandbox. The
   fields are the form's own messages, taken by the page while it is open. « Appliquer » and
@@ -238,6 +243,7 @@ container, then « Nom et dossier… » and « Créer ».
 | « Outil Rust en ligne de commande » (`outil-rust`) | `Cargo.toml`, `src/main.rs`, `README.md`, `.gitignore`, `rust-toolchain.toml` (`stable`) | `rust:1` |
 | « Script Python » (`script-python`) | `main.py`, `requirements.txt` (empty), `README.md` (the venv's commands), `.gitignore`, `.tool-versions` (`python 3.13`) | `python:3-slim` |
 | « App Node.js en TypeScript » (`app-node`) | `package.json`, `tsconfig.json`, `src/index.ts`, `README.md`, `.gitignore`, `.tool-versions` (`node 22`) | `node:22-slim` |
+| « Programme Go » (`programme-go`, lot L-26) | `go.mod` (`go 1.23`), `main.go`, `README.md` (`go run .`), `.gitignore` (the binary) | `golang:1` |
 | « Page web statique » (`page-web`) | `index.html`, `style.css`, `script.js`, `README.md` | None |
 | « Application Java avec Maven » (`app-java`) | `pom.xml` (Java 21), `src/main/java/app/App.java`, `README.md`, `.gitignore`, `.tool-versions` (`java temurin-21`) | `maven:3-eclipse-temurin-21` |
 | « API Spring Boot avec PostgreSQL » (`api-spring`, lot L-14b) | `pom.xml` (Spring Boot 4.2, Java 21: web MVC, JDBC, the PostgreSQL driver, the test starter), `src/main/java/app/App.java` (`GET /` answers with the database's `select version()`), `src/main/resources/application.properties`, `src/test/java/app/AppTest.java`, `compose.yaml`, `Makefile`, `README.md`, `.gitignore`, `.tool-versions` (`java temurin-21`) | `maven:3-eclipse-temurin-21` |
@@ -267,6 +273,7 @@ whether git made its repository, and:
 | --- | --- |
 | « Ouvrir dans le terminal » | `sherlockos-terminal --working-directory <folder>` (`docs/terminal.md`) |
 | « Ouvrir le dossier » | `evidence <folder>`, the file manager |
+| « Ouvrir dans un bac à sable » (lot L-26) | « Bacs à sable » shown, the form of its language's preset (Rust, Python, Go; Node for Node, the web page and Node with PostgreSQL; none for Java) filled with the project's name (`api_go` → `api-go`) and its folder writable, then made at once, its progress shown; once it runs, Inquiry opens its shell in `/projet` |
 | « Fermer » | Nothing: the card goes |
 
 **The two templates with a database (lot L-14b)** keep the app on the machine and put

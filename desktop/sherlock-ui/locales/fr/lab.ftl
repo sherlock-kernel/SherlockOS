@@ -204,6 +204,14 @@ lab-sbx-sent = Envoyé dans { $path }.
 lab-sbx-downloaded = Copié dans { $path }.
 lab-sbx-folder-entry = Dossier
 
+# A sandbox's journal and its copy (lot L-25).
+lab-sbx-tab-logs = Journaux
+lab-sbx-logs-reading = Lecture des journaux…
+lab-sbx-logs-empty = Rien n'a été écrit pour l'instant.
+lab-sbx-logs-line = Ce que la machine virtuelle et le programme de l'image écrivent : les 200 dernières lignes, relues toutes les 3 secondes. Les erreurs en rouge.
+lab-sbx-duplicate = Dupliquer
+lab-sbx-duplicating = Duplication…
+
 # What Docker keeps besides the containers (lot L-20).
 lab-dk-containers = Conteneurs
 lab-dk-images = Images
@@ -268,6 +276,10 @@ lab-template-python-folder = script-python
 lab-template-node = App Node.js en TypeScript
 lab-template-node-line = Un package.json, un tsconfig.json et src/index.ts ; npm install fait le reste.
 lab-template-node-folder = app-node
+lab-template-go = Programme Go
+lab-template-go-line = Un go.mod et son main.go, à lancer avec go run.
+lab-template-go-folder = programme-go
+lab-open-sandbox = Ouvrir dans un bac à sable
 lab-template-web = Page web statique
 lab-template-web-line = Un index.html, sa feuille de style et son script, sans rien à installer.
 lab-template-web-folder = page-web

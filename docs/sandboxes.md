@@ -222,6 +222,13 @@ cp "$(cargo test -p sandbox-engine --test boot_time --no-run --message-format=js
 
 ## Without KVM, without krun
 
+Without KVM, what to do is said under the notice (lot L-25, `text::fallback_advice`), from
+`/proc/cpuinfo` and `/dev/kvm` (`engine::kvm_cause`): `/dev/kvm` there but closed to the account,
+the group `kvm`; the processor's `vmx` or `svm` flag without `/dev/kvm`, Intel VT-x or AMD SVM
+to turn on in the UEFI settings, then restart; no flag at all, the same if the computer allows
+it, or nested virtualisation when SherlockOS itself runs in a virtual machine. The Lab and
+`sherlockos-sandbox create` say it.
+
 `status` says what is offered. Without `/dev/kvm`, or without `krun`, a sandbox is an ordinary
 rootless container (`crun`), and every surface says so: « Isolation réduite. Cet ordinateur
 n'offre pas KVM, le bac à sable partage donc le noyau du système. » Without Podman,

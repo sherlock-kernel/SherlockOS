@@ -418,6 +418,15 @@ evidence-copy-across = Copy to the Other Pane
 evidence-side-unreadable = This folder can't be read.
 evidence-side-keys = Tab to switch panes, F6 to copy to the other one
 
+# A server's folder (lot E-41): its bookmarks, a terminal there.
+evidence-add-bookmark = Add to Bookmarks
+evidence-remove-bookmark = Remove from Bookmarks
+evidence-open-terminal-here = Open a Terminal Here
+evidence-bookmarks-more = { $count ->
+    [one] and { $count } more
+   *[other] and { $count } more
+}
+
 # The file picker of the portal (lot D-75): Evidence when an application opens or saves a file.
 evidence-pick-open-title = Open a file
 evidence-pick-open-many-title = Open files

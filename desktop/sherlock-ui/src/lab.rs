@@ -210,6 +210,13 @@ pub mod text {
     pub const SBX_SENDING: Tr = Tr("lab-sbx-sending");
     pub const SBX_DOWNLOADING: Tr = Tr("lab-sbx-downloading");
     pub const SBX_FOLDER_ENTRY: Tr = Tr("lab-sbx-folder-entry");
+    /// A sandbox's journal and its copy (lot L-25).
+    pub const SBX_TAB_LOGS: Tr = Tr("lab-sbx-tab-logs");
+    pub const SBX_LOGS_READING: Tr = Tr("lab-sbx-logs-reading");
+    pub const SBX_LOGS_EMPTY: Tr = Tr("lab-sbx-logs-empty");
+    pub const SBX_LOGS_LINE: Tr = Tr("lab-sbx-logs-line");
+    pub const SBX_DUPLICATE: Tr = Tr("lab-sbx-duplicate");
+    pub const SBX_DUPLICATING: Tr = Tr("lab-sbx-duplicating");
 
     /// « Et 120 de plus, non affichés. »: a folder's entries past those shown.
     pub fn sbx_files_more(count: usize) -> String {
@@ -462,6 +469,11 @@ pub mod text {
     pub const TEMPLATE_NODE: Tr = Tr("lab-template-node");
     pub const TEMPLATE_NODE_LINE: Tr = Tr("lab-template-node-line");
     pub const TEMPLATE_NODE_FOLDER: Tr = Tr("lab-template-node-folder");
+    pub const TEMPLATE_GO: Tr = Tr("lab-template-go");
+    pub const TEMPLATE_GO_LINE: Tr = Tr("lab-template-go-line");
+    pub const TEMPLATE_GO_FOLDER: Tr = Tr("lab-template-go-folder");
+    /// « Ouvrir dans un bac à sable »: a project made, in a sandbox of its language (L-26).
+    pub const OPEN_SANDBOX: Tr = Tr("lab-open-sandbox");
     pub const TEMPLATE_WEB: Tr = Tr("lab-template-web");
     pub const TEMPLATE_WEB_LINE: Tr = Tr("lab-template-web-line");
     pub const TEMPLATE_WEB_FOLDER: Tr = Tr("lab-template-web-folder");
