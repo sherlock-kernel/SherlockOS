@@ -368,14 +368,17 @@ impl Panel {
             true => p.text_primary,
             false => p.text_tertiary,
         };
-        let clear = button(
-            text(texts::CLEAR.get())
-                .size(look::FOOTER_SIZE)
-                .color(clear_tint),
-        )
-        .on_press_maybe(clearable.then_some(Message::Clear))
-        .padding([4.0, 10.0])
-        .style(glass::row(false));
+        let clear = sherlock_ui::component::pressable(
+            button(
+                text(texts::CLEAR.get())
+                    .size(look::FOOTER_SIZE)
+                    .color(clear_tint),
+            )
+            .on_press_maybe(clearable.then_some(Message::Clear))
+            .padding([4.0, 10.0])
+            .style(glass::row(false)),
+            clearable,
+        );
         let footer = row![
             text(texts::FOOTER.get())
                 .size(look::FOOTER_SIZE)
@@ -466,13 +469,15 @@ impl Panel {
                 Message::Remove(item.id),
             ));
         }
-        button(line)
-            .on_press(Message::Pick(item.id))
-            .width(Length::Fill)
-            .height(look::ROW_HEIGHT)
-            .padding([0.0, glass::ROW_PADDING])
-            .style(glass::row(selected))
-            .into()
+        sherlock_ui::component::pressable(
+            button(line)
+                .on_press(Message::Pick(item.id))
+                .width(Length::Fill)
+                .height(look::ROW_HEIGHT)
+                .padding([0.0, glass::ROW_PADDING])
+                .style(glass::row(selected)),
+            true,
+        )
     }
 
     /// The thumbnail of a picture, or the glyph of the item's kind.
@@ -540,10 +545,13 @@ fn action<'a>(glyph: Glyph, label: &'a str, on: bool, message: Message) -> Eleme
     let p = color::palette();
     let tint = if on { p.accent_text } else { p.text_secondary };
     let icon = container(glyph_svg(glyph, look::ACTION_ICON, tint)).center(look::ACTION);
-    let button = button(icon)
-        .on_press(message)
-        .padding(0)
-        .style(glass::row(false));
+    let button = sherlock_ui::component::pressable(
+        button(icon)
+            .on_press(message)
+            .padding(0)
+            .style(glass::row(false)),
+        true,
+    );
     iced::widget::tooltip(
         button,
         text(label).size(typography::SMALL_SIZE),

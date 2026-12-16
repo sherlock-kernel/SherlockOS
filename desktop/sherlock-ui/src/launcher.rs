@@ -538,9 +538,11 @@ mod styles {
         move |theme, status| {
             let p = theme::palette(theme);
             let tint = match status {
+                // Selected or not, a press says itself (lot UX-32c).
+                button::Status::Pressed if selected => Some(theme::menu_pressed(p)),
+                button::Status::Pressed => Some(p.pressed),
                 _ if selected => Some(p.selected_row),
                 button::Status::Hovered => Some(p.hover),
-                button::Status::Pressed => Some(p.pressed),
                 _ => None,
             };
             button::Style {

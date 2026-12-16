@@ -1015,6 +1015,34 @@ mod tests {
         assert_eq!(chosen(&app), None);
     }
 
+    /// A copy says that it is done (lot UX-33): the block's « Copier » becomes « Copié »
+    /// once pressed and sends its copy; the palette's « Copier la sortie du bloc », which
+    /// leaves no button on screen, is said by the pill at the bottom of the window.
+    #[test]
+    fn a_copy_says_that_it_is_done() {
+        let mut app = board_app();
+        settle_at(&mut app, BOARD);
+        sherlock_ui::motion::set_thread_still(Some(true));
+        let mut ui = Simulator::with_size(terminal::settings(), BOARD, app.view());
+        assert!(ui.find("Copié").is_err(), "nothing copied yet");
+        ui.click("Copier").expect("the first block's button");
+        assert!(ui.find("Copié").is_ok(), "the button says so");
+        let sent: Vec<Message> = ui.into_messages().collect();
+        assert!(
+            sent.iter()
+                .any(|m| matches!(m, Message::Block(1, _, BlockAction::Copy))),
+            "{sent:?}"
+        );
+        assert_eq!(app.said.count(), 0);
+        let _ = app.update(Message::Action(Action::CopyOutput));
+        assert_eq!((app.said.count(), app.said.words()), (1, "Copié"));
+        // A link copied from the menu, and the selection or the chosen block by « Copier ».
+        let _ = app.update(Message::Action(Action::PreviousBlock));
+        let _ = app.update(Message::Action(Action::Copy));
+        assert_eq!(app.said.count(), 2);
+        sherlock_ui::motion::set_thread_still(None);
+    }
+
     #[test]
     fn powerline_separators_are_drawn_on_the_cells() {
         // A prompt of Starship or Powerlevel10k: arrows, halves of circles, slopes.

@@ -11,7 +11,9 @@ pseudo-terminal and the thread that reads it. We do not write a VT engine.
 ## Command blocks (lot T-02)
 
 As on the Terminal board, each command and its output is a block: a header with the folder, the
-git branch, the command, its status (« réussi en 12 s », « code 1, après 2 s ») and « Copier » /
+git branch, the command, its status (« réussi en 12 s », « code 1, après 2 s ») and « Copier »
+(which says « Copié » for a moment once pressed, lot UX-33; a copy by a shortcut or a menu is
+said by a pill at the bottom of the window) /
 « Relancer »; its output under it, folded when long (« Afficher les 38 lignes repliées »: past 12
 rows a success keeps its last row, a failure its last 8). The prompt is a card at the bottom: the
 folder, the branch and what differs (« main, 2 modifiés, 1 à pousser »), the toolchain found in

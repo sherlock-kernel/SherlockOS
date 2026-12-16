@@ -20,6 +20,8 @@ use crate::places;
 use crate::testing::TempDir;
 use crate::trash::Trash;
 
+mod dialogs;
+
 /// A temporary home folder: `projet/` with `src/`, `a.txt` and `.cache`.
 struct Bench {
     tmp: TempDir,
@@ -249,6 +251,12 @@ fn copy_paste_then_cut_paste_with_the_keyboard() {
     let mut bench = Bench::new("clipboard");
     bench.select("a.txt");
     bench.ctrl("c");
+    // Nothing on screen changes when a file is copied: the status bar says it (lot UX-33).
+    let said = bench.app.notice.clone().expect("the copy is said");
+    assert_eq!(
+        (said.text.as_str(), said.error),
+        ("1 élément copié.", false)
+    );
     bench.select("src");
     bench.press(Named::Enter);
     bench.ctrl("v");
@@ -3764,6 +3772,98 @@ fn the_unfolded_list_renders_headless() {
         let _ = fs::remove_file(out.join(format!("unfolded-{width}-{renderer}.png")));
         assert!(snapshot.matches_image(&path).expect("writing the capture"));
     }
+}
+
+/// The pixels of an image handle, as the preview and the thumbnails hold them.
+fn pixels_of(handle: &iced::widget::image::Handle) -> image::RgbaImage {
+    let iced::widget::image::Handle::Rgba {
+        width,
+        height,
+        pixels,
+        ..
+    } = handle
+    else {
+        panic!("a picture in pixels");
+    };
+    image::RgbaImage::from_raw(*width, *height, pixels.to_vec()).expect("pixels")
+}
+
+/// Lot Q-304: a photo taken upright on a phone and received by AirDrop, stored on its side with
+/// its EXIF tag 6, shows the right way up in the grid, in the preview and in Quick Look, as in
+/// the Finder and in GNOME's Files; the capture `evidence-photo-upright-dark` shows it.
+#[test]
+fn a_photo_of_a_phone_is_shown_the_right_way_up() {
+    let _theme = crate::testing::in_theme(Theme::Dark);
+    let tmp = TempDir::new("photo-upright");
+    let photos = tmp.path().join("Photos");
+    fs::create_dir_all(&photos).expect("folder");
+    crate::thumbs::tests::photo_on_its_side(&photos.join("IMG_0001.jpg"));
+    // A landscape beside it, without a tag: it stays as it is.
+    image::RgbImage::from_fn(600, 300, |x, _| {
+        image::Rgb([30, if x < 300 { 160 } else { 90 }, 60])
+    })
+    .save(photos.join("paysage.png"))
+    .expect("write");
+    crate::testing::still(&photos);
+    let (app, task) = App::new(Config {
+        home: tmp.path().to_path_buf(),
+        start: photos.clone(),
+        start_trash: false,
+        favorites: places::favorites(tmp.path(), None),
+        faces: places::faces(tmp.path(), None),
+        trash: None,
+        measure: None,
+        maximized: false,
+        devices: None,
+        watch_devices: false,
+        xdg: None,
+        desktops: Vec::new(),
+        locales: Vec::new(),
+        thumbnails: Some(tmp.path().join("cache/thumbnails")),
+        open: None,
+        server: None,
+    });
+    let mut bench = Bench { tmp, app };
+    drain(&mut bench.app, task);
+    bench.send(Message::Resized(iced::Size::new(1366.0, 768.0)));
+    bench.ctrl("1");
+    bench.select("IMG_0001.jpg");
+    bench.app.settle();
+    let entry = |name: &str| {
+        bench
+            .app
+            .entries
+            .iter()
+            .find(|e| e.name == name)
+            .expect("listed")
+    };
+    let thumbnail = bench
+        .app
+        .thumbnails
+        .get(entry("IMG_0001.jpg"))
+        .expect("the photo's thumbnail");
+    assert!(
+        crate::thumbs::tests::upright(&pixels_of(thumbnail)),
+        "the thumbnail is upright"
+    );
+    let landscape = bench
+        .app
+        .thumbnails
+        .get(entry("paysage.png"))
+        .expect("the landscape's thumbnail");
+    let landscape = pixels_of(landscape);
+    assert!(
+        landscape.width() > landscape.height(),
+        "the landscape stays"
+    );
+    let crate::preview::Preview::Image(preview) = &bench.app.preview else {
+        panic!("the photo is previewed");
+    };
+    assert!(
+        crate::thumbs::tests::upright(&pixels_of(preview)),
+        "the preview, which Quick Look shows large, is upright"
+    );
+    capture_at(&bench.app, "evidence-photo-upright-dark", (1366.0, 768.0));
 }
 
 /// Lot E-14: the grid shows the thumbnails of the pictures in sight, made off the interface

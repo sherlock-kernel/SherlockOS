@@ -84,6 +84,8 @@ image, then writes on `ttyS0`:
   `sherlockos-base`'s zram settings (lot S-40, `docs/disk.md`): what swap is on;
 - `sherlockos: ntsync: <type> <mode>; opened by nobody: <yes|no>`, on a system with
   `sherlockos-base`'s `modules-load.d` file (lot K-02, `docs/games.md`): `/dev/ntsync`;
+- `sherlockos: rtkit: <answer>`, on an installed system (lot Q-303, `docs/sound.md`): RTKit's
+  `MaxRealtimePriority`, asked on the system bus, which starts its daemon;
 - `BOOT-OK`, only if the state is `running` (no unit failed), our packages are installed,
   `localectl` gives a language (`en_US` or `fr_FR`), a console keymap and an XKB layout, and on
   the key `LANG=en_US.UTF-8`, `VC Keymap: us` and `X11 Layout: us`, `live` is not an
@@ -91,7 +93,8 @@ image, then writes on `ttyS0`:
 built for it, the NVIDIA modules are not proposed to a machine without an NVIDIA card, Docker's
 container ran when Docker is there, `/dev/zram0` is on at priority 100 with `vm.swappiness` at 180
 and the swap file fstab lists is on at priority 10 (lot S-40), `/dev/ntsync` is a character device
-in mode 666 that `nobody` opens (lot K-02), the login screen is up, the house cursor theme has its
+in mode 666 that `nobody` opens (lot K-02), RTKit answers a priority on an installed system
+(lot Q-303), the login screen is up, the house cursor theme has its
 arrow (and the kiosk's compositor found it, on the key), and on the key the console log level
 was 3 at most, with `quiet`.
 

@@ -803,12 +803,7 @@ fn card(b: &Bubble) -> Element<'_, Message> {
 
 /// The line under a pile of bubbles: « 2 autres notifications », « Afficher moins ».
 fn pile_button<'a>(label: String, message: Message) -> Element<'a, Message> {
-    let label = text(label).size(ui::HEADER_SIZE).style(ui::secondary_text);
-    iced::widget::button(label)
-        .padding(0)
-        .style(|_, _| iced::widget::button::Style::default())
-        .on_press(message)
-        .into()
+    sherlock_ui::component::text_link(text(label).size(ui::HEADER_SIZE), message)
 }
 
 /// The logical height of the screen of the stack, from iced_exwlshell's reports.

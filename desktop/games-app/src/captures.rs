@@ -787,6 +787,44 @@ fn captures_of_the_install_sheet() {
     assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
 }
 
+/// Lot UX-11: the install sheet and a toast a third of the way in, for the eye: the veil and
+/// the sheet half there, the sheet smaller than in place, the toast below its place. The
+/// pictures have no reference: `a_sheet_that_opens_and_a_toast_that_speaks_arrive` checks.
+#[test]
+fn captures_of_a_sheet_and_a_toast_on_their_way_in() {
+    use sherlock_ui::motion::{Appear, set_thread_still};
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    set_thread_still(Some(false));
+    color::set_active(Theme::Dark);
+    let screen = (1920.0, 1080.0);
+    let mut app = library();
+    app.screen_size = iced::Size::new(screen.0, screen.1);
+    app.notice = None;
+    let _ = app.update(Message::Activate(Target::Open(id(9))));
+    settle(&mut app);
+    let _ = app.update(Message::Activate(Target::Install(id(9))));
+    assert_eq!(app.sheet, Some(Sheet::Install));
+    app.motion.now += Appear::SHEET.enter / 3;
+    let pose = app.motion.sheet_pose();
+    assert!(pose.opacity > 0.0 && pose.opacity < 1.0 && pose.scale < 1.0);
+    let scale = app.scale_factor();
+    let drawn = (screen.0 / scale, screen.1 / scale);
+    capture(&app, "sheet-arriving", drawn);
+
+    settle(&mut app);
+    let _ = app.update(Message::Activate(Target::Back));
+    assert_eq!(app.sheet, None);
+    let _ = app.update(Message::Captured(true));
+    app.motion.now += Appear::TOAST.enter / 3;
+    let pose = app.motion.toast_pose();
+    assert!(pose.opacity > 0.0 && pose.opacity < 1.0 && pose.offset > 0.0);
+    capture(&app, "toast-arriving", drawn);
+    settle(&mut app);
+    capture(&app, "toast-arrived", drawn);
+    set_thread_still(None);
+    sherlock_ui::i18n::set_thread_language(None);
+}
+
 /// Issue #863: Steam crashed twice in a row, Steam hung, and a download stuck because of it, in
 /// both themes, at 1920 by 1080 and on a small laptop, no text cut.
 #[test]

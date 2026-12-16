@@ -158,7 +158,28 @@ sherlockos-share` (or `journalctl --user -b | grep sherlockos-share`) shows the 
 12. **The session ends.** Open receiving, log out: at the next login the Wi-Fi is connected and
     `systemctl status owlyd` shows the radio given back (`State` `"idle"`).
 
+## 9. Speed
+
+Use the same photo every time (a few MB, from the iPhone's library). Write its size down.
+
+1. **Defaults.** Receive it from the tile. Keep the `kb_per_s` of the line
+   `receiving: files whole in the folder` (`journalctl --user -b | grep receiving:`).
+2. **A capture of the slots.** In one terminal, run `owly radio up`. In a second, run
+   `owly receive --dir /tmp/owly-test`. Find the phone's address with `owly radio peers`. In a
+   third terminal, run
+   `sudo owly capture receive --ios <version> --peer <address> --out ~/owly-capture --seconds 60`.
+   Then send the photo. The capture is anonymised by Owly. Send back the `.pcap` and its
+   `.toml`: they show how many of its 16 slots the phone gives channel 44 during the transfer.
+3. **One setting at a time.** For each line below, write it alone into `/etc/owly/radio.toml`
+   (with `sudo`), receive the photo from the tile as in 1, and keep `kb_per_s`:
+   - `tx_amsdu = true` (our TCP acknowledgments grouped by up to 8);
+   - `aggregation = true` (the phone's Block Ack request accepted);
+   - `channels = [149]`.
+   Remove the file afterwards: the defaults are back.
+
 ## What to send back
 
-The times of steps 3.3 and 4.2, the format of the preview, whether it showed in step 8.4, every
-step that differed, and `journalctl -b -u owlyd` and `journalctl --user -b` from the run.
+The times of steps 3.3 and 4.2, the format of the preview, whether it showed in step 8.4, the
+`kb_per_s` of each run of step 9 and its capture, every step that differed, and
+`journalctl -b -u owlyd` and `journalctl --user -b` from the run. The agent's lines start with
+`receiving:` or `owly`; each has its duration (`docs/apple-devices.md`, « Where the time goes »).

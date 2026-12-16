@@ -78,6 +78,15 @@ impl Dock {
                 Some((i, false)) if i == index => opacity * dock::DROP_REFUSED_OPACITY,
                 _ => opacity,
             };
+            // Under a press: dimmed, and sunk unless nothing may move (lot UX-32c).
+            let (scale, opacity) = match self.shows_press(&item.target()) {
+                true if sherlock_ui::motion::still() => (scale, opacity * dock::PRESS_OPACITY),
+                true => (
+                    scale * sherlock_ui::decorations::PRESS_SCALE,
+                    opacity * dock::PRESS_OPACITY,
+                ),
+                false => (scale, opacity),
+            };
             let lift = self.lift(index, now);
             let layer = drawn(&item.glyph, *icon, edge, scale, lift, opacity);
             if held.is_some_and(|(i, _)| i == index) {
@@ -375,6 +384,8 @@ impl Dock {
                 .padding(0)
                 .style(|_, _| iced::widget::button::Style::default())
                 .on_press(Message::StackOpen(index));
+            // It sinks under a press, its veil with it (lot UX-32c).
+            let button = ui::pressable_area(button, metrics::MENU_ITEM_RADIUS);
             let button = pullable(index, button);
             // Out of the icon: from the bottom, later for the higher rows; the spring overshoots
             // a little past 1, then settles on it.

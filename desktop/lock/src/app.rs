@@ -1246,7 +1246,7 @@ impl Lock {
 
     fn field_button(&self, icon: Icon, message: Message, colors: &Colors) -> Element<'_, Message> {
         let tint = fade(colors.text, self.presence(3));
-        let hover = colors.button_hover;
+        let (hover, held) = (colors.button_hover, colors.button_pressed);
         // Tab reaches it; Enter or Space presses it (`sherlock_ui::focus`).
         let pressed = button(
             container(component::icon(icon, ui::FIELD_ICON, color_of(tint)))
@@ -1255,12 +1255,17 @@ impl Lock {
         .on_press(message.clone())
         .padding(0)
         .style(move |_, status| button::Style {
-            background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-                .then(|| Background::Color(hover.into())),
+            background: match status {
+                button::Status::Hovered => Some(Background::Color(hover.into())),
+                button::Status::Pressed => Some(Background::Color(held.into())),
+                _ => None,
+            },
             border: Border::default().rounded(ui::FIELD_BUTTON / 2.0),
             ..button::Style::default()
         });
-        Focusable::new(pressed, Some(message), ui::FIELD_BUTTON / 2.0).into()
+        // It sinks under a press, as the kit's controls do (lot UX-32c).
+        let focusable = Focusable::new(pressed, Some(message), ui::FIELD_BUTTON / 2.0);
+        component::pressable(focusable, true)
     }
 
     /// The line under the pill: why the password was refused, else « Verr. Maj activé » while
@@ -1324,9 +1329,10 @@ impl Lock {
         colors: &Colors,
     ) -> Element<'_, Message> {
         let presence = self.presence(4);
-        let (fill, hover, edge) = (
+        let (fill, hover, held, edge) = (
             fade(if armed { colors.armed } else { colors.button }, presence),
             fade(colors.button_hover, presence),
+            fade(colors.button_pressed, presence),
             fade(colors.field_border, presence),
         );
         let round = button(
@@ -1341,7 +1347,8 @@ impl Lock {
         .padding(0)
         .style(move |_, status| button::Style {
             background: Some(Background::Color(match status {
-                button::Status::Hovered | button::Status::Pressed => hover,
+                button::Status::Hovered => hover,
+                button::Status::Pressed => held,
                 _ => fill,
             })),
             border: Border::default()
@@ -1355,7 +1362,7 @@ impl Lock {
             round = round.id(switch_user_button());
         }
         column![
-            round,
+            component::pressable(round, true),
             text(label)
                 .size(ui::MACHINE_LABEL_SIZE)
                 .color(fade(colors.secondary, presence)),

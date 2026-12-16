@@ -166,11 +166,32 @@ A new animation takes its duration in `motion::tempo`, never a number of its own
 | `Appear::TOAST` | A toast, a banner: 16 px from its edge, `ENTER`; leaves in `EXIT` |
 | `Appear::MENU` | A menu of an application, under the pointer or under its button: from 0.96 at its corner with a fade, `HOVER` (150 ms); leaves in `QUICK` (lot UX-11) |
 | `Appear::ROW` | A row arriving in a list: 8 px, 160 ms (`LIST_APPEAR`) |
+| `rows::Rows<K, V>`, `rows::slot(row, content)` | A list whose rows arrive and leave (lot UX-12, below) |
 | `appear.entering(elapsed)`, `appear.leaving(elapsed)` | The `Pose` (opacity, rise, scale) at that instant: an ease-out in, an ease-in out, towards where it came from. `entered`, `left`: no frame is needed any more |
 | `animated::reveal(content).pose(pose)` | Draws `content` as the pose says; at `Pose::REST` it is its content |
 | `stagger(index)` | Things that arrive together start 30 ms apart, the sixth and the next with the fifth |
 | `shake(elapsed, amplitude)`, `shaking(elapsed)` | The one shake that says no: three swings that die out in 450 ms, `SHAKE_WIDE` (12 px) for a thing alone on its screen, `SHAKE_FIELD` (8 px) for a field among others. The lock screen, the login screen, the bar's Wi-Fi password and Evidence's path field share it |
 | `breath(now)` | The veil of a skeleton: a slow breath (1400 ms) between 0.05 and 0.12 |
+
+**Rows that arrive and leave (lot UX-12).** `rows::Rows<K, V>` holds the rows of a list by
+their key, with what draws each (`V`, kept so that a row that is gone can still be drawn). The
+program gives it its list after each message (`sync`), draws what `drawn(list, now)` returns,
+each row in `rows::slot`, asks for frames while `moving`, and calls `tick` at each frame.
+
+- A row that was not there opens its place on `LIST_SPRING` (the rows below move down with
+  it, none jumps) while it fades in as `Appear::ROW` says. Rows that arrive together do so
+  30 ms apart (`stagger`).
+- A row that is gone stays drawn where it was, under the row it was under, while it fades out
+  and its place closes. It is drawn only: it takes no click and no focus.
+- The list given first is there whole: only what changes afterwards moves. A row that comes
+  back while it leaves is there again at once.
+- `rows::fold(content, share)` is the place: its content laid out whole, a share of its height
+  taken, the rest cut off below.
+- At rest a row is its content: nothing is added to the tree.
+
+Used by Control Room's « Bluetooth » (the devices). Still to move to it: Control Room's
+networks and accounts, the notification center, the clipboard, the launcher's list, the
+conversations.
 
 **« Réduire les animations »** (and « Effets visuels : Aucun ») is read by every helper
 itself, through `motion::still()`: a thing is in place or gone at once, nothing is staggered,
@@ -273,6 +294,139 @@ The design boards are the files of `docs/design/planches/`, named here without t
 
 A component without a message is disabled. Clickable components return a `Control`, which
 becomes an `Element` and accepts `status(..)` and `focus_ring()` to force a state (gallery).
+
+### Pressed (UX-32)
+
+The owner's words (16 December): « quand on clic sur un bouton il faudrait un petit retour,
+enfoncement, ou autre ». Every control of the kit now says that it is pressed, in the same
+way, with nothing for a program to write:
+
+| What | How |
+| --- | --- |
+| It sinks | To `metrics::PRESS_SCALE` (0.97) around its centre, its veil and its edge with it, no side moving in by more than `PRESS_INSET` (3 px): a row as wide as its window sinks as a button does, not thirty times more (`animated::press_scale_for`) |
+| It takes its press color | The `Pressed` fill of its style, faded in from the hover color |
+| In 90 ms | `motion::PRESS_FADE` down, the same back |
+| A quick click is seen | A press let go before it is whole (a touchpad tap gives the press and the release in the same frame) goes on to be whole, then fades: about 180 ms in all, where it was a flicker or nothing |
+| The keyboard too | Enter or Space on a focused control shows the same press (`focus::Focusable` tells `animated::pulse`) |
+| The finger too | A touch presses as the left button does |
+| « Réduire les animations » | Nothing sinks: the color alone, whole at once and held as long (`motion::still`) |
+
+The action is still sent when the button is let go over the control, as before.
+
+A button a program draws with `status(Pressed)` because its panel is open (Evidence's
+preview button) takes the press color and keeps its size: it is on, nobody presses it.
+`held()` draws a control as under a press, sunk, for the gallery and the captures.
+
+Which controls: everything built on `Control` (the buttons, the icon and toolbar buttons, the
+chips, the menu and navigation entries, the list rows, the segments, the toggle, the check
+boxes and radios, the quick settings' tiles, the notifications' buttons) and the dropdown's
+field (`list_button`). The bar's buttons and the dock's cells keep their own, deeper scales
+(`panels::BAR_PRESS_SCALE`, `decorations::PRESS_SCALE`); their veil now sinks with them. A
+program's own button, with its own style, takes the sink with `component::pressable(button,
+enabled)`.
+
+The programs' own buttons that take it (lot UX-32b): in Inquiry, a block's « Relancer » and
+fold, Sherlock's buttons under a failed block, the recipes, « Ouvrir un terminal dedans », the
+palette's rows and its « Modifier », the new tab's button and its menu, the hosts' cards and
+rows, the servers' button of the tab bar, a host's « Aucune » color; in Supplies, the cards
+and the tiles; in the clipboard's panel, its rows, the pin and the bin of a row, its
+clearing button (still when there is nothing to clear); in Sherlock's application, the conversation's title and a
+folded step; in Evidence, a server's card and its star.
+
+The rest, lot UX-32c (« every click gives feedback »):
+
+| Where | What sinks, and its color under a press |
+| --- | --- |
+| The lock screen, the login screen | The field's eye and arrow, « Revenir à ta session », the round buttons (sleep, restart, power off, switch user), the users' pills, the way back, the sessions' segments, the keyboard's pill, the administrator's arrow; « Annuler » and « Autres sessions » as links. Each takes `lock::screen::Colors::button_pressed` (the palette's press veil), where its press was its hover |
+| The bar | The notification centre's entries (`pressable_area`), « 2 de plus » (`text_link`), the media card's player dots and its picture and title, the account's header of the menu. A menu entry under the pointer (`ui::open`) says a press now: `theme::menu_item_open` takes the press color as `menu_item` does |
+| The notifications | A pile's « 2 autres notifications » and « Afficher moins » (`text_link`); the actions already sank (UX-32) |
+| The dock | An application's icon under the button: dimmed to `dock::PRESS_OPACITY` (0.65), as the Dock of macOS darkens it, and sunk to `decorations::PRESS_SCALE` from its edge; shown for `dock::PRESS_HELD` (180 ms) at least, so that a quick click is seen; dimmed only under « Réduire les animations ». The items of a fanned stack (`pressable_area`) |
+| The launcher, the applications' grid | A result's row; a cell and a row of the grid. A selected row under a press takes `theme::menu_pressed`, where it kept the selection's color |
+| The others | Evidence's tag dots, the authorization sheet's « Détails », the installer's choices (a chosen one says the press too) and its networks, « Ouvrir avec »'s entries, the share sheet's devices, Supplies' line of an update and the homepage's link |
+
+Two helpers for what has no press color of its own: `component::pressable_area(content,
+radius)` (the sink and the palette's press veil, nothing drawn at rest) for a `mouse_area`
+around a picture and a title, and `component::text_link(text, message)` for a line of text
+that acts (secondary grey, primary under the pointer, back to grey and sunk under a press).
+
+Left as they are: a tab (it is a selection: its color says it), a file of Evidence (the
+selection says it, as in Finder), the companion (it is dragged), and the game mode, lot UX-32d.
+
+**The states told apart.** `tests/press.rs` holds, for ten styles in both themes, that at
+rest, hovered, pressed and disabled never look the same, and that the press changes the fill
+(a contrast of 1.04 at least between the hover fill and the press fill; the hover veil on a
+window is 1.14 to 1.2). Four styles did not pass and were changed:
+
+| Style | Was | Is |
+| --- | --- | --- |
+| `danger` | Pressed was the hover veil (the press veil dropped the salmon text under 4.5 on the lightest disc) | A salmon flush (16 % of `salmon`) and the edge in the text's salmon: the text stays above 4.5 everywhere |
+| `toolbar_button` | Hovered and pressed were the same veil | Pressed is one step deeper (`theme::deeper`, 1.5 times the veil) |
+| `menu_item`, light theme | The press veil was as light as the selection's blue (1.006) | A deeper selection blue; the dark theme keeps the press veil, a deeper blue would drop the shortcut's grey under 4.5 |
+| `column_header` | Pressed was the hovered text, no fill | The hover veil under it |
+
+The focus is the ring of `focus::Focusable`, drawn over any of the four states.
+
+Left open: in the light theme, a ghost button at rest is in the secondary grey (`#46566F`)
+and a disabled one in the tertiary grey (`#4F5E75`), 9 apart on each channel. The kit keeps a
+disabled text at 4.5 to 1 as any other, which leaves no room between the two; WCAG exempts
+disabled controls from it. Dimming the disabled grey is the owner's call.
+
+**Next to the others.** As I know them, not from a fresh reading of their guidelines: a
+macOS push button darkens while it is held and nothing moves; an iOS system button dims its
+label or its fill under the finger and many applications add a slight shrink; libadwaita's
+hover and active are two steps of one overlay on the fill, with no movement; Windows 11's
+Fluent gives the pressed fill its own step, dims the label, and lets list and grid items
+sink a little on pointer down; Android's Material spreads a ripple from the finger. All
+four desktop ones change the color and act on release, as the kit does. The kit adds the
+slight sink the owner asked for, kept small (0.97, 3 px at most) so that a text never
+blurs, and the minimum time a touch platform gives its highlight, so that a tap is seen.
+
+Captures: `press-dark`, `press-light` (the buttons at rest and pressed, a menu entry
+pressed) and `press-still-dark` (« Réduire les animations »: the color, no sink), compared
+in CI (`desktop/visual-check/references`).
+
+### Done (UX-33)
+
+The owner's words (16 December): « on sait pas si c'est bien copié quand on clique sur
+copier ». A click whose result is not on screen says what it did, in one of two ways, both
+in `sherlock_ui::confirm`:
+
+| Where | What | How a program asks for it |
+| --- | --- | --- |
+| The control stays on screen | Its words become « Copié » with a check, in the accent's text color, for `confirm::SHOWN` (1.5 s), then it is itself again. The control keeps the larger of its two widths: nothing around it moves | `confirm::copy_button(label, message)`; `copy_icon_button` (two sheets, then a check); `done_button(label, done, message)` for another action (« Enregistré », « Envoyé »); `said(control)` around a program's own button whose content is `swap(normal, done)`, with `words` and `done_label` for the two |
+| No control is left on screen (a shortcut, a menu entry, the palette) | A pill at the bottom of the window, in its middle: a check and the words, for the same 1.5 s, rising 12 px into place as a toast does | The program keeps a `confirm::Notice`, calls `say(words)` when it acts, and pushes `confirm::layer(&notice)` on its window's stack |
+
+The program holds no clock for either. The control sees that it sent its message (a click,
+Enter or Space) and asks for the frames itself: every frame while the words change (150 ms
+each way, `tempo::HOVER`), one frame at the end of the stay, none otherwise. The pill
+counts what is said, so that what was said before the window was drawn does not show.
+
+« Réduire les animations »: the words change at once and stay as long; the pill does not
+rise.
+
+Screen readers: iced 0.14 exposes nothing to them, in this kit as elsewhere, so nothing is
+announced today. The words shown are the ones in the widget tree (« Copié » replaces
+« Copier » there while it shows, and the pill's words are there while it shows): what a
+test reads, and what an accessibility tree would be built from.
+
+Where it is used:
+
+| Program | Action | Says |
+| --- | --- | --- |
+| Sherlock's answers (the application, Inquiry's panel, the launcher) | « Copier » of a code block | The button: « Copié » |
+| Sherlock's application | « Copier la réponse » under an answer | The icon: a check |
+| Sherlock's application | Ctrl + Maj + C, the last answer | The pill |
+| Inquiry | « Copier » of a block's header | The button: « Copié » |
+| Inquiry | « Copier » by its shortcut or the menu, « Copier le lien », « Copier la sortie du bloc » | The pill |
+| Evidence | « Copier » on files | The status bar: « 2 éléments copiés. » |
+
+Already said before this lot, left as they are: Evidence's « Copier le chemin » (« Chemin
+copié. » in the status bar), Inquiry's « Copier la clé publique » (« Clé publique copiée. »),
+the launcher's result (« Copié »), a capture (the notification « Capture d'écran copiée »).
+The clipboard's panel closes when an entry is picked, which is its answer. Control Room, the
+Lab, Supplies, the bar and the game mode copy nothing.
+
+Captures: `confirm-dark`, `confirm-light` (the buttons at rest and just pressed, the pill).
 
 ### Keyboard
 
@@ -1375,3 +1529,95 @@ application and the launcher share: `settings(compact)`, `view(items, compact)` 
 The program says what a link and a code block do through `Actions`; the launcher copies no
 code block. `sherlock_app::conversation_row` is a row of the application's list, its title and a
 quiet second line, on the navigation's veils.
+
+## Photos the right way up (Q-304)
+
+A photo taken upright on an iPhone and received by AirDrop showed on its side in Evidence. A
+phone writes its pixels as its sensor read them and says how to turn them in the EXIF tag
+`Orientation`, one value of eight (1 as stored, 2 mirrored, 3 half a turn, 4 upside down, 5 and
+7 mirrored along a diagonal, 6 a quarter turn clockwise, 8 a quarter turn counterclockwise); an
+upright iPhone photo is stored on its side with the value 6. Every program decoded with
+`ImageReader::decode`, which reads the pixels alone, then gave iced the pixels (`Handle::from_rgba`),
+so the tag was lost everywhere. (iced turns a picture it decodes itself from a path or bytes,
+but no program of the desktop lets it.)
+
+**What others do.** GNOME's Loupe (glycin) and Files (the thumbnailers of gnome-desktop) always
+turn a photo as its tag says, and so do macOS's Finder, its Quick Look and its previews;
+browsers too, since `image-orientation: from-image` became the default. None offers to show the
+stored pixels. Their thumbnails in the shared cache are turned.
+
+**`sherlock_ui::photo`** (feature `photo`, `image` without any codec of its own: each program
+brings the formats it reads) is the one way the desktop decodes a photo:
+
+- `decode(reader, limits)`: the picture, decoded within `limits` (the picture's buffer reserved
+  against the allocation bound, as `ImageReader::decode` does), turned as the tag of its JPEG
+  (`APP1`), PNG (`eXIf`) or WebP (`EXIF`) says, with `image`'s own `ImageDecoder::orientation` and
+  `DynamicImage::apply_orientation`;
+- `decode_shrunk(reader, limits, shrink)`: the same, made smaller before it is turned (a
+  thumbnail turned costs less than a photo); `shrink` treats both sides alike;
+- `orientation(bytes)`: the tag from the header alone, nothing decoded; `swaps_sides`;
+- `unit_box_transform`: the SVG `transform` that turns a picture drawn in the box from 0 to 1,
+  for a program that draws a picture through an SVG document (the notifications);
+- `with_exif_orientation(jpeg, value)`: a JPEG given an EXIF segment holding the tag, what a
+  phone writes; the programs' tests make their turned photos with it instead of keeping
+  pictures in the repository.
+
+A tag that does not read, or a value outside 1 to 8, leaves the picture as stored, as those
+programs do. A HEIC goes through `photo::heif` (below).
+
+**Where.** Evidence's thumbnails, preview and Quick Look (one decoded picture, `preview.rs`), and
+the picture under the pointer of a drag (`drag_image.rs`); the preview of an AirDrop request in
+`sherlockos-share`; a PNG of a notification (`picture::png_in_svg`, turned by the SVG document,
+resvg not reading the tag); the wallpaper of the compositor, the blurred backdrop of the
+Applications view, the picture behind the lock and login screens, the wallpapers' thumbnails of
+Control Room, the account's picture chosen in Control Room, and the variants of the wallpapers
+made when the image is built; the thumbnail and the size of a picture in the clipboard history;
+the picture of a track in the bar, the screenshots of the store, the pictures of the games;
+a photo attached to Sherlock (sherlockd, `docs/sherlockd.md`). The screenshot tool writes
+PNGs without a tag: nothing to turn. Application icons and the 3D model's textures are not
+photos and stay as they are.
+
+**Tests.** `photo`: a JPEG of four coloured quarters, the tag written in the test for each of the
+eight values, each quarter found where the EXIF specification says it is seen and the sides
+swapped by a quarter turn; no tag, 0 and 9 left as stored; a thumbnail turned like the photo;
+the allocation bound holds; the SVG transforms move each quarter where the pixels go. Each
+program has its own test with a photo on its side (`docs/evidence.md`, `docs/apple-devices.md`,
+`docs/notifications.md`, `docs/sherlockd.md`).
+
+### HEIC and HEIF (Q-307)
+
+An iPhone takes its photos as HEIC by default and sends them so by AirDrop; Evidence showed their
+icon only. `photo::heif` decodes them with libheif's own `heif-dec` (the Arch package `libheif`,
+with `libpng` for its PNG writer; `heif-convert` before libheif 1.17), in a process of its own as
+Evidence's PDF pages and video frames are: a file from anyone nearby that crashes the decoder or
+makes it run forever takes nothing with it, and is killed after the time given. GNOME isolates
+its image decoders the same way (glycin). No library is linked, so the desktop builds without
+libheif; without `heif-dec`, a HEIC shows as any file the programs cannot read.
+
+- `is_heif(bytes)`: an `ftyp` box with a HEIF brand (`heic`, `heix`, `heim`, `heis`, `hevc`,
+  `hevx`, `mif1`, `msf1`), major or compatible; `is_heif_name(path)`: `.heic`, `.heif`, `.hif`.
+- `decode_file(path, time, limits)`: `heif-dec --quiet` writes the primary image as a PNG in a
+  folder of its own (0700, removed after); the PNG is read back within `limits`.
+- `decode_bytes(bytes, time, limits)`: the same for a file held in memory, written first into
+  that folder (0600).
+
+**The turn, once.** libheif applies the file's transformations as it decodes (`irot` a quarter
+turn, `imir` a mirror, `clap` a crop), so the PNG is already upright. A HEIC also holds an EXIF
+block whose `Orientation` tag still says the turn (an iPhone writes 6 beside an `irot`): the PNG
+is read as it is, never through `photo::decode`, which would turn it a second time. (`heif-dec`
+writes 1 in its PNG's tag, but nothing relies on it.)
+
+**The fixture.** `tests/fixtures/upright-irot-exif6.heic`, 555 bytes, `photo::heif::UPRIGHT_FIXTURE`:
+64 × 32 pixels stored (red on the left, blue on the right) with an `irot` of a quarter turn and an
+EXIF block saying 6, shown 32 × 64 red above blue. It was made once with libheif 1.23's
+`heif-enc -q 30` from a JPEG of those pixels tagged 6 (`heif-enc` turns the tag into the `irot`
+and keeps the EXIF block); the CI's Ubuntu ships libheif 1.17, whose `heif-enc` is not relied on
+to do the same, so the file is kept rather than made there. A decoder that applied the EXIF tag
+after libheif would show it lying down. `is_upright_fixture` tells the programs' tests whether
+they show it upright; `tests_can_decode` makes them fail on the CI without `heif-dec` and say so
+and pass elsewhere.
+
+**Where.** Evidence: thumbnails (`Source::Heif`, kept in the shared cache), the preview and Quick
+Look, the picture of a drag; a `.jpg` that holds a HEIC is found by its first bytes. The preview
+of an AirDrop request in `sherlockos-share --preview`, within its bounds. sherlockd: a HEIC
+attached to a request goes to the model as a JPEG (`docs/sherlockd.md`).

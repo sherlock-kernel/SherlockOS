@@ -179,19 +179,32 @@ fn document(items: &[Item], count: usize, badge: bool, photo: bool) -> String {
     svg
 }
 
-/// The thumbnail of a photo, `side` pixels square, cropped to fill, in straight RGBA.
+/// The thumbnail of a photo, `side` pixels square, cropped to fill, the right way up, in
+/// straight RGBA.
 fn thumbnail(path: &Path, side: u32) -> Option<Vec<u8>> {
     let size = std::fs::metadata(path).ok()?.len();
     if size > drag::THUMBNAIL_MAX_FILE {
         return None;
     }
-    let picture = image::ImageReader::open(path)
+    // An iPhone's HEIC through libheif, which turns it itself (lot Q-307).
+    if crate::preview::is_heif_file(path) {
+        let picture = sherlock_ui::photo::heif::decode_file(
+            path,
+            std::time::Duration::from_secs(2),
+            image::Limits::default(),
+        )?;
+        let filled = picture.resize_to_fill(side, side, image::imageops::FilterType::Triangle);
+        return Some(filled.to_rgba8().into_raw());
+    }
+    let reader = image::ImageReader::open(path)
         .ok()?
         .with_guessed_format()
-        .ok()?
-        .decode()
         .ok()?;
-    let filled = picture.resize_to_fill(side, side, image::imageops::FilterType::Triangle);
+    // The right way up, as the EXIF tag of a photo asks (lot Q-304).
+    let filled = sherlock_ui::photo::decode_shrunk(reader, image::Limits::default(), |p| {
+        p.resize_to_fill(side, side, image::imageops::FilterType::Triangle)
+    })
+    .ok()?;
     Some(filled.to_rgba8().into_raw())
 }
 

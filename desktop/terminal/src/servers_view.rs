@@ -346,13 +346,15 @@ impl App {
             reach_line(self.home.status.get(&host.alias), last),
         ]
         .spacing(metrics::GAP_TIGHT * 2.0);
-        button(content)
-            .width(look::HOST_CARD_WIDTH)
-            .height(look::HOST_CARD_HEIGHT)
-            .padding(14.0)
-            .on_press(send(HomeMsg::Connect(host.alias.clone())))
-            .style(look::host_card(chosen))
-            .into()
+        sherlock_ui::component::pressable(
+            button(content)
+                .width(look::HOST_CARD_WIDTH)
+                .height(look::HOST_CARD_HEIGHT)
+                .padding(14.0)
+                .on_press(send(HomeMsg::Connect(host.alias.clone())))
+                .style(look::host_card(chosen)),
+            true,
+        )
     }
 
     /// Every host's port forwards, by host: each opened alone in a tunnel's tab (lot T-19).
@@ -465,9 +467,10 @@ impl App {
             .padding([8.0, 12.0])
             .style(look::recipe);
         match host {
-            Some(host) => row
-                .on_press(send(HomeMsg::Connect(host.alias.clone())))
-                .into(),
+            Some(host) => sherlock_ui::component::pressable(
+                row.on_press(send(HomeMsg::Connect(host.alias.clone()))),
+                true,
+            ),
             None => row.into(),
         }
     }
@@ -524,12 +527,14 @@ impl App {
         ]
         .spacing(metrics::GAP_TIGHT * 1.5)
         .align_y(Alignment::Center);
-        button(container(content).center_y(Length::Fill))
-            .height(metrics::ICON_BUTTON)
-            .padding([0.0, 10.0])
-            .on_press(send(HomeMsg::Open))
-            .style(theme::toolbar_button)
-            .into()
+        sherlock_ui::component::pressable(
+            button(container(content).center_y(Length::Fill))
+                .height(metrics::ICON_BUTTON)
+                .padding([0.0, 10.0])
+                .on_press(send(HomeMsg::Open))
+                .style(theme::toolbar_button),
+            true,
+        )
     }
 
     /// The new tab's menu, under the chevron beside « + »: a tab, « Serveurs », the recent
