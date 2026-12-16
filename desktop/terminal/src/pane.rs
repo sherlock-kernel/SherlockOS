@@ -229,6 +229,8 @@ pub struct Pane {
     pub pending: Option<String>,
     /// The container or sandbox it opened in, for its tab's name.
     pub inside: Option<Inside>,
+    /// The other panes of a tab that broadcasts: what is typed here goes to them (lot T-23).
+    pub echoes: Vec<Writer>,
     /// The marks and the parser of `feed_marked`, and the notes a detached pane keeps.
     fed: std::sync::Mutex<(Scanner, Tracker, ansi::Processor, crate::graphics::Scanner)>,
     kept: Option<std::sync::Mutex<UnboundedReceiver<(PaneId, Note)>>>,
@@ -319,6 +321,7 @@ impl Pane {
             context: crate::context::Context::default(),
             pending: None,
             inside: None,
+            echoes: Vec::new(),
             fed: std::sync::Mutex::new(Default::default()),
             kept: Some(std::sync::Mutex::new(receiver)),
         }
@@ -457,6 +460,21 @@ impl Pane {
     }
 
     /// Sends what the user typed or pasted to the shell; the view goes back to the bottom.
+    /// What the user typed or pasted with the keyboard: to this pane, and to the others of a
+    /// tab that broadcasts (lot T-23).
+    pub fn keyed(&self, bytes: impl Into<Cow<'static, [u8]>>) {
+        let bytes = bytes.into();
+        for echo in &self.echoes {
+            echo.send(Input::Bytes(bytes.clone()));
+        }
+        self.write(bytes);
+    }
+
+    /// The way to this pane's shell, for a tab that broadcasts.
+    pub fn writer(&self) -> Option<crate::reader::Writer> {
+        self.writer.clone()
+    }
+
     pub fn write(&self, bytes: impl Into<Cow<'static, [u8]>>) {
         let bytes = bytes.into();
         if bytes.is_empty() {

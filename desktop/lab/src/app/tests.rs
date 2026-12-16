@@ -1565,6 +1565,78 @@ fn a_sandbox_is_exported_to_the_downloads_and_an_export_imported() {
 }
 
 #[test]
+fn a_sandbox_is_kept_as_a_model_and_a_sandbox_made_from_it() {
+    let mut app = with_sandboxes();
+    let _ = app.update(bac(Bac::Open("agent-site".into())));
+    let mut ui = simulator(&app);
+    ui.click("Enregistrer comme modèle").unwrap();
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    // Its name first, the sandbox's by default.
+    assert_eq!(
+        app.sandboxes.page.as_ref().unwrap().model_name.as_deref(),
+        Some("agent-site")
+    );
+    assert!(shows(
+        &app,
+        "Le modèle garde son disque tel qu'il est et ses réglages\u{a0}: chaque bac à sable fait depuis lui part de là."
+    ));
+    let _ = app.update(bac(Bac::ModelName("Mon agent".into())));
+    let _ = app.update(bac(Bac::SaveModel));
+    assert_eq!(
+        app.sandboxes.busy,
+        Some(("agent-site".into(), Act::SaveModel))
+    );
+    assert!(shows(&app, "Enregistrement du modèle…"));
+    let sandbox = app.sandboxes.get("agent-site").unwrap().clone();
+    let model = sandbox_engine::models::Model {
+        id: "mon-agent".into(),
+        name: "Mon agent".into(),
+        spec: sandbox_engine::spec::Spec {
+            image: "localhost/sherlockos-model/mon-agent:1".into(),
+            base: None,
+            ..sandbox.spec.clone()
+        },
+        made: 0,
+    };
+    let _ = app.update(bac(Bac::ModelSaved(
+        "agent-site".into(),
+        Box::new(Ok(model.clone())),
+    )));
+    assert_eq!(app.sandboxes.busy, None);
+    assert!(shows(
+        &app,
+        "Modèle «\u{a0}Mon agent\u{a0}» enregistré\u{a0}: il est parmi les modèles de «\u{a0}Nouveau bac à sable\u{a0}»."
+    ));
+    // Among the presets, « Mon modèle »: a sandbox from it starts from its image and settings.
+    let _ = app.update(bac(Bac::Close));
+    let _ = app.update(bac(Bac::New));
+    assert!(shows(&app, "Mon modèle"));
+    let _ = app.update(bac(Bac::FromModel("mon-agent".into())));
+    let form = app.sandboxes.form.as_ref().unwrap();
+    assert_eq!(form.name, "mon-agent");
+    let made = form.spec().unwrap();
+    assert_eq!(made.image, "localhost/sherlockos-model/mon-agent:1");
+    assert_eq!(
+        (made.memory_mib, made.network.clone()),
+        (sandbox.spec.memory_mib, sandbox.spec.network.clone())
+    );
+    for (theme, said) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(theme);
+        capture(
+            &app,
+            &format!("sandbox-models-{said}-1080p"),
+            (1920.0, 1080.0),
+        );
+    }
+    color::set_active(Theme::Dark);
+    // « Retirer ce modèle »: gone from the presets, the form closed.
+    let _ = app.update(bac(Bac::RemoveModel("mon-agent".into())));
+    assert!(app.sandboxes.models.is_empty() && app.sandboxes.form.is_none());
+}
+
+#[test]
 fn the_downloads_folder_is_the_user_s() {
     let home = folder("downloads");
     assert_eq!(sandboxes::downloads(&home), home, "none: the home folder");

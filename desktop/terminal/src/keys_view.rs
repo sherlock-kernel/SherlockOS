@@ -83,7 +83,17 @@ impl App {
             detail.push(user.clone());
         }
         if let Some(key) = &identity.key_file {
-            detail.push(crate::context::tilde(key));
+            // A key of the hosts' `.ssh` named as the page's heading names it, `~/.ssh/…`.
+            let in_ssh = self
+                .hosts
+                .ssh_dir
+                .as_deref()
+                .and_then(|ssh| key.strip_prefix(ssh).ok())
+                .filter(|rest| !rest.as_os_str().is_empty());
+            detail.push(match in_ssh {
+                Some(rest) => format!("~/.ssh/{}", rest.display()),
+                None => crate::context::tilde(key),
+            });
         }
         let names = column![
             ui::ellipsis(identity.name.clone()).font(typography::UI_SEMIBOLD),
