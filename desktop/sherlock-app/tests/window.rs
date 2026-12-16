@@ -274,13 +274,20 @@ mod tests {
     #[test]
     fn with_nothing_open_sherlock_welcomes() {
         let (mut app, _) = App::new(None, None);
-        assert!(found(&app, "Demande à Sherlock"));
+        assert!(found(&app, "Que puis-je faire pour toi\u{a0}?"));
         assert!(found(
             &app,
             "Aucune conversation. Écris à Sherlock pour en commencer une."
         ));
-        // Four requests to start from (lot A-38); one clicked is in the field, not sent.
-        assert!(found(&app, "Libère de la place sur le disque"));
+        // Lot SH-03: four cards from the machine around the composer; one clicked is in the
+        // field, not sent.
+        let _ = app.update(Message::Machine(sherlock_app::welcome::Machine {
+            free: Some(12_400_000_000),
+            wifi: true,
+        }));
+        assert!(found(&app, "Libère de la place"));
+        assert!(found(&app, "12,4 Go libres dans ton dossier personnel"));
+        assert!(found(&app, "Pourquoi mon Wi-Fi est lent\u{a0}?"));
         let _ = app.update(Message::Suggest("Libère de la place sur le disque".into()));
         assert_eq!(app.composer, "Libère de la place sur le disque");
         assert!(!app.sending);
@@ -314,7 +321,7 @@ mod tests {
         );
         assert_eq!(app.model, Model::Opus);
         let _ = app.update(Message::Key(Shortcut::Escape));
-        assert!(!app.prefs && found(&app, "Demande à Sherlock"));
+        assert!(!app.prefs && found(&app, "Que puis-je faire pour toi\u{a0}?"));
     }
 
     /// Lot A-52: a row's actions show under the pointer or held by a right click (« Échap »
@@ -426,6 +433,42 @@ mod tests {
         );
         let _ = app.update(Message::Fold(place));
         assert!(!found(&app, "Installer Steam"), "folded again");
+    }
+
+    /// Lot SH-03: the composer's row. « Joindre des fichiers » (Ctrl + O) attaches what the
+    /// portal's chooser gives, as a drop; a chooser that does not answer says how else; the
+    /// model is chosen there as in the settings.
+    #[test]
+    fn the_composer_attaches_files_and_chooses_the_model() {
+        use iced::keyboard::{Key, Modifiers};
+        use sherlock_app::app::shortcut;
+        assert!(matches!(
+            shortcut(&Key::Character("o".into()), Modifiers::CTRL),
+            Some(Message::Attach)
+        ));
+        let (mut app, _) = App::new(None, None);
+        let _ = app.update(Message::Open(Id::new().unwrap()));
+        let _ = app.update(Message::Chosen(Ok(vec![
+            PathBuf::from("/home/toi/Documents/facture.pdf"),
+            PathBuf::from("/home/toi/notes.md"),
+        ])));
+        assert_eq!(
+            app.attached,
+            ["/home/toi/Documents/facture.pdf", "/home/toi/notes.md"]
+        );
+        assert!(found(&app, "facture.pdf"));
+        let _ = app.update(Message::Chosen(Err("no portal".into())));
+        assert!(found(
+            &app,
+            "Impossible d'ouvrir le sélecteur de fichiers. Glisse les fichiers sur la fenêtre pour les joindre."
+        ));
+        let _ = app.update(Message::Dismiss);
+        let _ = app.update(Message::Compose(
+            "Résume ces deux fichiers\nen trois lignes".into(),
+        ));
+        // The keys' hint in the composer's row, beside the model's dropdown.
+        assert!(found(&app, look::text::HINT.get()));
+        capture(&mut app, "sherlock-app-composer");
     }
 
     /// Lot SH-02: three zones. Ctrl + B folds the list away on a wide window and the header

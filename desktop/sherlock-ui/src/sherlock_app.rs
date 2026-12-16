@@ -37,8 +37,20 @@ pub const REQUEST_RADIUS: f32 = 14.0;
 pub const COMPOSER_PADDING: f32 = 16.0;
 pub const COMPOSER_HEIGHT: f32 = 48.0;
 pub const COMPOSER_RADIUS: f32 = 16.0;
-/// The field grows with its lines up to this height, then scrolls (lot A-34).
-pub const COMPOSER_MAX_HEIGHT: f32 = 168.0;
+/// The field grows with its lines up to this height, then scrolls (lot A-34); two lines at
+/// rest (lot SH-03).
+pub const COMPOSER_MAX_HEIGHT: f32 = 240.0;
+pub const COMPOSER_MIN_HEIGHT: f32 = 46.0;
+/// The composer's row of controls (lot SH-03): its gap, the model's dropdown, the hint's size.
+pub const COMPOSER_ROW_GAP: f32 = crate::metrics::GAP_TIGHT * 3.0;
+pub const MODEL_WIDTH: f32 = 132.0;
+pub const HINT_SIZE: f32 = crate::typography::SMALL_SIZE - 0.5;
+/// The column's room from which the keys' hint shows in the composer's row (lot SH-03).
+pub const HINT_FROM: f32 = 700.0;
+/// The welcome around the composer (lot SH-03): his head, the cards of the suggestions.
+pub const WELCOME_MARK: f32 = 44.0;
+pub const SUGGESTION_HEIGHT: f32 = 64.0;
+pub const SUGGESTION_GAP: f32 = crate::metrics::GAP_ICON;
 /// The round button of the field, « Envoyer » or « Arrêter » (lot A-50), and its glyph.
 pub const SEND_SIZE: f32 = 34.0;
 pub const SEND_GLYPH: f32 = 18.0;
@@ -111,12 +123,29 @@ pub mod text {
     pub const CLOSE: Tr = Tr("sherlock-app-close");
     /// Errors and empty states (lot A-38): the welcome's suggestions and keys, a failure's
     /// buttons, the notice's.
-    pub const SUGGESTIONS: [Tr; 4] = [
-        Tr("sherlock-app-suggestion-slow"),
-        Tr("sherlock-app-suggestion-space"),
-        Tr("sherlock-app-suggestion-games"),
-        Tr("sherlock-app-suggestion-crash"),
-    ];
+    /// The welcome's suggestions (lot SH-03, `welcome.rs`): each its words, its line, and
+    /// what it writes in the field when they differ.
+    pub const SUGGESTION_SPACE: Tr = Tr("sherlock-app-suggestion-space-title");
+    pub const SUGGESTION_SPACE_LINE: Tr = Tr("sherlock-app-suggestion-space-line");
+    pub const SUGGESTION_SPACE_REQUEST: Tr = Tr("sherlock-app-suggestion-space");
+    pub fn suggestion_free(size: &str) -> String {
+        crate::t!("sherlock-app-suggestion-free", size = size)
+    }
+    pub const SUGGESTION_WIFI: Tr = Tr("sherlock-app-suggestion-wifi");
+    pub const SUGGESTION_WIFI_LINE: Tr = Tr("sherlock-app-suggestion-wifi-line");
+    pub const SUGGESTION_SLOW: Tr = Tr("sherlock-app-suggestion-slow");
+    pub const SUGGESTION_SLOW_LINE: Tr = Tr("sherlock-app-suggestion-slow-line");
+    pub const SUGGESTION_INSTALL: Tr = Tr("sherlock-app-suggestion-install");
+    pub const SUGGESTION_INSTALL_LINE: Tr = Tr("sherlock-app-suggestion-install-line");
+    pub const SUGGESTION_INSTALL_REQUEST: Tr = Tr("sherlock-app-suggestion-install-request");
+    pub const SUGGESTION_ERROR: Tr = Tr("sherlock-app-suggestion-error");
+    pub const SUGGESTION_ERROR_LINE: Tr = Tr("sherlock-app-suggestion-error-line");
+    pub const SUGGESTION_ERROR_REQUEST: Tr = Tr("sherlock-app-suggestion-crash");
+    /// The composer's row (lot SH-03).
+    pub const ATTACH: Tr = Tr("sherlock-app-attach");
+    pub const ATTACH_TITLE: Tr = Tr("sherlock-app-attach-title");
+    pub const HINT: Tr = Tr("sherlock-app-hint");
+    pub const NO_CHOOSER: Tr = Tr("sherlock-app-no-chooser");
     pub const WELCOME_KEYS: Tr = Tr("sherlock-app-welcome-keys");
     pub const FIX_NETWORK: Tr = Tr("sherlock-app-fix-network");
     pub const FIX_LOGIN: Tr = Tr("sherlock-app-fix-login");
@@ -500,6 +529,43 @@ mod styles {
                 .rounded(super::FAILURE_RADIUS),
             text_color: Some(p.text_primary.into()),
             ..container::Style::default()
+        }
+    }
+
+    /// The model's dropdown in the composer's row (lot SH-03): the kit's dropdown without its
+    /// button's fill nor edge at rest, as the toolbar's buttons.
+    pub fn quiet_dropdown(
+        theme: &Theme,
+        status: iced::widget::pick_list::Status,
+    ) -> iced::widget::pick_list::Style {
+        let mut style = crate::theme::dropdown(theme, status);
+        if matches!(status, iced::widget::pick_list::Status::Active) {
+            style.background = Background::Color(iced::Color::TRANSPARENT);
+        }
+        style.border = border::rounded(metrics::BUTTON_RADIUS);
+        style
+    }
+
+    /// A suggestion of the welcome (lot SH-03): a quiet card, its edge deepened under the
+    /// pointer.
+    pub fn suggestion(
+        theme: &Theme,
+        status: iced::widget::button::Status,
+    ) -> iced::widget::button::Style {
+        use iced::widget::button::{Status, Style};
+        let p = theme::palette(theme);
+        let (fill, edge) = match status {
+            Status::Hovered => (p.card.mix(p.text_primary, 0.04), p.text_tertiary),
+            Status::Pressed => (p.card.mix(p.text_primary, 0.08), p.text_tertiary),
+            _ => (p.card, p.card_border),
+        };
+        Style {
+            background: Some(Background::Color(fill.into())),
+            text_color: p.text_primary.into(),
+            border: border::width(metrics::BORDER_WIDTH)
+                .color(edge)
+                .rounded(super::FAILURE_RADIUS),
+            ..Style::default()
         }
     }
 

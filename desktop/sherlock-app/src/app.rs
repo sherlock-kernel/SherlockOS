@@ -101,9 +101,16 @@ pub enum Message {
     /// A row's actions held open by a right click, and one of them chosen.
     RowMenu(String),
     Row(String, RowAction),
-    /// The settings shown or hidden, and the model chosen there (lot A-53).
+    /// The settings shown or hidden, and the model chosen there or in the composer (lots A-53
+    /// and SH-03).
     Settings,
     Model(desktop_config::sherlock::Model),
+    /// « Joindre des fichiers » (lot SH-03, Ctrl + O): the portal's file chooser asked, and the
+    /// files it gave, attached as a drop's.
+    Attach,
+    Chosen(Result<Vec<std::path::PathBuf>, String>),
+    /// The machine as the welcome's suggestions say it, read once off the interface thread.
+    Machine(crate::welcome::Machine),
 }
 
 /// What a row of the list does to its conversation (lot A-52).
@@ -201,6 +208,8 @@ pub struct App {
     pub prefs: bool,
     pub model: desktop_config::sherlock::Model,
     pub config_path: Option<std::path::PathBuf>,
+    /// What the welcome knows of the machine (lot SH-03): nothing until it is read.
+    pub machine: crate::welcome::Machine,
 }
 
 /// The service's word for a failure.
@@ -260,6 +269,7 @@ impl App {
             prefs: false,
             model: desktop_config::sherlock::Model::default(),
             config_path: desktop_config::sherlock::config_file(|key| std::env::var_os(key)),
+            machine: crate::welcome::Machine::default(),
         };
         app.model = app
             .config_path
@@ -276,7 +286,15 @@ impl App {
         let projects = app.list_projects();
         // The field has the keyboard from the start (lot A-36).
         let focus = iced::widget::operation::focus(crate::view::FIELD);
-        (app, Task::batch([listed, projects, opened, focus]))
+        // The welcome's suggestions from the machine (lot SH-03), read off the interface thread.
+        let machine = Task::perform(
+            async {
+                let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+                crate::welcome::Machine::read(home.as_deref())
+            },
+            Message::Machine,
+        );
+        (app, Task::batch([listed, projects, opened, focus, machine]))
     }
 
     /// Opens the window on Wayland (`shell::run`).
@@ -479,6 +497,31 @@ impl App {
                 self.model = model;
                 self.write_model(model);
             }
+            Message::Machine(machine) => self.machine = machine,
+            Message::Attach => {
+                // On the project's folder when the conversation has one, else the home folder.
+                let start = self
+                    .open_summary()
+                    .and_then(|s| s.project.as_ref())
+                    .or(self.project.as_ref())
+                    .and_then(|id| self.projects.iter().find(|p| &p.id == id))
+                    .and_then(|p| p.folder.clone())
+                    .map(std::path::PathBuf::from)
+                    .or_else(|| std::env::var_os("HOME").map(std::path::PathBuf::from))
+                    .unwrap_or_else(|| "/".into());
+                let title = t::ATTACH_TITLE.get().to_owned();
+                return Task::perform(crate::chooser::files(title, start), Message::Chosen);
+            }
+            Message::Chosen(Ok(paths)) => {
+                for path in &paths {
+                    self.attach(path);
+                }
+                return iced::widget::operation::focus(crate::view::FIELD);
+            }
+            Message::Chosen(Err(why)) => {
+                tracing::warn!(%why, "the file chooser did not answer");
+                self.notice = Some(t::NO_CHOOSER);
+            }
             Message::Hover(id) => self.hovered = Some(id),
             Message::Unhover(id) => {
                 if self.hovered.as_ref() == Some(&id) {
@@ -638,6 +681,21 @@ impl App {
             true => PanelPlace::Beside,
             false => PanelPlace::Over,
         }
+    }
+
+    /// The room of the conversation's column: the window, less the list and the context
+    /// panel when they stand beside it.
+    pub fn column_width(&self) -> f32 {
+        use sherlock_ui::sherlock_app::{PANEL_WIDTH, SIDEBAR_WIDTH};
+        let list = match self.list_beside() {
+            true => SIDEBAR_WIDTH,
+            false => 0.0,
+        };
+        let panel = match self.panel_place() {
+            PanelPlace::Beside => PANEL_WIDTH,
+            _ => 0.0,
+        };
+        self.width - list - panel
     }
 
     /// Shows the context panel and reads the journal it holds, or hides it.
@@ -818,6 +876,7 @@ pub fn shortcut(key: &keyboard::Key, modifiers: keyboard::Modifiers) -> Option<M
     match (c.to_lowercase().as_str(), modifiers.shift()) {
         ("n", false) => Some(Message::New),
         ("b", false) => Some(Message::Sidebar),
+        ("o", false) => Some(Message::Attach),
         ("p", true) => Some(Message::Panel),
         ("k" | "f", false) => Some(Message::Key(Shortcut::Search)),
         ("l", false) => Some(Message::Key(Shortcut::Field)),
