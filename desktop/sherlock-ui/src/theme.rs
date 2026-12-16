@@ -314,7 +314,9 @@ pub fn menu_pressed(p: &Palette) -> Color {
 pub fn menu_item_open(theme: &Theme, status: button::Status) -> button::Style {
     let p = palette(theme);
     match status {
-        button::Status::Disabled => menu_item(theme, status),
+        // Opened by the pointer that is over it (the bar's menus), it still says a press
+        // (lot UX-32c).
+        button::Status::Disabled | button::Status::Pressed => menu_item(theme, status),
         _ => button_style(
             Some(p.selected_row),
             p.text_primary,
