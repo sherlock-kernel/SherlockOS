@@ -1,0 +1,37 @@
+//! `sherlockos-earbuds`, the session service of wireless earbuds (ADR 0073): started and kept by
+//! `sherlockos-session`. A second one finds the first on the bus and stops. See `docs/earbuds.md`.
+
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use earbuds::{aap, bus, link, service};
+use tracing_subscriber::EnvFilter;
+
+fn main() -> ExitCode {
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .init();
+    match async_io::block_on(run()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            tracing::error!(%error, "the earbuds' service stopped");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let session = zbus::Connection::session().await?;
+    let system = system_services::bus::system().await?;
+    let open: service::Opener = Arc::new(|c| link::l2cap(&c.address, aap::PSM));
+    service::serve(
+        &session,
+        bus::Shared::default(),
+        service::candidates_of(system),
+        open,
+    )
+    .await?;
+    Ok(())
+}

@@ -126,6 +126,8 @@ pub enum PaletteMode {
     Ask,
     /// The saved SSH hosts (lot T-05).
     Hosts,
+    /// The snippets (lot T-20).
+    Snippets,
 }
 
 /// The overlay: its mode, what is typed, the entry chosen.
@@ -146,6 +148,8 @@ pub enum Entry {
     Host(Box<remote_hosts::Host>),
     NewHost,
     ImportHosts,
+    /// A snippet, and its place in the store (lot T-20).
+    Snippet(usize, Box<remote_hosts::Snippet>),
 }
 
 impl Entry {
@@ -157,6 +161,7 @@ impl Entry {
             Self::Host(host) => host.name.clone(),
             Self::NewHost => crate::hosts::text::NEW.get().to_owned(),
             Self::ImportHosts => crate::hosts::text::IMPORT.get().to_owned(),
+            Self::Snippet(_, snippet) => snippet.name.clone(),
         }
     }
 }
@@ -1010,6 +1015,15 @@ impl App {
                 self.hosts.ensure_loaded();
                 return self.open_palette(PaletteMode::Hosts);
             }
+            Action::Snippets => {
+                self.hosts.ensure_loaded();
+                if self.hosts.store.snippets.is_empty() {
+                    // None yet: the page that makes them.
+                    self.home.section = crate::servers::Section::Snippets;
+                    return self.home_update(crate::servers::HomeMsg::Open);
+                }
+                return self.open_palette(PaletteMode::Snippets);
+            }
             Action::ToggleLigatures => {
                 let on = !crate::paint::ligatures();
                 crate::paint::set_ligatures(on);
@@ -1494,6 +1508,14 @@ impl App {
                 entries.push(Entry::ImportHosts);
                 entries
             }
+            PaletteMode::Snippets => {
+                let alias = self.focused_alias();
+                let snippets = &self.hosts.store.snippets;
+                crate::snippets::offered(snippets, alias.as_deref(), &palette.query)
+                    .into_iter()
+                    .map(|i| Entry::Snippet(i, Box::new(snippets[i].clone())))
+                    .collect()
+            }
             PaletteMode::History => self
                 .history
                 .search(&palette.query, 60)
@@ -1517,6 +1539,11 @@ impl App {
                         Some(sherlock_ui::i18n::Tr("terminal-key-hosts").get()),
                     ),
                     (Action::QuickConnect, crate::hosts::text::ACTION.get(), None),
+                    (
+                        Action::Snippets,
+                        crate::snippets::text::ACTION.get(),
+                        Some(sherlock_ui::i18n::Tr("terminal-key-snippets").get()),
+                    ),
                     (
                         Action::Ask,
                         t::ACTION_ASK.get(),
@@ -1624,6 +1651,8 @@ impl App {
             }
             Some(Entry::NewHost) => self.hosts_update(crate::hosts::HostMsg::Edit(None)),
             Some(Entry::ImportHosts) => self.hosts_update(crate::hosts::HostMsg::Import),
+            // Waits on the line: the user runs it.
+            Some(Entry::Snippet(index, _)) => self.insert_snippet(index),
             None => Task::none(),
         }
     }
@@ -1733,6 +1762,17 @@ impl App {
                 ))),
                 _ => None,
             })
+        } else if self.home.snippet.is_some() {
+            // A snippet's form too (lot T-20).
+            iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                    key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                    ..
+                }) => Some(Message::Home(crate::servers::HomeMsg::Snippet(
+                    crate::snippets::SnippetMsg::Close,
+                ))),
+                _ => None,
+            })
         } else {
             Subscription::none()
         };
@@ -1754,6 +1794,7 @@ impl App {
             && self.hosts.editor.is_none()
             && self.hosts.prompt.is_none()
             && self.home.keys.editor.is_none()
+            && self.home.snippet.is_none()
         {
             iced::event::listen_with(|event, status, _| {
                 use crate::servers::HomeMsg;

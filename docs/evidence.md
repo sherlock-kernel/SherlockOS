@@ -443,6 +443,21 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   done and an « Arrêter » button: the size is counted first (200 000 entries at most), the
   files are copied by chunks of 1 MB that count and check for a stop, and a copy stopped or
   failed leaves nothing half-written behind.
+- The queue of transfers (lot E-40, `transfer_queue`, `app/transfers.rs`): a paste, a drop or
+  F6 asked while a copy runs waits its turn; one transfer runs at a time, its bar in the status
+  bar as before. « Transferts » (the status bar's button from the first one asked,
+  « Fenêtre », Ctrl+J) opens their list over the bottom right corner, Escape or a press
+  outside closing it: each with what it carries and where (« Copie de 3 éléments vers
+  « photos » »), its bar and its bytes (« 20,2 Mo sur 48 Mo ») while under way, its state in
+  words (« En attente », « En pause », « Terminé », « Annulé », « Échec ») and its buttons.
+  « Pause » holds the copy in the middle of its file, between two chunks of 1 MB: Evidence
+  reads and writes the bytes itself, through the folder gvfs shows a server in, so a pause
+  needs no help from gvfs; « Reprendre » goes on where it was. « Annuler » takes a waiting one
+  out of the list, or stops the one under way (nothing half-written left). A failed one says
+  why under its title (« Le serveur ne répond plus. » for a server gone, « Ce fichier n'existe
+  plus. »…) and « Réessayer » puts it back in the queue, from the start; « Retirer » and
+  « Effacer les terminés » clear the list. A rename on the same disk is not paused: it is
+  instant. Captures: `evidence-transfers-{dark-1366,light-720}`.
 - Views (lot E-13a), as in the Finder: four buttons of icons in the toolbar, after back and
   forward (« Icônes », « Liste », « Colonnes », « Galerie », a thumb sliding to the one
   shown), the « Vue » submenu, and Ctrl+1 to Ctrl+4 choose how the folder shows. The grid of
@@ -643,6 +658,22 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   « Deux volets » (the toolbar's button on a server's folder or while shown, « Présentation »,
   Ctrl+Maj+D) puts the left pane away or brings it back. Captures:
   `evidence-two-panes-{dark,light}-{1366,720}`.
+- A server's folder (lot E-41, `app/here.rs`). « Ajouter aux signets » (the folder's menu,
+  the folder selected alone or the one shown; « Fichier »; Ctrl+Maj+B) keeps it among the
+  bookmarks of its saved server, `Host.bookmarks` in the vault Inquiry reads
+  (`hosts::bookmark`, its name the folder's, its path the server's own); the same entry, then
+  « Retirer des signets », takes it away. A server not saved has none. The page's card shows
+  the first two as chips (and how many more), the sidebar lists them under their server, a
+  step to the right; a click connects if needed and goes there (`SavedHost::at`). Captures:
+  `evidence-servers-bookmarks-{dark-1366,light-720}`. « Ouvrir un terminal ici » (the menu of
+  an SSH server's folder, and « Fichier ») starts Inquiry, `sherlockos-terminal -e ssh -t --
+  <alias> 'cd -- '<folder>' && exec "${SHELL:-/bin/sh}" -l'`, by the host's alias when the
+  vault has it (OpenSSH's file says its machine, keys and jump hosts), else `-p`, `-l` and
+  the machine; a local folder opens the desktop's terminal there, as before. A saved SSH host
+  is reached by its alias and its connection named after its machine: `connect_address`
+  knows them for the same server and never mounts it twice. `evidence sftp://nas/srv` (and
+  `ftp`, `ftps`, `dav`, `davs`, `smb`, `ssh`; never `http` nor `file`) connects at start
+  (`app::server_argument`) and shows that folder, home meanwhile.
 - Network machines with SFTP (lot E-35): « Réseau » also asks mDNS for `_sftp-ssh._tcp` and
   `_ssh._tcp`. A machine listed for SMB that announces SFTP too gets « Se connecter en
   SFTP… » in its menu; a machine that announces only SFTP is listed as well, and a click on it
@@ -663,9 +694,9 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   définitivement ? » first, then delete for good (`ops::delete_for_good`, a link and never
   what it points to), with no undo. « Remplacer », when a name is taken there, deletes the
   item replaced for good, and the question says so. « Ouvrir un terminal ici » on an SFTP
-  server opens Inquiry with `ssh -t [-p port] [-l user] -- host` and a shell in the same folder on the server
-  (`remote::ssh_command`, the folder quoted for the remote shell); on the other servers, a
-  local shell in gvfs's folder.
+  server opens Inquiry with `ssh -t [-p port] [-l user] -- host` (the host's alias since lot
+  E-41) and a shell in the same folder on the server (`remote::ssh_command`, the folder quoted
+  for the remote shell); on the other servers, a local shell in gvfs's folder.
 - Servers' tests (lot E-36, `tests/servers.rs`): throwaway servers on the loopback, with a name
   and a password: `rclone serve sftp`, `rclone serve webdav` and `pyftpdlib`, a private D-Bus
   session on which gvfs starts, its FUSE folder in a temporary folder; nothing leaves the

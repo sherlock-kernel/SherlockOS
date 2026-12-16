@@ -49,6 +49,7 @@ impl Bench {
             locales: Vec::new(),
             thumbnails: None,
             open: None,
+            server: None,
         };
         let (mut app, task) = App::new(config);
         drain(&mut app, task);
@@ -442,6 +443,7 @@ fn window_renders_headless() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     };
     let (mut app, task) = App::new(config);
     drain(&mut app, task);
@@ -658,6 +660,7 @@ fn frame_cost() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     };
     let (mut app, task) = App::new(config);
     drain(&mut app, task);
@@ -747,6 +750,7 @@ fn devices_mount_open_unmount_and_eject_through_their_source() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     };
     let (app, task) = App::new(config);
     let mut bench = Bench { tmp, app };
@@ -858,6 +862,7 @@ fn open_with_lists_installed_applications_and_remembers_a_default() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     };
     let (app, task) = App::new(config);
     let mut bench = Bench { tmp, app };
@@ -1785,6 +1790,7 @@ fn a_silent_bus_never_delays_the_first_view() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     };
     let start = Instant::now();
     let (mut app, task) = App::new(config);
@@ -1855,6 +1861,7 @@ fn bench_with_apps(name: &str, names: &[String]) -> Bench {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     };
     let (app, task) = App::new(config);
     let mut bench = Bench { tmp, app };
@@ -3257,6 +3264,7 @@ fn views_bench(name: &str, count: usize) -> Bench {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     };
     let (app, task) = App::new(config);
     let mut bench = Bench { tmp, app };
@@ -3356,6 +3364,7 @@ fn the_grid_renders_headless() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     });
     let mut bench = Bench { tmp, app };
     drain(&mut bench.app, task);
@@ -3475,6 +3484,7 @@ fn the_columns_render_headless() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     });
     let mut bench = Bench { tmp, app };
     drain(&mut bench.app, task);
@@ -3574,6 +3584,7 @@ fn the_gallery_renders_headless() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     });
     let mut bench = Bench { tmp, app };
     drain(&mut bench.app, task);
@@ -3687,6 +3698,7 @@ fn the_unfolded_list_renders_headless() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     });
     let mut bench = Bench { tmp, app };
     drain(&mut bench.app, task);
@@ -3744,6 +3756,7 @@ fn the_grid_shows_the_thumbnails_of_what_is_in_sight() {
         locales: Vec::new(),
         thumbnails: Some(cache.clone()),
         open: None,
+        server: None,
     });
     let mut bench = Bench { tmp, app };
     drain(&mut bench.app, task);
@@ -4649,6 +4662,7 @@ fn saved_and_mounted_servers_show_with_their_state() {
         alias: address.host.clone(),
         group: None,
         favourite: false,
+        bookmarks: Vec::new(),
     };
     // An SSH host saved in Inquiry, mounted by its machine's address.
     bench.app.remote.hosts = vec![
@@ -4659,6 +4673,7 @@ fn saved_and_mounted_servers_show_with_their_state() {
             alias: "pi".into(),
             group: None,
             favourite: false,
+            bookmarks: Vec::new(),
         },
         saved(&nas),
         saved(&ftp),
@@ -4750,6 +4765,7 @@ fn the_servers_page_shows_the_vault_as_cards() {
             alias: name.to_lowercase().replace(' ', "-"),
             group: group.map(str::to_owned),
             favourite,
+            bookmarks: Vec::new(),
         }
     };
     bench.app.remote.hosts = vec![
@@ -4932,6 +4948,7 @@ fn a_server_opened_from_the_page_comes_with_the_local_pane() {
         alias: "nas".into(),
         group: None,
         favourite: true,
+        bookmarks: Vec::new(),
     }];
     let gvfs = bench.path("run/gvfs");
     crate::remote::set_test_root(&gvfs);
@@ -5088,6 +5105,143 @@ fn a_server_opened_from_the_page_comes_with_the_local_pane() {
     assert_eq!(bench.app.location, Location::Folder(root));
 }
 
+/// Lot E-41: a saved server's folder is kept among its bookmarks (« Ajouter aux signets »,
+/// Ctrl+Maj+B), in the vault Inquiry reads; the page's card and the sidebar show them, a click
+/// connects and goes there, and the same entry takes one away. On an SSH server, the menu
+/// offers « Ouvrir un terminal ici ».
+#[test]
+fn a_saved_servers_folders_are_kept_as_bookmarks() {
+    use crate::app::{MenuItem, ServerMessage};
+    use remote_hosts::store::{Host, Store};
+    use sherlock_ui::texts::evidence as t;
+    let mut bench = Bench::new("bookmarks");
+    let places = crate::hosts::Places::new(&bench.path("config"), bench.tmp.path());
+    let mut store = Store::load(&places.store).expect("empty");
+    let mut nas = Host::new("nas.local");
+    nas.alias = "nas".into();
+    nas.name = "NAS du salon".into();
+    nas.port = Some(2222);
+    nas.user = Some("ada".into());
+    nas.favourite = true;
+    let mut freebox = Host::new("freebox.local");
+    freebox.alias = "freebox".into();
+    freebox.name = "Freebox".into();
+    freebox.protocol = remote_hosts::Protocol::Ftp;
+    for host in [nas, freebox] {
+        store.upsert(host, None, &[]).expect("saved");
+    }
+    store.save(&places.store).expect("written");
+    bench.app.remote.places = Some(places.clone());
+    bench.send(Message::Server(ServerMessage::Hosts(crate::hosts::read(
+        &places,
+    ))));
+    let gvfs = bench.path("run/gvfs");
+    crate::remote::set_test_root(&gvfs);
+    let root = gvfs.join("sftp:host=nas.local,port=2222,user=ada");
+    fs::create_dir_all(root.join("srv/www")).expect("folders");
+    fs::create_dir_all(root.join("sauvegardes")).expect("folders");
+    let address = crate::remote::Address::parse("sftp://ada@nas.local:2222/")
+        .expect("an address")
+        .0;
+    bench.send(Message::Server(ServerMessage::Mounts(vec![(
+        address,
+        root.clone(),
+    )])));
+    let labels = |bench: &Bench, on: bool| -> Vec<&'static str> {
+        bench
+            .app
+            .menu_items(on)
+            .into_iter()
+            .filter_map(|item| match item {
+                MenuItem::Action { label, .. } => Some(label),
+                _ => None,
+            })
+            .collect()
+    };
+    // Off a server: neither.
+    assert!(!labels(&bench, false).contains(&t::ADD_BOOKMARK.get()));
+    assert!(!labels(&bench, false).contains(&t::OPEN_TERMINAL_HERE.get()));
+    bench.send(Message::Go(Location::Folder(root.join("srv/www"))));
+    let shown = labels(&bench, false);
+    assert!(shown.contains(&t::ADD_BOOKMARK.get()) && shown.contains(&t::OPEN_TERMINAL_HERE.get()));
+    let (host, mark, kept) = bench.app.bookmark_here().expect("a saved server's folder");
+    assert_eq!(
+        (
+            host.alias.as_str(),
+            mark.path.as_str(),
+            mark.name.as_str(),
+            kept
+        ),
+        ("nas", "/srv/www", "www", false)
+    );
+    bench.key(
+        Key::Character("b".into()),
+        Modifiers::CTRL | Modifiers::SHIFT,
+    );
+    // A folder selected alone is the one kept.
+    bench.send(Message::Go(Location::Folder(root.clone())));
+    bench.select("sauvegardes");
+    assert!(labels(&bench, true).contains(&t::ADD_BOOKMARK.get()));
+    bench.key(
+        Key::Character("b".into()),
+        Modifiers::CTRL | Modifiers::SHIFT,
+    );
+    // In the vault, for Inquiry too.
+    let kept = Store::load(&places.store).expect("the vault");
+    let nas = kept
+        .hosts
+        .iter()
+        .find(|h| h.alias == "nas")
+        .expect("the host");
+    let paths: Vec<&str> = nas.bookmarks.iter().map(|b| b.path.as_str()).collect();
+    assert_eq!(paths, ["/srv/www", "/sauvegardes"]);
+    let rows = bench.app.remote.rows();
+    let marks: Vec<(String, String)> = rows[0]
+        .bookmarks
+        .iter()
+        .map(|(name, address)| (name.clone(), address.uri()))
+        .collect();
+    assert_eq!(
+        marks,
+        [
+            ("www".to_owned(), "sftp://nas/srv/www".to_owned()),
+            (
+                "sauvegardes".to_owned(),
+                "sftp://nas/sauvegardes".to_owned()
+            )
+        ]
+    );
+    bench.send(Message::Server(ServerMessage::ShowPage));
+    for (which, theme, size) in [
+        (Theme::Dark, "dark", (1366.0, 768.0)),
+        (Theme::Light, "light", (720.0, 460.0)),
+    ] {
+        let _theme = crate::testing::in_theme(which);
+        bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+        bench.app.settle();
+        let _ = capture_at(
+            &bench.app,
+            &format!("evidence-servers-bookmarks-{theme}-{}", size.0),
+            size,
+        );
+    }
+    // A bookmark's click: connected already, its folder shown.
+    bench.send(Message::Server(ServerMessage::Go(
+        rows[0].bookmarks[0].1.clone(),
+    )));
+    assert_eq!(bench.app.location, Location::Folder(root.join("srv/www")));
+    // The same entry takes it away.
+    let shown = labels(&bench, false);
+    assert!(shown.contains(&t::REMOVE_BOOKMARK.get()));
+    bench.key(
+        Key::Character("b".into()),
+        Modifiers::CTRL | Modifiers::SHIFT,
+    );
+    assert_eq!(bench.app.remote.rows()[0].bookmarks.len(), 1);
+    // The other server has none of them.
+    assert!(rows[1].bookmarks.is_empty());
+}
+
 /// Lot E-35: a network machine that announces SFTP. Only SFTP: a click opens the sheet filled
 /// with its address and port, its menu has no SMB « Se connecter en tant que… ». SMB and SFTP:
 /// its menu offers « Se connecter en SFTP… », which opens the same sheet.
@@ -5232,4 +5386,136 @@ fn no_desktop_shows_between_the_sidebar_and_the_listing() {
             );
         }
     }
+}
+
+/// Lot E-40: transfers wait their turn, one at a time; the list shows them with their state;
+/// one that failed says why in words and is tried again; one under way is paused and resumed;
+/// Ctrl+J opens the list, Escape closes it.
+#[test]
+fn transfers_wait_their_turn_and_a_failed_one_is_tried_again() {
+    use crate::app::TransferMessage;
+    use crate::transfer_job::Taken;
+    use crate::transfer_queue::State;
+    use sherlock_ui::texts::evidence as t;
+
+    let mut bench = Bench::new("transfers");
+    let (a, src) = (bench.path("projet/a.txt"), bench.path("projet/src"));
+    // Two copies asked in a row: the second waits for the first.
+    let first = bench.app.update(Message::Taken(
+        vec![a.clone()],
+        src.clone(),
+        false,
+        Vec::new(),
+    ));
+    let second = bench.app.update(Message::Taken(
+        vec![a.clone()],
+        src.clone(),
+        false,
+        Vec::new(),
+    ));
+    let states = |bench: &Bench| -> Vec<State> {
+        bench
+            .app
+            .queue
+            .jobs
+            .iter()
+            .map(|j| j.state.clone())
+            .collect()
+    };
+    assert_eq!(states(&bench), [State::Running, State::Waiting]);
+    drain(&mut bench.app, second);
+    drain(&mut bench.app, first);
+    assert_eq!(states(&bench), [State::Done, State::Done]);
+    assert_eq!(read(&src.join("a.txt")), "contenu de a");
+    assert_eq!(read(&src.join("a (copie).txt")), "contenu de a");
+    assert!(bench.app.progress.is_none());
+
+    // A file gone before its turn: the failure in words, in the list and the status bar.
+    let gone = bench.path("projet/b.txt");
+    bench.send(Message::Taken(
+        vec![gone.clone()],
+        src.clone(),
+        false,
+        Vec::new(),
+    ));
+    let failed = bench.app.queue.jobs.last().expect("the third").id;
+    let said = State::Failed(t::NOT_FOUND.get().to_owned());
+    assert_eq!(
+        bench.app.queue.get(failed).map(|j| j.state.clone()),
+        Some(said)
+    );
+    assert!(bench.app.notice.as_ref().is_some_and(|n| n.error));
+    // There again: tried again, it is done.
+    fs::write(&gone, "b").expect("write");
+    bench.send(Message::Transfers(TransferMessage::Retry(failed)));
+    assert_eq!(
+        bench.app.queue.get(failed).map(|j| j.state.clone()),
+        Some(State::Done)
+    );
+    assert_eq!(read(&src.join("b.txt")), "b");
+    bench.send(Message::Transfers(TransferMessage::ClearFinished));
+    assert!(bench.app.queue.jobs.is_empty());
+
+    // The list: Ctrl+J, Escape.
+    bench.ctrl("j");
+    assert!(bench.app.transfers_open);
+    bench.press(Named::Escape);
+    assert!(!bench.app.transfers_open);
+
+    // As it looks: one under way at 42 %, one waiting, one failed, one done. Put in the queue
+    // directly: the copies here end before a capture could see them.
+    let queue = &mut bench.app.queue;
+    let photos: Vec<PathBuf> = ["vacances.jpg", "plage.jpg", "port.jpg"]
+        .iter()
+        .map(|n| PathBuf::from("/home/moi/Images").join(n))
+        .collect();
+    let nas = PathBuf::from("/run/user/1000/gvfs/sftp:host=nas/srv/photos");
+    let under_way = queue.push(photos.clone(), nas.clone(), false, Taken::KeepBoth);
+    queue.push(
+        vec![PathBuf::from("/home/moi/Documents/rapport annuel.pdf")],
+        nas.clone(),
+        true,
+        Taken::KeepBoth,
+    );
+    let lost = queue.push(photos[..1].to_vec(), nas.clone(), false, Taken::KeepBoth);
+    let done = queue.push(photos[1..].to_vec(), nas, false, Taken::KeepBoth);
+    let running = queue.start_next().expect("the first");
+    assert_eq!(running.id, under_way);
+    running
+        .progress
+        .total
+        .store(48_000_000, std::sync::atomic::Ordering::Relaxed);
+    running
+        .progress
+        .done
+        .store(20_160_000, std::sync::atomic::Ordering::Relaxed);
+    queue.jobs[2].state = State::Failed(t::SERVER_LOST.get().to_owned());
+    queue.jobs[3].state = State::Done;
+    bench.app.progress = Some(running.progress.clone());
+    // Paused and resumed, from the list.
+    bench.send(Message::Transfers(TransferMessage::Pause(under_way, true)));
+    assert!(running.progress.paused());
+    bench.send(Message::Transfers(TransferMessage::Pause(under_way, false)));
+    assert!(!running.progress.paused());
+    bench.send(Message::Transfers(TransferMessage::Toggle));
+    for (which, theme, size) in [
+        (Theme::Dark, "dark", (1366.0, 768.0)),
+        (Theme::Light, "light", (720.0, 460.0)),
+    ] {
+        let _theme = crate::testing::in_theme(which);
+        bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+        bench.app.settle();
+        let _ = capture_at(
+            &bench.app,
+            &format!("evidence-transfers-{theme}-{}", size.0),
+            size,
+        );
+    }
+    // Called off: the waiting one leaves; the failed and done ones are taken out.
+    let waiting = bench.app.queue.jobs[1].id;
+    bench.send(Message::Transfers(TransferMessage::Cancel(waiting)));
+    bench.send(Message::Transfers(TransferMessage::Remove(lost)));
+    bench.send(Message::Transfers(TransferMessage::Remove(done)));
+    let left: Vec<u64> = bench.app.queue.jobs.iter().map(|j| j.id).collect();
+    assert_eq!(left, [under_way]);
 }

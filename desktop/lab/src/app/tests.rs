@@ -461,6 +461,105 @@ fn the_containers_are_listed_with_their_state_ports_and_uptime() {
 }
 
 #[test]
+fn a_container_opens_in_the_terminal_shows_its_details_and_is_removed_once_asked() {
+    let (mut app, log) = shown();
+    let (front, db) = (id("f00d"), id("5a1e"));
+    let dir = folder("container-more");
+    // « Terminal », only on a running container: `docker exec` in Inquiry.
+    app.terminal = fake_program(&dir, "terminal");
+    let mut ui = simulator(&app);
+    ui.click("Terminal").unwrap();
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert!(matches!(&messages[..], [Message::ContainerShell(a)] if *a == front));
+    let _ = app.update(Message::ContainerShell(db.clone()));
+    let _ = app.update(Message::ContainerShell(front.clone()));
+    let args = ran(&dir, "terminal");
+    assert_eq!(args[1..6], ["-e", "docker", "exec", "-it", front.as_str()]);
+    app.terminal = dir.join("none").into_os_string();
+    let _ = app.update(Message::ContainerShell(front.clone()));
+    assert!(shows(&app, "Le terminal n'a pas pu s'ouvrir."));
+
+    // « Inspecter »: read once, shown under its row, its variables' values never.
+    let _ = app.update(Message::Details(front.clone()));
+    assert!(shows(&app, "Lecture des détails…"));
+    assert!(
+        log.lock()
+            .unwrap()
+            .iter()
+            .any(|l| l.contains(&format!("/containers/{front}/json")))
+    );
+    let inspect = docker_engine::inspect::of_json(
+        serde_json::json!({
+            "Created": "2026-12-09T06:59:58.5Z",
+            "Config": {"Image": "node:22-alpine", "Cmd": ["npm", "run", "dev"],
+                       "Env": ["API_TOKEN=abc", "NODE_ENV=development"]},
+            "State": {"Running": true},
+            "HostConfig": {"RestartPolicy": {"Name": "unless-stopped"}},
+            "Mounts": [{"Type": "bind", "Source": "/home/alex/shop", "Destination": "/app", "RW": true}],
+            "NetworkSettings": {"Networks": {"shop_default": {}}},
+        })
+        .to_string()
+        .as_bytes(),
+    )
+    .unwrap();
+    let _ = app.update(Message::DetailsRead(front.clone(), Ok(inspect)));
+    for line in [
+        "npm run dev",
+        "2026-12-09 06:59:58",
+        "Sauf s'il a été arrêté",
+        "/home/alex/shop → /app, en écriture",
+        "shop_default",
+        "API_TOKEN, NODE_ENV (valeurs cachées)",
+    ] {
+        assert!(shows(&app, line), "{line} missing");
+    }
+    assert!(!shows(&app, "abc"));
+    for (theme, said) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(theme);
+        capture(
+            &app,
+            &format!("container-details-{said}-small"),
+            (760.0, 620.0),
+        );
+    }
+    color::set_active(Theme::Dark);
+    assert!(
+        matches!(app.back(), Some(Message::Details(a)) if a == front),
+        "Échap closes them"
+    );
+    let _ = app.update(Message::Details(front.clone()));
+    assert!(app.details.is_none());
+
+    // « Supprimer » asks first; Docker deletes it, forced, its volumes kept.
+    let _ = app.update(Message::Act(db.clone(), Action::Remove));
+    assert_eq!(app.busy, None, "not without its confirmation");
+    let _ = app.update(Message::AskRemoveContainer(db.clone()));
+    assert!(shows(
+        &app,
+        "Supprimer le conteneur shop-db-1\u{a0}? Ses volumes sont gardés."
+    ));
+    assert!(matches!(app.back(), Some(Message::CancelRemoveContainer)));
+    let _ = app.update(Message::Act(db.clone(), Action::Remove));
+    assert_eq!(app.busy.as_deref(), Some(db.as_str()));
+    let _ = app.update(Message::Acted(db.clone(), Ok(())));
+    assert!(app.remove_ask.is_none() && app.busy.is_none());
+
+    let socket = dir.join("docker.sock");
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    fake_docker(
+        &socket,
+        vec![(format!("/containers/{db}?force=true"), 204, String::new())],
+        asked.clone(),
+    );
+    assert_eq!(docker_engine::act(&socket, &db, Action::Remove), Ok(()));
+    assert_eq!(
+        asked.lock().unwrap()[..],
+        [format!("DELETE /v1.41/containers/{db}?force=true HTTP/1.1")]
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn an_action_goes_to_docker_once_and_its_refusal_is_said() {
     let (mut app, _) = shown();
     let (front, db) = (id("f00d"), id("5a1e"));
@@ -1375,6 +1474,50 @@ fn a_sandbox_s_files_are_browsed_sent_and_downloaded() {
 }
 
 #[test]
+fn a_sandbox_s_journal_is_read_live_and_it_can_be_duplicated() {
+    use sandbox_engine::logs::Line;
+    let mut app = with_sandboxes();
+    let _ = app.update(bac(Bac::Open("navigateur".into())));
+    let _ = app.update(bac(Bac::Tab(Tab::Logs)));
+    assert!(shows(&app, "Lecture des journaux…"));
+    let line = |at: &str, text: &str, error| Line {
+        at: at.into(),
+        text: text.into(),
+        error,
+    };
+    let _ = app.update(bac(Bac::Logs(
+        "navigateur".into(),
+        Ok(vec![
+            line("22:01:02", "[app] Firefox prêt", false),
+            line("22:01:03", "avertissement : GPU absent", true),
+        ]),
+    )));
+    for said in [
+        "22:01:02",
+        "[app] Firefox prêt",
+        "avertissement : GPU absent",
+    ] {
+        assert!(shows(&app, said), "{said} missing");
+    }
+    // Another sandbox's answer is not this page's.
+    let _ = app.update(bac(Bac::Logs("essai".into(), Ok(Vec::new()))));
+    assert!(shows(&app, "[app] Firefox prêt"));
+    let _ = app.update(bac(Bac::Logs("navigateur".into(), Ok(Vec::new()))));
+    assert!(shows(&app, "Rien n'a été écrit pour l'instant."));
+    // « Dupliquer »: a copy under a free name, from its disk now.
+    let mut ui = simulator(&app);
+    ui.click("Dupliquer").unwrap();
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    assert_eq!(
+        app.sandboxes.busy,
+        Some(("navigateur".into(), Act::Duplicate))
+    );
+    assert!(shows(&app, "Duplication…"));
+}
+
+#[test]
 fn the_downloads_folder_is_the_user_s() {
     let home = folder("downloads");
     assert_eq!(sandboxes::downloads(&home), home, "none: the home folder");
@@ -1452,6 +1595,81 @@ fn a_sandbox_s_settings_are_applied_by_making_it_again() {
 }
 
 #[test]
+fn a_sandbox_s_variables_and_start_command_are_set_in_its_settings() {
+    let mut app = with_sandboxes();
+    let _ = app.update(bac(Bac::Open("agent-site".into())));
+    let _ = app.update(bac(Bac::Tab(Tab::Settings)));
+    for line in [
+        "Variables d'environnement",
+        "Ajouter une variable",
+        "Commande de démarrage",
+    ] {
+        assert!(shows(&app, line), "{line} missing");
+    }
+    let mut ui = simulator(&app);
+    ui.click("Ajouter une variable").unwrap();
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    let _ = app.update(bac(Bac::AddVariable));
+    let _ = app.update(bac(Bac::Variable(
+        0,
+        "DATABASE_URL=postgres://db/app".into(),
+    )));
+    let _ = app.update(bac(Bac::Variable(1, "HTTP_PROXY=http://ailleurs".into())));
+    let _ = app.update(bac(Bac::Command("  npm run dev ".into())));
+    let form = |app: &App| {
+        app.sandboxes
+            .page
+            .as_ref()
+            .unwrap()
+            .settings
+            .clone()
+            .unwrap()
+    };
+    let sandbox = app
+        .sandboxes
+        .listed()
+        .unwrap()
+        .iter()
+        .find(|s| s.spec.name == "agent-site")
+        .unwrap()
+        .clone();
+    // The engine's own proxy variable is refused before Podman hears of it.
+    assert_eq!(
+        form(&app).apply(sandbox.spec.clone()),
+        Err(sandbox_engine::text::invalid(
+            sandbox_engine::spec::Invalid::Variables
+        ))
+    );
+    let _ = app.update(bac(Bac::RemoveVariable(1)));
+    let _ = app.update(bac(Bac::AddVariable));
+    let made = form(&app).apply(sandbox.spec.clone()).unwrap();
+    assert_eq!(
+        made.env,
+        ["DATABASE_URL=postgres://db/app"],
+        "an empty one is dropped"
+    );
+    assert_eq!(made.command.as_deref(), Some("npm run dev"));
+    // Read back from a sandbox made with them.
+    let mut sandbox = sandbox;
+    sandbox.spec.env = made.env.clone();
+    sandbox.spec.command = made.command.clone();
+    let back = sandboxes::Form::of(&sandbox);
+    assert_eq!(back.variables, ["DATABASE_URL=postgres://db/app"]);
+    assert_eq!(back.command, "npm run dev");
+    for (theme, said) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(theme);
+        capture(
+            &app,
+            &format!("sandbox-variables-{said}-small"),
+            (900.0, 700.0),
+        );
+    }
+    color::set_active(Theme::Dark);
+}
+
+#[test]
 fn a_creation_shows_its_steps_and_the_download_s_share() {
     let mut app = with_sandboxes();
     let _ = app.update(bac(Bac::NewFrom("python")));
@@ -1518,7 +1736,7 @@ fn the_presets_images_are_prepared_ahead_and_said_on_their_tiles() {
     let _ = app.update(bac(Bac::PrepareAll));
     assert_eq!(app.sandboxes.preparing.map(|(id, _, _)| id), Some("linux"));
     let queued: Vec<&str> = app.sandboxes.queue.iter().map(|p| p.id).collect();
-    assert_eq!(queued, ["python", "node", "rust", "agent", "browser"]);
+    assert_eq!(queued, ["python", "node", "rust", "go", "agent", "browser"]);
     std::fs::remove_dir_all(data).unwrap();
 }
 
@@ -2086,6 +2304,53 @@ fn a_project_is_named_placed_and_never_written_over() {
     assert!(app.projects.form.is_some(), "the form stays, to rename");
     let _ = app.update(Message::CancelProject);
     assert!(app.projects.form.is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_project_made_opens_in_a_sandbox_of_its_language() {
+    let dir = folder("project-sandbox");
+    let mut app = with_sandboxes();
+    app.section = Section::Templates;
+    app.sandboxes.engine.home = dir.clone();
+    let project = dir.join("Projets/api_go");
+    std::fs::create_dir_all(&project).unwrap();
+    app.projects.made = Some(crate::templates::Made {
+        template: "go",
+        name: "api_go".into(),
+        folder: project.clone(),
+        git: crate::templates::Git::Done,
+    });
+    let mut ui = simulator(&app);
+    ui.click("Ouvrir dans un bac à sable").unwrap();
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    // « Bacs à sable » shown, Go's form made at once with the project's folder writable.
+    assert_eq!(app.section, Section::Sandboxes);
+    let form = app.sandboxes.form.as_ref().unwrap();
+    assert_eq!(form.preset.id, "go");
+    assert_eq!(form.name, "api-go");
+    assert_eq!(form.folder.as_deref(), Some(project.as_path()));
+    assert!(form.writable && form.creating);
+    assert!(shows(&app, "Téléchargement de l'image…"));
+    // Made: its terminal opens in the project's folder.
+    app.terminal = fake_program(&dir, "terminal");
+    let _ = app.update(bac(Bac::Created("api-go".into(), Ok(()))));
+    let args = ran(&dir, "terminal");
+    assert_eq!(args[1..3], ["--sandbox", "api-go"]);
+    assert!(args.last().unwrap().starts_with("cd /projet;"), "{args:?}");
+    assert!(!app.sandboxes.open_made);
+    // Java's project has no preset: no button.
+    app.section = Section::Templates;
+    app.projects.made.as_mut().unwrap().template = "java";
+    assert!(
+        simulator(&app).click("Ouvrir dans un bac à sable").is_err() || {
+            let mut ui = simulator(&app);
+            let _ = ui.click("Ouvrir dans un bac à sable");
+            ui.into_messages().next().is_none()
+        }
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -13,6 +13,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+pub use remote_hosts::Bookmark;
 use remote_hosts::Protocol as Spoken;
 use remote_hosts::keyring::{self as host_keyring, Kind};
 use remote_hosts::store::{Auth, Host, Origin, Store};
@@ -77,6 +78,8 @@ pub struct SavedHost {
     /// Its group in the vault (`Travail/Production`).
     pub group: Option<String>,
     pub favourite: bool,
+    /// Its folders kept to go back to, absolute on the server (lot E-41).
+    pub bookmarks: Vec<Bookmark>,
 }
 
 impl SavedHost {
@@ -119,7 +122,15 @@ impl SavedHost {
             alias: host.alias.clone(),
             group: host.group.clone(),
             favourite: host.favourite,
+            bookmarks: host.bookmarks.clone(),
         })
+    }
+
+    /// The address a click on its bookmark connects to: the host's, at the bookmark's folder.
+    pub fn at(&self, bookmark: &Bookmark) -> Address {
+        let mut address = self.address.clone();
+        address.path = remote::clean_path(&bookmark.path);
+        address
     }
 
     /// Whether `other` is this host, by its alias or by its machine.
@@ -232,6 +243,31 @@ pub fn save(places: &Places, address: &Address, password: Option<&str>) -> io::R
         }
     }
     Ok(alias)
+}
+
+/// Keeps `bookmark` among the folders of the saved host `address` reaches, or takes the one at
+/// its path away (`keep: false`), in the vault Inquiry reads too (lot E-41). `false`: no saved
+/// host for that server.
+pub fn bookmark(
+    places: &Places,
+    address: &Address,
+    bookmark: Bookmark,
+    keep: bool,
+) -> io::Result<bool> {
+    let mut store = Store::load(&places.store)?;
+    let Some(alias) = find(&store, address).map(|h| h.alias.clone()) else {
+        return Ok(false);
+    };
+    let Some(host) = store.hosts.iter_mut().find(|h| h.alias == alias) else {
+        return Ok(false);
+    };
+    host.bookmarks.retain(|b| b.path != bookmark.path);
+    if keep {
+        host.bookmarks.push(bookmark);
+    }
+    host.check().map_err(refused)?;
+    store.save(&places.store)?;
+    Ok(true)
 }
 
 /// Takes the server of `address` out of the vault (Inquiry's list too); an SSH host out of
@@ -368,6 +404,46 @@ mod tests {
     /// Every protocol of the store is the address of its own protocol, host, port, user and
     /// folder (lot E-38); a server of another protocol saved from Evidence is a host of that
     /// protocol, never written for OpenSSH.
+    /// Lot E-41: a folder kept for a saved server, in the vault Inquiry reads; kept once,
+    /// taken away by its path; none for a server not saved.
+    #[test]
+    fn a_saved_server_keeps_its_bookmarks() {
+        let tmp = TempDir::new("hosts-bookmarks");
+        let places = places(&tmp);
+        let mut store = Store::load(&places.store).expect("empty");
+        let mut smb = Host::new("nas.local");
+        smb.alias = "photos".into();
+        smb.protocol = Spoken::Smb;
+        smb.path = Some("/photos".into());
+        store.upsert(smb, None, &[]).expect("saved");
+        store.save(&places.store).expect("written");
+        let address = Address::parse("smb://nas.local/photos")
+            .expect("an address")
+            .0;
+        let mark = |name: &str, path: &str| Bookmark {
+            name: name.into(),
+            path: path.into(),
+        };
+        assert!(bookmark(&places, &address, mark("Juin", "/photos/2024/juin"), true).unwrap());
+        assert!(bookmark(&places, &address, mark("Juin", "/photos/2024/juin"), true).unwrap());
+        assert!(bookmark(&places, &address, mark("Noël", "/photos/2023/noel"), true).unwrap());
+        let host = read(&places).pop().expect("the host");
+        assert_eq!(host.bookmarks.len(), 2, "kept once");
+        assert_eq!(
+            host.at(&host.bookmarks[0]).uri(),
+            "smb://nas.local/photos/2024/juin"
+        );
+        assert!(bookmark(&places, &address, mark("", "/photos/2024/juin"), false).unwrap());
+        let host = read(&places).pop().expect("the host");
+        assert_eq!(host.bookmarks, [mark("Noël", "/photos/2023/noel")]);
+        // A path that is not absolute is refused; a server not saved has none.
+        assert!(bookmark(&places, &address, mark("x", "relatif"), true).is_err());
+        let other = Address::parse("ftp://ftp.example.org/")
+            .expect("an address")
+            .0;
+        assert!(!bookmark(&places, &other, mark("x", "/pub"), true).unwrap());
+    }
+
     #[test]
     fn every_protocol_of_the_store_is_its_own_address() {
         for spoken in Spoken::ALL {

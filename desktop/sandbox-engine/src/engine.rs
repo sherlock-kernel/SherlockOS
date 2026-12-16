@@ -60,6 +60,43 @@ pub enum Fallback {
     NoKrun,
 }
 
+/// Why `/dev/kvm` cannot be opened, for what to do (lot L-25).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KvmCause {
+    /// It is there, but closed to the account.
+    Closed,
+    /// The processor offers virtualisation (`vmx`, `svm`), but no `/dev/kvm`: turned off in
+    /// the firmware, or its module not loaded.
+    Firmware,
+    /// The processor says no virtualisation: turned off in the firmware, an old processor, or
+    /// SherlockOS in a virtual machine without nested virtualisation.
+    NoCpu,
+}
+
+/// The cause, from `/proc/cpuinfo`'s text and whether `/dev/kvm` exists.
+pub fn kvm_cause(cpuinfo: &str, device: bool) -> KvmCause {
+    if device {
+        return KvmCause::Closed;
+    }
+    let virt = cpuinfo
+        .lines()
+        .filter(|line| line.starts_with("flags"))
+        .any(|line| line.split_whitespace().any(|f| f == "vmx" || f == "svm"));
+    match virt {
+        true => KvmCause::Firmware,
+        false => KvmCause::NoCpu,
+    }
+}
+
+/// This machine's cause, read once.
+pub fn kvm_cause_here() -> KvmCause {
+    static CAUSE: std::sync::OnceLock<KvmCause> = std::sync::OnceLock::new();
+    *CAUSE.get_or_init(|| {
+        let cpuinfo = std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
+        kvm_cause(&cpuinfo, Path::new("/dev/kvm").exists())
+    })
+}
+
 impl Isolation {
     pub fn label(self) -> &'static str {
         match self {
@@ -334,9 +371,10 @@ impl Engine {
                 step(Step::Pulling { done, total })
             })?;
         }
-        let service = match spec.run_image_command {
-            true => self.image_command(spec.runs())?,
-            false => Vec::new(),
+        let service = match (&spec.command, spec.run_image_command) {
+            (Some(line), _) => start_command(line),
+            (None, true) => self.image_command(spec.runs())?,
+            (None, false) => Vec::new(),
         };
         step(Step::Network);
         let proxy = self.make_network(&spec)?;
@@ -706,9 +744,10 @@ impl Engine {
         let isolation = self.ready()?;
         let name = sandbox.spec.name.clone();
         let was_running = matches!(sandbox.state, State::Running | State::Frozen);
-        let service = match spec.run_image_command {
-            true => self.image_command(&spec.image)?,
-            false => Vec::new(),
+        let service = match (&spec.command, spec.run_image_command) {
+            (Some(line), _) => start_command(line),
+            (None, true) => self.image_command(&spec.image)?,
+            (None, false) => Vec::new(),
         };
         self.podman
             .run(&["rm", "-f", "-t", "0", &container(&name)], QUICK)?;
@@ -1026,6 +1065,11 @@ pub fn proxy(name: &str) -> String {
     format!("sbx-{name}-proxy")
 }
 
+/// A start command of one's own (lot L-28), run by the image's shell.
+pub fn start_command(line: &str) -> Vec<String> {
+    ["/bin/sh", "-c", line].map(str::to_owned).to_vec()
+}
+
 /// `podman create`'s arguments for a sandbox: the guest as its entrypoint, its key, its
 /// labels, its runtime and resources, its network, folder and ports.
 pub fn create_args(
@@ -1123,6 +1167,9 @@ pub fn create_args(
                 push(&["--unsetenv", var]);
             }
         }
+    }
+    for pair in &spec.env {
+        push(&["--env", pair]);
     }
     if let Some(folder) = &spec.folder {
         let mode = match folder.writable {

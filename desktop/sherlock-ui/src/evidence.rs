@@ -173,6 +173,17 @@ pub const SERVER_CARD_PADDING: f32 = 14.0;
 pub const SERVER_MARK: f32 = 36.0;
 pub const SERVER_MARK_RADIUS: f32 = 9.0;
 pub const SERVER_DOT: f32 = 8.0;
+/// A server's bookmarks (lot E-41): the step to the right of the sidebar's, the line of
+/// chips on a card, and how many chips it shows.
+pub const BOOKMARK_INDENT: f32 = 16.0;
+pub const CARD_BOOKMARKS_HEIGHT: f32 = 30.0;
+pub const CARD_BOOKMARKS: usize = 2;
+
+/// The list of transfers (lot E-40): its width, its tallest before it scrolls, and its gap
+/// from the window's edge and the status bar.
+pub const TRANSFERS_WIDTH: f32 = 400.0;
+pub const TRANSFERS_MAX_HEIGHT: f32 = 420.0;
+pub const TRANSFERS_MARGIN: f32 = 10.0;
 /// The empty page's square, and the widest its words are.
 pub const SERVERS_EMPTY_MARK: f32 = 56.0;
 pub const SERVERS_EMPTY_WIDTH: f32 = 440.0;
