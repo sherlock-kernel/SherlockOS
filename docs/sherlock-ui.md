@@ -358,6 +358,49 @@ Captures: `press-dark`, `press-light` (the buttons at rest and pressed, a menu e
 pressed) and `press-still-dark` (« Réduire les animations »: the color, no sink), compared
 in CI (`desktop/visual-check/references`).
 
+### Done (UX-33)
+
+The owner's words (16 December): « on sait pas si c'est bien copié quand on clique sur
+copier ». A click whose result is not on screen says what it did, in one of two ways, both
+in `sherlock_ui::confirm`:
+
+| Where | What | How a program asks for it |
+| --- | --- | --- |
+| The control stays on screen | Its words become « Copié » with a check, in the accent's text color, for `confirm::SHOWN` (1.5 s), then it is itself again. The control keeps the larger of its two widths: nothing around it moves | `confirm::copy_button(label, message)`; `copy_icon_button` (two sheets, then a check); `done_button(label, done, message)` for another action (« Enregistré », « Envoyé »); `said(control)` around a program's own button whose content is `swap(normal, done)`, with `words` and `done_label` for the two |
+| No control is left on screen (a shortcut, a menu entry, the palette) | A pill at the bottom of the window, in its middle: a check and the words, for the same 1.5 s, rising 12 px into place as a toast does | The program keeps a `confirm::Notice`, calls `say(words)` when it acts, and pushes `confirm::layer(&notice)` on its window's stack |
+
+The program holds no clock for either. The control sees that it sent its message (a click,
+Enter or Space) and asks for the frames itself: every frame while the words change (150 ms
+each way, `tempo::HOVER`), one frame at the end of the stay, none otherwise. The pill
+counts what is said, so that what was said before the window was drawn does not show.
+
+« Réduire les animations »: the words change at once and stay as long; the pill does not
+rise.
+
+Screen readers: iced 0.14 exposes nothing to them, in this kit as elsewhere, so nothing is
+announced today. The words shown are the ones in the widget tree (« Copié » replaces
+« Copier » there while it shows, and the pill's words are there while it shows): what a
+test reads, and what an accessibility tree would be built from.
+
+Where it is used:
+
+| Program | Action | Says |
+| --- | --- | --- |
+| Sherlock's answers (the application, Inquiry's panel, the launcher) | « Copier » of a code block | The button: « Copié » |
+| Sherlock's application | « Copier la réponse » under an answer | The icon: a check |
+| Sherlock's application | Ctrl + Maj + C, the last answer | The pill |
+| Inquiry | « Copier » of a block's header | The button: « Copié » |
+| Inquiry | « Copier » by its shortcut or the menu, « Copier le lien », « Copier la sortie du bloc » | The pill |
+| Evidence | « Copier » on files | The status bar: « 2 éléments copiés. » |
+
+Already said before this lot, left as they are: Evidence's « Copier le chemin » (« Chemin
+copié. » in the status bar), Inquiry's « Copier la clé publique » (« Clé publique copiée. »),
+the launcher's result (« Copié »), a capture (the notification « Capture d'écran copiée »).
+The clipboard's panel closes when an entry is picked, which is its answer. Control Room, the
+Lab, Supplies, the bar and the game mode copy nothing.
+
+Captures: `confirm-dark`, `confirm-light` (the buttons at rest and just pressed, the pill).
+
 ### Keyboard
 
 iced 0.14 can only focus its text fields. `focus::Focusable` wraps the other components: it

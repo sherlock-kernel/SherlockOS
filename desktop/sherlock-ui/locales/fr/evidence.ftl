@@ -183,6 +183,11 @@ evidence-replace = Remplacer
 evidence-keep-both = Garder les deux
 evidence-skip = Ignorer
 evidence-path-copied = Chemin copié.
+# Après « Copier » sur des fichiers (lot UX-33) : la barre d'état dit que c'est fait.
+evidence-items-copied = { $count ->
+    [one] 1 élément copié.
+   *[other] { $count } éléments copiés.
+}
 evidence-trash-emptied = La Corbeille est vide.
 evidence-empty-trash-question = Vider la Corbeille ?
 evidence-cancel = Annuler

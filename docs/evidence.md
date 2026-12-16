@@ -356,7 +356,8 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
 - The menu, as in Finder and Dolphin (lot E-01). On an item or a selection: « Ouvrir »,
   « Ouvrir avec » (for several files of one type, the application gets them all), « Copier »,
   « Couper », « Coller », « Renommer », « Dupliquer », « Compresser », « Copier le chemin »,
-  « Propriétés », « Mettre à la corbeille ». On the background: « Nouveau dossier », « Coller »,
+  « Propriétés », « Mettre à la corbeille ». A copy changes nothing on screen, so the status
+  bar says it: « 2 éléments copiés. », « Chemin copié. » (lot UX-33). On the background: « Nouveau dossier », « Coller »,
   « Fichiers cachés » (checked when shown), « Trier par » (name, modified, size, kind, git; the
   checked one again reverses the order, like a column header), « Vue » (« Liste » checked).
   « Coller » is greyed while nothing is copied. **Greyed because Evidence cannot do it yet**:

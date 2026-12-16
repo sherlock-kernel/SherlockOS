@@ -3623,6 +3623,12 @@ impl App {
             }
             Command::Copy if !in_trash && !selected.is_empty() => {
                 self.dnd_clip(Clip::Copy, &selected);
+                // Nothing on screen changes when files are copied: the status bar says it
+                // (lot UX-33).
+                self.notice = Some(Notice {
+                    text: sherlock_ui::t!("evidence-items-copied", count = selected.len()),
+                    error: false,
+                });
                 self.clipboard = Some((Clip::Copy, selected));
             }
             Command::Cut if !in_trash && !selected.is_empty() => {
