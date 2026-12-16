@@ -465,11 +465,12 @@ fn open_file(path: &Path) -> Result<(), String> {
     let (program, args) = catalog
         .command(app, &[path.to_path_buf()])
         .ok_or_else(|| format!("{} has no command", app.id))?;
-    std::process::Command::new(program)
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+    // In a systemd scope of its own, its output in the user's journal (lot D-53), with the
+    // environment the dock started with, not its renderer choice (lot Q-294).
+    let mut command = mime_apps::launch::command(&app.id, program);
+    command.args(args).stdin(std::process::Stdio::null());
+    sherlock_ui::gpu::for_child(&mut command);
+    command
         .spawn()
         .map(|mut child| {
             let _ = std::thread::Builder::new()
