@@ -58,6 +58,7 @@ impl Picker {
             locales: Vec::new(),
             thumbnails: None,
             open: None,
+            server: None,
         };
         let mut request = request;
         if request.current_folder.is_none() {

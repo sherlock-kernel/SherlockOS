@@ -196,6 +196,11 @@ pub struct Preset {
     pub takes_file: bool,
     /// Commands offered once it runs, each `(id, command)`: the AI agents' installs.
     pub installs: &'static [(&'static str, &'static str)],
+    /// Its image is prepared (pulled) ahead, in the background, as the Lab opens: the small
+    /// ones (lot L-21). The others are prepared when asked, or at their first sandbox.
+    pub light: bool,
+    /// Raised when its image changes: the image is prepared again once.
+    pub version: u16,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -211,6 +216,14 @@ const NODE: &[&str] = &["registry.npmjs.org", "github.com", "githubusercontent.c
 const RUST: &[&str] = &[
     "crates.io",
     "static.rust-lang.org",
+    "github.com",
+    "githubusercontent.com",
+];
+const GO: &[&str] = &[
+    "proxy.golang.org",
+    "sum.golang.org",
+    "storage.googleapis.com",
+    "go.dev",
     "github.com",
     "githubusercontent.com",
 ];
@@ -230,7 +243,7 @@ const AGENT: &[&str] = &[
 /// The image the disposable browser runs: Firefox drawn in a web page (noVNC), port 5800.
 pub const BROWSER_IMAGE: &str = "docker.io/jlesage/firefox:latest";
 
-pub const PRESETS: [Preset; 7] = [
+pub const PRESETS: [Preset; 8] = [
     Preset {
         id: "linux",
         image: "docker.io/library/debian:stable-slim",
@@ -243,6 +256,8 @@ pub const PRESETS: [Preset; 7] = [
         run_image_command: false,
         takes_file: false,
         installs: &[],
+        light: true,
+        version: 1,
     },
     Preset {
         id: "python",
@@ -256,6 +271,8 @@ pub const PRESETS: [Preset; 7] = [
         run_image_command: false,
         takes_file: false,
         installs: &[],
+        light: true,
+        version: 1,
     },
     Preset {
         id: "node",
@@ -269,6 +286,8 @@ pub const PRESETS: [Preset; 7] = [
         run_image_command: false,
         takes_file: false,
         installs: &[],
+        light: true,
+        version: 1,
     },
     Preset {
         id: "rust",
@@ -282,6 +301,24 @@ pub const PRESETS: [Preset; 7] = [
         run_image_command: false,
         takes_file: false,
         installs: &[],
+        light: false,
+        version: 1,
+    },
+    // Go (lot L-26): its module proxy and checksums, GitHub for the modules not proxied.
+    Preset {
+        id: "go",
+        image: "docker.io/library/golang:1",
+        network: PresetNetwork::Allow(GO),
+        cpus: 4,
+        memory_mib: 4096,
+        throwaway: false,
+        folder: Some(true),
+        ports: &[8080],
+        run_image_command: false,
+        takes_file: false,
+        installs: &[],
+        light: false,
+        version: 1,
     },
     Preset {
         id: "agent",
@@ -298,6 +335,8 @@ pub const PRESETS: [Preset; 7] = [
             ("claude-code", "npm install -g @anthropic-ai/claude-code"),
             ("codex", "npm install -g @openai/codex"),
         ],
+        light: false,
+        version: 1,
     },
     Preset {
         id: "browser",
@@ -311,6 +350,8 @@ pub const PRESETS: [Preset; 7] = [
         run_image_command: true,
         takes_file: false,
         installs: &[],
+        light: false,
+        version: 1,
     },
     Preset {
         id: "suspect",
@@ -324,6 +365,8 @@ pub const PRESETS: [Preset; 7] = [
         run_image_command: false,
         takes_file: true,
         installs: &[],
+        light: true,
+        version: 1,
     },
 ];
 

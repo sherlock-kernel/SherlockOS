@@ -26,6 +26,10 @@ pub(crate) struct Dnd {
     press: Option<(Point, Option<(usize, Click)>)>,
     /// A drag started here, with what it carries.
     out: Option<Vec<PathBuf>>,
+    /// A press on a row of the local pane, where it was, and its item (lot E-39); the drag it
+    /// becomes copies into the other pane.
+    side_press: Option<(Point, PathBuf)>,
+    from_side: bool,
     /// Files dragged over the window.
     pub(crate) over: Option<Over>,
     /// The sidebar's places and where they are, asked when a drag starts or comes in (lot
@@ -160,6 +164,10 @@ impl App {
         if self.tabs.list.len() > 1 {
             ids.extend((0..self.tabs.list.len()).map(|i| (tab_id(i), Place::Tab(i))));
         }
+        // The local pane of the two panes takes a drop into its folder (lot E-39).
+        if let Some(side) = self.side.as_ref().filter(|_| self.dual()) {
+            ids.push((super::side_id(), Place::Folder(side.dir.clone())));
+        }
         iced::advanced::widget::operate(FindPlaces {
             ids,
             found: Vec::new(),
@@ -259,13 +267,25 @@ impl App {
         wait
     }
 
+    /// A press on the row `index` of the local pane: moved far enough, it drags its item.
+    pub(super) fn dnd_press_side(&mut self, index: usize) {
+        let path = self
+            .side
+            .as_ref()
+            .and_then(|s| s.entries.get(index))
+            .map(|e| e.path.clone());
+        self.dnd.side_press = path.map(|p| (self.pointer, p));
+    }
+
     /// The press is forgotten: the item opened (a double click).
     pub(super) fn dnd_forget(&mut self) {
         self.dnd.press = None;
+        self.dnd.side_press = None;
     }
 
     /// The left button went up: a press kept for a drag was a click after all.
     pub(super) fn dnd_release(&mut self) {
+        self.dnd.side_press = None;
         if let Some((_, Some((index, how)))) = self.dnd.press.take() {
             self.selection.click(index, how);
         }
@@ -273,6 +293,14 @@ impl App {
 
     /// The pointer moved: a press on an item far enough becomes a drag of what is selected.
     pub(super) fn dnd_moved(&mut self) {
+        if let Some((at, path)) = self.dnd.side_press.clone() {
+            let (dx, dy) = (self.pointer.x - at.x, self.pointer.y - at.y);
+            if dx.hypot(dy) > drag::THRESHOLD {
+                self.dnd.side_press = None;
+                self.drag_side(path);
+            }
+            return;
+        }
         let Some((at, _)) = self.dnd.press else {
             return;
         };
@@ -295,7 +323,26 @@ impl App {
             return;
         }
         let paths: Vec<PathBuf> = selected.iter().map(|e| e.path.clone()).collect();
-        let items = selected
+        let items = self.drag_items(&selected);
+        self.drag_out(paths, items, false);
+    }
+
+    /// A row of the local pane dragged: its item, copied where it lands (lot E-39).
+    fn drag_side(&mut self, path: PathBuf) {
+        let Some(entry) = self
+            .side
+            .as_ref()
+            .and_then(|s| s.entries.iter().find(|e| e.path == path))
+        else {
+            return;
+        };
+        let items = self.drag_items(&[entry]);
+        self.drag_out(vec![path], items, true);
+    }
+
+    /// The pictures under the pointer of a drag: the first items, stacked.
+    fn drag_items(&self, selected: &[&crate::listing::Entry]) -> Vec<crate::drag_image::Item> {
+        selected
             .iter()
             .take(drag::STACK)
             .map(|e| crate::drag_image::Item {
@@ -314,10 +361,20 @@ impl App {
                 },
                 photo: e.is_image().then(|| e.path.clone()),
             })
-            .collect();
-        tracing::info!(files = paths.len(), "drag out");
+            .collect()
+    }
+
+    /// The drag goes to the drag and drop thread; `from_side`: it starts in the local pane.
+    fn drag_out(
+        &mut self,
+        paths: Vec<PathBuf>,
+        items: Vec<crate::drag_image::Item>,
+        from_side: bool,
+    ) {
+        tracing::info!(files = paths.len(), from_side, "drag out");
         if self.dnd.send(Command::Drag(paths.clone(), items)) {
             self.dnd.out = Some(paths);
+            self.dnd.from_side = from_side;
         } else {
             tracing::warn!(
                 "drag not started: no drag and drop thread (not on Wayland, or it did not start)"
@@ -471,6 +528,23 @@ impl App {
                 );
                 // Shift held over Evidence's own drag forces a move, even across disks.
                 let forced = self.modifiers.shift();
+                // From one pane of the two to the other, files are copied, as in Transmit
+                // (lot E-39); Shift still moves them.
+                let side_place = self
+                    .side
+                    .as_ref()
+                    .filter(|_| self.dual())
+                    .map(|s| Place::Folder(s.dir.clone()));
+                let across = self.dnd.out.is_some()
+                    && !forced
+                    && match &place {
+                        Some(place) => !self.dnd.from_side && side_place.as_ref() == Some(place),
+                        None => self.dnd.from_side,
+                    };
+                let action = match across {
+                    true => Action::Copy,
+                    false => action,
+                };
                 if let Some(place) = place {
                     if !self.place_takes(&place) {
                         return Task::none();
@@ -493,6 +567,7 @@ impl App {
             }
             Event::DragEnded(taken) => {
                 self.dnd.out = None;
+                self.dnd.from_side = false;
                 // Moved by another application: the listing shows it.
                 if taken {
                     return self.load(&[]);

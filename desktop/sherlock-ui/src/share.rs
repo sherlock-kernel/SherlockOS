@@ -1,0 +1,126 @@
+//! Files with Apple devices (ADR 0072, `docs/apple-devices.md`): the texts of the sharing agent,
+//! `sherlockos-share`, and of what shows it (the bar, Evidence, Control Room). Its sheets take
+//! the password sheet's measures (`auth`) until lot UX-07 makes the sheet a component.
+
+/// Texts (`locales/<lang>/share.ftl`, ADR 0047).
+pub mod text {
+    use crate::i18n::Tr;
+
+    /// The application the notifications come from.
+    pub const APP: Tr = Tr("share-app");
+    /// Files received: the summary, the button that shows them.
+    pub fn received(count: usize) -> String {
+        crate::t!("share-received", count = count)
+    }
+    pub const SHOW: Tr = Tr("share-show");
+    /// Links received: the summary, and that they were not opened.
+    pub fn links(count: usize) -> String {
+        crate::t!("share-links", count = count)
+    }
+    pub const LINKS_NOT_OPENED: Tr = Tr("share-links-not-opened");
+    /// More items than the notification lists.
+    pub fn more(count: usize) -> String {
+        crate::t!("share-more", count = count)
+    }
+    pub const FAILED: Tr = Tr("share-failed");
+    pub const FAILED_BODY: Tr = Tr("share-failed-body");
+    pub const NOT_STARTED: Tr = Tr("share-not-started");
+    pub const NOT_STARTED_BODY: Tr = Tr("share-not-started-body");
+    pub const INTERRUPTED: Tr = Tr("share-interrupted");
+    pub const INTERRUPTED_BODY: Tr = Tr("share-interrupted-body");
+    pub const WIFI_BACK: Tr = Tr("share-wifi-back");
+    pub const WIFI_BACK_BODY: Tr = Tr("share-wifi-back-body");
+    pub const WIFI_NOT_BACK: Tr = Tr("share-wifi-not-back");
+    pub const WIFI_NOT_BACK_BODY: Tr = Tr("share-wifi-not-back-body");
+
+    /// The sheet before a window that cuts the Wi-Fi, open for `minutes`.
+    pub const CONFIRM_TITLE: Tr = Tr("share-confirm-title");
+    pub fn confirm_body(minutes: u64) -> String {
+        crate::t!("share-confirm-body", minutes = minutes)
+    }
+    pub const CANCEL: Tr = Tr("share-cancel");
+    pub const ACTIVATE: Tr = Tr("share-activate");
+
+    /// A request: who sends how many items; `sender` empty when the device gave no name.
+    pub fn request_title(sender: &str, count: usize) -> String {
+        let sender = if sender.is_empty() {
+            SOMEONE.get()
+        } else {
+            sender
+        };
+        crate::t!("share-request-title", sender = sender, count = count)
+    }
+    pub const SOMEONE: Tr = Tr("share-request-someone");
+    pub const WHERE: Tr = Tr("share-request-where");
+    pub const NO_PREVIEW: Tr = Tr("share-no-preview");
+    pub const REFUSE: Tr = Tr("share-refuse");
+    pub const ACCEPT: Tr = Tr("share-accept");
+
+    /// Stopping while a file is under way.
+    pub const STOP_TITLE: Tr = Tr("share-stop-title");
+    pub const STOP_BODY: Tr = Tr("share-stop-body");
+    pub const CONTINUE: Tr = Tr("share-continue");
+    pub const STOP: Tr = Tr("share-stop");
+
+    /// The bar's tile and its line.
+    pub const TILE: Tr = Tr("share-tile");
+    pub const TILE_OFF: Tr = Tr("share-tile-off");
+    pub const TILE_ASKING: Tr = Tr("share-tile-asking");
+    pub const TILE_STARTING: Tr = Tr("share-tile-starting");
+    pub fn tile_open(time: &str) -> String {
+        crate::t!("share-tile-open", time = time)
+    }
+    pub const TILE_RECEIVING: Tr = Tr("share-tile-receiving");
+    pub const TILE_RESTORING: Tr = Tr("share-tile-restoring");
+    /// The bar's indicator while receiving is open; a click stops it.
+    pub fn indicator(time: &str) -> String {
+        crate::t!("share-indicator", time = time)
+    }
+    pub const INDICATOR_STARTING: Tr = Tr("share-indicator-starting");
+    pub const INDICATOR_STOP: Tr = Tr("share-indicator-stop");
+    /// The Wi-Fi's page and tile while a window cuts it.
+    pub const WIFI_CUT: Tr = Tr("share-wifi-cut");
+    pub const WIFI_CUT_SHORT: Tr = Tr("share-wifi-cut-short");
+
+    /// Sending: the menus' entry, the picker, the progress, the notifications.
+    pub const SEND_TO: Tr = Tr("share-send-to");
+    pub fn send_title(count: usize) -> String {
+        crate::t!("share-send-title", count = count)
+    }
+    pub const SEND_SEARCHING: Tr = Tr("share-send-searching");
+    pub const SEND_NONE: Tr = Tr("share-send-none");
+    pub const SEND_WIFI: Tr = Tr("share-send-wifi");
+    pub const SEARCH_AGAIN: Tr = Tr("share-search-again");
+    /// `name` empty when the device gave none.
+    pub fn progress_title(name: &str) -> String {
+        crate::t!("share-progress-title", name = named(name))
+    }
+    pub fn progress_waiting(name: &str) -> String {
+        crate::t!("share-progress-waiting", name = named(name))
+    }
+    pub const PROGRESS_SENDING: Tr = Tr("share-progress-sending");
+    pub fn sent(name: &str) -> String {
+        crate::t!("share-sent", name = named(name))
+    }
+    pub const SENT_BODY: Tr = Tr("share-sent-body");
+    pub fn declined(name: &str) -> String {
+        crate::t!("share-declined", name = named(name))
+    }
+    pub const DECLINED_BODY: Tr = Tr("share-declined-body");
+    pub const SEND_FAILED: Tr = Tr("share-send-failed");
+    pub const SEND_FAILED_BODY: Tr = Tr("share-send-failed-body");
+    pub const INDICATOR_SENDING: Tr = Tr("share-indicator-sending");
+
+    /// A device's name, « Un appareil Apple » when it gave none.
+    fn named(name: &str) -> &str {
+        if name.is_empty() { SOMEONE.get() } else { name }
+    }
+}
+
+/// The longest name of a request's item shown on one line, in characters.
+pub const ITEM_LINE: usize = 48;
+/// The items a request's sheet lists, at most; the others are counted.
+pub const ITEMS_SHOWN: usize = 4;
+/// The side of the preview on the sheet.
+pub const PREVIEW: f32 = 128.0;
+pub const PREVIEW_RADIUS: f32 = 10.0;
