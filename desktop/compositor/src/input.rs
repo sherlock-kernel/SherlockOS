@@ -809,7 +809,8 @@ impl State {
     /// What is under the pointer at `pos`. The band of a window comes before the windows it
     /// covers, not before those above it. Overlay anchored surfaces come first, then the menus
     /// of the windows, drawn in front of the bar and the dock (lot D-24k), then top anchored
-    /// surfaces, before the windows; bottom and background ones after. A fullscreen window
+    /// surfaces, before the windows; bottom and background ones after, but for their menus,
+    /// drawn with the windows' menus (lot DK-02). A fullscreen window
     /// covers the top layer, unless its edge brought it back (lot D-21e).
     ///
     /// The launcher's surface covers the screen, to take a click beside its panel: the dock
@@ -827,6 +828,7 @@ impl State {
         }
         overlay
             .or_else(|| self.popup_hit(pos))
+            .or_else(|| self.low_popup_hit(pos))
             .or_else(|| self.top_hit(pos, true))
             .or_else(|| self.window_hit(pos))
             .or_else(|| self.top_hit(pos, false))
@@ -842,6 +844,7 @@ impl State {
         if let Some(hit) = self
             .layer_hit(pos, &[Layer::Overlay])
             .or_else(|| self.popup_hit(pos))
+            .or_else(|| self.low_popup_hit(pos))
         {
             return Some(hit);
         }

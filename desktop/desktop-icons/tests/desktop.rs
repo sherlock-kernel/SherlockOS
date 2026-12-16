@@ -8,9 +8,11 @@ mod tests {
     use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
     use std::time::Duration;
 
+    use desktop_icons::actions;
     use desktop_icons::app::{Desktop, KeyPress, Message, Pointer, Sources};
     use desktop_icons::grid::{Arrow, Slot};
     use desktop_icons::items::Arrange;
+    use desktop_icons::menu::{Action, Line};
     use desktop_icons::pictures::Found;
     use evidence::icons::AppIcon;
     use iced::widget::container;
@@ -511,5 +513,241 @@ mod tests {
             on(color::palette().desktop.into(), desktop.view_desktop()),
         );
         assert!(capture(ui, "desktop-icons-drag") > 5_000);
+    }
+
+    fn right_click(desktop: &mut Desktop, at: Point) {
+        let _ = desktop.update(Message::Pointer(Pointer::Moved(at)));
+        let _ = desktop.update(Message::Pointer(Pointer::Pressed(mouse::Button::Right)));
+        let _ = desktop.update(Message::Pointer(Pointer::Released(mouse::Button::Right)));
+    }
+
+    fn actions_of(desktop: &Desktop) -> Vec<Action> {
+        desktop
+            .menu
+            .as_ref()
+            .unwrap()
+            .lines
+            .iter()
+            .filter_map(|l| match l {
+                Line::Action { action, .. } => Some(*action),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Lot DK-02: a double click and Enter open what is selected, a folder in Evidence, a file
+    /// with its application (`xdg-open` without the catalog); a program is never run.
+    #[test]
+    fn a_double_click_and_enter_open_the_selection() {
+        let folder = Folder_::new("open", &["notes.txt"], &["Projets"]);
+        let mut desktop = desktop(&folder.path, None);
+        let at = icon_center(&desktop, "Projets");
+        click(&mut desktop, at, keyboard::Modifiers::default());
+        click(&mut desktop, at, keyboard::Modifiers::default());
+        assert_eq!(desktop.launched.len(), 1);
+        assert_eq!(desktop.launched[0].id, "evidence");
+        assert_eq!(desktop.launched[0].args, [folder.path.join("Projets")]);
+        let _ = desktop.update(Message::Key(KeyPress::Arrow(Arrow::Up)));
+        assert_eq!(selected(&desktop), ["notes.txt"]);
+        let _ = desktop.update(Message::Key(KeyPress::Open));
+        assert_eq!(desktop.launched[1].program, "xdg-open");
+        assert_eq!(desktop.launched[1].args, [folder.path.join("notes.txt")]);
+    }
+
+    /// F2 renames in place, the name selected without its extension; the item keeps the place
+    /// it was moved to, and Escape leaves the name as it was.
+    #[test]
+    fn f2_renames_in_place_and_the_item_keeps_its_place() {
+        let folder = Folder_::new("rename", &["a.txt", "b.txt"], &[]);
+        let mut desktop = desktop(&folder.path, None);
+        let from = icon_center(&desktop, "a.txt");
+        drag(
+            &mut desktop,
+            from,
+            Point::new(from.x - 250.0, from.y + 120.0),
+        );
+        let slot = desktop.slots[index(&desktop, "a.txt")];
+        let _ = desktop.update(Message::Key(KeyPress::Rename));
+        assert_eq!(desktop.renaming.as_ref().unwrap().text, "a.txt");
+        let _ = desktop.update(Message::Key(KeyPress::Escape));
+        assert!(desktop.renaming.is_none());
+        let _ = desktop.update(Message::Key(KeyPress::Rename));
+        let _ = desktop.update(Message::RenameInput("Rapport.txt".into()));
+        let _ = desktop.update(Message::RenameSubmit);
+        assert!(desktop.renaming.is_none());
+        // The task renames off the interface thread: done here by hand.
+        let done = actions::rename(&folder.path.join("a.txt"), "Rapport.txt");
+        let _ = desktop.update(Message::Done(done));
+        let entries = desktop_icons::items::read(&folder.path).unwrap();
+        let _ = desktop.update(Message::Read(desktop_read(&desktop), Ok(Arc::new(entries))));
+        assert_eq!(desktop.slots[index(&desktop, "Rapport.txt")], slot);
+        assert_eq!(selected(&desktop), ["Rapport.txt"]);
+        assert_eq!(desktop.history.undo.len(), 1);
+    }
+
+    /// The number of the last read asked, so that a read made by hand is taken.
+    fn desktop_read(desktop: &Desktop) -> u64 {
+        desktop.reads()
+    }
+
+    /// Delete: to the trash, said in a toast with « Annuler », which brings the item back.
+    #[test]
+    fn delete_goes_to_the_trash_with_a_toast_that_undoes() {
+        let folder = Folder_::new("trash", &["notes.txt"], &[]);
+        let bin = evidence::trash::Trash::at(&folder.path.join(".poubelle"));
+        let mut desktop = desktop(&folder.path, None);
+        desktop.sources.trash = Some(bin.clone());
+        let at = icon_center(&desktop, "notes.txt");
+        click(&mut desktop, at, keyboard::Modifiers::default());
+        let _ = desktop.update(Message::Key(KeyPress::Trash));
+        let done = actions::trash(Some(&bin), &[folder.path.join("notes.txt")]);
+        let _ = desktop.update(Message::Done(done));
+        let toast = desktop.toast.clone().unwrap();
+        assert!(toast.undo);
+        assert!(toast.text.contains("notes.txt"));
+        assert!(!folder.path.join("notes.txt").exists());
+        let step = desktop.history.undo.last().cloned().unwrap();
+        let _ = desktop.update(Message::ToastUndo);
+        assert!(desktop.history.undo.is_empty());
+        let _ = desktop.update(Message::Undone(actions::undo(&step, Some(&bin)), false));
+        assert!(folder.path.join("notes.txt").exists());
+        assert_eq!(desktop.history.redo.len(), 1);
+    }
+
+    /// The right click: the items' menu on an item, selected alone; the desktop's beside them,
+    /// the selection cleared; the keyboard goes through it and Escape closes it.
+    #[test]
+    fn the_menus_open_on_a_right_click_and_answer_the_keyboard() {
+        let folder = Folder_::new("menus", &["a.txt", "b.txt"], &[]);
+        let mut desktop = desktop(&folder.path, None);
+        let at = icon_center(&desktop, "a.txt");
+        click(&mut desktop, at, keyboard::Modifiers::default());
+        let at = icon_center(&desktop, "b.txt");
+        right_click(&mut desktop, at);
+        assert_eq!(selected(&desktop), ["b.txt"]);
+        let actions = actions_of(&desktop);
+        assert_eq!(&actions[..2], [Action::Open, Action::Rename]);
+        assert!(actions.contains(&Action::Trash));
+        assert!(actions.contains(&Action::GetInfo));
+        // Down twice: « Ouvrir », then « Ouvrir avec »; Enter opens its submenu.
+        let _ = desktop.update(Message::Key(KeyPress::Arrow(Arrow::Down)));
+        let _ = desktop.update(Message::Key(KeyPress::Arrow(Arrow::Down)));
+        let _ = desktop.update(Message::Key(KeyPress::Open));
+        assert!(desktop.menu.as_ref().unwrap().sub.is_some());
+        let _ = desktop.update(Message::Key(KeyPress::Escape));
+        assert!(desktop.menu.is_none());
+        right_click(&mut desktop, Point::new(40.0, 400.0));
+        assert!(selected(&desktop).is_empty());
+        let actions = actions_of(&desktop);
+        assert_eq!(actions[0], Action::NewFolder);
+        assert!(actions.contains(&Action::Paste));
+        let _ = desktop.update(Message::MenuPick(Action::SelectAll));
+        assert!(desktop.menu.is_none());
+        assert_eq!(selected(&desktop).len(), 2);
+    }
+
+    /// « Nouveau dossier » from the desktop's menu: made where the menu was opened, renamed at
+    /// once.
+    #[test]
+    fn a_new_folder_lands_where_the_menu_was_opened_and_is_renamed() {
+        let folder = Folder_::new("new-folder", &["a.txt"], &[]);
+        let mut desktop = desktop(&folder.path, None);
+        let at = Point::new(60.0, 300.0);
+        let slot = desktop.grid.slot_at(at).unwrap();
+        right_click(&mut desktop, at);
+        let _ = desktop.update(Message::MenuPick(Action::NewFolder));
+        let done = actions::new_folder(&folder.path);
+        let made = done.as_ref().unwrap().select[0].clone();
+        let _ = desktop.update(Message::Done(done));
+        let entries = desktop_icons::items::read(&folder.path).unwrap();
+        let _ = desktop.update(Message::Read(desktop_read(&desktop), Ok(Arc::new(entries))));
+        let i = desktop.entries.iter().position(|e| e.path == made).unwrap();
+        assert_eq!(desktop.slots[i], slot);
+        assert_eq!(desktop.renaming.as_ref().unwrap().path, made);
+    }
+
+    /// Ctrl+C says what it did; the files go to the desktop's clipboard, « Coller » offers them.
+    #[test]
+    fn copy_fills_the_clipboard_and_says_it() {
+        let folder = Folder_::new("copy", &["a.txt"], &[]);
+        let mut desktop = desktop(&folder.path, None);
+        let at = icon_center(&desktop, "a.txt");
+        click(&mut desktop, at, keyboard::Modifiers::default());
+        let _ = desktop.update(Message::Key(KeyPress::Copy));
+        assert_eq!(
+            desktop.clipboard.as_ref().unwrap().1,
+            [folder.path.join("a.txt")]
+        );
+        assert!(!desktop.toast.as_ref().unwrap().undo);
+        right_click(&mut desktop, Point::new(40.0, 400.0));
+        let paste = desktop.menu.as_ref().unwrap().lines.iter().any(|l| {
+            matches!(
+                l,
+                Line::Action {
+                    action: Action::Paste,
+                    enabled: true,
+                    ..
+                }
+            )
+        });
+        assert!(paste);
+    }
+
+    /// The menus, the rename field and the toast drawn: `desktop-icons-menu`,
+    /// `desktop-icons-desktop-menu`, `desktop-icons-rename`, `desktop-icons-toast`, in both
+    /// themes.
+    #[test]
+    fn the_menus_the_rename_and_the_toast_render() {
+        let folder = sample_folder("render-menus");
+        for (which, suffix) in [(Theme::Dark, ""), (Theme::Light, "-light")] {
+            let _theme = in_theme(which);
+            let mut desktop = sample(&folder.path);
+            desktop.sources.trash = Some(evidence::trash::Trash::at(&folder.path.join(".t")));
+            let at = icon_center(&desktop, "notes.txt");
+            right_click(&mut desktop, at);
+            let _ = desktop.update(Message::MenuHover(false, 1));
+            let menu = desktop.menu.clone().unwrap();
+            let panels =
+                iced::widget::row![desktop.menu_panel(&menu), desktop.submenu_panel(&menu)]
+                    .spacing(8);
+            let ui = Simulator::with_size(
+                desktop_icons::settings(),
+                Size::new(640.0, 460.0),
+                on(color::palette().desktop.into(), panels.into()),
+            );
+            assert!(capture(ui, &format!("desktop-icons-menu{suffix}")) > 5_000);
+
+            let mut desktop = sample(&folder.path);
+            right_click(&mut desktop, Point::new(60.0, 300.0));
+            let _ = desktop.update(Message::MenuHover(false, 4));
+            let menu = desktop.menu.clone().unwrap();
+            let panels =
+                iced::widget::row![desktop.menu_panel(&menu), desktop.submenu_panel(&menu)]
+                    .spacing(8);
+            let ui = Simulator::with_size(
+                desktop_icons::settings(),
+                Size::new(640.0, 460.0),
+                on(color::palette().desktop.into(), panels.into()),
+            );
+            assert!(capture(ui, &format!("desktop-icons-desktop-menu{suffix}")) > 5_000);
+
+            let mut desktop = sample(&folder.path);
+            let at = icon_center(&desktop, "Rapport annuel 2026.pdf");
+            click(&mut desktop, at, keyboard::Modifiers::default());
+            let _ = desktop.update(Message::Key(KeyPress::Rename));
+            let _ = desktop.update(Message::Key(KeyPress::Escape));
+            let _ = desktop.update(Message::Key(KeyPress::Rename));
+            desktop.say("« notes.txt » placé dans la Corbeille.".into(), true);
+            let toast = desktop.toast.clone().unwrap();
+            let both =
+                iced::widget::column![desktop.view_desktop(), desktop_icons::view::toast(&toast)];
+            let ui = Simulator::with_size(
+                desktop_icons::settings(),
+                Size::new(SIZE.width, SIZE.height + 90.0),
+                on(color::palette().desktop.into(), both.into()),
+            );
+            assert!(capture(ui, &format!("desktop-icons-rename{suffix}")) > 5_000);
+        }
+        color::set_active(Theme::Dark);
     }
 }
