@@ -137,6 +137,8 @@ pub const HOST_CARD_HEIGHT: f32 = 118.0;
 pub const HOST_CARD_RADIUS: f32 = 12.0;
 pub const HOST_CARD_GAP: f32 = 12.0;
 pub const OS_BADGE: f32 = 36.0;
+/// The square of a connected tab's host (lot T-19).
+pub const TAB_HOST_BADGE: f32 = 18.0;
 pub const OS_BADGE_RADIUS: f32 = 9.0;
 pub const STATUS_DOT: f32 = 8.0;
 pub const SERVERS_PADDING: f32 = 24.0;

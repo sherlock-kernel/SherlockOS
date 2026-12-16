@@ -296,3 +296,46 @@ terminal-known-forget = Forget
 terminal-known-ask = Forget the key of { $host }?
 terminal-known-forgotten = Key forgotten. The old file is kept as known_hosts.old.
 terminal-known-not-forgotten = The key was not forgotten: the file changed or cannot be written.
+
+# Port forwards, groups and startup commands (lot T-19).
+terminal-forwards = Port forwards
+terminal-forwards-line = Each host's port forwards. Those marked "On connect" open with every connection; the others here, each in its own tab.
+terminal-forwards-none = No port forward yet.
+terminal-forwards-in-form = They are set in a host's form: a port here to a machine behind the server, a port of the server to here, or a SOCKS proxy.
+terminal-forwards-open = Open the tunnel
+terminal-forwards-auto = On connect
+terminal-forwards-local = Local
+terminal-forwards-remote = Remote
+terminal-forwards-dynamic = SOCKS
+terminal-forwards-add = Add a port forward
+terminal-forwards-remove = Remove the port forward
+terminal-forwards-port-hint = 5432
+terminal-forwards-to-hint = machine:port
+terminal-forwards-name-hint = Name (optional)
+terminal-forwards-remote-spec = server port { $port } → { $to }
+terminal-forwards-tab = { $name } · { $host }
+terminal-host-group = Group
+terminal-host-group-hint = Work/Production
+terminal-host-startup = Startup command
+terminal-host-startup-hint = tmux new -A -s main
+terminal-host-startup-line = Run by the server's shell at each connection of Inquiry; the shell stays afterwards.
+
+# Snippets (lot T-20).
+terminal-key-snippets = Ctrl+Shift+I
+terminal-snippets = Snippets
+terminal-snippets-line = Commands kept with a name, shared with Evidence. Ctrl+Shift+I offers them in a tab, those already used on its host first; the one chosen waits on the line, you run it.
+terminal-snippets-none = No snippet yet. Keep here the commands you often type on your servers.
+terminal-snippets-new = New snippet…
+terminal-snippets-action = Insert a snippet
+terminal-snippets-field = A snippet, by name, command or tag
+terminal-snippet-new = New snippet
+terminal-snippet-edit = Edit the snippet
+terminal-snippet-name = Name
+terminal-snippet-name-hint = Disk space
+terminal-snippet-command = Command
+terminal-snippet-command-hint = df -h | sort -k5 -r
+terminal-snippet-command-line = It is written on the tab's line without being run.
+terminal-snippet-tags-hint = disk, maintenance
+terminal-snippet-invalid = A snippet has a name and a command.
+terminal-snippet-lines = This snippet has several lines, and the tab's shell would run them one after the other as it gets them: it is not inserted.
+terminal-snippet-no-tab = No tab to insert the snippet in.

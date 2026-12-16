@@ -50,12 +50,21 @@ pub use properties::Properties;
 mod network;
 pub(crate) use network::shown_servers;
 pub use network::{Field, Login};
+/// A server's folder: its bookmarks, a terminal there (lot E-41).
+mod here;
 mod servers;
+/// The two panes, a local folder beside a server's (lot E-39).
+mod side;
+/// The queue of transfers (lot E-40).
+mod transfers;
+pub use here::ssh_terminal;
 pub use servers::{
     ADDRESS_FIELD as CONNECT_ADDRESS_FIELD, ConnectSheet, PAGE_CARDS as SERVERS_CARDS,
     PAGE_SEARCH as SERVERS_SEARCH, PASSWORD_FIELD as CONNECT_PASSWORD_FIELD, Section, ServerField,
     ServerMessage, ServerRow, card_places,
 };
+pub use side::{SIDE_ROWS, Side, SideMessage, side_id};
+pub use transfers::TransferMessage;
 mod hint;
 mod path;
 pub mod pick;
@@ -144,6 +153,25 @@ pub struct Config {
     /// A file given as the argument (`evidence %U`, from another application's « Ouvrir »):
     /// shown selected in its folder, and an archive extracted beside itself (lot E-28).
     pub open: Option<PathBuf>,
+    /// A server's address given as the argument (`evidence sftp://nas/srv`, lot E-41):
+    /// connected at start, its folder shown.
+    pub server: Option<crate::remote::Address>,
+}
+
+/// A server's address as the argument: one of Evidence's protocols, said with its scheme;
+/// never `http`, which a browser opens.
+pub fn server_argument(arg: &str) -> Option<crate::remote::Address> {
+    let (scheme, _) = arg.split_once("://")?;
+    if matches!(
+        scheme.to_ascii_lowercase().as_str(),
+        "http" | "https" | "file"
+    ) {
+        return None;
+    }
+    crate::remote::Protocol::from_scheme(scheme)?;
+    crate::remote::Address::parse(arg)
+        .ok()
+        .map(|(address, _)| address)
 }
 
 impl Config {
@@ -161,9 +189,16 @@ impl Config {
         let maximized = measure.is_some() && args.iter().any(|a| a == "--maximized");
         // `trash:///`, as the dock's trash asks (lot D-21j): Evidence opens on the trash.
         let start_trash = measure.is_none() && args.first().is_some_and(|a| a == "trash:///");
+        // A server's address: connected once the window is there, home meanwhile (lot E-41).
+        let server = match measure {
+            Some(_) => None,
+            None => args
+                .first()
+                .and_then(|a| server_argument(&a.to_string_lossy())),
+        };
         let start = match measure {
             Some(_) => home.clone(),
-            None if start_trash => home.clone(),
+            None if start_trash || server.is_some() => home.clone(),
             None => args
                 .first()
                 .and_then(|p| {
@@ -207,6 +242,7 @@ impl Config {
                 .collect(),
             locales: locales(),
             open,
+            server,
             thumbnails: Some(
                 std::env::var_os("XDG_CACHE_HOME")
                     .map(PathBuf::from)
@@ -292,6 +328,13 @@ pub enum Command {
     ConnectServer,
     /// « Serveurs » (Ctrl+Maj+K): the page of the servers saved and connected (lot E-38).
     ShowServers,
+    /// « Deux volets », and F6 « Copier dans l'autre volet » (lot E-39).
+    ToggleDual,
+    CopyAcross,
+    /// « Ajouter aux signets » or « Retirer des signets » on a saved server's folder (E-41).
+    ToggleBookmark,
+    /// « Transferts », the queue's list (lot E-40).
+    ShowTransfers,
     /// The tag of this colour given to the selection, or taken from it when every item has
     /// it (lot E-18).
     ToggleTag(usize),
@@ -610,6 +653,10 @@ pub enum Message {
     LoginCancel,
     /// Servers reached by address (lot E-33).
     Server(ServerMessage),
+    /// The local pane of the two panes (lot E-39).
+    Side(SideMessage),
+    /// The queue of transfers (lot E-40).
+    Transfers(TransferMessage),
     /// An archive extracted beside itself, or why not (lot E-28): the archive, whether into a
     /// folder, the outcome.
     Extracted(PathBuf, bool, archives::Made),
@@ -790,6 +837,9 @@ pub struct App {
     folder_changed: bool,
     /// The copy or move under way, and the paste waiting for a choice on taken names.
     pub(crate) progress: Option<Arc<crate::transfer_job::Progress>>,
+    /// The transfers asked, one under way at a time, and whether their list is open (E-40).
+    pub(crate) queue: crate::transfer_queue::Queue,
+    pub(crate) transfers_open: bool,
     pub(crate) pending_paste: Option<(Vec<PathBuf>, PathBuf, bool, Vec<String>)>,
     /// The sheet that asks an archive's password (lot E-28).
     pub(crate) ask_password: Option<AskPassword>,
@@ -806,6 +856,8 @@ pub struct App {
     login_user: String,
     /// Servers reached by address: the sheet, the connections (lot E-33).
     pub(crate) remote: servers::Servers,
+    /// The local pane beside the listing, while the two panes are shown (lot E-39).
+    pub(crate) side: Option<Side>,
     device_menu: Option<String>,
     /// The server whose menu is open (lot Q-56).
     server_menu: Option<String>,
@@ -945,6 +997,8 @@ impl App {
             steps: crate::undo::History::default(),
             folder_changed: false,
             progress: None,
+            queue: Default::default(),
+            transfers_open: false,
             pending_paste: None,
             ask_password: None,
             properties: None,
@@ -955,6 +1009,7 @@ impl App {
             login_fade: None,
             login_user: String::new(),
             remote: servers::Servers::default(),
+            side: None,
             device_menu: None,
             server_menu: None,
             available: Vec::new(),
@@ -1054,9 +1109,14 @@ impl App {
             }
             None => Task::none(),
         };
+        // A server's address given: connected, its folder shown (lot E-41).
+        let server = match app.config.server.take() {
+            Some(address) => app.connect_address(address),
+            None => Task::none(),
+        };
         (
             app,
-            Task::batch([task, devices, catalog, dnd, opened, hosts]),
+            Task::batch([task, devices, catalog, dnd, opened, hosts, server]),
         )
     }
 
@@ -1216,6 +1276,9 @@ impl App {
         // The columns show the preview in their last column (lot E-13b): no pane beside.
         let preview =
             self.show_preview && !matches!(self.view_mode, ViewMode::Columns | ViewMode::Gallery);
+        if self.dual() {
+            return crate::layout::Panes::dual(self.size.width);
+        }
         crate::layout::Panes::at(self.size.width, preview, self.preview_pinned)
     }
 
@@ -1454,6 +1517,9 @@ impl App {
             in_trash: self.location == Location::Trash,
             show_hidden: self.show_hidden,
             show_preview: self.show_preview,
+            dual: self.dual(),
+            ssh_here: self.ssh_here(),
+            bookmark: self.bookmark_here().map(|(_, _, kept)| kept),
             can_undo: !self.steps.undo.is_empty(),
             can_redo: !self.steps.redo.is_empty(),
             can_back: self.can_go_back(),
@@ -1557,6 +1623,7 @@ impl App {
             Message::Click(index) => {
                 self.menu = None;
                 self.renaming = None;
+                self.side_activate(false);
                 let how = Click::new(self.modifiers.command(), self.modifiers.shift());
                 // A press on an item, anywhere on its row or tile, takes it: moved, it becomes
                 // a drag out of the window (lot E-03), never a lasso, which starts on the
@@ -1644,6 +1711,7 @@ impl App {
             Message::Blank => {
                 self.menu = None;
                 self.renaming = None;
+                self.side_activate(false);
                 // A press on the background may start a lasso; with Ctrl or Shift held, it
                 // adds to the selection.
                 let base = self.lasso_base();
@@ -1748,7 +1816,8 @@ impl App {
                         Vec::new()
                     }
                 };
-                return self.load(&select);
+                // The local pane may have taken or given files (lot E-39).
+                return Task::batch([self.load(&select), self.side_read()]);
             }
             Message::Git(dir, repo) => {
                 if self.location == Location::Folder(dir) {
@@ -1869,6 +1938,8 @@ impl App {
             Message::LoginSubmit => return self.login_submit(),
             Message::LoginCancel => self.login = None,
             Message::Server(message) => return self.server_message(message),
+            Message::Side(message) => return self.side_message(message),
+            Message::Transfers(message) => return self.transfer_message(message),
             Message::Extracted(archive, into_folder, made) => {
                 return self.archive_done(made, Some((archive, into_folder)));
             }
@@ -2404,7 +2475,7 @@ impl App {
             _ => 0.0,
         };
         Point::new(
-            self.panes().sidebar_width() + metrics::LIST_PADDING,
+            self.panes().left_width() + metrics::LIST_PADDING,
             metrics::TITLE_BAR_HEIGHT
                 + metrics::TOOLBAR_HEIGHT
                 + metrics::LIST_HEADER_HEIGHT
@@ -2686,27 +2757,64 @@ impl App {
                 if !self.selected_folders().is_empty() {
                     items.insert(1, Self::open_in_tab_item());
                 }
+                // A server's folder alone: its bookmark, a terminal there (lot E-41).
+                if self.selected_folders().len() == 1 {
+                    let here = self.here_items();
+                    let at = items
+                        .iter()
+                        .position(|i| matches!(i, Separator))
+                        .unwrap_or(items.len());
+                    items.splice(at..at, here);
+                }
                 items
             }
-            (Location::Folder(_), false) => vec![
-                MenuItem::action(
-                    texts::NEW_FOLDER.get(),
-                    Some(texts::KEY_NEW_FOLDER.get()),
-                    Command::NewFolder,
-                ),
-                paste,
-                Separator,
-                Action {
-                    label: texts::SHOW_HIDDEN.get(),
-                    keys: Some(texts::KEY_HIDDEN.get()),
-                    command: Command::ToggleHidden,
-                    danger: false,
-                    checked: self.show_hidden,
-                },
-                Submenu(Sub::SortBy),
-                Submenu(Sub::View),
-            ],
+            (Location::Folder(_), false) => [
+                vec![
+                    MenuItem::action(
+                        texts::NEW_FOLDER.get(),
+                        Some(texts::KEY_NEW_FOLDER.get()),
+                        Command::NewFolder,
+                    ),
+                    paste,
+                ],
+                // The folder shown, on a server: its bookmark, a terminal there (lot E-41).
+                self.here_items(),
+                vec![
+                    Separator,
+                    Action {
+                        label: texts::SHOW_HIDDEN.get(),
+                        keys: Some(texts::KEY_HIDDEN.get()),
+                        command: Command::ToggleHidden,
+                        danger: false,
+                        checked: self.show_hidden,
+                    },
+                    Submenu(Sub::SortBy),
+                    Submenu(Sub::View),
+                ],
+            ]
+            .concat(),
         }
+    }
+
+    /// The entries of a server's folder (lot E-41): « Ouvrir un terminal ici » on an SSH
+    /// server, « Ajouter aux signets » or « Retirer des signets » on a saved one.
+    fn here_items(&self) -> Vec<MenuItem> {
+        let mut items = Vec::new();
+        if self.ssh_here() {
+            items.push(MenuItem::action(
+                texts::OPEN_TERMINAL_HERE.get(),
+                None,
+                Command::OpenTerminal,
+            ));
+        }
+        if let Some((_, _, kept)) = self.bookmark_here() {
+            let label = match kept {
+                true => texts::REMOVE_BOOKMARK,
+                false => texts::ADD_BOOKMARK,
+            };
+            items.push(MenuItem::action(label.get(), None, Command::ToggleBookmark));
+        }
+        items
     }
 
     /// « Ouvrir dans un nouvel onglet » (lot E-37).
@@ -3006,7 +3114,7 @@ impl App {
             + metrics::LIST_HEADER_HEIGHT
             + 3.0 * metrics::BORDER_WIDTH
             + metrics::LIST_TOP_GAP;
-        let left = self.panes().sidebar_width() + metrics::LIST_PADDING + metrics::LIST_ROW_HEIGHT;
+        let left = self.panes().left_width() + metrics::LIST_PADDING + metrics::LIST_ROW_HEIGHT;
         self.open_menu(Point::new(left, top + row - self.scroll.0));
     }
 
@@ -3164,9 +3272,20 @@ impl App {
         if self.menu.is_some() {
             return self.menu_key(&key);
         }
+        // Escape closes the list of transfers (lot E-40).
+        if self.transfers_open && key == Key::Named(Named::Escape) {
+            self.transfers_open = false;
+            return Task::none();
+        }
         // The « Serveurs » page takes the arrows, Enter and Escape (lot E-38).
         if self.remote.page.is_some()
             && let Some(task) = self.servers_page_key(&key, modifiers)
+        {
+            return task;
+        }
+        // The local pane of the two panes, when it has the keyboard (lot E-39).
+        if self.dual()
+            && let Some(task) = self.side_key(&key, modifiers)
         {
             return task;
         }
@@ -3212,7 +3331,13 @@ impl App {
             // And Ctrl+Page Up and Ctrl+Page Down, as in Nautilus (lot E-37).
             Key::Named(Named::PageUp) if ctrl => self.cycle_tab(true),
             Key::Named(Named::PageDown) if ctrl => self.cycle_tab(false),
+            // Tab goes from the listing to the local pane of the two panes (lot E-39).
+            Key::Named(Named::Tab) if self.dual() => {
+                self.side_activate(true);
+                Task::none()
+            }
             Key::Named(Named::Tab) => focus::advance(direction(modifiers)),
+            Key::Named(Named::F6) if self.dual() => self.copy_across(),
             Key::Named(Named::ArrowLeft) if modifiers.alt() => self.update(Message::Back),
             Key::Named(Named::ArrowRight) if modifiers.alt() => self.update(Message::Forward),
             Key::Named(Named::ArrowUp) if modifiers.alt() => self.update(Message::Up),
@@ -3302,10 +3427,14 @@ impl App {
                 ("c", false) => self.run(Command::Copy),
                 ("x", _) => self.run(Command::Cut),
                 ("v", _) => self.run(Command::Paste),
-                ("d", _) => self.run(Command::Duplicate),
+                ("d", true) => self.run(Command::ToggleDual),
+                ("d", false) => self.run(Command::Duplicate),
                 // As in Files and the Finder (Cmd+I).
                 ("i", _) => self.run(Command::Properties),
                 ("n", true) => self.run(Command::NewFolder),
+                ("b", true) => self.run(Command::ToggleBookmark),
+                // As the downloads of the browsers (lot E-40).
+                ("j", false) => self.run(Command::ShowTransfers),
                 ("h", _) => self.run(Command::ToggleHidden),
                 ("a", _) => self.run(Command::SelectAll),
                 ("t", _) => self.run(Command::NewTab),
@@ -3364,25 +3493,11 @@ impl App {
                     return self.go(place);
                 }
             }
-            Command::OpenTerminal => {
-                if let Some(dir) = self.current_dir() {
-                    let terminal = "x-terminal-emulator";
-                    let mut terminal = mime_apps::launch::command(terminal, terminal);
-                    // On an SSH server, the shell opens on the server, in the same folder
-                    // (lot E-34); elsewhere, here.
-                    match crate::remote::mount_of(&dir) {
-                        Some((address, mount)) if address.protocol.is_ssh() => {
-                            let folder = crate::remote::server_path(&address, &mount, &dir);
-                            terminal
-                                .arg("-e")
-                                .args(crate::remote::ssh_command(&address, &folder));
-                        }
-                        _ => {
-                            terminal.current_dir(dir);
-                        }
-                    }
-                    return self.launch(terminal);
-                }
+            // On an SSH server, Inquiry opens a shell there (lots E-34, E-41).
+            Command::OpenTerminal => return self.terminal_here(),
+            Command::ToggleBookmark => return self.toggle_bookmark(),
+            Command::ShowTransfers => {
+                return self.transfer_message(TransferMessage::Toggle);
             }
             Command::OpenInSandbox if !in_trash && selected.len() == 1 => {
                 // In Inquiry, its tab named after the file: the sandbox made, the file copied
@@ -3450,7 +3565,7 @@ impl App {
             Command::NewFolder => return self.new_folder(),
             Command::ToggleHidden => {
                 self.show_hidden = !self.show_hidden;
-                return self.load(&[]);
+                return Task::batch([self.load(&[]), self.side_read()]);
             }
             Command::Trash if !in_trash && !selected.is_empty() => {
                 return self.trash_paths(selected);
@@ -3478,6 +3593,8 @@ impl App {
             Command::GoToFolder => return self.start_path_edit(true, None),
             Command::ConnectServer => return self.open_connect(None),
             Command::ShowServers => return self.show_servers_page(),
+            Command::ToggleDual => return self.side_message(SideMessage::Toggle),
+            Command::CopyAcross => return self.copy_across(),
             // A preview the width had folded comes back, pinned, rather than a hidden one
             // being hidden (E-05); it slides in (E-08).
             Command::TogglePreview if self.show_preview && !self.panes().preview => {
@@ -3791,42 +3908,6 @@ impl App {
             },
             move |(sources, dest, names)| Message::Taken(sources, dest, moving, names),
         )
-    }
-
-    /// Copies or moves with a progress the status bar shows, and that it can stop.
-    fn transfer(
-        &mut self,
-        sources: Vec<PathBuf>,
-        dest: PathBuf,
-        moving: bool,
-        taken: crate::transfer_job::Taken,
-    ) -> Task<Message> {
-        let progress = Arc::new(crate::transfer_job::Progress::default());
-        self.progress = Some(progress.clone());
-        let trash = self.config.trash.clone();
-        let text = if moving {
-            texts::moving(sources.len())
-        } else {
-            texts::copying(sources.len())
-        };
-        // Kept for Ctrl+Z (E-10): a move goes back, a copy goes to the trash.
-        self.spawn_step(text, move || {
-            if moving {
-                let report =
-                    crate::transfer_job::move_(&sources, &dest, taken, trash.as_ref(), progress)?;
-                let step = crate::undo::moved(&report);
-                let (text, select) = done(report)?;
-                Ok((text, select, Some(step)))
-            } else {
-                made(crate::transfer_job::copy(
-                    &sources,
-                    &dest,
-                    taken,
-                    trash.as_ref(),
-                    progress,
-                )?)
-            }
-        })
     }
 
     fn new_folder(&mut self) -> Task<Message> {

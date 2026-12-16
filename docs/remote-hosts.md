@@ -70,7 +70,7 @@ fields of a host:
 | `agent_forwarding` | `ForwardAgent yes`: the server's administrators could use the agent while connected |
 | `font_size` | The terminal's text size for this host, 6 to 48 points |
 | `path` | The folder it opens on, or an SMB server's share |
-| `bookmarks` | `{name, path}`: folders of the server kept to go back to |
+| `bookmarks` | `{name, path}`: folders of the server kept to go back to; Evidence writes them (« Ajouter aux signets », lot E-41) |
 
 Beside `hosts`:
 
@@ -169,6 +169,26 @@ blob's SHA-256, without padding), not by a program per line. `remove_known_host(
 takes one line out, only if it is still the same, and keeps the file as it was in
 `known_hosts.old`, as `ssh-keygen -R` does.
 
+## Files over a terminal's connection (lot T-21)
+
+`sftp` lists, sends and fetches a host's files over the connection an Inquiry tab already
+holds. A shell's tab runs `ssh` with `ControlMaster=auto`, `ControlPath=$XDG_RUNTIME_DIR/inquiry-ssh/%C`
+(the folder made 0700) and `ControlPersist=60`. The first tab of a host is the master, the
+others go through it, and it stays a minute after the last. `Target::of(alias, control_dir())`
+makes `sftp` go through that socket: no password is asked a second time. Without a master,
+`sftp` connects alone with the keys and the agent, `BatchMode=yes`. It never asks anything: it
+fails, and `Error::Login` says a tab must hold the connection.
+
+- **What it runs.** `sftp -b -` reads its commands on its input: `cd`, `pwd`, `ls -lan`
+  (drawn by `sftp` itself, the same whatever the server), `get -pR`, `put -pR`, `mkdir`. A path
+  goes in double quotes, `"` and `\` escaped. Inside quotes `sftp` expands no `*`: a file named
+  `*.log` is that file alone. A line break in a name is refused (`Error::Name`).
+- **What comes back.** A listing has folders first, hidden names after the others, then names
+  in order. Errors are said plainly: `Unreachable`, `Login`, `NotFound`, `Denied`, else `sftp`'s
+  last line.
+- **Tunnels.** A tunnel's tab (lot T-19) holds its own connection (`ControlPath=none`): closing
+  it closes the rule.
+
 ## API
 
 ```rust
@@ -188,6 +208,14 @@ Everything that runs a program, reads the network or the session bus (`known_hos
 `keyring`, `keygen`) waits: never on an interface thread.
 
 ## Tests
+
+`tests/sftp.rs` runs `sshd` as the user on a free port of the loopback, with its own host
+key, configuration and allowed key; `ssh` and `sftp` read their own configuration (`-F`), never
+`~/.ssh`. It lists a folder (names with spaces, quotes and `*`), says a missing one, opens a
+master then removes the key: a direct connection is refused (`Login`), the master's still sends a
+file and a folder, makes a folder and fetches `*.log` alone. Without the tools it says so and
+passes, unless `INQUIRY_SERVER_TESTS=required` (the CI).
+
 
 `cargo test -p remote-hosts`: values that would inject an option refused, the file read back as
 written and kept 0600, a newer version refused, aliases written by hand or saved refused, the

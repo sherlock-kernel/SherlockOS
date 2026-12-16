@@ -46,6 +46,9 @@ pub struct Projects {
 pub enum Opener {
     Terminal,
     Folder,
+    /// A sandbox of its language, its folder mounted writable, its terminal opened once it
+    /// runs (lot L-26).
+    Sandbox,
 }
 
 impl Projects {
@@ -135,6 +138,7 @@ impl App {
                     Err(failure) => projects.failed = Some((id, failure)),
                 }
             }
+            Message::OpenProject(Opener::Sandbox) => return self.project_sandbox(),
             Message::OpenProject(opener) => self.open_project(opener),
             Message::CloseMade => {
                 projects.made = None;
@@ -188,6 +192,7 @@ impl App {
                 command.arg(&made.folder);
                 command
             }
+            Opener::Sandbox => return,
         };
         command
             .stdin(Stdio::null())

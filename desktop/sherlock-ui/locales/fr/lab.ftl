@@ -164,6 +164,14 @@ lab-sbx-applying = Application des réglages…
 lab-sbx-apply = Appliquer
 lab-sbx-revert = Annuler les changements
 lab-sbx-settings-line = Le bac à sable est refait avec ces réglages : son disque est gardé, et il redémarre s'il tournait.
+lab-sbx-variables = Variables d'environnement
+lab-sbx-variables-line = Chaque commande lancée dans le bac à sable les a. Elles restent sur cet ordinateur, dans les réglages du bac à sable.
+lab-sbx-variable = NOM=valeur
+lab-sbx-variable-add = Ajouter une variable
+lab-sbx-variable-remove = Retirer la variable
+lab-sbx-command = Commande de démarrage
+lab-sbx-command-hint = Par exemple npm run dev
+lab-sbx-command-line = Lancée à chaque démarrage, à côté du terminal, à la place de celle de l'image ; ce qu'elle écrit est dans « Journal ».
 lab-sbx-settings-same = Rien n'a changé.
 lab-sbx-fact-state = État
 lab-sbx-fact-isolation = Isolation
@@ -187,6 +195,51 @@ lab-sbx-no-port = Aucun port publié.
 lab-sbx-stopped-usage = Arrêté : il n'utilise rien.
 lab-sbx-isolation-microvm = Machine virtuelle (krun), son propre noyau
 lab-sbx-isolation-container = Conteneur : isolation réduite
+
+# A sandbox's files (lot L-24).
+lab-sbx-tab-files = Fichiers
+lab-sbx-files-stopped = Démarre le bac à sable pour parcourir ses fichiers.
+lab-sbx-files-reading = Lecture du dossier…
+lab-sbx-files-empty = Ce dossier est vide.
+lab-sbx-files-more = Et { $count } de plus, non affichés.
+lab-sbx-up = Dossier parent
+lab-sbx-send = Envoyer un fichier…
+lab-sbx-send-title = Fichier à envoyer dans le bac à sable
+lab-sbx-download = Télécharger
+lab-sbx-sending = Envoi…
+lab-sbx-downloading = Copie…
+lab-sbx-sent = Envoyé dans { $path }.
+lab-sbx-downloaded = Copié dans { $path }.
+lab-sbx-folder-entry = Dossier
+
+# A sandbox's journal and its copy (lot L-25).
+lab-sbx-tab-logs = Journaux
+lab-sbx-logs-reading = Lecture des journaux…
+lab-sbx-logs-empty = Rien n'a été écrit pour l'instant.
+lab-sbx-logs-line = Ce que la machine virtuelle et le programme de l'image écrivent : les 200 dernières lignes, relues toutes les 3 secondes. Les erreurs en rouge.
+lab-sbx-duplicate = Dupliquer
+lab-sbx-duplicating = Duplication…
+
+# A container's terminal, details and removal (lot L-27).
+lab-ct-remove-ask = Supprimer le conteneur { $name } ? Ses volumes sont gardés.
+lab-ct-inspect = Inspecter
+lab-ct-details-reading = Lecture des détails…
+lab-ct-image = Image
+lab-ct-command = Commande
+lab-ct-created = Création
+lab-ct-exit = Code de sortie
+lab-ct-restart = Redémarrage automatique
+lab-ct-mounts = Montages
+lab-ct-networks = Réseaux
+lab-ct-variables = Variables
+lab-ct-variables-hidden = { $names } (valeurs cachées)
+lab-ct-mount-rw = { $from } → { $to }, en écriture
+lab-ct-mount-ro = { $from } → { $to }, en lecture seule
+lab-ct-none = Aucun
+lab-ct-restart-no = Non
+lab-ct-restart-always = Toujours
+lab-ct-restart-unless-stopped = Sauf s'il a été arrêté
+lab-ct-restart-on-failure = En cas d'échec
 
 # What Docker keeps besides the containers (lot L-20).
 lab-dk-containers = Conteneurs
@@ -252,6 +305,10 @@ lab-template-python-folder = script-python
 lab-template-node = App Node.js en TypeScript
 lab-template-node-line = Un package.json, un tsconfig.json et src/index.ts ; npm install fait le reste.
 lab-template-node-folder = app-node
+lab-template-go = Programme Go
+lab-template-go-line = Un go.mod et son main.go, à lancer avec go run.
+lab-template-go-folder = programme-go
+lab-open-sandbox = Ouvrir dans un bac à sable
 lab-template-web = Page web statique
 lab-template-web-line = Un index.html, sa feuille de style et son script, sans rien à installer.
 lab-template-web-folder = page-web
