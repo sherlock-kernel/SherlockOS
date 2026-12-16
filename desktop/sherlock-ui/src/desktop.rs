@@ -4,6 +4,7 @@
 //! draw them; a selected label is a pill of the accent.
 
 use crate::color::Color;
+use crate::metrics;
 
 /// Side of an icon at the default size, as the Finder's 64.
 pub const ICON_DEFAULT: f32 = 64.0;
@@ -21,9 +22,9 @@ pub const LABEL_LINES: usize = 2;
 pub const LABEL_LINE_HEIGHT: f32 = 1.3;
 
 /// Room left free along the edges of the screen's work area.
-pub const EDGE: f32 = 12.0;
+pub const EDGE: f32 = metrics::LIST_ROW_PADDING;
 /// Room around the icon inside its cell, at the top, and between the icon and its label.
-pub const ICON_PADDING: f32 = 6.0;
+pub const ICON_PADDING: f32 = metrics::MENU_PADDING;
 /// What a cell adds to the icon's side in width: room for a label wider than the icon.
 pub const CELL_EXTRA_WIDTH: f32 = 44.0;
 /// Narrowest cell, so that a small icon keeps a readable label.
@@ -31,21 +32,34 @@ pub const CELL_MIN_WIDTH: f32 = 84.0;
 /// Room below the label, before the next cell.
 pub const CELL_BOTTOM: f32 = 8.0;
 /// Corner of the square lit behind a selected or hovered icon.
-pub const BACKDROP_RADIUS: f32 = 8.0;
+pub const BACKDROP_RADIUS: f32 = metrics::BADGE_RADIUS;
 /// Corner of the label's pill.
-pub const LABEL_RADIUS: f32 = 5.0;
+pub const LABEL_RADIUS: f32 = metrics::CHECKBOX_RADIUS;
 /// Room inside the label's pill, around its text.
 pub const LABEL_PADDING: [f32; 2] = [1.0, 5.0];
-/// How far the shadows of a label reach around it: a halo, legible on any wallpaper.
+/// How far the shadow and the halo of a label reach around it.
 pub const SHADOW_OFFSET: f32 = 1.0;
 
 /// How far a press moves before it drags the icons under it, or draws a lasso.
 pub const DRAG_THRESHOLD: f32 = 4.0;
 
-/// The label's text, on any wallpaper.
+/// A selected label's text, on the accent's pill.
 pub const LABEL: Color = Color::rgb(255, 255, 255);
-/// Its shadow, which keeps it legible on a light wallpaper.
-pub const LABEL_SHADOW: Color = Color::rgba(0, 0, 0, 0.5);
+
+/// A label at rest: its text, the shadow below it and the lighter halo on its other sides.
+/// The wallpapers have a variant per theme, dark or light: in the dark theme the text is white
+/// over a dark shadow, in the light one dark over a white halo, legible on either wallpaper.
+pub fn label_colors() -> (Color, Color, Color) {
+    match crate::color::active() {
+        crate::color::Theme::Dark => (LABEL, Color::rgba(0, 0, 0, 0.6), Color::rgba(0, 0, 0, 0.22)),
+        crate::color::Theme::Light => (
+            Color::rgb(28, 28, 30),
+            Color::rgba(255, 255, 255, 0.8),
+            Color::rgba(255, 255, 255, 0.5),
+        ),
+    }
+}
+
 /// The square behind an icon under the pointer, then behind a selected one.
 pub const HOVER_BACKDROP: Color = Color::rgba(255, 255, 255, 0.12);
 pub const SELECTED_BACKDROP: Color = Color::rgba(255, 255, 255, 0.22);
@@ -111,7 +125,7 @@ mod styles {
         container::Style {
             border: Border {
                 color: palette().focus_ring.into(),
-                width: crate::metrics::FOCUS_RING_WIDTH,
+                width: metrics::FOCUS_RING_WIDTH,
                 radius: BACKDROP_RADIUS.into(),
             },
             ..container::Style::default()

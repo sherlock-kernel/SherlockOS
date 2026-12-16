@@ -176,6 +176,8 @@ impl Desktop {
                 .size(size)
                 .font(typography::UI_MEDIUM)
                 .line_height(line_height)
+                // The lines are cut already: never a third one from a font measured otherwise.
+                .wrapping(text::Wrapping::None)
                 .color(tint)
         };
         let column = |tint| {
@@ -188,8 +190,8 @@ impl Desktop {
                 .style(tokens::label_pill)
                 .into();
         }
-        // A halo of shadows around the text, and one below it: legible on a white wallpaper as
-        // on a black one, as the Finder's labels.
+        // A light halo around the text and a darker shadow below it, of the theme's colours
+        // (`label_colors`): legible on its wallpapers without outlining the letters.
         let (v, h) = (tokens::LABEL_PADDING[0], tokens::LABEL_PADDING[1]);
         let at = |dx: f32, dy: f32| iced::Padding {
             top: v + dy,
@@ -198,16 +200,17 @@ impl Desktop {
             right: h + 2.0 * tokens::SHADOW_OFFSET - dx,
         };
         let o = tokens::SHADOW_OFFSET;
-        let mut layers: Vec<Element<'a, Message>> =
-            [(0.0, o), (2.0 * o, o), (o, 0.0), (o, 2.0 * o)]
-                .into_iter()
-                .map(|(dx, dy)| {
-                    container(column(tokens::LABEL_SHADOW))
-                        .padding(at(dx, dy))
-                        .into()
-                })
-                .collect();
-        layers.push(container(column(tokens::LABEL)).padding(at(o, o)).into());
+        let (tint, shadow, halo) = tokens::label_colors();
+        let mut layers: Vec<Element<'a, Message>> = [
+            (0.0, o, halo),
+            (2.0 * o, o, halo),
+            (o, 0.0, halo),
+            (o, 2.0 * o, shadow),
+        ]
+        .into_iter()
+        .map(|(dx, dy, tint)| container(column(tint)).padding(at(dx, dy)).into())
+        .collect();
+        layers.push(container(column(tint)).padding(at(o, o)).into());
         Stack::with_children(layers).into()
     }
 

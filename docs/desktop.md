@@ -29,7 +29,7 @@ takes, and in which lot.
 | Pictures | Previews of the content (Quick Look), photos upright | Thumbnails of photos and videos | freedesktop thumbnails | Previews by plugin, on by default for pictures | Evidence's thumbnails (freedesktop cache, EXIF orientation, HEIC), asked lazily, the type icon meanwhile (DK-01) |
 | Sizes | 16 to 128, grid spacing, text 10 to 16 | Small, medium, large, Ctrl + wheel | Tiny, small, standard, large | Slider, label width, lines of text | Icon size and label size (DK-04); Ctrl + wheel (DK-04) |
 | Label | Two lines, cut in the middle; the whole name when selected | Two lines; whole name when selected; tooltip with type, size, date | Two or three lines; whole name on hover | Lines set by the user; tooltip | Two lines with an ellipsis; the whole name when selected or under the pointer (DK-01) |
-| Label legibility | Text shadow on the wallpaper, a pill when selected | Text shadow, a blue box when selected | Shadow, a rounded selection | Shadow, a selection frame | A halo of shadow around the text, a pill of the accent under a selected name, a rounded backdrop under the picture (DK-01) |
+| Label legibility | Text shadow on the wallpaper, a pill when selected | Text shadow, a blue box when selected | Shadow, a rounded selection | Shadow, a selection frame | White over a shadow in the dark theme, dark over a white halo in the light one; a pill of the accent under a selected name, a rounded backdrop under the picture (DK-01) |
 
 ### Arranging
 
@@ -132,8 +132,9 @@ Evidence's thumbnails (the freedesktop cache shared with Evidence, EXIF orientat
 a time, only for the items on screen, 400 kept in memory.
 
 **Names.** Two lines at rest. Under the pointer or selected, the whole name, on as many lines as the
-screen has room for below the icon, drawn over the neighbours. White text with a halo of shadow,
-legible on a dark or a light wallpaper; a selected name sits on a pill of the accent colour, its
+screen has room for below the icon, drawn over the neighbours. In the dark theme white text over a
+dark shadow, in the light theme dark text over a white halo: the wallpapers have a variant per
+theme, and each label reads on its own; a selected name sits on a pill of the accent colour, its
 picture on a rounded backdrop.
 
 **Selection.** A click selects; Ctrl adds or removes; Shift takes the range in the grid's order from
@@ -165,8 +166,8 @@ files is laid at once (`tests/desktop.rs`).
 - Every action of the pointer has its keys: the arrows, Home, End, Ctrl+A, type-select, Escape
   (DK-01); Enter, F2, Delete, the menu key and Shift+F10 (DK-02).
 - Reduced motion (`motion::reduced`): arrivals and departures are instant.
-- Both themes: the labels stay white with their halo on any wallpaper; the accent, the focus
-  ring and the backdrops follow the theme (captures in both).
+- Both themes: the labels are white over a shadow in the dark theme, dark over a white halo in the
+  light one; the accent, the focus ring and the backdrops follow the theme (captures in both).
 - The screen reader: iced 0.14 exposes nothing to AT-SPI yet, as for the rest of the shell; each
   item's name is its accessible name once the toolkit does (`docs/sherlock-ui.md`).
 - The lock screen covers the desktop, which is not drawn under it; the game mode does not start
