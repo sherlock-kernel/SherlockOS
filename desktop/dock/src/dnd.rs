@@ -7,13 +7,24 @@
 //! What is dragged is a desktop id, in the private type `MIME`: no other application is offered
 //! anything, and the dock accepts nothing else. The id read from a drop is bounded
 //! (`MAX_ID_BYTES`, `PATIENCE`) and read off the interface thread.
+//!
+//! The thread never reads the socket (lot Q-315, as Evidence's since Q-297): the runtime reads
+//! it, and its reads put this thread's events in this connection's queue, dispatched at each
+//! tick. A second reader of the socket could take the runtime's events off it between the
+//! runtime's look at its queue and its wait, and the runtime would then wait on a socket with
+//! nothing more to say.
 
 use std::{
     fs::File,
     io::{Read as _, Write as _},
     os::fd::{AsFd as _, AsRawFd as _, FromRawFd as _, OwnedFd},
     path::PathBuf,
-    sync::mpsc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    task::{self, Wake, Waker},
     thread,
     time::Duration,
 };
@@ -25,6 +36,7 @@ use wayland_client::{
     event_created_child,
     protocol::{
         wl_buffer::{self, WlBuffer},
+        wl_callback::{self, WlCallback},
         wl_compositor::WlCompositor,
         wl_data_device::{self, WlDataDevice},
         wl_data_device_manager::{DndAction, WlDataDeviceManager},
@@ -56,7 +68,8 @@ const MAX_LIST_BYTES: usize = 1 << 20;
 pub const MAX_ID_BYTES: usize = 255;
 /// Longest wait for the id once dropped.
 const PATIENCE: Duration = Duration::from_secs(2);
-/// Pace of the thread when nothing comes.
+/// Pace of the thread when nothing comes: its commands, the reads it waits for, and the events
+/// the runtime read for it.
 const TICK: Duration = Duration::from_millis(16);
 
 /// What the interface asks.
@@ -180,6 +193,17 @@ pub struct Handles {
     surface: usize,
 }
 
+impl Handles {
+    /// The pointers of `surface`, made on `connection` (a libwayland one): the startup test's,
+    /// made without the toolkit.
+    pub fn of(connection: &Connection, surface: &WlSurface) -> Self {
+        Self {
+            display: connection.backend().display_ptr() as usize,
+            surface: surface.id().as_ptr() as usize,
+        }
+    }
+}
+
 /// The Wayland pointers of `window`, if it is on Wayland.
 pub fn handles(window: &dyn iced::window::Window) -> Option<Handles> {
     use iced::window::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
@@ -197,8 +221,9 @@ pub fn handles(window: &dyn iced::window::Window) -> Option<Handles> {
 /// Starts the thread on the surface's connection. The events come through the receiver.
 pub fn start(handles: Handles) -> Option<(Link, stream::UnboundedReceiver<Event>)> {
     // SAFETY: `display` is the `wl_display` the toolkit keeps open for the whole life of the
-    // program (the dock and the view are resident). libwayland-client is thread-safe: this
-    // connection reads into an event queue of its own.
+    // program (the dock and the view are resident). libwayland-client is thread-safe: the
+    // runtime reads the socket, and this connection's events wait in an event queue of its own
+    // (lot Q-315).
     let backend = unsafe { Backend::from_foreign_display(handles.display as *mut _) };
     let conn = Connection::from_backend(backend);
     // SAFETY: `surface` is the live `wl_surface` of the same display, kept by the toolkit as
@@ -272,13 +297,15 @@ fn run(
         files: None,
         dragging: None,
     };
-    if let Err(err) = queue.roundtrip(&mut worker) {
+    let waker = Waker::from(Arc::new(Unpark(thread::current())));
+    let mut cx = task::Context::from_waker(&waker);
+    if let Err(err) = roundtrip(&conn, &mut queue, &mut cx, &mut worker) {
         tracing::warn!("no drag and drop: {err}");
         return;
     }
     worker.bind(&qh);
     loop {
-        if let Err(err) = queue.dispatch_pending(&mut worker) {
+        if let Err(err) = dispatch(&mut queue, &mut cx, &mut worker) {
             tracing::warn!("drag and drop stopped: {err}");
             return;
         }
@@ -300,14 +327,56 @@ fn run(
         if conn.flush().is_err() {
             return;
         }
-        if let Some(guard) = queue.prepare_read() {
-            if readable(guard.connection_fd().as_raw_fd(), TICK) {
-                // Nothing to read is not an error; a broken connection shows at the dispatch.
-                let _ = guard.read();
-            }
-        } else {
-            thread::sleep(Duration::from_millis(1));
+        // Until the next tick, or an event moved into the queue.
+        thread::park_timeout(TICK);
+    }
+}
+
+/// Wakes the thread when an event comes into its queue.
+struct Unpark(thread::Thread);
+
+impl Wake for Unpark {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+/// Dispatches the events the runtime read for this queue. Never reads the socket: the runtime is
+/// its only reader (lot Q-315); this moves the events it read for this connection into the
+/// queue.
+fn dispatch(
+    queue: &mut EventQueue<Worker>,
+    cx: &mut task::Context,
+    worker: &mut Worker,
+) -> Result<(), wayland_client::DispatchError> {
+    match queue.poll_dispatch_pending(cx, worker) {
+        task::Poll::Ready(Err(err)) => Err(err),
+        task::Poll::Ready(Ok(never)) => match never {},
+        task::Poll::Pending => Ok(()),
+    }
+}
+
+/// The globals, read with a `wl_display.sync` whose answer the runtime reads: `wayland-client`'s
+/// `roundtrip` would read the socket itself.
+fn roundtrip(
+    conn: &Connection,
+    queue: &mut EventQueue<Worker>,
+    cx: &mut task::Context,
+    worker: &mut Worker,
+) -> Result<(), wayland_client::DispatchError> {
+    let synced = Arc::new(AtomicBool::new(false));
+    conn.display().sync(&queue.handle(), synced.clone());
+    loop {
+        dispatch(queue, cx, worker)?;
+        if synced.load(Ordering::SeqCst) {
+            return Ok(());
         }
+        conn.flush()?;
+        thread::park_timeout(TICK);
     }
 }
 
@@ -629,6 +698,22 @@ fn memfd() -> Option<File> {
     }
     // SAFETY: `fd` was just created and is owned by nothing else.
     Some(unsafe { File::from_raw_fd(fd) })
+}
+
+/// The answer to `roundtrip`'s `wl_display.sync`.
+impl Dispatch<WlCallback, Arc<AtomicBool>> for Worker {
+    fn event(
+        _: &mut Self,
+        _: &WlCallback,
+        event: wl_callback::Event,
+        synced: &Arc<AtomicBool>,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_callback::Event::Done { .. } = event {
+            synced.store(true, Ordering::SeqCst);
+        }
+    }
 }
 
 impl Dispatch<WlRegistry, ()> for Worker {
