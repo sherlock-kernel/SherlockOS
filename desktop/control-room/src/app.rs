@@ -437,6 +437,8 @@ pub enum Change {
     GamesOnDesktop(bool),
     /// « Mettre en pause quand tu retires un écouteur » (ADR 0073, `earbuds.conf`).
     PauseOnRemoval(bool),
+    /// « Micro pour les appels » (ADR 0073, lot EB-06, `earbuds.conf`).
+    CallMicrophone(desktop_config::earbuds::CallMicrophone),
     MainCard(MainCardChoice),
     ReduceMotion(bool),
     ReduceTransparency(bool),
@@ -1810,7 +1812,7 @@ pub(crate) fn file_of(change: Change) -> File {
         Change::Alert(_) => File::Alerts,
         Change::Presence(_) => File::Sherlock,
         Change::GamesOnDesktop(_) => File::Games,
-        Change::PauseOnRemoval(_) => File::Earbuds,
+        Change::PauseOnRemoval(_) | Change::CallMicrophone(_) => File::Earbuds,
         Change::MainCard(_) => File::Graphics,
         _ => File::Touchpad,
     }
@@ -1944,6 +1946,7 @@ fn apply(s: &mut Settings, change: Change) {
         Change::Presence(Presence::Seasons(on)) => s.sherlock.seasons = on,
         Change::GamesOnDesktop(on) => s.games.desktop = on,
         Change::PauseOnRemoval(on) => s.earbuds.pause_on_removal = on,
+        Change::CallMicrophone(choice) => s.earbuds.call_microphone = choice,
         Change::ClipboardKeep(on) => s.clipboard.keep_on_disk = on,
         Change::MainCard(MainCardChoice(main)) => s.graphics.main_card = main,
         Change::ReduceMotion(on) => s.appearance.accessibility.reduce_motion = on,
