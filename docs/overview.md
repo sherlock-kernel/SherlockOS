@@ -62,8 +62,8 @@ Each block has a folder in the repository and one or more boards in `docs/design
 
 ### The shell, in `desktop/`
 
-The bar, the dock, the launcher and the notifications are separate programs, anchored to the
-screen through layer-shell. If one crashes, the session goes on and it restarts.
+The bar, the dock, the desktop's icons, the launcher and the notifications are separate
+programs, anchored to the screen through layer-shell. If one crashes, the session goes on and it restarts.
 
 - **Top bar.** Floating, 36 pixels. On the left the Sherlock button, the active application's
   name and its menus. In the middle the workspaces. On the right the running containers, the
@@ -71,6 +71,8 @@ screen through layer-shell. If one crashes, the session goes on and it restarts.
 - **Dock.** Floating, centered at the bottom. Icons grow around the pointer and push their
   neighbors. A dot marks open applications. Sherlock is in the middle. A right click opens the
   application's menu. The dock hides in game mode.
+- **Desktop.** The files of `~/Bureau` on the wallpaper, with their thumbnails, each where the
+  user put it, selected and moved with the pointer and the keyboard (`docs/desktop.md`).
 - **Launcher.** A search field that returns applications, settings, files, and an entry to hand
   the request to Sherlock.
 - **Notifications.** A center of notifications grouped by application, with action buttons.

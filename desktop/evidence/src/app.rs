@@ -72,7 +72,7 @@ mod hint;
 mod path;
 pub mod pick;
 pub use pick::{PICK_NAME, PickMessage, Picking};
-mod popup;
+pub mod popup;
 pub use hint::HintTarget;
 mod columns;
 mod disclose;
@@ -161,6 +161,10 @@ pub struct Config {
     pub server: Option<crate::remote::Address>,
 }
 
+/// Evidence was started to show an item (`--select`, `false`) or its information
+/// (`--properties`, `true`): selected in its folder, never opened nor extracted.
+static REVEAL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
 /// A server's address as the argument: one of Evidence's protocols, said with its scheme;
 /// never `http`, which a browser opens.
 pub fn server_argument(arg: &str) -> Option<crate::remote::Address> {
@@ -190,6 +194,18 @@ impl Config {
             _ => None,
         };
         let maximized = measure.is_some() && args.iter().any(|a| a == "--maximized");
+        // `--select <path>` and `--properties <path>` (the desktop's « Afficher dans Evidence »
+        // and « Lire les informations », lot DK-02): its folder opens, the item selected, a
+        // folder too; its sheet open with the second.
+        let reveal = match args.first().and_then(|a| a.to_str()) {
+            Some("--select") => Some(false),
+            Some("--properties") => Some(true),
+            _ => None,
+        };
+        if reveal.is_some() && measure.is_none() {
+            args.remove(0);
+            let _ = REVEAL.set(reveal == Some(true));
+        }
         // `trash:///`, as the dock's trash asks (lot D-21j): Evidence opens on the trash.
         let start_trash = measure.is_none() && args.first().is_some_and(|a| a == "trash:///");
         // A server's address: connected once the window is there, home meanwhile (lot E-41).
@@ -212,7 +228,7 @@ impl Config {
                 .unwrap_or_else(|| home.clone()),
         };
         // A file: its folder opens, the file selected.
-        let (start, open) = match start.is_file() {
+        let (start, open) = match start.is_file() || REVEAL.get().is_some() {
             true => (
                 start.parent().map_or_else(|| home.clone(), PathBuf::from),
                 Some(start),
@@ -828,6 +844,8 @@ pub struct App {
     generation: u64,
     pending: Vec<PathBuf>,
     pending_rename: bool,
+    /// The sheet of « Propriétés » opens once the item given is selected (`--properties`).
+    pending_properties: bool,
     /// The location just changed: its content will fade in.
     fresh: bool,
     /// Item whose preview is shown or awaited.
@@ -1012,6 +1030,7 @@ impl App {
             generation: 0,
             pending: Vec::new(),
             pending_rename: false,
+            pending_properties: false,
             fresh: true,
             preview_path: None,
             origin: Instant::now(),
@@ -1143,6 +1162,11 @@ impl App {
         crate::startup::step("application built", built.elapsed());
         // A file given to open: selected, and an archive extracted (lot E-28).
         let opened = match app.config.open.clone() {
+            Some(file) if REVEAL.get().is_some() => {
+                app.pending = vec![file];
+                app.pending_properties = REVEAL.get() == Some(&true);
+                Task::none()
+            }
             Some(file) if crate::archive::is_archive(&file) => app.extract(file, false, None),
             Some(file) => {
                 app.pending = vec![file];
@@ -2395,6 +2419,9 @@ impl App {
         }
         if std::mem::take(&mut self.pending_rename) {
             return self.start_rename();
+        }
+        if std::mem::take(&mut self.pending_properties) && !self.selection.is_empty() {
+            return self.open_properties();
         }
         Task::none()
     }

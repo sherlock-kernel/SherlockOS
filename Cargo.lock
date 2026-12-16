@@ -1090,6 +1090,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "desktop-icons"
+version = "2027.0.0"
+dependencies = [
+ "appearance-config",
+ "desktop-config",
+ "evidence",
+ "iced",
+ "iced_exwlshell",
+ "iced_test",
+ "icon-theme",
+ "mime-apps",
+ "shell-protocol",
+ "sherlock-ui",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4626,6 +4644,7 @@ dependencies = [
  "unic-langid",
  "wayland-client",
  "wayland-protocols",
+ "wayland-server",
  "wgpu",
 ]
 

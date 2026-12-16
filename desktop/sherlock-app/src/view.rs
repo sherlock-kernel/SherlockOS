@@ -495,9 +495,24 @@ impl App {
         .width(look::MODEL_WIDTH)
         .style(look::quiet_dropdown)
         .menu_style(theme::dropdown_menu);
+        // « Agir » or « Expliquer » (lot SH-06a): in the second, only reads run.
+        let mode = row![
+            ui::chip(
+                t::MODE_ACT.get(),
+                !self.explain,
+                Some(Message::Explain(false))
+            ),
+            ui::chip(
+                t::MODE_EXPLAIN.get(),
+                self.explain,
+                Some(Message::Explain(true))
+            ),
+        ]
+        .spacing(metrics::GAP_TIGHT);
         let mut controls = row![
             ui::toolbar_button(Icon::Plus, t::ATTACH.get(), Some(Message::Attach)),
             model,
+            mode,
             space::horizontal(),
         ]
         .spacing(look::COMPOSER_ROW_GAP)
@@ -526,6 +541,9 @@ impl App {
             sherlock_ui::surface::Elevation::Card,
         );
         let mut under = Column::new().spacing(metrics::GAP_TIGHT).push(card);
+        if self.explain {
+            under = under.push(ui::description(t::EXPLAIN_LINE.get()));
+        }
         // What went wrong, with a button that closes it (lot A-38).
         if let Some(notice) = self.notice {
             under = under.push(
@@ -692,7 +710,7 @@ impl App {
 /// mark, the stream of his steps and his words. What came live comes in (lot A-31). Inquiry's
 /// panel of Sherlock (lot T-01) shows it without the actions under the answers.
 pub fn thread(thread: &Thread, now: std::time::Duration) -> Element<'_, Message> {
-    thread_with(thread, now, false)
+    thread_in(thread, now, false, true)
 }
 
 /// The conversation, and with `actions` under each answer « Copier la réponse », and
@@ -701,6 +719,16 @@ pub fn thread_with(
     thread: &Thread,
     now: std::time::Duration,
     actions: bool,
+) -> Element<'_, Message> {
+    thread_in(thread, now, actions, false)
+}
+
+/// The conversation; with `run`, a one-line shell block has « Exécuter » (Inquiry, lot SH-09).
+fn thread_in(
+    thread: &Thread,
+    now: std::time::Duration,
+    actions: bool,
+    run: bool,
 ) -> Element<'_, Message> {
     let p = color::palette();
     let words = |said: &str| {
@@ -726,7 +754,7 @@ pub fn thread_with(
         let shown: Element<'_, Message> = match part {
             Part::Request(asked) => {
                 let inside = match thread.rendered.get(&place) {
-                    Some(rendered) => crate::markdown::view(rendered.items()),
+                    Some(rendered) => crate::markdown::view(rendered.items(), run),
                     None => words(asked).into(),
                 };
                 let bubble = container(inside)
@@ -735,7 +763,7 @@ pub fn thread_with(
                 container(bubble).align_right(Length::Fill).into()
             }
             Part::Said(said) => match thread.rendered.get(&place) {
-                Some(rendered) => crate::markdown::view(rendered.items()),
+                Some(rendered) => crate::markdown::view(rendered.items(), run),
                 None => words(said).into(),
             },
             // Once ended, the steps fold into one line that opens them (lot A-51); live,
@@ -772,7 +800,7 @@ pub fn thread_with(
         parts = parts.push(
             sherlock_ui::animated::reveal(
                 column![
-                    crate::markdown::view(thread.writing_rendered.items()),
+                    crate::markdown::view(thread.writing_rendered.items(), run),
                     container(Space::new())
                         .width(look::CARET_WIDTH)
                         .height(look::CARET_HEIGHT)
