@@ -143,7 +143,8 @@ impl Status {
     pub fn card(&self) -> &'static str {
         match self.report.as_ref().map(|report| report.availability) {
             None => "checking",
-            Some(Availability::Ready(_)) => "ready",
+            Some(Availability::Ready(mode)) if mode.keeps_wifi() => "ready",
+            Some(Availability::Ready(_)) => "ready-wifi-cut",
             Some(Availability::Unable(why)) => match why {
                 Unable::NoCard => "no-card",
                 Unable::WifiOff => "wifi-off",

@@ -7,7 +7,7 @@
 //! asks the card again; `Send(as)` sends files, a sheet listing the devices nearby (AD-06). Properties, each announced by `PropertiesChanged`: `Available` (b), `State` (s: checking,
 //! unavailable, closed, asking, starting, open, receiving, finishing, restoring, sending), `Until` (t, the
 //! end of the window in seconds since the epoch, 0 when none), `WifiCut` (b), `Card` (s: checking,
-//! ready, no-card, wifi-off, not-connected, network, service, unreadable).
+//! ready, ready-wifi-cut, no-card, wifi-off, not-connected, network, service, unreadable).
 
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};

@@ -280,6 +280,7 @@ on the desktop, is still to be checked on the reference laptop.
 | E-36 | Tests against throwaway local servers (SFTP, FTP, WebDAV) with gvfs in the CI | Done (#1097) |
 | E-37 | Tabs found and complete, as the Finder's: their entries in the bar's menus, « Afficher la barre d'onglets », a « + », a tab's right-click menu (close, close the others, duplicate, move to a new window), « Ouvrir dans un nouvel onglet » on folders and places, the tabs reopened at launch | Done (#1106) |
 | E-38 | « Serveurs » as a page of Evidence, Transmit's favourites: every server saved (SFTP, FTP, FTPS, WebDAV, SMB) in the desktop's vault shared with Inquiry, with its protocol; Evidence's old file folded into it once; cards by group, favourites first, searched, with their protocol and state, « Ouvrir », « Déconnecter »; the arrows, Enter and Escape; « Tous les serveurs », « Aller › Serveurs », Ctrl+Maj+K | Done (#1254) |
+| E-39 | Two panes, as Transmit's: a server opened from « Serveurs » comes with a local folder on its left, its own path and items; Tab between them, F6 copies to the other pane, a drag from one to the other copies; « Deux volets » (toolbar, « Présentation », Ctrl+Maj+D) | Done (#1257) |
 | UI-12a, UI-12b | Blur behind Evidence's popups, sidebar and sheets | Done |
 
 ### Control Room
@@ -552,6 +553,7 @@ to 7.3 bring and what SherlockOS does with each: `docs/kernel-features.md`.
 | L-21 | The sandboxes' time, measured (`docs/sandboxes.md`, « How long it takes »): a pull's progress read from Podman's bars, the presets' images prepared ahead once per version (`sherlockos-sandbox prepare`), a stop that powers the VM off at once (it waited 3 s for a `SIGTERM` the VM ignores), one `podman start`, the guest tried every 25 ms, a VM gone at its start said; the budgets checked by `CI sandbox` | Done |
 | L-22 | The Lab says how long: a creation's steps with a spinner and the download's bar, the presets' tiles « Prête », « À télécharger » or their share, their images prepared in the background (« Préparer tous les modèles »), each action's own word on its card (« Démarrage… », « Arrêt… »); the guest answers each command at once (it slept 100 ms when it had no child) | Done |
 | L-23 | A sandbox's page in the Lab: « Détails » from its card, its state and actions (« Terminal » that starts it first, « Redémarrer »), tabs « Vue d'ensemble » (isolation, processor and memory live with their bars, disk, network and domains, folder, ports, image, age), « Instantanés », « Réglages » (sizes, network, ports, folder applied by `Engine::change`) | Done |
+| L-24 | A sandbox's files in its page: « Fichiers » lists a folder (`Engine::files`, by the guest), « Dossier parent », « Envoyer un fichier… » and « Télécharger » (`Engine::put` and `take`, by `podman cp`) to the downloads folder under a free name | Done |
 | Q-281 | Inquiry: `ls` drawn as a terminal draws it. A TAB is room up to the next stop, not a missing glyph (HT, HTS, TBC, CHT, CBT through the engine); the blocks, the running command and the prompt draw every column the shell is told at every window width; finished blocks reflow on a resize; a copy keeps one TAB | Done (#1026) |
 | T-03 | Inquiry takes drops: files from Evidence, a file manager or the screenshot's thumbnail type their paths quoted for the shell, text its text, in the pane under the pointer, bracketed as a paste; its own `wl_data_device` on the runtime's connection, which serves the text clipboard too | Done |
 | Q-282 | Wi-Fi: Enhanced Open (OWE) and its transition mode are open networks, no longer « Entreprise ou WEP » (school hotspots), joined plain open when OWE fails; a captive portal opens its login page in the browser with a notification, and NetworkManager is asked to check again while it holds | Done (#1044) |
@@ -666,9 +668,9 @@ screenshots.
 | AD-03 | `owly-session`: the card, the events, the processes and their time limits, tested against a fake `owly` | Done: AD-03a the card, the events and the cleaning (#1153), AD-03b the processes (#1155), AD-03c the receiving window (#1158) |
 | AD-04 | `sherlockos-share`, the sharing agent: receiving, the confirmation and request sheets, the notifications | Done (#1171) |
 | AD-05 | The bar: the « Appareils Apple » tile, the indicator while receiving is open, the Wi-Fi line | Done (#1192) |
-| AD-06 | Sending: the device picker and the progress, from Evidence and the launcher (the screenshots have no menu for it) | In review (#1200) |
-| AD-07 | Control Room's « Appareils Apple » page: the card, the name others see, who can send | Planned |
-| AD-08 | The documentation and the manual test plan for the reference laptop | Planned |
+| AD-06 | Sending: the device picker and the progress, from Evidence and the launcher (the screenshots have no menu for it) | Done (#1200) |
+| AD-07 | Control Room's « Appareils Apple » page: the card, the name others see, who can send | Done (#1209) |
+| AD-08 | The documentation and the manual test plan for the reference laptop | Done with AD-07 (#1209): `docs/apple-devices.md`, `docs/apple-devices-test-plan.md` (the desktop steps); the owner's test on the reference laptop to come |
 
 ## Interface and experience
 

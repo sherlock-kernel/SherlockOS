@@ -11,7 +11,10 @@ use sherlock_ui::{color, metrics, theme, typography};
 
 use super::containers::state_line;
 use super::sandboxes::{advanced, folder_line, network_line, preset_texts};
-use crate::app::{App, Bac, Message, Page, Tab};
+use crate::app::{Act, App, Bac, Message, Page, Tab, Transfer};
+
+/// The entries of a folder shown at most; the others are counted.
+const SHOWN_ENTRIES: usize = 300;
 
 fn bac(message: Bac) -> Message {
     Message::Sandbox(message)
@@ -56,6 +59,7 @@ impl App {
             .fold(Row::new().spacing(metrics::GAP_TIGHT), |tabs, &tab| {
                 let label = match tab {
                     Tab::Overview => t::SBX_TAB_OVERVIEW.get(),
+                    Tab::Files => t::SBX_TAB_FILES.get(),
                     Tab::Snapshots => t::SBX_SNAPSHOTS.get(),
                     Tab::Settings => t::SBX_TAB_SETTINGS.get(),
                 };
@@ -63,6 +67,7 @@ impl App {
             });
         let open = match page.tab {
             Tab::Overview => self.overview(sandbox),
+            Tab::Files => self.files(page, sandbox),
             Tab::Snapshots => self.timeline(sandbox),
             Tab::Settings => self.settings(page, sandbox),
         };
@@ -206,6 +211,121 @@ impl App {
             ));
         }
         facts.into()
+    }
+
+    /// « Fichiers »: the folder's path, « Dossier parent » and « Envoyer un fichier… »; its
+    /// entries, folders first: a folder opens on a click, each entry has « Télécharger »
+    /// (copied to the downloads folder); what the last copy did. A stopped sandbox is started
+    /// first.
+    fn files<'a>(&'a self, page: &'a Page, sandbox: &'a Sandbox) -> Element<'a, Message> {
+        use sandbox_engine::files::{Kind, parent};
+        let p = color::palette();
+        let free = self.sandboxes.busy.is_none();
+        if sandbox.state != State::Running {
+            return row![
+                ui::description(t::SBX_FILES_STOPPED.get()),
+                ui::secondary_button(
+                    t::SBX_START.get(),
+                    (free && sandbox.state != State::Frozen)
+                        .then(|| bac(Bac::Do(sandbox.name().to_owned(), Act::Start))),
+                ),
+            ]
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center)
+            .wrap()
+            .vertical_spacing(metrics::GAP_ICON)
+            .into();
+        }
+        let Some(files) = &page.files else {
+            return ui::description(t::SBX_FILES_READING.get()).into();
+        };
+        let idle = files.copying.is_none();
+        let up = (files.dir != "/").then(|| bac(Bac::Dir(parent(&files.dir))));
+        let bar = row![
+            ui::ellipsis(files.dir.as_str())
+                .font(typography::CODE)
+                .size(typography::CODE_SMALL_SIZE)
+                .width(Length::Fill),
+            ui::secondary_button(t::SBX_UP.get(), up),
+            ui::secondary_button(t::SBX_SEND.get(), idle.then(|| bac(Bac::Send))),
+        ]
+        .spacing(metrics::GAP_ICON)
+        .align_y(Alignment::Center);
+        let mut lines = column![bar].spacing(metrics::GAP_ICON);
+        match (&files.copying, &files.said) {
+            (Some(copying), _) => {
+                let said = match copying {
+                    Transfer::Send => t::SBX_SENDING.get(),
+                    Transfer::Download => t::SBX_DOWNLOADING.get(),
+                };
+                lines = lines.push(
+                    row![ui::spinner(metrics::ICON_SIZE), ui::description(said)]
+                        .spacing(metrics::GAP_ICON)
+                        .align_y(Alignment::Center),
+                );
+            }
+            (None, Some(Ok(said))) => lines = lines.push(ui::description(said.as_str())),
+            (None, Some(Err(failed))) => {
+                lines = lines.push(ui::description(failed.as_str()).color(p.salmon_text));
+            }
+            (None, None) => {}
+        }
+        let entries = match &files.entries {
+            None => {
+                return lines
+                    .push(
+                        row![
+                            ui::spinner(metrics::ICON_SIZE),
+                            ui::description(t::SBX_FILES_READING.get())
+                        ]
+                        .spacing(metrics::GAP_ICON)
+                        .align_y(Alignment::Center),
+                    )
+                    .into();
+            }
+            Some(Err(failed)) => {
+                return lines
+                    .push(ui::description(failed.as_str()).color(p.salmon_text))
+                    .into();
+            }
+            Some(Ok(entries)) if entries.is_empty() => {
+                return lines.push(ui::description(t::SBX_FILES_EMPTY.get())).into();
+            }
+            Some(Ok(entries)) => entries,
+        };
+        let mut list = Column::new().spacing(2);
+        for (entry, detail) in entries.iter().zip(&files.details).take(SHOWN_ENTRIES) {
+            let Some(path) = sandbox_engine::files::inside(&files.dir, &entry.name) else {
+                continue;
+            };
+            let folder = entry.kind == Kind::Folder;
+            let glyph = match folder {
+                true => sherlock_ui::icon::Icon::Folder,
+                false => sherlock_ui::icon::Icon::Document,
+            };
+            let download = ui::secondary_button(
+                t::SBX_DOWNLOAD.get(),
+                idle.then(|| bac(Bac::Download(path.clone()))),
+            );
+            // A folder opens; a file is downloaded, as its button does.
+            let open = match folder {
+                true => Some(bac(Bac::Dir(path))),
+                false => idle.then(|| bac(Bac::Download(path))),
+            };
+            list = list.push(ui::list_item(
+                glyph,
+                entry.name.as_str(),
+                Some(detail.as_str()),
+                Some(download.into()),
+                open,
+            ));
+        }
+        if entries.len() > SHOWN_ENTRIES {
+            list = list.push(ui::description(t::sbx_files_more(
+                entries.len() - SHOWN_ENTRIES,
+            )));
+        }
+        lines.push(list).into()
     }
 
     /// « Réglages »: the folder and the advanced panel, then « Appliquer » and « Annuler les

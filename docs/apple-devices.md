@@ -137,7 +137,7 @@ sheets nothing could be accepted.
 | `State` (s) | `checking`, `unavailable`, `closed`, `asking`, `starting`, `open`, `receiving`, `finishing`, `restoring`, `sending` |
 | `Until` (t) | The end of the window, seconds since the epoch, while `open` or `receiving`; 0 otherwise |
 | `WifiCut` (b) | The Wi-Fi is cut because of the window (the bar's Wi-Fi menu says so) |
-| `Card` (s) | `checking`, `ready`, `no-card`, `wifi-off`, `not-connected`, `network`, `service`, `unreadable` (Control Room) |
+| `Card` (s) | `checking`, `ready` (the Wi-Fi kept), `ready-wifi-cut`, `no-card`, `wifi-off`, `not-connected`, `network`, `service`, `unreadable` (Control Room) |
 
 Each property is announced by `PropertiesChanged` when it changes.
 
@@ -211,6 +211,27 @@ holds nothing (it has no idle exit).
   its menu says « Wi-Fi coupé pendant la réception ».
 
 The time is rounded up to the second, from `Until`.
+
+## Control Room: « Appareils Apple »
+
+The page (`desktop/control-room/src/apple.rs`, `pages/apple.rs`, lot AD-07) sits in
+« Connexions » after Bluetooth, and is shown, like « Ventilateurs », only on a machine that can:
+while the agent's file `$XDG_RUNTIME_DIR/sherlockos-share/available` is there, read without
+waking the agent nor `owlyd` (the agent writes it once `owly doctor` says the card can, after the
+quick settings opened once). The launcher offers the page under the same condition. While it
+is open it reads the agent's properties every few seconds, only when the agent runs
+(`NameHasOwner` first: never started from Control Room), each call limited to 5 s:
+
+| Card | Row | What |
+| --- | --- | --- |
+| « Réception » | « Recevoir des fichiers d'un appareil Apple » | Closed, or open for so many minutes; « Recevoir » calls `Receive()` (the agent's sheet asks first when the Wi-Fi is cut), « Arrêter » `Stop()` |
+| | | Whether the Wi-Fi is cut while receiving (1 minute) or stays (10 minutes), from `Card` |
+| « Cet ordinateur » | « Nom vu par les appareils Apple » | The host name, the one `owly receive` gives |
+| | « Qui peut t'envoyer des fichiers » | « Tout le monde, pendant la réception »: each request is asked |
+| | « Dossier des fichiers reçus » | « Téléchargements » |
+
+Nothing is chosen here that the agent does not already decide: Owly has no contacts-only mode
+and no other folder (ADR 0072). Searched by « airdrop », « iphone », « partager »...
 
 ## Tests
 

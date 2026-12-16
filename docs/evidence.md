@@ -621,6 +621,28 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   page; any place, Back, Forward or tab leaves it too. Empty, the page says what it is for
   and offers the sheet. Captures: `evidence-servers-page-{dark,light}-{1366,720}`,
   `evidence-servers-empty-{dark-1366,light-720}`.
+- The two panes (lot E-39), as Transmit's: a server opened from the « Serveurs » page (a card,
+  its « Ouvrir », Enter) comes with a local folder on its left (`app.side`, `app/side.rs`,
+  `view/side.rs`): the folder shown before, else the last local one of the history, else
+  home. Opened from the sidebar, a server comes alone, as before. The right pane is the
+  listing itself, everything it does kept (views, search, menus, preview's room given to the
+  panes); the left one is a compact list of its own, read off the window's thread: its path as
+  segments up to home (the last three, and the parent's button), then its items, folders
+  first, with their sizes or counts. Single listing kept on purpose: a second full listing
+  would have doubled the application's state. The window's width is shared
+  (`layout::Panes::dual`): half each beside the sidebar, the listing's columns and then the
+  sidebar folding as before. Tab goes from one pane to the other (the pane with the keyboard
+  has the accent's line under its path; a click on a pane gives it the keyboard). In the left
+  pane: the arrows, Home and End choose, Enter or → opens a folder (a file opens in its
+  application), Backspace, ← or Alt+↑ go up with the folder left chosen, F5 reads it again,
+  Escape chooses nothing. F6, « Présentation › Copier dans l'autre volet », copies what the
+  active pane chose into the other's folder, through `bring` (the names taken asked about,
+  the progress, Ctrl+Z). A drag from one pane to the other copies, as in Transmit, whatever
+  the disks (Shift still moves); the left pane is a drop place (`drag::Place::Folder`, id
+  `side-pane`) and lights up under files. A copy done reads the left pane again.
+  « Deux volets » (the toolbar's button on a server's folder or while shown, « Présentation »,
+  Ctrl+Maj+D) puts the left pane away or brings it back. Captures:
+  `evidence-two-panes-{dark,light}-{1366,720}`.
 - Network machines with SFTP (lot E-35): « Réseau » also asks mDNS for `_sftp-ssh._tcp` and
   `_ssh._tcp`. A machine listed for SMB that announces SFTP too gets « Se connecter en
   SFTP… » in its menu; a machine that announces only SFTP is listed as well, and a click on it
