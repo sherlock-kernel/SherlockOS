@@ -606,6 +606,51 @@ pub struct App {
     pub install_accepted: Option<Instant>,
 }
 
+/// A press made at `at` is still drawn: less than `look::PRESS_HELD` ago. Never in a capture,
+/// which shows the screen at rest (`AtRest`).
+fn held(at: Instant) -> bool {
+    at.elapsed() < look::PRESS_HELD && !AtRest::now()
+}
+
+/// While one is held, on this thread, a press is not drawn: the captures show the screen at
+/// rest, not the press of the choice that led to it (lot UX-32d).
+#[cfg(test)]
+pub(crate) struct AtRest;
+
+#[cfg(test)]
+thread_local! {
+    static AT_REST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+impl AtRest {
+    pub(crate) fn hold() -> Self {
+        AT_REST.with(|cell| cell.set(true));
+        Self
+    }
+
+    fn now() -> bool {
+        AT_REST.with(std::cell::Cell::get)
+    }
+}
+
+#[cfg(test)]
+impl Drop for AtRest {
+    fn drop(&mut self) {
+        AT_REST.with(|cell| cell.set(false));
+    }
+}
+
+#[cfg(not(test))]
+struct AtRest;
+
+#[cfg(not(test))]
+impl AtRest {
+    fn now() -> bool {
+        false
+    }
+}
+
 impl App {
     pub fn new(session: bool) -> (Self, Task<Message>) {
         let places = source::Places::of_session();
@@ -1183,14 +1228,13 @@ impl App {
         let chosen = self
             .pressed
             .as_ref()
-            .is_some_and(|(t, at)| t == target && at.elapsed() < look::PRESS_HELD);
+            .is_some_and(|(t, at)| t == target && held(*at));
         chosen || (self.is_focused(target) && self.just_selected())
     }
 
     /// A or Enter was pressed less than `look::PRESS_HELD` ago.
     pub fn just_selected(&self) -> bool {
-        self.selected_at
-            .is_some_and(|at| at.elapsed() < look::PRESS_HELD)
+        self.selected_at.is_some_and(held)
     }
 
     pub fn is_focused(&self, target: &Target) -> bool {
