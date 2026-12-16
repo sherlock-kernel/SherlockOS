@@ -2943,8 +2943,13 @@ itself: it refused `WM_TAKE_FOCUS` and drew nothing (black screen, measured on t
 laptop). A window minimized is now `IconicState`, `NormalState` again before it gets the
 keyboard back; a window mapped with the initial state iconic (`WM_HINTS`) is `IconicState` until
 it shows. Each time an X11 window gets the keyboard, `WM_TAKE_FOCUS` is handed again with the
-server's time (a `PropertyNotify` on a window of the compositor's own connection carries it), after
-smithay's own message with `CurrentTime`. In the game mode, a game (`steam_app_<id>`) that
+server's time (a `PropertyNotify` on a window of the compositor's own connection carries it).
+smithay's own message with `CurrentTime` goes through smithay's connection, and the X server
+orders the requests of one connection, not those of two: it may reach the window before the
+compositor's or after it (seen in `game_front`'s test, 3 times in 768 runs under load; Q-306).
+Either takes the focus for a window already normal. The one with the time follows `NormalState`
+on the same connection, so Wine, which refuses the focus while minimized, always gets one it
+accepts. In the game mode, a game (`steam_app_<id>`) that
 minimizes itself while it, the Games interface or nothing has the keyboard never leaves the
 screen: no minimize nor restore effect, drawn in place; only `WM_STATE` goes iconic, then normal
 400 ms later with the keyboard given again (Wine restores), three times within 20 s at most.

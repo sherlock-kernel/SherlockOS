@@ -9,7 +9,7 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use crate::aap::{self, Change, Keys, Tracker};
-use crate::link::{Link, Received};
+use crate::link::{self, Link, Received};
 use crate::model::{Mode, State, Wear};
 
 /// How long a read waits before the driver looks at its commands and its timers.
@@ -69,7 +69,11 @@ pub fn drive(
     stop: &Arc<AtomicBool>,
     mut send: impl FnMut(Update),
 ) -> Ended {
-    let failed = |e: std::io::Error| Ended::Failed(e.to_string());
+    // A send refused because the earbuds closed the channel is their leaving, as a read says it.
+    let failed = |e: std::io::Error| match link::closed(&e) {
+        true => Ended::Closed,
+        false => Ended::Failed(e.to_string()),
+    };
     if let Err(e) = link.send(&aap::HANDSHAKE) {
         return failed(e);
     }
@@ -284,6 +288,18 @@ mod tests {
         let ended = drive(&computer, None, &commands, &stop, |_| {});
         assert_eq!(ended, Ended::Closed);
         fake.join().unwrap();
+    }
+
+    #[test]
+    fn earbuds_gone_before_a_send_end_the_conversation_too() {
+        // Gone between two frames the computer sends: the send is refused (`EPIPE`), and that
+        // is their leaving, not a failure of the channel.
+        let (computer, other) = Link::pair().unwrap();
+        drop(other);
+        let (_tx, commands) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let ended = drive(&computer, None, &commands, &stop, |_| {});
+        assert_eq!(ended, Ended::Closed);
     }
 
     #[test]
