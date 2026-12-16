@@ -1122,6 +1122,7 @@ its animations runs (or during `--measure`), never at rest.
 | Opening a folder | The rows rise 8 px and fade in over 150 ms |
 | Context menu | Unfolds from its corner and folds back when it closes (lot E-01): scale from `panels::OPEN_SCALE` to 1 on `panels::OPEN_SPRING`, and a 150 ms fade, like the bar's panels. Its last entries are drawn while it folds back, without answering |
 | Preview | Fades in over 150 ms when its content arrives |
+| Dialogs (lot UX-11) | « Vider la corbeille ? », « Supprimer définitivement ? », the archive's password, « Propriétés », a name already taken, « Ouvrir avec une autre application » and the picker's « existe déjà » grow from 0.96 into place while they fade in with their veil, in 250 ms (`motion::Appear::SHEET`, `view/sheets.rs`). Only the dialog that just opened moves; a message that leaves it open does not start it again. They close at once. Under « Réduire les animations » they are there at once and no frame is asked |
 
 iced 0.14 has no group opacity. A fade is a veil of the background colour laid over the
 content and fading out. The context menu cannot use that trick (it floats over the list):
