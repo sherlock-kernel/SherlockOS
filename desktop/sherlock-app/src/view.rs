@@ -281,17 +281,19 @@ impl App {
             .into(),
             // A click on the title renames it (lot A-37).
             // Bare at rest, as a title; veiled under the pointer, as a button.
-            _ if open => button(self.heading())
-                .padding([4.0, 6.0])
-                .style(|theme, status| match status {
-                    button::Status::Active => button::Style {
-                        background: None,
-                        ..theme::toolbar_button(theme, status)
-                    },
-                    _ => theme::toolbar_button(theme, status),
-                })
-                .on_press(Message::Rename)
-                .into(),
+            _ if open => sherlock_ui::component::pressable(
+                button(self.heading())
+                    .padding([4.0, 6.0])
+                    .style(|theme, status| match status {
+                        button::Status::Active => button::Style {
+                            background: None,
+                            ..theme::toolbar_button(theme, status)
+                        },
+                        _ => theme::toolbar_button(theme, status),
+                    })
+                    .on_press(Message::Rename),
+                true,
+            ),
             _ => Space::new().into(),
         };
         line = line.push(container(title).width(Length::Fill).clip(true));
@@ -834,10 +836,13 @@ fn folded_steps(steps: &stream::Steps, open: bool, place: usize) -> Element<'sta
         false => t::UNFOLD.get(),
     };
     iced::widget::tooltip(
-        button(line)
-            .padding([2.0, stream::LINE_PADDING])
-            .on_press(Message::Fold(place))
-            .style(theme::icon_button),
+        sherlock_ui::component::pressable(
+            button(line)
+                .padding([2.0, stream::LINE_PADDING])
+                .on_press(Message::Fold(place))
+                .style(theme::icon_button),
+            true,
+        ),
         container(text(label).size(typography::SMALL_SIZE))
             .padding(metrics::GAP_TIGHT)
             .style(theme::tooltip),
