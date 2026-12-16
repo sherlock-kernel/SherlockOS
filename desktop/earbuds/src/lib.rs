@@ -22,6 +22,8 @@
 //!   is BlueZ's profile that opens it and the thread that reads it.
 //! - Wear detection (lot EB-05a): `wear` decides when the playback pauses and resumes,
 //!   `playback` finds the players whose sound goes to the earbuds and acts through MPRIS.
+//! - `microphone`, the microphone in calls (lot EB-06): WirePlumber's switch to the call
+//!   profile, off at run time while the computer has a microphone of its own.
 //!
 //! `model` and `aap` touch no Bluetooth: bytes in, bytes out, tested on recorded frames.
 
@@ -33,6 +35,7 @@ pub mod driver;
 pub mod fastpair;
 pub mod keys;
 pub mod link;
+pub mod microphone;
 pub mod model;
 pub mod monitor;
 pub mod notice;
