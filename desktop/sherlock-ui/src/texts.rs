@@ -306,6 +306,11 @@ pub mod evidence {
     pub const RESUME: Tr = Tr("evidence-resume");
     pub const RETRY: Tr = Tr("evidence-retry");
     pub const REMOVE_TRANSFER: Tr = Tr("evidence-remove-transfer");
+    /// Lot E-44: a move on one disk, and the transfers left when Evidence closed.
+    pub const TRANSFER_INSTANT: Tr = Tr("evidence-transfer-instant");
+    pub const TRANSFER_RUNNING: Tr = Tr("evidence-transfer-running");
+    pub const TRANSFER_INTERRUPTED: Tr = Tr("evidence-transfer-interrupted");
+    pub const ABANDON: Tr = Tr("evidence-abandon");
     pub const CLEAR_FINISHED: Tr = Tr("evidence-clear-finished");
     /// A server gone in the middle of a transfer: gvfs answers « not connected ».
     pub const SERVER_LOST: Tr = Tr("evidence-server-lost");

@@ -442,6 +442,11 @@ evidence-pause = Pause
 evidence-resume = Resume
 evidence-retry = Try Again
 evidence-remove-transfer = Remove
+# Lot E-44: a move on one disk, and the transfers left when Evidence closed.
+evidence-transfer-instant = Same disk: moved at once, it cannot be paused.
+evidence-transfer-running = In progress
+evidence-transfer-interrupted = Stopped when Evidence closed
+evidence-abandon = Abandon
 evidence-clear-finished = Clear Finished
 evidence-server-lost = The server stopped answering.
 
