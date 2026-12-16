@@ -5678,7 +5678,8 @@ fn transfers_go_on_after_what_they_did_and_outlive_the_window() {
 }
 
 /// Lot E-43: a saved server changed, starred and removed from « Serveurs », in the vault and
-/// OpenSSH's file Inquiry reads; Evidence's connections in the vault's history.
+/// OpenSSH's file Inquiry reads; Evidence's connections in the vault's history; a long name cut
+/// in the sidebar; a bookmark renamed in place.
 #[test]
 fn a_saved_server_is_changed_starred_and_removed_from_evidence() {
     use crate::app::{Command, HostField, HostMessage, MenuItem, ServerMessage};
@@ -5807,6 +5808,48 @@ fn a_saved_server_is_changed_starred_and_removed_from_evidence() {
         .map(|v| (v.alias.clone(), v.by.clone(), v.failed))
         .collect();
     assert_eq!(visits, [("nas".into(), "evidence".into(), false)]);
+
+    // A bookmark renamed in the sidebar: its menu, its field, Enter.
+    bench.send(Message::Host(HostMessage::MarkMenu(
+        "nas".into(),
+        "/srv/www".into(),
+    )));
+    assert_eq!(labels(&bench), [t::RENAME.get(), t::REMOVE_BOOKMARK.get()]);
+    bench.send(Message::Run(Command::MarkRename));
+    assert!(bench.app.remote.renaming_mark.is_some());
+    bench.send(Message::Host(HostMessage::MarkInput("Le site".into())));
+    // The sidebar as it looks: the long name cut, the bookmark's field in its row.
+    for (which, theme, size) in [
+        (Theme::Dark, "dark", (1366.0, 768.0)),
+        (Theme::Light, "light", (720.0, 600.0)),
+    ] {
+        let _theme = crate::testing::in_theme(which);
+        bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+        bench.app.settle();
+        let _ = capture_at(
+            &bench.app,
+            &format!("evidence-bookmark-rename-{theme}-{}", size.0),
+            size,
+        );
+    }
+    bench.send(Message::Host(HostMessage::MarkSubmit));
+    assert_eq!(
+        vault().get("nas").expect("nas").bookmarks[0].name,
+        "Le site"
+    );
+    // Escape gives up.
+    bench.send(Message::Host(HostMessage::MarkMenu(
+        "nas".into(),
+        "/srv/www".into(),
+    )));
+    bench.send(Message::Run(Command::MarkRename));
+    bench.send(Message::Host(HostMessage::MarkInput("Autre".into())));
+    bench.send(Message::Escaped);
+    assert!(bench.app.remote.renaming_mark.is_none());
+    assert_eq!(
+        vault().get("nas").expect("nas").bookmarks[0].name,
+        "Le site"
+    );
 
     // Removed from the page with the keyboard: the question first, then gone everywhere.
     bench.send(Message::Server(ServerMessage::ShowPage));
