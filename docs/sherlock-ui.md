@@ -96,6 +96,17 @@ All tokens are named by their role, in English like the rest of the code.
   `PAGE_PADDING`) and durations. The ranges of the design (button from 28 to 36, radius from 8
   to 10, icon stroke from 1.6 to 1.7…) are checked at compile time.
 - **`typography`**: families, sizes, weights, and the three font files to load.
+
+**The scales do not grow apart (lot UX-14a).** A program that writes its own number beside the
+scales (`const CARD_GAP: f32 = 14.0;`) is how a card's padding came to be 12 in one window and
+14 in the next, and a sidebar 208, 232, 240, 260 or 264 pixels wide. `just check-tokens`, in
+the CI's first job, runs `distro/tests/check-scales.py`: it counts the local constants whose
+value is a bare number, outside `typography.rs` and `metrics.rs`, by kind, and refuses a count
+above its ceiling. On 16 December 2026: 79 text and icon sizes, 193 spacings, 77 radii, 6
+sidebar widths. A new measure takes a token, or is derived from one (`metrics::GAP_ROW + 2.0`
+is not counted); a lot that moves constants to the scales lowers the ceiling in the same pull
+request, and the check says when a count is below it. The audit's goal is under ten of each
+(`docs/design/ux-plan.md`, « Consistency »).
 - **`strings`** (added by D-20): shared interface texts. Abbreviated days and months, short
   date (« mar. 24 nov. »), time, percentage with the narrow no-break space, workspace label
   (« 1 · Code ») and the Sherlock menu entries (`strings::top_bar`). D-09 adds the names
