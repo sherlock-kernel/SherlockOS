@@ -27,86 +27,66 @@ impl App {
     }
 
     pub fn view(&self) -> Element<'_, Message> {
+        use crate::app::PanelPlace;
+        // Three zones (lot SH-02): the list the whole height on the left, the conversation
+        // with the header that is the window's title bar, the context panel on the right.
+        let mut main = Column::new().width(Length::Fill).height(Length::Fill);
+        main = main.push(self.header());
+        main = main.push(self.conversation());
+        let main: Element<'_, Message> = container(main)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(look::thread)
+            .into();
+        let place = self.panel_place();
+        let mut zones = iced::widget::Row::new().height(Length::Fill);
+        if self.list_beside() {
+            zones = zones.push(self.sidebar());
+        }
+        zones = zones.push(main);
+        if place == PanelPlace::Beside {
+            zones = zones.push(self.context_panel());
+        }
+        let mut layers = iced::widget::Stack::new()
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .push(zones);
         // On a narrow window the list folds away; shown, it lies over the conversation, and
         // a click beside it closes it (lot A-36).
-        let body: Element<'_, Message> = match (self.narrow(), self.sidebar) {
-            (false, _) => row![self.sidebar(), self.conversation()]
-                .height(Length::Fill)
-                .into(),
-            (true, false) => self.conversation(),
-            (true, true) => iced::widget::stack![
-                self.conversation(),
-                row![
-                    self.sidebar(),
-                    mouse_area(
-                        container(Space::new())
-                            .width(Length::Fill)
-                            .height(Length::Fill)
-                            .style(theme::scrim)
-                    )
-                    .on_press(Message::Sidebar),
-                ],
-            ]
-            .into(),
-        };
-        container(column![self.title_bar(), body])
+        if self.narrow() && self.sidebar {
+            layers = layers.push(row![self.sidebar(), veil(Message::Sidebar)]);
+        }
+        // The panel over the conversation when both do not fit, on the same veil.
+        if place == PanelPlace::Over {
+            layers = layers.push(row![veil(Message::Panel), self.context_panel()]);
+        }
+        container(layers)
             .width(Length::Fill)
             .height(Length::Fill)
             .style(theme::window)
             .into()
     }
 
-    fn title_bar(&self) -> Element<'_, Message> {
-        let icon = AppIcon::Sherlock.at(metrics::APP_BADGE, 1.0);
-        let badge = svg(svg::Handle::from_memory(icon.as_bytes()))
-            .width(metrics::APP_BADGE)
-            .height(metrics::APP_BADGE);
-        let title = self
-            .open_summary()
-            .map(|s| s.title.clone())
-            .filter(|title| !title.is_empty());
-        let controls = ui::window_controls(
-            [t::MINIMIZE.get(), t::MAXIMIZE.get(), t::CLOSE.get()],
-            [
-                Message::Window(WindowAction::Minimize),
-                Message::Window(WindowAction::Maximize),
-                Message::Window(WindowAction::Close),
-            ],
-        );
-        let mut line = iced::widget::Row::new();
-        if self.narrow() {
-            line = line.push(ui::toolbar_button(
+    /// The top of the list (lot SH-02): the button that folds it, Sherlock's badge and name;
+    /// a drag there moves the window, as on the rest of the title bar.
+    fn sidebar_head(&self) -> Element<'_, Message> {
+        let line = row![
+            ui::toolbar_button(
                 sherlock_ui::icon::Icon::Sidebar,
-                t::SHOW_LIST.get(),
-                Some(Message::Sidebar),
-            ));
-        }
-        let line = line
-            .push(
-                row![
-                    badge,
-                    ui::body(t::APP_NAME.get()).font(typography::UI_SEMIBOLD),
-                    ui::ellipsis(title.unwrap_or_default()).color(color::palette().text_tertiary),
-                    space::horizontal(),
-                    controls,
-                ]
-                .spacing(metrics::GAP_ICON)
-                .align_y(Alignment::Center),
-            )
-            .spacing(metrics::GAP_ICON)
-            .align_y(Alignment::Center);
-        let (left, right) = metrics::TITLE_BAR_PADDING;
-        let bar = container(line)
+                t::HIDE_LIST.get(),
+                Some(Message::Sidebar)
+            ),
+            badge(),
+            ui::body(t::APP_NAME.get()).font(typography::UI_SEMIBOLD),
+            space::horizontal(),
+        ]
+        .spacing(metrics::GAP_ICON)
+        .align_y(Alignment::Center);
+        let head = container(line)
+            .height(look::HEADER_HEIGHT)
             .width(Length::Fill)
-            .height(metrics::TITLE_BAR_HEIGHT)
-            .padding(Padding {
-                left,
-                right,
-                ..Padding::ZERO
-            })
-            .align_y(Alignment::Center)
-            .style(theme::title_bar);
-        mouse_area(bar)
+            .align_y(Alignment::Center);
+        mouse_area(head)
             .on_press(Message::Window(WindowAction::Drag))
             .on_double_click(Message::Window(WindowAction::Maximize))
             .into()
@@ -143,7 +123,12 @@ impl App {
         let section = self
             .picked()
             .map_or_else(|| t::CONVERSATIONS.get().to_owned(), |p| p.name.clone());
-        list = list.push(ui::nav_section(&section));
+        list = list.push(container(panel_label(&section)).padding(Padding {
+            top: look::DAY_PADDING,
+            bottom: 2.0,
+            left: metrics::NAV_ITEM_PADDING,
+            right: 0.0,
+        }));
         if shown.is_empty() {
             let empty = match self.hits {
                 Some(_) => t::NOTHING_FOUND,
@@ -227,7 +212,14 @@ impl App {
         .into();
         let side = column![new, search, list, settings]
             .spacing(metrics::GAP_TIGHT)
-            .padding(look::SIDEBAR_PADDING);
+            .padding(Padding {
+                top: 0.0,
+                ..Padding::new(look::SIDEBAR_PADDING)
+            });
+        let side = column![
+            container(self.sidebar_head()).padding([0.0, look::SIDEBAR_PADDING]),
+            side
+        ];
         let rule = container(Space::new())
             .width(metrics::BORDER_WIDTH)
             .height(Length::Fill)
@@ -242,16 +234,32 @@ impl App {
         .into()
     }
 
-    /// Above the conversation open: its title, « Renommer » and « Supprimer »; the new name's
-    /// field while it is renamed; the confirmation of a deletion.
+    /// The header, which is the window's title bar (lot SH-02): when the list is not beside
+    /// it, the button that shows it and « Nouvelle conversation »; the title of the conversation
+    /// open and where it is (a click renames it), the new name's field while it is renamed, the
+    /// confirmation of a deletion; the context panel's button, the star and the bin; the
+    /// window's buttons. A drag moves the window, a double click maximizes it.
     fn header(&self) -> Element<'_, Message> {
-        let title = self
-            .open_summary()
-            .map(|s| s.title.clone())
-            .filter(|title| !title.is_empty())
-            .unwrap_or_else(|| t::UNTITLED.get().to_owned());
-        let line: Element<'_, Message> = match &self.renaming {
-            Some(name) => row![
+        use sherlock_ui::icon::Icon;
+        let mut line = iced::widget::Row::new()
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center);
+        if !self.list_beside() {
+            line = line
+                .push(ui::toolbar_button(
+                    Icon::Sidebar,
+                    t::SHOW_LIST.get(),
+                    Some(Message::Sidebar),
+                ))
+                .push(ui::toolbar_button(
+                    Icon::Compose,
+                    t::NEW.get(),
+                    Some(Message::New),
+                ));
+        }
+        let open = self.open.is_some() && !self.prefs && self.settings.is_none();
+        let title: Element<'_, Message> = match &self.renaming {
+            Some(name) if open => row![
                 ui::text_field(t::RENAME_FIELD.get(), name, Some(Message::RenameInput))
                     .id(RENAME)
                     .on_submit(Message::RenameDone),
@@ -259,96 +267,119 @@ impl App {
             ]
             .spacing(metrics::GAP_ICON)
             .align_y(Alignment::Center)
+            .width(Length::Fill)
             .into(),
-            None if self.confirm_delete => row![
+            _ if open && self.confirm_delete => row![
                 ui::description(t::DELETE_LINE.get()).width(Length::Fill),
                 ui::danger_button(t::DELETE_CONFIRM.get(), Some(Message::ConfirmDelete)),
             ]
             .spacing(metrics::GAP_ICON)
             .align_y(Alignment::Center)
+            .width(Length::Fill)
             .into(),
-            None => row![
-                // A click on the title renames it (lot A-37), as « Renommer » did.
-                button(self.heading(title))
-                    .padding(0)
-                    .width(Length::Fill)
-                    .style(|_, _| button::Style {
-                        text_color: color::palette().text_primary.into(),
-                        ..button::Style::default()
-                    })
-                    .on_press(Message::Rename),
-                // Into a project, or out of any (lot A-28g); not on a narrow window.
-                (!self.narrow()).then(|| ui::dropdown(
-                    self.places(),
-                    self.place(),
-                    |place| Message::Project(Edit::Move(place)),
-                    look::PLACE_WIDTH,
-                )),
-                // The journal of the conversation, or of everything (lot A-28e): a quiet icon
-                // beside the others (lot A-50).
-                ui::toolbar_toggle(
-                    sherlock_ui::icon::Icon::History,
-                    steps::JOURNAL.get(),
-                    self.journal.is_some(),
-                    Some(Message::Journal)
-                ),
-                // Quiet icons, the deletion confirmed in their place (lot A-37).
-                {
-                    let pinned = self.open_summary().is_some_and(|s| s.pinned);
-                    let label = if pinned { t::UNPIN } else { t::PIN };
-                    ui::toolbar_toggle(
-                        sherlock_ui::icon::Icon::Star,
-                        label.get(),
-                        pinned,
-                        Some(Message::Pin),
-                    )
-                },
-                ui::toolbar_button(
-                    sherlock_ui::icon::Icon::Trash,
-                    t::DELETE.get(),
-                    Some(Message::Delete)
-                ),
-            ]
-            .spacing(metrics::GAP_ICON)
-            .align_y(Alignment::Center)
-            .into(),
+            // A click on the title renames it (lot A-37).
+            // Bare at rest, as a title; veiled under the pointer, as a button.
+            _ if open => button(self.heading())
+                .padding([4.0, 6.0])
+                .style(|theme, status| match status {
+                    button::Status::Active => button::Style {
+                        background: None,
+                        ..theme::toolbar_button(theme, status)
+                    },
+                    _ => theme::toolbar_button(theme, status),
+                })
+                .on_press(Message::Rename)
+                .into(),
+            _ => Space::new().into(),
         };
-        let header = container(line)
+        line = line.push(container(title).width(Length::Fill).clip(true));
+        if open && self.renaming.is_none() && !self.confirm_delete {
+            let pinned = self.open_summary().is_some_and(|s| s.pinned);
+            let pin = match pinned {
+                true => t::UNPIN,
+                false => t::PIN,
+            };
+            let panel = match self.panel {
+                true => t::HIDE_PANEL,
+                false => t::SHOW_PANEL,
+            };
+            line = line
+                .push(ui::toolbar_toggle(
+                    Icon::Inspector,
+                    panel.get(),
+                    self.panel,
+                    Some(Message::Panel),
+                ))
+                .push(ui::toolbar_toggle(
+                    Icon::Star,
+                    pin.get(),
+                    pinned,
+                    Some(Message::Pin),
+                ))
+                .push(ui::toolbar_button(
+                    Icon::Trash,
+                    t::DELETE.get(),
+                    Some(Message::Delete),
+                ));
+        }
+        line = line.push(ui::window_controls(
+            [t::MINIMIZE.get(), t::MAXIMIZE.get(), t::CLOSE.get()],
+            [
+                Message::Window(WindowAction::Minimize),
+                Message::Window(WindowAction::Maximize),
+                Message::Window(WindowAction::Close),
+            ],
+        ));
+        let bar = container(line)
             .height(look::HEADER_HEIGHT)
             .width(Length::Fill)
             .padding([0.0, look::HEADER_PADDING])
-            .center_y(look::HEADER_HEIGHT);
-        // A hairline under it: the conversation scrolls below.
+            .align_y(Alignment::Center);
+        let bar = mouse_area(bar)
+            .on_press(Message::Window(WindowAction::Drag))
+            .on_double_click(Message::Window(WindowAction::Maximize));
+        // A hairline under it once a conversation scrolls below.
         let rule = container(Space::new())
             .height(metrics::BORDER_WIDTH)
             .width(Length::Fill)
-            .style(look::divider);
-        column![header, rule].into()
+            .style(match open {
+                true => look::divider,
+                false => look::thread,
+            });
+        column![bar, rule].into()
     }
 
-    /// The title of the conversation open, in the titles' font, and where it is: its project,
-    /// or the launcher it came from.
-    fn heading(&self, title: String) -> Element<'_, Message> {
+    /// The title of the conversation open, semibold, and where it is after it, quieter: its
+    /// project, or the launcher it came from (lot SH-02: one line, as a title bar's).
+    fn heading(&self) -> Element<'_, Message> {
         let summary = self.open_summary();
+        let title = summary
+            .map(|s| s.title.clone())
+            .filter(|title| !title.is_empty())
+            .unwrap_or_else(|| t::UNTITLED.get().to_owned());
         let project = summary
             .and_then(|s| s.project.as_ref())
             .and_then(|id| self.projects.iter().find(|p| &p.id == id))
             .map(|p| p.name.clone());
         let from_launcher = summary.is_some_and(|s| s.source == Source::Launcher);
         let place = project.or_else(|| from_launcher.then(|| t::FROM_LAUNCHER.get().to_owned()));
-        let mut heading = column![
-            ui::ellipsis(title)
-                .font(typography::TITLE)
-                .size(look::HEADER_TITLE_SIZE)
-        ];
+        let mut heading = iced::widget::Row::new()
+            .push(
+                ui::ellipsis(title)
+                    .font(typography::UI_SEMIBOLD)
+                    .size(look::HEADER_TITLE_SIZE)
+                    .color(color::palette().text_primary),
+            )
+            .spacing(metrics::GAP_TIGHT)
+            .align_y(Alignment::Center);
         if let Some(place) = place {
             heading = heading.push(
-                ui::ellipsis(place)
-                    .size(look::EXCERPT_SIZE)
+                ui::ellipsis(format!("· {place}"))
+                    .size(look::HEADER_TITLE_SIZE)
                     .color(color::palette().text_tertiary),
             );
         }
-        heading.width(Length::Fill).into()
+        heading.into()
     }
 
     /// The conversation open, or the welcome, and the field; or a project's settings.
@@ -382,12 +413,11 @@ impl App {
                 container(welcome).center(Length::Fill).into()
             } else if self.open.is_none() {
                 self.welcome()
-            } else if self.journal.is_some() {
-                self.journal_view()
             } else {
                 let parts = thread_with(&self.thread, self.now, true);
+                // The words on the composer's width (lot SH-02).
                 let parts = container(parts)
-                    .max_width(look::THREAD_MAX_WIDTH)
+                    .max_width(look::THREAD_MAX_WIDTH + 2.0 * look::THREAD_PADDING)
                     .padding(look::THREAD_PADDING);
                 // A conversation opened rises into place, as a page (lot A-50).
                 let pose = self.opened.map_or(motion::Pose::REST, |at| {
@@ -402,15 +432,9 @@ impl App {
                     .width(Length::Fill)
                     .into()
             };
-        let mut side = Column::new().height(Length::Fill);
-        if self.open.is_some() {
-            side = side.push(self.header());
-        }
-        let side = side.push(content).push(self.composer());
-        container(side)
+        column![content, self.composer()]
             .width(Length::Fill)
             .height(Length::Fill)
-            .style(look::thread)
             .into()
     }
 
@@ -489,7 +513,12 @@ impl App {
         }
         container(container(under).max_width(look::THREAD_MAX_WIDTH))
             .center_x(Length::Fill)
-            .padding(look::COMPOSER_PADDING)
+            .padding(Padding {
+                top: metrics::GAP_TIGHT,
+                bottom: look::COMPOSER_PADDING,
+                left: look::THREAD_PADDING,
+                right: look::THREAD_PADDING,
+            })
             .into()
     }
 }
@@ -1021,7 +1050,13 @@ impl App {
     /// « Projets »: each project, chosen by a click (a second click shows every
     /// conversation again), then « Nouveau projet » (lot A-28g).
     fn projects_section(&self) -> Element<'_, Message> {
-        let mut section = column![ui::nav_section(t::PROJECTS.get())].spacing(look::ROW_GAP);
+        let mut section = column![container(panel_label(t::PROJECTS.get())).padding(Padding {
+            top: look::DAY_PADDING,
+            bottom: 2.0,
+            left: metrics::NAV_ITEM_PADDING,
+            right: 0.0,
+        })]
+        .spacing(look::ROW_GAP);
         if self.project.is_some() {
             section = section.push(ui::nav_item_with(
                 Space::new().width(0),
@@ -1195,10 +1230,212 @@ impl App {
             .into()
     }
 
+    /// The context panel (lot SH-02): beside the conversation or over it, its name and the
+    /// button that closes it, then the conversation's project, its plan as a checklist that
+    /// follows the broker, its files, and the journal (lot A-28e, which took the
+    /// conversation's place before).
+    fn context_panel(&self) -> Element<'_, Message> {
+        let head = row![
+            text(t::PANEL.get())
+                .font(typography::UI_SEMIBOLD)
+                .size(look::HEADER_TITLE_SIZE),
+            space::horizontal(),
+            ui::toolbar_button(
+                sherlock_ui::icon::Icon::Close,
+                t::HIDE_PANEL.get(),
+                Some(Message::Panel)
+            ),
+        ]
+        .align_y(Alignment::Center);
+        let head = container(head)
+            .height(look::HEADER_HEIGHT)
+            .padding([0.0, look::PANEL_PADDING])
+            .align_y(Alignment::Center);
+        let sections = column![
+            self.panel_project(),
+            self.panel_plan(),
+            self.panel_files(),
+            self.panel_journal(),
+        ]
+        .spacing(look::PANEL_GAP)
+        .padding(Padding {
+            top: metrics::GAP_TIGHT,
+            ..Padding::new(look::PANEL_PADDING)
+        })
+        .width(Length::Fill);
+        let rule = container(Space::new())
+            .width(metrics::BORDER_WIDTH)
+            .height(Length::Fill)
+            .style(look::divider);
+        let inside = column![
+            head,
+            sherlock_ui::scroll::scroll(sections).height(Length::Fill)
+        ];
+        row![
+            rule,
+            container(inside)
+                .width(look::PANEL_WIDTH)
+                .height(Length::Fill)
+                .style(theme::sidebar),
+        ]
+        .into()
+    }
+
+    /// The conversation's project, chosen here (lot A-28g's dropdown, out of the header).
+    fn panel_project(&self) -> Element<'_, Message> {
+        let mut section = column![panel_label(t::PANEL_PROJECT.get())]
+            .spacing(metrics::GAP_TIGHT)
+            .width(Length::Fill);
+        section = section.push(ui::dropdown(
+            self.places(),
+            self.place(),
+            |place| Message::Project(Edit::Move(place)),
+            look::PANEL_WIDTH - 2.0 * look::PANEL_PADDING,
+        ));
+        if self
+            .open_summary()
+            .is_some_and(|s| s.source == Source::Launcher)
+        {
+            section = section.push(ui::description(t::FROM_LAUNCHER.get()));
+        }
+        section.into()
+    }
+
+    /// The plan of the last request as a checklist: each step with the state of the call that
+    /// took it, and how far it is.
+    fn panel_plan(&self) -> Element<'_, Message> {
+        use stream::State;
+        let p = color::palette();
+        let plan = self
+            .thread
+            .parts
+            .iter()
+            .rev()
+            .find_map(|part| match part {
+                Part::Steps(steps) if !steps.plan().is_empty() => Some(steps.plan()),
+                _ => None,
+            })
+            .unwrap_or_default();
+        let done = plan.iter().filter(|l| l.state == State::Done).count();
+        let mut title =
+            row![panel_label(t::PANEL_PLAN.get()), space::horizontal()].align_y(Alignment::Center);
+        if !plan.is_empty() {
+            title = title.push(
+                text(t::plan_progress(done, plan.len()))
+                    .size(typography::SMALL_SIZE)
+                    .color(p.text_tertiary),
+            );
+        }
+        let mut section = column![title]
+            .spacing(metrics::GAP_TIGHT)
+            .width(Length::Fill);
+        if plan.is_empty() {
+            return section.push(ui::description(t::PANEL_NO_PLAN.get())).into();
+        }
+        for line in plan {
+            let state = line.shown(self.now);
+            let mark: Element<'_, Message> = match state {
+                State::Running => ui::spinner(stream::MARK),
+                State::Waiting => {
+                    ui::icon(sherlock_ui::icon::Icon::Lock, stream::MARK, p.amber_text).into()
+                }
+                State::Done => {
+                    ui::icon(sherlock_ui::icon::Icon::Check, stream::MARK, p.accent_text).into()
+                }
+                State::Failed | State::Refused => {
+                    ui::icon(sherlock_ui::icon::Icon::Close, stream::MARK, p.salmon_text).into()
+                }
+                State::Stopped => ui::icon(
+                    sherlock_ui::icon::Icon::Close,
+                    stream::MARK,
+                    p.text_tertiary,
+                )
+                .into(),
+                State::Planned => container(Space::new())
+                    .width(stream::RING)
+                    .height(stream::RING)
+                    .style(look::plan_ring)
+                    .into(),
+            };
+            let tint = match state {
+                State::Planned | State::Stopped => p.text_tertiary,
+                State::Done => p.text_secondary,
+                _ => p.text_primary,
+            };
+            let mut words = column![
+                text(line.text.as_str())
+                    .size(stream::TEXT_SIZE)
+                    .color(tint)
+                    .wrapping(text::Wrapping::WordOrGlyph)
+            ];
+            if let Some(word) = state.word() {
+                let tint = match state {
+                    State::Waiting => p.amber_text,
+                    State::Failed | State::Refused => p.salmon_text,
+                    _ => p.text_tertiary,
+                };
+                words = words.push(text(word).size(stream::WORD_SIZE).color(tint));
+            }
+            section = section.push(
+                row![
+                    container(mark).center(stream::MARK_BOX),
+                    words.width(Length::Fill)
+                ]
+                .spacing(metrics::GAP_ICON)
+                .align_y(Alignment::Start),
+            );
+        }
+        section.into()
+    }
+
+    /// The files attached to the conversation: each by its name, its folder under it.
+    fn panel_files(&self) -> Element<'_, Message> {
+        let p = color::palette();
+        let mut section = column![panel_label(t::PANEL_FILES.get())]
+            .spacing(metrics::GAP_TIGHT)
+            .width(Length::Fill);
+        if self.attached.is_empty() {
+            return section
+                .push(ui::description(t::PANEL_NO_FILES.get()))
+                .into();
+        }
+        for path in &self.attached {
+            let path = std::path::Path::new(path);
+            let name = path.file_name().map_or_else(
+                || path.display().to_string(),
+                |n| n.to_string_lossy().into(),
+            );
+            let folder = path
+                .parent()
+                .map(|f| f.display().to_string())
+                .unwrap_or_default();
+            section = section.push(
+                row![
+                    ui::icon(
+                        sherlock_ui::icon::Icon::Document,
+                        metrics::ICON_SIZE_SMALL,
+                        p.text_secondary
+                    ),
+                    column![
+                        ui::ellipsis(name).width(Length::Fill),
+                        ui::ellipsis(folder)
+                            .size(look::EXCERPT_SIZE)
+                            .color(p.text_tertiary)
+                            .width(Length::Fill),
+                    ]
+                    .width(Length::Fill),
+                ]
+                .spacing(metrics::GAP_ICON)
+                .align_y(Alignment::Center),
+            );
+        }
+        section.into()
+    }
+
     /// The journal (lot A-28e), as in the launcher's panel: « Tout ce que Sherlock fait est
     /// noté », « Cette conversation » or « Tout », then each decision, the newest first, with
-    /// its time.
-    fn journal_view(&self) -> Element<'_, Message> {
+    /// its time, on two lines at most.
+    fn panel_journal(&self) -> Element<'_, Message> {
         let p = color::palette();
         let all = self.journal_all;
         let filters = row![
@@ -1214,9 +1451,13 @@ impl App {
             ),
         ]
         .spacing(metrics::GAP_TIGHT);
-        let mut list = column![ui::section_label(steps::JOURNAL_SUBTITLE.get()), filters]
-            .spacing(look::PART_GAP)
-            .width(Length::Fill);
+        let mut list = column![
+            panel_label(steps::JOURNAL.get()),
+            ui::description(steps::JOURNAL_SUBTITLE.get()),
+            filters
+        ]
+        .spacing(metrics::GAP_TIGHT)
+        .width(Length::Fill);
         let shown = self.journal_shown();
         if shown.is_empty() {
             list = list.push(ui::description(steps::JOURNAL_EMPTY.get()));
@@ -1228,18 +1469,46 @@ impl App {
                         .size(typography::SMALL_SIZE)
                         .color(p.text_tertiary)
                         .width(look::JOURNAL_TIME),
-                    ui::ellipsis(crate::journal::line(entry)).width(Length::Fill),
+                    text(crate::journal::line(entry))
+                        .size(typography::SMALL_SIZE)
+                        .wrapping(text::Wrapping::WordOrGlyph)
+                        .width(Length::Fill),
                 ]
-                .spacing(metrics::GAP_ICON)
-                .align_y(Alignment::Center),
+                .spacing(metrics::GAP_TIGHT)
+                .align_y(Alignment::Start),
             );
         }
-        let list = container(list)
-            .max_width(look::THREAD_MAX_WIDTH)
-            .padding(look::THREAD_PADDING);
-        sherlock_ui::scroll::scroll(container(list).center_x(Length::Fill))
-            .height(Length::Fill)
-            .width(Length::Fill)
-            .into()
+        list.into()
     }
+}
+
+/// The name of a section of the panel or of the list: in sentence case, semibold, quiet
+/// (lot SH-02; the kit's section labels are in capitals).
+fn panel_label(words: &str) -> Element<'static, Message> {
+    text(words.to_owned())
+        .size(look::EXCERPT_SIZE + 0.5)
+        .font(typography::UI_SEMIBOLD)
+        .color(color::palette().text_secondary)
+        .into()
+}
+
+/// A veil over what is under an overlay (the folded list, the panel): a click closes it.
+fn veil(close: Message) -> Element<'static, Message> {
+    mouse_area(
+        container(Space::new())
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(theme::scrim),
+    )
+    .on_press(close)
+    .into()
+}
+
+/// Sherlock's badge, as at the top of every window.
+fn badge() -> Element<'static, Message> {
+    let icon = AppIcon::Sherlock.at(metrics::APP_BADGE, 1.0);
+    svg(svg::Handle::from_memory(icon.as_bytes()))
+        .width(metrics::APP_BADGE)
+        .height(metrics::APP_BADGE)
+        .into()
 }

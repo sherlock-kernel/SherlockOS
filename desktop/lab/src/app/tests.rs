@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use docker_engine::{Action, Engine, Failure, Paths, State};
 use iced::{Pixels, Settings};
 use iced_test::simulator::Simulator;
-use sandbox_engine::{Isolation, Readiness};
+use sandbox_engine::{Isolation, Readiness, Step};
 use sherlock_ui::color::{self, Theme};
 use sherlock_ui::{theme, typography};
 
@@ -318,6 +318,12 @@ fn captures_of_the_lab() {
             (760.0, 520.0),
         );
         let _ = sandboxes.update(bac(Bac::NewFrom("agent")));
+        // The presets' images: Python's and the agent's there, Linux's prepared (lot L-21).
+        sandboxes.sandboxes.images = Some(vec![
+            "docker.io/library/python:3-slim".into(),
+            "docker.io/library/node:22".into(),
+        ]);
+        sandboxes.sandboxes.preparing = Some(("linux", 13 << 20, 30 << 20));
         let _ = sandboxes.update(bac(Bac::Timeline("essai".into())));
         let _ = sandboxes.update(bac(Bac::Snapshots("essai".into(), Ok(two_snapshots()))));
         capture(
@@ -447,10 +453,32 @@ fn an_action_goes_to_docker_once_and_its_refusal_is_said() {
         db.clone(),
         Err(Failure::Refused("port is already allocated".into())),
     ));
+    // Lot UX-08: what happened in our words, not Docker's line, which « Détails » unfolds.
     assert!(shows(
         &app,
-        "Docker a refusé\u{a0}: port is already allocated"
+        "Un autre programme utilise déjà un port de ce conteneur. Arrête-le, puis réessaie."
     ));
+    assert!(!shows(&app, "port is already allocated"));
+    let unfold: Vec<Message> = {
+        let mut ui = simulator(&app);
+        ui.click("Détails")
+            .expect("« Détails » is under the sentence");
+        ui.into_messages().collect()
+    };
+    assert!(
+        matches!(unfold[..], [Message::FailureDetails]),
+        "{unfold:?}"
+    );
+    let _ = app.update(Message::FailureDetails);
+    assert!(shows(&app, "port is already allocated"));
+    assert!(shows(&app, "Masquer les détails"));
+    // A refusal the Lab has no sentence for: a plain one, the line still under « Détails ».
+    let _ = app.update(Message::Acted(
+        db.clone(),
+        Err(Failure::Refused("OCI runtime create failed".into())),
+    ));
+    assert!(shows(&app, "Docker a refusé cette action."));
+    assert!(!shows(&app, "OCI runtime create failed"), "folded again");
     let _ = app.update(Message::Acted(db, Err(Failure::Gone)));
     assert!(shows(&app, "Ce conteneur n'existe plus."));
 
@@ -672,7 +700,12 @@ fn images_are_a_shelf_removed_pruned_and_pulled() {
         Removal::Cache,
         Err(Failure::Refused("builder busy".into())),
     )));
-    assert!(shows(&app, "Docker a refusé\u{a0}: builder busy"));
+    // Lot UX-08: a plain sentence, Docker's own words under « Détails ».
+    assert!(shows(&app, "Docker a refusé cette action."));
+    assert!(!shows(&app, "builder busy"));
+    let _ = app.update(Message::FailureDetails);
+    assert!(shows(&app, "builder busy"));
+    let _ = app.update(Message::FailureDetails);
 
     // A pull: a name Docker could not take is said at once; one that it can, pulled.
     let _ = app.update(dock(Dock::PullName("Python 3".into())));
@@ -862,7 +895,12 @@ fn a_compose_project_is_stopped_and_started_again() {
         "shop".into(),
         Err("no such service: db".into()),
     )));
-    assert!(shows(&app, "Docker a refusé\u{a0}: no such service: db"));
+    // Lot UX-08: a plain sentence, Docker's own words under « Détails ».
+    assert!(shows(&app, "Docker a refusé cette action."));
+    assert!(!shows(&app, "no such service: db"));
+    let _ = app.update(Message::FailureDetails);
+    assert!(shows(&app, "no such service: db"));
+    let _ = app.update(Message::FailureDetails);
     // A name Compose could not have given is never run.
     assert!(super::docker::compose_run(&app.docker.docker, "-rm", &compose, true).is_err());
     let _ = std::fs::remove_dir_all(&dir);
@@ -996,6 +1034,7 @@ pub(super) fn with_sandboxes() -> App {
             list: Ok(four_sandboxes()),
             usage: vec![("agent-site".into(), usage)],
             full: Vec::new(),
+            cgroups: Default::default(),
         }))));
     }
     app
@@ -1071,6 +1110,7 @@ fn what_the_engine_lacks_is_said_with_what_to_do() {
             list: Ok(Vec::new()),
             usage: Vec::new(),
             full: Vec::new(),
+            cgroups: Default::default(),
         })))
     };
     let _ = app.update(read(Readiness::NoPodman));
@@ -1180,6 +1220,77 @@ fn a_new_sandbox_takes_its_preset_then_what_is_changed() {
 }
 
 #[test]
+fn a_creation_shows_its_steps_and_the_download_s_share() {
+    let mut app = with_sandboxes();
+    let _ = app.update(bac(Bac::NewFrom("python")));
+    let _ = app.update(bac(Bac::Create));
+    assert!(app.sandboxes.form.as_ref().unwrap().creating);
+    // Before the first step: the download is said, its share not known yet.
+    assert!(shows(&app, "Téléchargement de l'image…"));
+    let step = |done, total| bac(Bac::Step("python".into(), Step::Pulling { done, total }));
+    let _ = app.update(step(43, 100));
+    assert!(shows(&app, "Téléchargement de l'image… 43\u{a0}%"));
+    // Another sandbox's step is not this form's.
+    let _ = app.update(bac(Bac::Step("autre".into(), Step::Starting)));
+    assert!(shows(&app, "Téléchargement de l'image… 43\u{a0}%"));
+    let _ = app.update(bac(Bac::Step("python".into(), Step::Starting)));
+    assert!(shows(&app, "Démarrage de la machine virtuelle…"));
+    let _ = app.update(bac(Bac::Created("python".into(), Ok(()))));
+    assert!(app.sandboxes.form.is_none());
+}
+
+#[test]
+fn the_presets_images_are_prepared_ahead_and_said_on_their_tiles() {
+    let mut app = with_sandboxes();
+    let data = folder("prepared");
+    app.sandboxes.engine.data = data.clone();
+    // No Podman here: a preparation that ran would fail, said; none runs in this test.
+    app.sandboxes.engine.podman.program = data.join("no-podman");
+    let _ = app.update(bac(Bac::New));
+    // Python's image there, the others not: the light presets queued, the first prepared.
+    let _ = app.update(bac(Bac::Images(Ok(vec![
+        "docker.io/library/python:3-slim".into(),
+    ]))));
+    let s = &app.sandboxes;
+    assert_eq!(s.preparing, Some(("linux", 0, 0)));
+    let queued: Vec<&str> = s.queue.iter().map(|p| p.id).collect();
+    assert_eq!(queued, ["python", "node"], "never prepared at its version");
+    assert!(shows(&app, "Prête"), "Python's tile");
+    assert!(shows(&app, "À télécharger"), "Rust's tile");
+    let _ = app.update(bac(Bac::Preparing("linux", 43, 100)));
+    assert!(shows(&app, "43\u{a0}%"));
+    // A creation of the image being prepared shows the preparation's share.
+    let _ = app.update(bac(Bac::Preset("linux")));
+    let _ = app.update(bac(Bac::Create));
+    assert!(shows(&app, "Téléchargement de l'image… 43\u{a0}%"));
+    let _ = app.update(bac(Bac::Created("linux".into(), Ok(()))));
+    // Done: the next one; a failure said with the preset's name.
+    let _ = app.update(bac(Bac::Prepared("linux", Ok(()))));
+    assert_eq!(app.sandboxes.preparing, Some(("python", 0, 0)));
+    let _ = app.update(bac(Bac::Prepared(
+        "python",
+        Err(sandbox_engine::Failure::Refused("manifest unknown".into())),
+    )));
+    assert_eq!(app.sandboxes.preparing, Some(("node", 0, 0)));
+    let _ = app.update(bac(Bac::Prepared("node", Ok(()))));
+    assert_eq!(app.sandboxes.preparing, None);
+    let _ = app.update(bac(Bac::New));
+    assert!(shows(
+        &app,
+        "L'image de «\u{a0}Python\u{a0}» n'a pas pu être téléchargée. Podman a refusé. manifest unknown"
+    ));
+    // The others, when asked.
+    let _ = app.update(bac(Bac::Images(Ok(vec![
+        "docker.io/library/python:3-slim".into(),
+    ]))));
+    let _ = app.update(bac(Bac::PrepareAll));
+    assert_eq!(app.sandboxes.preparing.map(|(id, _, _)| id), Some("linux"));
+    let queued: Vec<&str> = app.sandboxes.queue.iter().map(|p| p.id).collect();
+    assert_eq!(queued, ["python", "node", "rust", "agent", "browser"]);
+    std::fs::remove_dir_all(data).unwrap();
+}
+
+#[test]
 fn a_suspect_file_is_asked_for_and_a_folder_of_secrets_refused() {
     let mut app = with_sandboxes();
     let _ = app.update(bac(Bac::NewFrom("suspect")));
@@ -1233,7 +1344,7 @@ fn an_action_fits_the_state_and_waits_for_the_engine() {
     ));
     let _ = app.update(bac(Bac::Do("essai".into(), Act::Remove)));
     assert_eq!(app.sandboxes.busy, Some(("essai".into(), Act::Remove)));
-    assert!(shows(&app, "En cours…"));
+    assert!(shows(&app, "Suppression…"));
     let _ = app.update(bac(Bac::Do("navigateur".into(), Act::Freeze)));
     assert_eq!(
         app.sandboxes.busy,
@@ -1355,6 +1466,7 @@ fn a_gone_sandbox_takes_its_timeline_and_names_stay_free() {
         list: Ok(Vec::new()),
         usage: Vec::new(),
         full: Vec::new(),
+        cgroups: Default::default(),
     }))));
     assert_eq!(app.sandboxes.timeline, None);
     assert!(app.sandboxes.live.is_empty());

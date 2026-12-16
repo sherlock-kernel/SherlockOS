@@ -70,8 +70,13 @@ the read every 3 s. Each row holds:
 | Actions | « Arrêter » and « Redémarrer » while it runs, « Démarrer » otherwise, « Journal » always. While Docker acts on one container, its buttons give way to « En cours… » and no other action can be pressed; the list is read again once Docker answers |
 
 Under 820 px of list, the actions go under the name and the state. Docker's refusal of an action
-is said under its row: « Ce conteneur n'existe plus. » (404), « Docker a refusé : <its own
-message> » (its first line, in English, bounded), « Docker n'a pas répondu à temps. » (the
+is said under its row: « Ce conteneur n'existe plus. » (404), what Docker's own message
+means in our words (lot UX-08, `sherlock_ui::said::docker`: a port taken, a name taken, an
+image that cannot be found, no room left, a container that still runs, an account without
+access, the network; « Docker a refusé cette action. » for anything else), with its message
+(its first line, in English, bounded) folded under « Détails » (`component::failure`, which
+the keyboard reaches; the same under a Compose project and under the shelf of images,
+volumes and networks), « Docker n'a pas répondu à temps. » (the
 socket silent, 40 s at most for an action; a stop or a restart gives the container 10 s before
 Docker kills it).
 
@@ -114,7 +119,7 @@ side (`/containers/{id}/stats?stream=false&one-shot=true`): their row says « Pr
 340 Mio sur 2 Gio » once read twice, the memory without the page cache that can be dropped, as
 `docker stats`.
 
-## The sandboxes (lots L-12, L-18)
+## The sandboxes (lots L-12, L-18, L-22)
 
 Since lot L-18, « Bacs à sable » shows the sandboxes of `sandbox-engine` (ADR 0069,
 `docs/sandboxes.md`): microVMs made by rootless Podman with `krun`, from any OCI image. The view
@@ -131,7 +136,9 @@ missing and what to do, and nothing is offered.
 **« Nouveau bac à sable »** opens the form on « Linux vierge ». An empty list shows the presets
 at once, and a click on one opens the form on it.
 
-- The presets are tiles: each its name, line and network. A click takes its image, size,
+- The presets are tiles: each its name, line and network, and whether its image is here:
+  « Prête », « À télécharger », or the share of its download, a bar at its foot while it is
+  prepared (lot L-22). A click takes its image, size,
   network, ports and kind (throwaway or kept), and a name free among the sandboxes (`python`,
   then `python-2`…).
 - « Dossier partagé »: « Choisir un dossier… » asks the portal's chooser. The engine's rules
@@ -144,7 +151,19 @@ at once, and a click on one opens the form on it.
   ports, and « Le garder après l'arrêt ».
 - « Créer et démarrer » checks the spec as the engine does (the name, a port, a domain), says
   what is wrong under the form, then makes the sandbox: the image pulled if missing, the
-  network, the VM started and its guest answering. The form stays, « Création… », until then.
+  network, the VM started and its guest answering. The form stays until then and says each
+  step with a spinner: « Téléchargement de l'image… 43 % » and its bar, « Création du bac à
+  sable… », « Démarrage de la machine virtuelle… » (lot L-22). The engine runs on a thread of
+  its own and sends each step as it comes; while the same image is being prepared, the form
+  shows the preparation's share.
+
+**The presets' images are prepared ahead** (lot L-22, `docs/sandboxes.md`, « How long it
+takes »). Once the engine is read ready, the Lab lists Podman's images once, and pulls in the
+background, one after the other, the light presets' (Linux, Python, Node) never prepared at
+their version. « Préparer tous les modèles » under the presets queues the others (Rust's, the
+agent's, the browser's: hundreds of Mio). A preparation that fails says so under the presets,
+« L'image de « Python » n'a pas pu être téléchargée. » and why; the others go on. The disk's
+sizes are not read while an image comes down.
 
 **Each sandbox is a card.**
 
@@ -152,14 +171,16 @@ at once, and a click on one opens the form on it.
   (« jetable », « persistant »), its preset, its image.
 - On the right, its state (« en marche », « figé », « arrêté »), its network (« Réseau
   limité à 10 domaines »), and while it runs « Processeur 12 % · 340 Mio sur 4 Gio », read from
-  its cgroup at each read; the processor once read twice.
+  its cgroup at each read (its path asked of Podman once per start); the processor once read
+  twice.
 - Its folder (« ~/Projets/site partagé en écriture »), each published port with « Ouvrir dans le
   navigateur » (`xdg-open http://127.0.0.1:<port>/`; the guest's port is not offered).
 - Its actions: « Terminal », « Figer », « Arrêter » while it runs; « Reprendre » frozen;
   « Démarrer » stopped; « Instantanés » and « Supprimer » always, the last asking « Supprimer
   <name> avec son disque et ses instantanés ? » first. The AI agent's preset adds « Installer
   Claude Code » and « Installer Codex ».
-- One action at a time; « En cours… » on its card meanwhile; the engine's refusal under it.
+- One action at a time; on its card meanwhile, a spinner and what is done (« Démarrage… »,
+  « Arrêt… », « Suppression… »); the engine's refusal under it.
   A sandbox stopped for its disk says so.
 
 **« Terminal »** opens `sherlockos-terminal --sandbox <name> -e sherlockos-sandbox shell <name>`:

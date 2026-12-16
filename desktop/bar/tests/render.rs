@@ -513,6 +513,24 @@ fn the_panels_render_in_both_themes() {
             state.quick.refused = Some((String::from("Voisin"), Outcome::WrongPassword));
             let ui = Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Control));
             assert_written(capture(ui, &format!("wifi-wrong-password{suffix}")));
+            // Caps Lock on (lot D-80d): « Verr. Maj activé » under the field.
+            state.quick.refused = None;
+            let file = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+                .join(format!("bar-caps-lock{suffix}"));
+            std::fs::write(&file, "caps\n").unwrap();
+            state.quick.caps_lock = sherlock_ui::caps_lock::CapsLock::at(Some(file.clone()));
+            let ui = Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Control));
+            assert_written(capture(ui, &format!("wifi-caps-lock{suffix}")));
+            let says = |state: &Bar| {
+                let mut ui =
+                    Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Control));
+                ui.find(sherlock_ui::caps_lock::ON.get()).is_ok()
+            };
+            assert!(says(&state));
+            std::fs::write(&file, "").unwrap();
+            let _ = state.update(Message::Quick(quick::Message::Keys));
+            assert!(!says(&state), "off at a key");
+            state.quick.caps_lock = sherlock_ui::caps_lock::CapsLock::default();
             // « Autre réseau… » open, its password shown.
             state.quick.refused = None;
             state.quick.joining = None;

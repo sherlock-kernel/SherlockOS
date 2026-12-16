@@ -7,6 +7,7 @@ mod activation;
 pub mod anim;
 pub mod arrival;
 pub mod background_effect;
+pub mod bar_watchdog;
 pub mod blur;
 pub mod capture;
 pub mod card;
@@ -71,6 +72,7 @@ pub mod screencast;
 mod screensaver;
 pub mod screenshot_thumbnail;
 pub mod screenshot_tool;
+pub mod selection_ask;
 mod shell;
 pub mod sherlock_api;
 pub mod stats;
@@ -238,6 +240,11 @@ pub struct State {
     /// Anchored surfaces unmapped by a null buffer, with their screen: their next commit maps
     /// them again.
     unmapped_layers: Vec<(smithay::desktop::LayerSurface, smithay::output::Output)>,
+    /// The bar, the dock and the notifications while no screen is lit (lot Q-300): kept, not
+    /// closed, and placed on the main screen once one comes (`State::unpark_layers`).
+    parked_layers: Vec<smithay::desktop::LayerSurface>,
+    /// Starts the bar again when it shows nothing on a lit screen (lot Q-300).
+    bar_watchdog: bar_watchdog::Watchdog,
     /// Screens and where they draw in the host frame.
     screens: Vec<output::Screen>,
     /// The screen the pointer was centred on, while nothing has moved it since (lot Q-162).
@@ -311,6 +318,8 @@ pub struct State {
     socket_name: Option<OsString>,
     /// The program of Super + Space, if not the usual launcher (`launcher.rs`).
     launcher_program: Option<PathBuf>,
+    /// Sherlock's application, started by the screenshot thumbnail's button (the tests).
+    sherlock_app_program: Option<PathBuf>,
     /// The program of Super + comma, if not Control Room (`launcher.rs`).
     settings_program: Option<PathBuf>,
     /// The program of F4 and of the four finger pinch, if not the usual one (`launcher.rs`).
@@ -367,6 +376,8 @@ pub struct State {
     light: light::Probe,
     /// Super + G's question while windows are open on the desktop (lot J-48).
     game_mode_ask: launcher::GameModeAsk,
+    /// The last selection, for Sherlock's key (lot A-49).
+    selection_ask: selection_ask::SelectionAsk,
     /// The windows socket of Sherlock's windows server (lot A-12).
     sherlock_api: sherlock_api::SherlockApi,
     /// Applications that bring their window forward, and the windows that ask for attention
@@ -516,6 +527,8 @@ impl State {
 
             reveals: fullscreen::Reveals::default(),
             unmapped_layers: Vec::new(),
+            parked_layers: Vec::new(),
+            bar_watchdog: bar_watchdog::Watchdog::default(),
             screens: Vec::new(),
             pointer_home: None,
             displays: displays::Displays::default(),
@@ -556,6 +569,7 @@ impl State {
             x_nvidia_renders: false,
             socket_name: None,
             launcher_program: None,
+            sherlock_app_program: None,
             settings_program: None,
             applications_program: None,
             clipboard_program: None,
@@ -584,6 +598,7 @@ impl State {
             projection: projection::Chooser::default(),
             light: light::Probe::default(),
             game_mode_ask: launcher::GameModeAsk::default(),
+            selection_ask: selection_ask::SelectionAsk::default(),
             sherlock_api: sherlock_api::SherlockApi::default(),
             activation: activation::Activation::new(
                 smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh),
@@ -958,6 +973,7 @@ impl State {
         self.refresh_pointer_constraint();
         self.refresh_reveals();
         self.unmapped_layers.retain(|(layer, _)| layer.alive());
+        self.parked_layers.retain(IsAlive::alive);
         if self.popup_grab.as_ref().is_some_and(|g| !g.popup.alive()) {
             self.popup_grab = None;
         }
