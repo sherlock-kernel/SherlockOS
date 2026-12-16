@@ -27,6 +27,7 @@ sandbox-folder-missing = This folder does not exist.
 sandbox-folder-home = Your home folder is never shared whole. Choose a project's folder.
 sandbox-folder-secrets = This folder holds secrets ({ $place }). Choose a project's folder.
 sandbox-folder-system = A system folder is never shared. Choose a project's folder.
+sandbox-folder-link = { $path } became a link since the folder was given: a link is never followed. Give the folder itself again.
 sandbox-not-running = This sandbox is not running. Start it first.
 sandbox-podman-refused = Podman refused. { $message }
 sandbox-podman-timeout = Podman did not answer in time. Try again in a moment.
