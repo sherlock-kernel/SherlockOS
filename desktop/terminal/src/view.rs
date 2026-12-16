@@ -180,6 +180,9 @@ impl App {
         if let Some(editor) = &self.home.keys.editor {
             layers.push(self.identity_editor(editor));
         }
+        if let Some(editor) = &self.home.snippet {
+            layers.push(self.snippet_editor(editor));
+        }
         if let Some(prompt) = &self.hosts.prompt {
             layers.push(self.host_key_card(prompt));
         }
@@ -1095,6 +1098,7 @@ impl App {
             PaletteMode::History => t::HISTORY_FIELD.get(),
             PaletteMode::Ask => t::ASK_FIELD.get(),
             PaletteMode::Hosts => crate::hosts::text::FIELD.get(),
+            PaletteMode::Snippets => crate::snippets::text::FIELD.get(),
         };
         let field = ui::text_field(placeholder, &palette.query, Some(Message::PaletteInput))
             .id(PALETTE_FIELD)
@@ -1130,6 +1134,11 @@ impl App {
                         true,
                     ),
                     Entry::Host(host) => (host.name.clone(), Some(host.address()), false),
+                    Entry::Snippet(_, snippet) => (
+                        snippet.name.clone(),
+                        snippet.command.lines().next().map(str::to_owned),
+                        false,
+                    ),
                     Entry::NewHost | Entry::ImportHosts => (entry.label(), None, false),
                 };
                 let font = if code {

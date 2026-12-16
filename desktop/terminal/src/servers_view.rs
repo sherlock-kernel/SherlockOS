@@ -134,6 +134,7 @@ impl App {
                 Section::Keys => ui::icon(Icon::Lock, metrics::ICON_SIZE, tint).into(),
                 Section::Known => ui::icon(Icon::Shield, metrics::ICON_SIZE, tint).into(),
                 Section::Forwards => ui::icon(Icon::ArrowRight, metrics::ICON_SIZE, tint).into(),
+                Section::Snippets => ui::icon(Icon::Copy, metrics::ICON_SIZE, tint).into(),
                 Section::History => ui::icon(Icon::History, metrics::ICON_SIZE, tint).into(),
             };
             let count = match section {
@@ -154,6 +155,7 @@ impl App {
                     .filter(|h| h.protocol.has_shell())
                     .map(|h| h.forwards.len())
                     .sum(),
+                Section::Snippets => self.hosts.store.snippets.len(),
                 Section::History => self.hosts.store.history.len(),
             };
             nav = nav.push(ui::nav_item_with(
@@ -179,6 +181,7 @@ impl App {
             Section::Keys => self.keys_page(),
             Section::Known => self.known_page(),
             Section::Forwards => self.forwards_page(),
+            Section::Snippets => self.snippets_page(),
             Section::History => self.history_page(),
         };
         row![sidebar, crate::view::rule_vertical(), page]
