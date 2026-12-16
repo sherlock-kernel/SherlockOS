@@ -322,9 +322,12 @@ impl Colors {
         tile_on_line: Color::rgb(0x1E, 0x3A, 0x2A),
     };
 
-    /// The colors that go with `palette`.
+    /// The colors that go with `palette`: the light ones on a light window, told by its
+    /// luminance (lot UX-17a). An equality with `Palette::LIGHT` gave the dark veils to light
+    /// glass under « Augmenter le contraste », « Réduire la transparence », and halfway
+    /// through a theme's fade.
     pub fn of(palette: &Palette) -> &'static Self {
-        if *palette == Palette::LIGHT {
+        if palette.window.luminance() > 0.5 {
             &Self::LIGHT
         } else {
             &Self::DARK
@@ -1148,6 +1151,22 @@ mod styles {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Lot UX-17a: a light palette changed by a setting keeps the light veils, a dark one
+    /// the dark ones, and a theme's fade changes side halfway.
+    #[test]
+    fn the_veils_follow_the_light_of_the_palette() {
+        let light = &Palette::LIGHT;
+        let dark = &Palette::DARK;
+        for palette in [light.contrasted(), light.opaque()] {
+            assert_eq!(Colors::of(&palette), &Colors::LIGHT);
+        }
+        for palette in [dark.contrasted(), dark.opaque()] {
+            assert_eq!(Colors::of(&palette), &Colors::DARK);
+        }
+        assert_eq!(Colors::of(&dark.mix(light, 0.1)), &Colors::DARK);
+        assert_eq!(Colors::of(&dark.mix(light, 0.9)), &Colors::LIGHT);
+    }
 
     #[test]
     fn the_panels_sit_where_the_board_puts_them() {

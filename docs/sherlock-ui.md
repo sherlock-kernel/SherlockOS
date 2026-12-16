@@ -125,6 +125,14 @@ request, and the check says when a count is below it. The audit's goal is under 
   it their decoration: `INSET` (42: border, bar of 40, divider), title, pill and buttons taken
   from `metrics` and `typography`, `RESTORE_ICON`, `DOUBLE_CLICK` (400 ms), and `Colors::of`, the
   colors of a palette, those of the title bar of Evidence.
+- **Light or dark, by luminance (lot UX-17a).** What picks colors of its own for a light or a
+  dark palette reads the luminance of its window (`palette.window.luminance() > 0.5`), never an
+  equality with `Palette::LIGHT`: the panels' veils (`panels::Colors::of`) went dark on light
+  glass under « Augmenter le contraste », « Réduire la transparence » and halfway through a
+  theme's fade. The consent window's and the screen-share picker's hover
+  (`consent::hovered`, `projection::hovered`) lights a fill towards the palette's text: white
+  on the dark theme as before, night blue on the light one, where white on a light card did
+  not show. Tests: `the_veils_follow_the_light_of_the_palette`, `a_hover_shows_in_both_themes`.
 - **`click`** (Q-13): `DoubleClick`, a double click recognised in the state of the
   application, two presses on one target within `decorations::DOUBLE_CLICK` and
   `DOUBLE_CLICK_DISTANCE` (6 px). A widget's own detection is lost when iced rebuilds its tree.
