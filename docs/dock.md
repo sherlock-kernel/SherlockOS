@@ -1072,7 +1072,10 @@ connection's only reader, and the thread takes from its queue, at each tick, wha
 read for it. It read the socket every 16 ms before, a second reader that took the runtime's
 events off it. `tests/startup.rs`: on a surface of a compositor with a `wl_compositor` alone,
 the runtime's answer is still in the socket 500 ms after the compositor sent it, and the
-runtime's way of reading runs 30,000 rounds.
+runtime's way of reading runs 30,000 rounds. The test keeps the runtime's `wl_display` open
+until the process ends, as the dock does (lot Q-317): the thread destroys its event queue on
+that display as it stops, and a display disconnected at the end of the test was freed under
+it now and then (SIGSEGV).
 
 - Over the dock, a hole opens among the pinned icons where it would go (the token `<hole>` in
   the pinned list, an icon that draws nothing: the icons make room on their own tracks), and
