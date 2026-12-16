@@ -154,6 +154,40 @@ lab-sbx-restoring = Restauration…
 lab-sbx-cloning = Clonage…
 lab-percent = { $percent } %
 
+# A sandbox's page (lot L-23): its tabs, its facts, its settings.
+lab-sbx-details = Détails
+lab-sbx-tab-overview = Vue d'ensemble
+lab-sbx-tab-settings = Réglages
+lab-sbx-restart = Redémarrer
+lab-sbx-restarting = Redémarrage…
+lab-sbx-applying = Application des réglages…
+lab-sbx-apply = Appliquer
+lab-sbx-revert = Annuler les changements
+lab-sbx-settings-line = Le bac à sable est refait avec ces réglages : son disque est gardé, et il redémarre s'il tournait.
+lab-sbx-settings-same = Rien n'a changé.
+lab-sbx-fact-state = État
+lab-sbx-fact-isolation = Isolation
+lab-sbx-fact-cpu = Processeur
+lab-sbx-fact-memory = Mémoire
+lab-sbx-fact-disk = Disque
+lab-sbx-fact-network = Réseau
+lab-sbx-fact-ports = Ports
+lab-sbx-fact-image = Image
+lab-sbx-fact-made = Création
+lab-sbx-cpus-count = { $count ->
+    [one] 1 processeur
+   *[other] { $count } processeurs
+}
+lab-sbx-cpu-now = { $cpu } % d'un processeur
+lab-sbx-memory-of = { $memory } sur { $total }
+lab-sbx-disk-of = { $used } écrits, { $total } au plus
+lab-sbx-disk-max = { $total } au plus
+lab-sbx-made-ago = Il y a { $age }
+lab-sbx-no-port = Aucun port publié.
+lab-sbx-stopped-usage = Arrêté : il n'utilise rien.
+lab-sbx-isolation-microvm = Machine virtuelle (krun), son propre noyau
+lab-sbx-isolation-container = Conteneur : isolation réduite
+
 # What Docker keeps besides the containers (lot L-20).
 lab-dk-containers = Conteneurs
 lab-dk-images = Images
