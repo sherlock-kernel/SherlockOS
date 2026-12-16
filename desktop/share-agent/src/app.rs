@@ -518,13 +518,15 @@ impl Sheet {
                     .spacing(metrics::GAP_ICON)
                     .align_y(Alignment::Center);
                     let pick = armed.then(|| Message::Pick(device.id.clone()));
-                    list = list.push(
+                    // It sinks under a press, as the kit's controls do (lot UX-32c).
+                    list = list.push(ui::pressable(
                         iced::widget::button(row)
                             .on_press_maybe(pick)
                             .width(Length::Fill)
                             .padding(metrics::GAP_INLINE / 2.0)
                             .style(sherlock_ui::theme::icon_button),
-                    );
+                        armed,
+                    ));
                 }
                 if *searching {
                     list = list.push(

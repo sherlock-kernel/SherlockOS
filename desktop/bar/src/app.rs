@@ -1939,13 +1939,16 @@ impl Bar {
         // Built inside the fade, for the colors its texts take when they are built.
         let panel = color::with_opacity(self.menu_unfold.opacity(), || {
             let mut entries = vec![
-                mouse_area(ui::menu_header(
-                    self.user.as_str(),
-                    strings::top_bar::SESSION_OPEN.get(),
-                ))
-                .on_press(Message::OpenAccount)
-                .interaction(iced::mouse::Interaction::Pointer)
-                .into(),
+                // It sinks under a press, its veil with it (lot UX-32c).
+                ui::pressable_area(
+                    mouse_area(ui::menu_header(
+                        self.user.as_str(),
+                        strings::top_bar::SESSION_OPEN.get(),
+                    ))
+                    .on_press(Message::OpenAccount)
+                    .interaction(iced::mouse::Interaction::Pointer),
+                    metrics::MENU_ITEM_RADIUS,
+                ),
                 ui::menu_separator(),
             ];
             if self.game_ask {

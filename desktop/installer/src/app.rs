@@ -1283,8 +1283,9 @@ fn choice<'a>(
         .height(Length::Fixed(ui::CHOICE_HEIGHT))
         .on_press(message.clone())
         .style(move |_, status| choice_style(chosen, status));
-    // Tab reaches it, Enter or Space chooses it, its ring shows where the focus is.
-    Focusable::new(card, Some(message), ui::CHOICE_RADIUS).into()
+    // Tab reaches it, Enter or Space chooses it, its ring shows where the focus is; it sinks
+    // under a press, as the kit's controls do (lot UX-32c).
+    component::pressable(Focusable::new(card, Some(message), ui::CHOICE_RADIUS), true)
 }
 
 /// What the focus ring takes around a control.
@@ -1296,9 +1297,9 @@ fn ring_room() -> f32 {
 pub(crate) fn choice_style(chosen: bool, status: button::Status) -> button::Style {
     let palette = color::palette();
     let fill = match (chosen, status) {
+        (_, button::Status::Pressed) => palette.pressed,
         (true, _) => palette.accent_soft,
         (false, button::Status::Hovered) => palette.hover,
-        (false, button::Status::Pressed) => palette.pressed,
         _ => palette.card,
     };
     let edge = if chosen {
