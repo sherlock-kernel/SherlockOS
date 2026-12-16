@@ -5387,3 +5387,135 @@ fn no_desktop_shows_between_the_sidebar_and_the_listing() {
         }
     }
 }
+
+/// Lot E-40: transfers wait their turn, one at a time; the list shows them with their state;
+/// one that failed says why in words and is tried again; one under way is paused and resumed;
+/// Ctrl+J opens the list, Escape closes it.
+#[test]
+fn transfers_wait_their_turn_and_a_failed_one_is_tried_again() {
+    use crate::app::TransferMessage;
+    use crate::transfer_job::Taken;
+    use crate::transfer_queue::State;
+    use sherlock_ui::texts::evidence as t;
+
+    let mut bench = Bench::new("transfers");
+    let (a, src) = (bench.path("projet/a.txt"), bench.path("projet/src"));
+    // Two copies asked in a row: the second waits for the first.
+    let first = bench.app.update(Message::Taken(
+        vec![a.clone()],
+        src.clone(),
+        false,
+        Vec::new(),
+    ));
+    let second = bench.app.update(Message::Taken(
+        vec![a.clone()],
+        src.clone(),
+        false,
+        Vec::new(),
+    ));
+    let states = |bench: &Bench| -> Vec<State> {
+        bench
+            .app
+            .queue
+            .jobs
+            .iter()
+            .map(|j| j.state.clone())
+            .collect()
+    };
+    assert_eq!(states(&bench), [State::Running, State::Waiting]);
+    drain(&mut bench.app, second);
+    drain(&mut bench.app, first);
+    assert_eq!(states(&bench), [State::Done, State::Done]);
+    assert_eq!(read(&src.join("a.txt")), "contenu de a");
+    assert_eq!(read(&src.join("a (copie).txt")), "contenu de a");
+    assert!(bench.app.progress.is_none());
+
+    // A file gone before its turn: the failure in words, in the list and the status bar.
+    let gone = bench.path("projet/b.txt");
+    bench.send(Message::Taken(
+        vec![gone.clone()],
+        src.clone(),
+        false,
+        Vec::new(),
+    ));
+    let failed = bench.app.queue.jobs.last().expect("the third").id;
+    let said = State::Failed(t::NOT_FOUND.get().to_owned());
+    assert_eq!(
+        bench.app.queue.get(failed).map(|j| j.state.clone()),
+        Some(said)
+    );
+    assert!(bench.app.notice.as_ref().is_some_and(|n| n.error));
+    // There again: tried again, it is done.
+    fs::write(&gone, "b").expect("write");
+    bench.send(Message::Transfers(TransferMessage::Retry(failed)));
+    assert_eq!(
+        bench.app.queue.get(failed).map(|j| j.state.clone()),
+        Some(State::Done)
+    );
+    assert_eq!(read(&src.join("b.txt")), "b");
+    bench.send(Message::Transfers(TransferMessage::ClearFinished));
+    assert!(bench.app.queue.jobs.is_empty());
+
+    // The list: Ctrl+J, Escape.
+    bench.ctrl("j");
+    assert!(bench.app.transfers_open);
+    bench.press(Named::Escape);
+    assert!(!bench.app.transfers_open);
+
+    // As it looks: one under way at 42 %, one waiting, one failed, one done. Put in the queue
+    // directly: the copies here end before a capture could see them.
+    let queue = &mut bench.app.queue;
+    let photos: Vec<PathBuf> = ["vacances.jpg", "plage.jpg", "port.jpg"]
+        .iter()
+        .map(|n| PathBuf::from("/home/moi/Images").join(n))
+        .collect();
+    let nas = PathBuf::from("/run/user/1000/gvfs/sftp:host=nas/srv/photos");
+    let under_way = queue.push(photos.clone(), nas.clone(), false, Taken::KeepBoth);
+    queue.push(
+        vec![PathBuf::from("/home/moi/Documents/rapport annuel.pdf")],
+        nas.clone(),
+        true,
+        Taken::KeepBoth,
+    );
+    let lost = queue.push(photos[..1].to_vec(), nas.clone(), false, Taken::KeepBoth);
+    let done = queue.push(photos[1..].to_vec(), nas, false, Taken::KeepBoth);
+    let running = queue.start_next().expect("the first");
+    assert_eq!(running.id, under_way);
+    running
+        .progress
+        .total
+        .store(48_000_000, std::sync::atomic::Ordering::Relaxed);
+    running
+        .progress
+        .done
+        .store(20_160_000, std::sync::atomic::Ordering::Relaxed);
+    queue.jobs[2].state = State::Failed(t::SERVER_LOST.get().to_owned());
+    queue.jobs[3].state = State::Done;
+    bench.app.progress = Some(running.progress.clone());
+    // Paused and resumed, from the list.
+    bench.send(Message::Transfers(TransferMessage::Pause(under_way, true)));
+    assert!(running.progress.paused());
+    bench.send(Message::Transfers(TransferMessage::Pause(under_way, false)));
+    assert!(!running.progress.paused());
+    bench.send(Message::Transfers(TransferMessage::Toggle));
+    for (which, theme, size) in [
+        (Theme::Dark, "dark", (1366.0, 768.0)),
+        (Theme::Light, "light", (720.0, 460.0)),
+    ] {
+        let _theme = crate::testing::in_theme(which);
+        bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+        bench.app.settle();
+        let _ = capture_at(
+            &bench.app,
+            &format!("evidence-transfers-{theme}-{}", size.0),
+            size,
+        );
+    }
+    // Called off: the waiting one leaves; the failed and done ones are taken out.
+    let waiting = bench.app.queue.jobs[1].id;
+    bench.send(Message::Transfers(TransferMessage::Cancel(waiting)));
+    bench.send(Message::Transfers(TransferMessage::Remove(lost)));
+    bench.send(Message::Transfers(TransferMessage::Remove(done)));
+    let left: Vec<u64> = bench.app.queue.jobs.iter().map(|j| j.id).collect();
+    assert_eq!(left, [under_way]);
+}

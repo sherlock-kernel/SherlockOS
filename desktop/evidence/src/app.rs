@@ -55,6 +55,8 @@ mod here;
 mod servers;
 /// The two panes, a local folder beside a server's (lot E-39).
 mod side;
+/// The queue of transfers (lot E-40).
+mod transfers;
 pub use here::ssh_terminal;
 pub use servers::{
     ADDRESS_FIELD as CONNECT_ADDRESS_FIELD, ConnectSheet, PAGE_CARDS as SERVERS_CARDS,
@@ -62,6 +64,7 @@ pub use servers::{
     ServerMessage, ServerRow, card_places,
 };
 pub use side::{SIDE_ROWS, Side, SideMessage, side_id};
+pub use transfers::TransferMessage;
 mod hint;
 mod path;
 pub mod pick;
@@ -330,6 +333,8 @@ pub enum Command {
     CopyAcross,
     /// « Ajouter aux signets » or « Retirer des signets » on a saved server's folder (E-41).
     ToggleBookmark,
+    /// « Transferts », the queue's list (lot E-40).
+    ShowTransfers,
     /// The tag of this colour given to the selection, or taken from it when every item has
     /// it (lot E-18).
     ToggleTag(usize),
@@ -650,6 +655,8 @@ pub enum Message {
     Server(ServerMessage),
     /// The local pane of the two panes (lot E-39).
     Side(SideMessage),
+    /// The queue of transfers (lot E-40).
+    Transfers(TransferMessage),
     /// An archive extracted beside itself, or why not (lot E-28): the archive, whether into a
     /// folder, the outcome.
     Extracted(PathBuf, bool, archives::Made),
@@ -830,6 +837,9 @@ pub struct App {
     folder_changed: bool,
     /// The copy or move under way, and the paste waiting for a choice on taken names.
     pub(crate) progress: Option<Arc<crate::transfer_job::Progress>>,
+    /// The transfers asked, one under way at a time, and whether their list is open (E-40).
+    pub(crate) queue: crate::transfer_queue::Queue,
+    pub(crate) transfers_open: bool,
     pub(crate) pending_paste: Option<(Vec<PathBuf>, PathBuf, bool, Vec<String>)>,
     /// The sheet that asks an archive's password (lot E-28).
     pub(crate) ask_password: Option<AskPassword>,
@@ -987,6 +997,8 @@ impl App {
             steps: crate::undo::History::default(),
             folder_changed: false,
             progress: None,
+            queue: Default::default(),
+            transfers_open: false,
             pending_paste: None,
             ask_password: None,
             properties: None,
@@ -1927,6 +1939,7 @@ impl App {
             Message::LoginCancel => self.login = None,
             Message::Server(message) => return self.server_message(message),
             Message::Side(message) => return self.side_message(message),
+            Message::Transfers(message) => return self.transfer_message(message),
             Message::Extracted(archive, into_folder, made) => {
                 return self.archive_done(made, Some((archive, into_folder)));
             }
@@ -3259,6 +3272,11 @@ impl App {
         if self.menu.is_some() {
             return self.menu_key(&key);
         }
+        // Escape closes the list of transfers (lot E-40).
+        if self.transfers_open && key == Key::Named(Named::Escape) {
+            self.transfers_open = false;
+            return Task::none();
+        }
         // The « Serveurs » page takes the arrows, Enter and Escape (lot E-38).
         if self.remote.page.is_some()
             && let Some(task) = self.servers_page_key(&key, modifiers)
@@ -3415,6 +3433,8 @@ impl App {
                 ("i", _) => self.run(Command::Properties),
                 ("n", true) => self.run(Command::NewFolder),
                 ("b", true) => self.run(Command::ToggleBookmark),
+                // As the downloads of the browsers (lot E-40).
+                ("j", false) => self.run(Command::ShowTransfers),
                 ("h", _) => self.run(Command::ToggleHidden),
                 ("a", _) => self.run(Command::SelectAll),
                 ("t", _) => self.run(Command::NewTab),
@@ -3476,6 +3496,9 @@ impl App {
             // On an SSH server, Inquiry opens a shell there (lots E-34, E-41).
             Command::OpenTerminal => return self.terminal_here(),
             Command::ToggleBookmark => return self.toggle_bookmark(),
+            Command::ShowTransfers => {
+                return self.transfer_message(TransferMessage::Toggle);
+            }
             Command::OpenInSandbox if !in_trash && selected.len() == 1 => {
                 // In Inquiry, its tab named after the file: the sandbox made, the file copied
                 // to /suspect, a shell there; thrown away when the shell ends (`docs/sandboxes.md`).
@@ -3885,42 +3908,6 @@ impl App {
             },
             move |(sources, dest, names)| Message::Taken(sources, dest, moving, names),
         )
-    }
-
-    /// Copies or moves with a progress the status bar shows, and that it can stop.
-    fn transfer(
-        &mut self,
-        sources: Vec<PathBuf>,
-        dest: PathBuf,
-        moving: bool,
-        taken: crate::transfer_job::Taken,
-    ) -> Task<Message> {
-        let progress = Arc::new(crate::transfer_job::Progress::default());
-        self.progress = Some(progress.clone());
-        let trash = self.config.trash.clone();
-        let text = if moving {
-            texts::moving(sources.len())
-        } else {
-            texts::copying(sources.len())
-        };
-        // Kept for Ctrl+Z (E-10): a move goes back, a copy goes to the trash.
-        self.spawn_step(text, move || {
-            if moving {
-                let report =
-                    crate::transfer_job::move_(&sources, &dest, taken, trash.as_ref(), progress)?;
-                let step = crate::undo::moved(&report);
-                let (text, select) = done(report)?;
-                Ok((text, select, Some(step)))
-            } else {
-                made(crate::transfer_job::copy(
-                    &sources,
-                    &dest,
-                    taken,
-                    trash.as_ref(),
-                    progress,
-                )?)
-            }
-        })
     }
 
     fn new_folder(&mut self) -> Task<Message> {

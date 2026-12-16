@@ -427,6 +427,24 @@ evidence-bookmarks-more = { $count ->
    *[other] and { $count } more
 }
 
+# The queue of transfers (lot E-40): copies and moves one at a time, paused, called off, retried.
+evidence-transfers = Transfers
+evidence-transfers-none = No transfers.
+evidence-transfer-copy = Copy of { $what } to “{ $folder }”
+evidence-transfer-move = Move of { $what } to “{ $folder }”
+evidence-transfer-bytes = { $done } of { $total }
+evidence-transfer-waiting = Waiting
+evidence-transfer-paused = Paused
+evidence-transfer-done = Done
+evidence-transfer-stopped = Canceled
+evidence-transfer-failed = Failed
+evidence-pause = Pause
+evidence-resume = Resume
+evidence-retry = Try Again
+evidence-remove-transfer = Remove
+evidence-clear-finished = Clear Finished
+evidence-server-lost = The server stopped answering.
+
 # The file picker of the portal (lot D-75): Evidence when an application opens or saves a file.
 evidence-pick-open-title = Open a file
 evidence-pick-open-many-title = Open files

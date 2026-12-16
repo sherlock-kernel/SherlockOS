@@ -78,6 +78,7 @@ _programs=(
   notifications lock autostart dynamic-lock
   evidence control-room portal sherlockd toolkit-theme greeter install-engine installer
   sherlock-app sherlock-conversations games-app gpu-run terminal lab store sandbox-engine
+  earbuds
 )
 
 prepare() {
@@ -158,7 +159,7 @@ package_sherlockos-shell() {
   _install_programs bar dock launcher sherlockos-apps sherlockos-gpu-run sherlockos-clipboard sherlockos-companion \
     sherlockos-auth sherlockos-share sherlockos-dynamic-lock \
     notifications sherlockos-lock sherlockos-autostart sherlock-app sherlock-conversations \
-    sherlockos-games
+    sherlockos-games sherlockos-earbuds
   # The sharing agent (ADR 0072), started by the session bus when the bar first asks it; it
   # offers nothing unless Owly (sherlockos-hardware) says the card can.
   install -Dm644 desktop/share-agent/session/org.sherlockos.Share1.service \

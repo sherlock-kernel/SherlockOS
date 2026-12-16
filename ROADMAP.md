@@ -281,6 +281,7 @@ on the desktop, is still to be checked on the reference laptop.
 | E-37 | Tabs found and complete, as the Finder's: their entries in the bar's menus, « Afficher la barre d'onglets », a « + », a tab's right-click menu (close, close the others, duplicate, move to a new window), « Ouvrir dans un nouvel onglet » on folders and places, the tabs reopened at launch | Done (#1106) |
 | E-38 | « Serveurs » as a page of Evidence, Transmit's favourites: every server saved (SFTP, FTP, FTPS, WebDAV, SMB) in the desktop's vault shared with Inquiry, with its protocol; Evidence's old file folded into it once; cards by group, favourites first, searched, with their protocol and state, « Ouvrir », « Déconnecter »; the arrows, Enter and Escape; « Tous les serveurs », « Aller › Serveurs », Ctrl+Maj+K | Done (#1254) |
 | E-39 | Two panes, as Transmit's: a server opened from « Serveurs » comes with a local folder on its left, its own path and items; Tab between them, F6 copies to the other pane, a drag from one to the other copies; « Deux volets » (toolbar, « Présentation », Ctrl+Maj+D) | Done (#1257) |
+| E-40 | The queue of transfers: copies and moves wait their turn, one at a time; « Transferts » (status bar, « Fenêtre », Ctrl+J) lists them with their bar and bytes, « Pause » in the middle of a file and « Reprendre », « Annuler », « Réessayer » for one that failed, its failure in words | Done (#1259) |
 | E-41 | A server's folder in Evidence: « Ajouter aux signets » into the vault's bookmarks, shown on the card and in the sidebar, a click goes there; « Ouvrir un terminal ici » opens Inquiry with ssh by the host's alias; `evidence sftp://…` connects at start | Done (#1258) |
 | UI-12a, UI-12b | Blur behind Evidence's popups, sidebar and sheets | Done |
 
@@ -558,6 +559,7 @@ to 7.3 bring and what SherlockOS does with each: `docs/kernel-features.md`.
 | L-24 | A sandbox's files in its page: « Fichiers » lists a folder (`Engine::files`, by the guest), « Dossier parent », « Envoyer un fichier… » and « Télécharger » (`Engine::put` and `take`, by `podman cp`) to the downloads folder under a free name | Done |
 | L-25 | A sandbox's journal in its page, « Journaux »: its VM's and program's output and errors in order (`Engine::logs`), live every 3 s; « Dupliquer » makes a copy from its disk; without KVM, how to get a real microVM is said (the group, VT-x or SVM in the UEFI settings, nested virtualisation) | Done |
 | L-26 | Projects in sandboxes: « Ouvrir dans un bac à sable » on a project made (its language's preset, its folder writable, made at once, its shell opened in `/projet`); the Go preset (`golang:1`, its module proxy) and the « Programme Go » template | Done |
+| L-27 | A container's « Terminal » (`docker exec` in Inquiry), « Inspecter » (image, command, exit, restart policy, mounts, networks, variables' names without their values) and « Supprimer » asked first, as Docker Desktop has them | Done |
 | Q-281 | Inquiry: `ls` drawn as a terminal draws it. A TAB is room up to the next stop, not a missing glyph (HT, HTS, TBC, CHT, CBT through the engine); the blocks, the running command and the prompt draw every column the shell is told at every window width; finished blocks reflow on a resize; a copy keeps one TAB | Done (#1026) |
 | T-03 | Inquiry takes drops: files from Evidence, a file manager or the screenshot's thumbnail type their paths quoted for the shell, text its text, in the pane under the pointer, bracketed as a paste; its own `wl_data_device` on the runtime's connection, which serves the text clipboard too | Done |
 | Q-282 | Wi-Fi: Enhanced Open (OWE) and its transition mode are open networks, no longer « Entreprise ou WEP » (school hotspots), joined plain open when OWE fails; a captive portal opens its login page in the browser with a notification, and NetworkManager is asked to check again while it holds | Done (#1044) |
@@ -650,10 +652,10 @@ calls that keep the earbuds in listening quality when the computer has a microph
 | --- | --- | --- |
 | EB-01 | ADR 0073: a session service, one interface and a family per protocol, the microphone policy, the case opening, Fast Pair's feasibility | Done (#1151) |
 | EB-02 | The `earbuds` library: AAP's frames, a bounded parser of everything the earbuds send, the shared model, tests on recorded frames (`docs/earbuds.md`) | Done (#1152) |
-| EB-03 | `sherlockos-earbuds`: the AAP channel opened when AirPods connect, the state on the session bus, tested against a fake channel | In progress (EB-03a, EB-03b, EB-03c) |
+| EB-03 | `sherlockos-earbuds`: the AAP channel opened when AirPods connect, the state on the session bus, tested against a fake channel | Done (#1160, #1161, #1162) |
 | EB-03a | The channel (L2CAP, bounded reads) and the conversation with one pair on a thread, tested against fake earbuds on a socket pair | Done (#1160) |
 | EB-03b | Which devices get a channel and when one is tried again; the entries on the session bus and their readers | Done (#1161) |
-| EB-03c | The service's loop, the program, the session and the package | Planned |
+| EB-03c | The service's loop, the program, the session and the package | Done (#1162) |
 | EB-04 | The control centre and Control Room's Bluetooth page: the batteries with their charging, the listening mode as a segmented control | Planned |
 | EB-05 | Wear detection: the playback paused and resumed through MPRIS, the player that played to the earbuds only, a setting | Planned |
 | EB-06 | The microphone in calls: the computer's when it has one, « Micro des écouteurs » in Control Room › Son; merged after the owner's test | Planned |
