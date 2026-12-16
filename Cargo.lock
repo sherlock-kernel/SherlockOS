@@ -4622,6 +4622,7 @@ dependencies = [
  "unic-langid",
  "wayland-client",
  "wayland-protocols",
+ "wayland-server",
  "wgpu",
 ]
 
