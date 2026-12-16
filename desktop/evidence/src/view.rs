@@ -37,6 +37,9 @@ mod path;
 mod pick;
 mod search;
 mod servers;
+mod servers_page;
+mod side;
+mod transfers;
 
 /// An icon of the theme, `size` square, centered.
 fn themed<'a>(icon: &crate::icons::AppIcon, size: f32) -> Element<'a, Message> {
@@ -126,9 +129,21 @@ impl App {
         // Right of the sidebar, the window's body is painted; the sidebar is glass, the desktop
         // blurred behind it, as the Finder's (lot UI-12).
         let mut body = Row::new();
-        body = body.push(self.list(now, panes.columns));
+        // The « Serveurs » page in place of the files, without their preview (lot E-38).
+        if self.remote.page.is_some() {
+            body = body.push(self.servers_page());
+        } else {
+            // The two panes: the local folder left of the listing (lot E-39).
+            if let Some(side) = self.side.as_ref().filter(|_| panes.local > 0.0) {
+                body = body.push(self.side_pane(side, panes.local));
+            }
+            body = body.push(self.list(now, panes.columns));
+        }
+        let level = match self.remote.page {
+            Some(_) => 0.0,
+            None => self.preview_level(),
+        };
         // The preview slides in and out from the right edge (lot E-08).
-        let level = self.preview_level();
         if level > 0.0 {
             let width = (metrics::PREVIEW_WIDTH * level).round();
             let panel = container(self.preview_panel(now))
@@ -201,6 +216,9 @@ impl App {
         }
         if let Some(folded) = self.folded_layer() {
             layers.push(folded);
+        }
+        if let Some(transfers) = self.transfers_layer() {
+            layers.push(transfers);
         }
         if let Some(suggestions) = self.path_suggestions() {
             layers.push(suggestions);
@@ -340,7 +358,23 @@ impl App {
             Some(Message::PresentationMenu),
         );
         let trail = self.path_bar();
-        let mut line = row![back, forward, views, presentation, trail]
+        let mut line = row![back, forward, views, presentation];
+        // « Deux volets », on a server's folder or while they are shown (lot E-39).
+        let on_server =
+            matches!(&self.location, Location::Folder(dir) if crate::remote::is_remote(dir));
+        if self.dual() || on_server {
+            let mut two = ui::toolbar_button(
+                Icon::Sidebar,
+                t::TWO_PANES.get(),
+                Some(Message::Run(Command::ToggleDual)),
+            );
+            if self.dual() {
+                two = two.status(button::Status::Pressed);
+            }
+            line = line.push(two);
+        }
+        let mut line = line
+            .push(trail)
             .spacing(metrics::GAP_ICON)
             .align_y(Alignment::Center);
         if let Some(branch) = self.repo.as_ref().and_then(|r| r.branch.as_deref()) {
@@ -1111,6 +1145,11 @@ impl App {
         let (left, tint) = match &self.notice {
             Some(notice) if notice.error => (notice.text.clone(), color::palette().salmon_text),
             Some(notice) => (notice.text.clone(), color::palette().text_tertiary),
+            // On the « Serveurs » page, its servers rather than the folder's items (E-38).
+            None if self.remote.page.is_some() => (
+                t::servers_count(self.remote.page_rows().len()),
+                color::palette().text_tertiary,
+            ),
             None => (
                 t::status(self.entries.len(), self.selection.len()),
                 color::palette().text_tertiary,
@@ -1122,15 +1161,17 @@ impl App {
                 .color(tint)
                 .wrapping(text::Wrapping::None)
         };
-        // A copy or a move under way: its bar and its stop button (lot E-11).
+        // A copy or a move under way: its bar and its stop button (lot E-11); paused, it says
+        // so (lot E-40).
         let right: Element<'_, Message> = match &self.progress {
             Some(progress) => {
                 let fraction = progress.fraction();
+                let state = match progress.paused() {
+                    true => t::TRANSFER_PAUSED.get().to_owned(),
+                    false => format!("{} %", (fraction * 100.0).round()),
+                };
                 row![
-                    small(
-                        format!("{} %", (fraction * 100.0).round()),
-                        color::palette().text_tertiary
-                    ),
+                    small(state, color::palette().text_tertiary),
                     iced::widget::progress_bar(0.0..=1.0, fraction)
                         .length(metrics::SEARCH_WIDTH)
                         .girth(metrics::BORDER_WIDTH * 4.0),
@@ -1140,9 +1181,26 @@ impl App {
                 .align_y(Alignment::Center)
                 .into()
             }
+            None if self.remote.page.is_some() => {
+                small(t::SERVERS_KEYS.into(), color::palette().text_tertiary).into()
+            }
+            // The two panes: how to go from one to the other, and copy across (lot E-39).
+            None if self.dual() => {
+                small(t::SIDE_KEYS.into(), color::palette().text_tertiary).into()
+            }
             None => small(t::HINT.into(), color::palette().text_tertiary).into(),
         };
-        let line = row![small(left, tint), space::horizontal(), right].align_y(Alignment::Center);
+        // The list of transfers, from the first one asked (lot E-40).
+        let transfers = (!self.queue.jobs.is_empty()).then(|| {
+            ui::secondary_button(
+                t::TRANSFERS.get(),
+                Some(Message::Transfers(crate::app::TransferMessage::Toggle)),
+            )
+        });
+        let line = row![small(left, tint), space::horizontal(), right]
+            .push(transfers)
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center);
         container(line)
             .width(Length::Fill)
             .height(metrics::STATUS_BAR_HEIGHT)

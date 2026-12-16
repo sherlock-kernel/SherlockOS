@@ -60,14 +60,15 @@ privacy or safety reason holds it back. Each lot is one pull request of about 60
 | T-16 | The store's version 2 and its migration: groups, the OS, identities apart from hosts, port forwarding rules, snippets, the connections' history, bookmarks, per-host settings (startup command, environment, agent forwarding), every protocol of Evidence; this page |
 | T-17 | « Serveurs » in Inquiry, a view of its own: a toolbar button, the new tab's menu, the palette; the hosts by group, searched, with their tags, colours, OS and state (answering or not, last connection); a card connects in one click; real empty and error states |
 | T-18 | « Serveurs »: identities and keys (ed25519 made, « Installer la clé sur le serveur »), known hosts (seen, removed), history |
-| T-19 | « Serveurs »: port forwarding rules and snippets; a connection starts its jump hosts and its rules; snippets in the palette, on one pane or several; the host's badge and colour on its tab |
-| T-20 | SFTP beside the terminal (Ctrl + Shift + F or a button), over the same connection (OpenSSH's multiplexing), drag and drop to and from Evidence and local folders |
-| T-21 | Broadcast: what is typed goes to the panes chosen |
-| T-22 | Tests against a real `sshd` and SFTP server in the CI (`INQUIRY_SERVER_TESTS`), as E-36 did for Evidence |
-| E-38 | « Serveurs » in Evidence, a mode of its own as Transmit's: the same vault for SFTP, FTP, FTPS, WebDAV and SMB, Evidence's own file folded into the store |
-| E-39 | Two panes, local and remote, side by side, drag and drop between them |
-| E-40 | The queue of transfers: progress, pause, resume, retry |
-| E-41 | Bookmarks per server; « Ouvrir un terminal ici » opens Inquiry on the same host and folder |
+| T-19 | « Serveurs »: port forwarding rules, groups and startup commands; a connection starts its jump hosts and its rules; the host's badge and colour on its tab |
+| T-20 | Snippets in « Serveurs » and in the palette, run on one pane or several |
+| T-21 | The SFTP backend over the connection a terminal holds (OpenSSH's multiplexing), and tests against a real `sshd` and SFTP server in the CI (`INQUIRY_SERVER_TESTS`), as E-36 did for Evidence |
+| T-22 | The SFTP panel beside the terminal (Ctrl + Shift + O, since Ctrl + Shift + F is the search, or a button), drag and drop to and from Evidence and local folders |
+| T-23 | Broadcast: what is typed goes to the panes chosen |
+| E-38 | « Serveurs » in Evidence, a page of its own as Transmit's favourites: the same vault for SFTP, FTP, FTPS, WebDAV and SMB, each host with its protocol, Evidence's own file folded into the store; cards by group with their state, searched, and the keyboard |
+| E-39 | Two panes, local and remote, side by side, drag and drop between them (the local one a compact list beside the listing; Tab, F6) |
+| E-40 | The queue of transfers: progress, pause, resume, retry (done: a pause holds the copy mid-file, between two chunks) |
+| E-41 | Bookmarks per server; « Ouvrir un terminal ici » opens Inquiry on the same host and folder; `evidence sftp://…` at start, for Inquiry's « Ouvrir dans Evidence » |
 
 ## What we leave out, and why
 

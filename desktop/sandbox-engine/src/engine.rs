@@ -15,7 +15,7 @@ use sandbox_guest::client::{self, Output, Session};
 use sandbox_guest::wire::{self, Request};
 
 use crate::podman::{COMMIT, Failure, PULL, Podman, QUICK};
-use crate::spec::{FOLDER_INSIDE, Network, SUSPECT_INSIDE, Spec};
+use crate::spec::{self, FOLDER_INSIDE, Network, Preset, SUSPECT_INSIDE, Spec};
 use crate::{Invalid, places};
 
 /// The labels of a sandbox's container: it is one; its spec; its key; how it is isolated.
@@ -38,6 +38,8 @@ pub const PIDS: u32 = 1024;
 pub const SNAPSHOTS: &str = "localhost/sherlockos-sandbox";
 /// How long a sandbox's guest has to answer once started.
 const READY_WITHIN: Duration = Duration::from_secs(30);
+/// The file of the presets prepared, in the engine's folder.
+const PREPARED: &str = "prepared";
 /// The proxy's address on a sandbox's internal network: the last of its /24.
 const PROXY_HOST: u8 = 254;
 
@@ -56,6 +58,43 @@ pub enum Fallback {
     NoKvm,
     /// `krun` not installed.
     NoKrun,
+}
+
+/// Why `/dev/kvm` cannot be opened, for what to do (lot L-25).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KvmCause {
+    /// It is there, but closed to the account.
+    Closed,
+    /// The processor offers virtualisation (`vmx`, `svm`), but no `/dev/kvm`: turned off in
+    /// the firmware, or its module not loaded.
+    Firmware,
+    /// The processor says no virtualisation: turned off in the firmware, an old processor, or
+    /// SherlockOS in a virtual machine without nested virtualisation.
+    NoCpu,
+}
+
+/// The cause, from `/proc/cpuinfo`'s text and whether `/dev/kvm` exists.
+pub fn kvm_cause(cpuinfo: &str, device: bool) -> KvmCause {
+    if device {
+        return KvmCause::Closed;
+    }
+    let virt = cpuinfo
+        .lines()
+        .filter(|line| line.starts_with("flags"))
+        .any(|line| line.split_whitespace().any(|f| f == "vmx" || f == "svm"));
+    match virt {
+        true => KvmCause::Firmware,
+        false => KvmCause::NoCpu,
+    }
+}
+
+/// This machine's cause, read once.
+pub fn kvm_cause_here() -> KvmCause {
+    static CAUSE: std::sync::OnceLock<KvmCause> = std::sync::OnceLock::new();
+    *CAUSE.get_or_init(|| {
+        let cpuinfo = std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
+        kvm_cause(&cpuinfo, Path::new("/dev/kvm").exists())
+    })
 }
 
 impl Isolation {
@@ -184,10 +223,27 @@ impl Usage {
 /// A step of a creation, said while it runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
-    Pulling,
+    /// The image downloaded: the bytes come and the bytes of all its layers, once Podman shows
+    /// them (both 0 before).
+    Pulling {
+        done: u64,
+        total: u64,
+    },
     Network,
     Creating,
     Starting,
+}
+
+impl Step {
+    /// The share of the download done, in percent, once its size is known.
+    pub fn percent(self) -> Option<u8> {
+        match self {
+            Self::Pulling { done, total } if total > 0 => {
+                Some((done.min(total) * 100 / total) as u8)
+            }
+            _ => None,
+        }
+    }
 }
 
 /// The engine, and where it finds what it drives.
@@ -311,12 +367,14 @@ impl Engine {
             return Err(Failure::Exists(spec.name.clone()));
         }
         if !self.exists_image(spec.runs())? {
-            step(Step::Pulling);
-            self.podman.run(&["pull", "-q", spec.runs()], PULL)?;
+            self.pull(spec.runs(), &mut |done, total| {
+                step(Step::Pulling { done, total })
+            })?;
         }
-        let service = match spec.run_image_command {
-            true => self.image_command(spec.runs())?,
-            false => Vec::new(),
+        let service = match (&spec.command, spec.run_image_command) {
+            (Some(line), _) => start_command(line),
+            (None, true) => self.image_command(spec.runs())?,
+            (None, false) => Vec::new(),
         };
         step(Step::Network);
         let proxy = self.make_network(&spec)?;
@@ -336,66 +394,210 @@ impl Engine {
             return Err(e);
         }
         step(Step::Starting);
-        self.start(&spec.name)?;
-        self.get(&spec.name)
+        self.podman.run(&starts(&spec), QUICK)?;
+        self.wait_guest(&spec.name)
     }
 
-    /// Starts a stopped sandbox (its proxy first), and waits for its guest.
-    pub fn start(&self, name: &str) -> Result<(), Failure> {
-        if self.exists(&proxy(name))? {
-            self.podman.run(&["start", &proxy(name)], QUICK)?;
+    /// Pulls an image, one pull of it at a time on the machine (a creation waits for the
+    /// preparation of the same image, lot L-21): `progress` is told the bytes come and the
+    /// bytes of all its layers.
+    pub fn pull(&self, image: &str, progress: &mut dyn FnMut(u64, u64)) -> Result<(), Failure> {
+        progress(0, 0);
+        let _lock = self.lock(image)?;
+        // Pulled meanwhile by the one that held the lock.
+        if self.exists_image(image)? {
+            return Ok(());
         }
-        self.podman.run(&["start", &container(name)], QUICK)?;
-        self.wait_guest(name)
+        self.podman.pull(image, PULL, progress)
     }
 
-    /// Waits until the sandbox's guest answers a command.
-    pub fn wait_guest(&self, name: &str) -> Result<(), Failure> {
-        let deadline = Instant::now() + READY_WITHIN;
-        let mut last = Failure::Guest("not started".into());
-        while Instant::now() < deadline {
-            match self.get(name) {
-                Ok(sandbox) if sandbox.state == State::Running => {
-                    let (addr, key) = sandbox.guest()?;
-                    let ready = client::run(
-                        addr,
-                        key,
-                        &Request {
-                            argv: vec!["/bin/sh".into(), "-c".into(), "true".into()],
-                            ..Request::default()
-                        },
-                        b"",
-                        64,
-                        Duration::from_secs(5),
-                    );
-                    match ready {
-                        Ok(output) if output.status.is_some() => return Ok(()),
-                        Ok(_) => last = Failure::Guest("no answer".into()),
-                        Err(e) => last = Failure::Guest(e.to_string()),
-                    }
-                }
-                Ok(_) => last = Failure::State,
-                Err(e) => return Err(e),
+    /// The images on the machine, by their full reference (`docker.io/library/python:3-slim`).
+    pub fn images(&self) -> Result<Vec<String>, Failure> {
+        let answer = self.podman.run(&["images", "--format", "json"], QUICK)?;
+        let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&answer) else {
+            return Ok(Vec::new());
+        };
+        Ok(items
+            .iter()
+            .filter_map(|item| item.get("Names")?.as_array())
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect())
+    }
+
+    /// The presets whose image to prepare: missing from `images`, or never prepared at their
+    /// version; the light ones only, unless `all`. One per image, in the order of the presets.
+    pub fn to_prepare(&self, images: &[String], all: bool) -> Vec<&'static Preset> {
+        let done = self.prepared_versions();
+        let mut chosen: Vec<&'static Preset> = Vec::new();
+        for preset in spec::PRESETS.iter().filter(|p| all || p.light) {
+            let present = images.iter().any(|i| i == preset.image);
+            let current = done.contains(&(preset.id.to_owned(), preset.version));
+            if (present && current) || chosen.iter().any(|c| c.image == preset.image) {
+                continue;
             }
-            std::thread::sleep(Duration::from_millis(200));
+            chosen.push(preset);
         }
-        Err(last)
+        chosen
     }
 
-    /// Stops it (its VM powered off), its proxy with it. A throwaway sandbox is deleted then.
+    /// Pulls a preset's image, a newer one too when there is, and keeps that its version is
+    /// prepared (with the presets of the same image).
+    pub fn prepare(
+        &self,
+        preset: &Preset,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<(), Failure> {
+        progress(0, 0);
+        {
+            let _lock = self.lock(preset.image)?;
+            self.podman.pull(preset.image, PULL, progress)?;
+        }
+        let mut done = self.prepared_versions();
+        for same in spec::PRESETS.iter().filter(|p| p.image == preset.image) {
+            done.retain(|(id, _)| id != same.id);
+            done.push((same.id.to_owned(), same.version));
+        }
+        let text: String = done.iter().map(|(id, v)| format!("{id} {v}\n")).collect();
+        let io = |e: std::io::Error| Failure::Io(e.to_string());
+        std::fs::create_dir_all(&self.data).map_err(io)?;
+        let path = self.data.join(PREPARED);
+        let partial = path.with_extension("new");
+        std::fs::write(&partial, text).map_err(io)?;
+        std::fs::rename(&partial, &path).map_err(io)
+    }
+
+    /// Each preset prepared, at its version (`prepared`: `<id> <version>` a line).
+    fn prepared_versions(&self) -> Vec<(String, u16)> {
+        std::fs::read_to_string(self.data.join(PREPARED))
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| {
+                let (id, version) = l.split_once(' ')?;
+                Some((id.to_owned(), version.trim().parse().ok()?))
+            })
+            .collect()
+    }
+
+    /// Takes the machine's lock of an image's pull, waiting for it: held until dropped.
+    fn lock(&self, image: &str) -> Result<std::fs::File, Failure> {
+        let io = |e: std::io::Error| Failure::Io(e.to_string());
+        let folder = self.data.join("pulls");
+        std::fs::create_dir_all(&folder).map_err(io)?;
+        let name: String = image
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect();
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(folder.join(format!("{name}.lock")))
+            .map_err(io)?;
+        // SAFETY: flock on a descriptor this function owns; it waits, nothing else.
+        let locked = unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(&file), libc::LOCK_EX) };
+        if locked != 0 {
+            return Err(io(std::io::Error::last_os_error()));
+        }
+        Ok(file)
+    }
+
+    /// Starts a stopped sandbox, its proxy in the same command, and waits for its guest.
+    pub fn start(&self, name: &str) -> Result<(), Failure> {
+        let sandbox = self.get(name)?;
+        self.podman.run(&starts(&sandbox.spec), QUICK)?;
+        self.wait_guest(name).map(|_| ())
+    }
+
+    /// Waits until the sandbox's guest answers a command: tried every 25 ms on its port, Podman
+    /// asked again once a second only, to see the VM gone (said with its last words).
+    pub fn wait_guest(&self, name: &str) -> Result<Sandbox, Failure> {
+        let deadline = Instant::now() + READY_WITHIN;
+        let mut sandbox = self.get(name)?;
+        let mut read = Instant::now();
+        let mut last = Failure::Guest("not started".into());
+        loop {
+            if sandbox.state == State::Running
+                && let Ok((addr, key)) = sandbox.guest()
+            {
+                let ready = client::run(
+                    addr,
+                    key,
+                    &Request {
+                        argv: vec!["/bin/sh".into(), "-c".into(), "true".into()],
+                        ..Request::default()
+                    },
+                    b"",
+                    64,
+                    Duration::from_secs(5),
+                );
+                match ready {
+                    Ok(output) if output.status.is_some() => return Ok(sandbox),
+                    Ok(_) => last = Failure::Guest("no answer".into()),
+                    Err(e) => last = Failure::Guest(e.to_string()),
+                }
+            }
+            if Instant::now() >= deadline {
+                return Err(last);
+            }
+            std::thread::sleep(Duration::from_millis(25));
+            if sandbox.state != State::Running || read.elapsed() >= Duration::from_secs(1) {
+                sandbox = self.get(name)?;
+                read = Instant::now();
+                if matches!(sandbox.state, State::Stopped) {
+                    return Err(Failure::Exited(self.last_words(name)));
+                }
+            }
+        }
+    }
+
+    /// The last line a sandbox's VM wrote, why it stopped.
+    fn last_words(&self, name: &str) -> String {
+        self.podman
+            .run(&["logs", "--tail", "5", &container(name)], QUICK)
+            .map(|log| {
+                log.lines()
+                    .rev()
+                    .map(str::trim)
+                    .find(|l| !l.is_empty())
+                    .unwrap_or("")
+                    .chars()
+                    .take(300)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Stops it: its disk written (`sync` through its guest), then its VM powered off at once,
+    /// its proxy with it. A VM does not stop on Podman's `SIGTERM`, which only made each stop
+    /// wait its whole delay (3 s, measured by lot L-21). A throwaway sandbox is deleted.
     pub fn stop(&self, name: &str) -> Result<(), Failure> {
         let sandbox = self.get(name)?;
+        if sandbox.spec.throwaway {
+            return self.remove(name);
+        }
         if sandbox.state == State::Frozen {
             self.podman.run(&["unpause", &container(name)], QUICK)?;
         }
-        self.podman
-            .run(&["stop", "-t", "3", &container(name)], QUICK)?;
-        if self.exists(&proxy(name))? {
-            let _ = self.podman.run(&["stop", "-t", "1", &proxy(name)], QUICK);
+        if matches!(sandbox.state, State::Running | State::Frozen) {
+            let sync = Request {
+                argv: vec!["sync".into()],
+                ..Request::default()
+            };
+            let _ = self.run(name, &sync, b"", 1024, Duration::from_secs(5));
         }
-        if sandbox.spec.throwaway {
-            self.remove(name)?;
+        let mut args = vec![
+            "stop".to_owned(),
+            "--ignore".into(),
+            "-t".into(),
+            "0".into(),
+        ];
+        args.push(container(name));
+        if matches!(sandbox.spec.network, Network::Allow { .. }) {
+            args.push(proxy(name));
         }
+        self.podman.run(&args, QUICK)?;
         Ok(())
     }
 
@@ -410,14 +612,28 @@ impl Engine {
         Ok(())
     }
 
-    /// Deletes it whole: its container, proxy, network and snapshots.
+    /// Deletes it whole, its VM powered off at once: its container and proxy, network and
+    /// snapshots.
     pub fn remove(&self, name: &str) -> Result<(), Failure> {
+        self.podman.run(
+            &[
+                "rm",
+                "-f",
+                "--ignore",
+                "-t",
+                "0",
+                &container(name),
+                &proxy(name),
+            ],
+            QUICK,
+        )?;
         let _ = self
             .podman
-            .run(&["rm", "-f", "-t", "1", &container(name)], QUICK)?;
-        self.drop_network(name);
-        for snapshot in self.snapshots_any(name)? {
-            let _ = self.podman.run(&["rmi", "-f", &snapshot], QUICK);
+            .run(&["network", "rm", "-f", &network(name)], QUICK);
+        let mut snapshots = self.snapshots_any(name)?;
+        if !snapshots.is_empty() {
+            snapshots.splice(0..0, ["rmi".to_owned(), "-f".to_owned()]);
+            let _ = self.podman.run(&snapshots, QUICK);
         }
         Ok(())
     }
@@ -528,12 +744,13 @@ impl Engine {
         let isolation = self.ready()?;
         let name = sandbox.spec.name.clone();
         let was_running = matches!(sandbox.state, State::Running | State::Frozen);
-        let service = match spec.run_image_command {
-            true => self.image_command(&spec.image)?,
-            false => Vec::new(),
+        let service = match (&spec.command, spec.run_image_command) {
+            (Some(line), _) => start_command(line),
+            (None, true) => self.image_command(&spec.image)?,
+            (None, false) => Vec::new(),
         };
         self.podman
-            .run(&["rm", "-f", "-t", "1", &container(&name)], QUICK)?;
+            .run(&["rm", "-f", "-t", "0", &container(&name)], QUICK)?;
         self.drop_network(&name);
         let proxy = self.make_network(&spec)?;
         let key = new_key()?;
@@ -638,6 +855,12 @@ impl Engine {
 
     /// What it uses now, read from its cgroup.
     pub fn usage(&self, name: &str) -> Option<Usage> {
+        read_usage(&self.cgroups, &self.cgroup(name)?)
+    }
+
+    /// Its cgroup's path while it runs: the same until it stops, so the Lab asks once per start
+    /// and reads the files itself at each tick (lot L-21).
+    pub fn cgroup(&self, name: &str) -> Option<String> {
         let answer = self
             .podman
             .run(
@@ -650,7 +873,7 @@ impl Engine {
                 QUICK,
             )
             .ok()?;
-        read_usage(&self.cgroups, answer.trim())
+        Some(answer.trim().to_owned()).filter(|p| !p.is_empty())
     }
 
     /// Stops the sandboxes whose disk is over their limit (a soft limit, ADR 0069): their
@@ -661,7 +884,7 @@ impl Engine {
             .filter(|s| s.state == State::Running && s.disk_full())
             .filter(|s| {
                 self.podman
-                    .run(&["stop", "-t", "3", &container(&s.spec.name)], QUICK)
+                    .run(&["stop", "-t", "0", &container(&s.spec.name)], QUICK)
                     .is_ok()
             })
             .map(|s| s.spec.name.clone())
@@ -812,11 +1035,21 @@ impl Engine {
     fn drop_network(&self, name: &str) {
         let _ = self
             .podman
-            .run(&["rm", "-f", "-t", "1", &proxy(name)], QUICK);
+            .run(&["rm", "-f", "-t", "0", &proxy(name)], QUICK);
         let _ = self
             .podman
             .run(&["network", "rm", "-f", &network(name)], QUICK);
     }
+}
+
+/// `podman start` of a sandbox: its proxy first when it has an allow-list, in one command.
+fn starts(spec: &Spec) -> Vec<String> {
+    let mut args = vec!["start".to_owned()];
+    if matches!(spec.network, Network::Allow { .. }) {
+        args.push(proxy(&spec.name));
+    }
+    args.push(container(&spec.name));
+    args
 }
 
 /// The names Podman knows a sandbox's parts by.
@@ -830,6 +1063,11 @@ pub fn network(name: &str) -> String {
 
 pub fn proxy(name: &str) -> String {
     format!("sbx-{name}-proxy")
+}
+
+/// A start command of one's own (lot L-28), run by the image's shell.
+pub fn start_command(line: &str) -> Vec<String> {
+    ["/bin/sh", "-c", line].map(str::to_owned).to_vec()
 }
 
 /// `podman create`'s arguments for a sandbox: the guest as its entrypoint, its key, its
@@ -929,6 +1167,9 @@ pub fn create_args(
                 push(&["--unsetenv", var]);
             }
         }
+    }
+    for pair in &spec.env {
+        push(&["--env", pair]);
     }
     if let Some(folder) = &spec.folder {
         let mode = match folder.writable {
