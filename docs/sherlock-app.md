@@ -47,6 +47,37 @@ Sherlock in the dock opens the application, whose windows give his icon its dot
 The consent window stays the compositor's: the application only shows what the broker decided,
 it never answers a consent.
 
+## Three zones (lot SH-02)
+
+The owner, after A-50 to A-53: « les interfaces Sherlock … sont éclatées au sol. Sherlock doit
+plus ressembler à Codex, Claude Desktop ». `docs/design/sherlock-v2.md` compares the window with
+those and draws the target; this lot lays it out.
+
+- **The list runs the window's whole height.** Its top row is the window's: the button that
+  folds it (« Masquer les conversations », Ctrl + B), Sherlock's badge and name; a drag there
+  moves the window. Its sections (« Conversations » or the project's name, « Projets », the days)
+  are in sentence case, semibold, quiet: no more capitals. Folded on a wide window, the header
+  shows « Afficher les conversations » and « Nouvelle conversation »; under 860 px it lies over
+  the conversation as before (lot A-36), and Ctrl + B shows it there too.
+- **The header is the title bar.** One row of 52 px: the title of the conversation open,
+  semibold at 14.5 px, and where it is after a dot (its project, « Depuis le lanceur »), a click
+  renaming it (lot A-37); then the context panel's button, the star and the bin, then the
+  window's buttons. A drag moves the window, a double click maximizes it. The project's dropdown
+  left the header for the panel.
+- **The column** is 720 px wide at most, centred, and the composer has the same width, so that
+  the words and the field line up.
+- **The context panel** (300 px; the header's button or Ctrl + Maj + P): « Contexte » and its
+  close button, then « Projet » (the dropdown that moves the conversation, and « Depuis le
+  lanceur »), « Plan » (the steps of the last plan as a checklist, each in the state of the call
+  that took it, « 1 sur 3 »), « Fichiers joints » (each by its name, its folder under it), and
+  « Journal » (lot A-28e, which took the conversation's place before: the same filters and lines,
+  a line on two rows at most). It stands beside the conversation while the column keeps 520 px
+  (`MIN_COLUMN`), else it lies over it on a veil, and « Échap » or a click on the veil closes it
+  (`App::panel_place`).
+- Tests: `the_list_folds_and_the_context_panel_shows_the_plan` (the keys, the fold, the panel's
+  sections, its place), the keys' test (« Échap » closes the panel when it lies over the
+  conversation); capture `sherlock-app-panel`.
+
 ## A new look (lot A-50)
 
 The owner found the window plain. The first of four lots (A-50 to A-53, `ROADMAP.md`):
