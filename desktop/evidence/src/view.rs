@@ -33,10 +33,17 @@ use crate::preview::{Preview, Real};
 mod columns;
 mod gallery;
 mod grid;
+mod host_edit;
 mod path;
 mod pick;
 mod search;
 mod servers;
+mod servers_page;
+mod sheets;
+
+pub use sheets::Dialog;
+mod side;
+mod transfers;
 
 /// An icon of the theme, `size` square, centered.
 fn themed<'a>(icon: &crate::icons::AppIcon, size: f32) -> Element<'a, Message> {
@@ -126,9 +133,21 @@ impl App {
         // Right of the sidebar, the window's body is painted; the sidebar is glass, the desktop
         // blurred behind it, as the Finder's (lot UI-12).
         let mut body = Row::new();
-        body = body.push(self.list(now, panes.columns));
+        // The « Serveurs » page in place of the files, without their preview (lot E-38).
+        if self.remote.page.is_some() {
+            body = body.push(self.servers_page());
+        } else {
+            // The two panes: the local folder left of the listing (lot E-39).
+            if let Some(side) = self.side.as_ref().filter(|_| panes.local > 0.0) {
+                body = body.push(self.side_pane(side, panes.local));
+            }
+            body = body.push(self.list(now, panes.columns));
+        }
+        let level = match self.remote.page {
+            Some(_) => 0.0,
+            None => self.preview_level(),
+        };
         // The preview slides in and out from the right edge (lot E-08).
-        let level = self.preview_level();
         if level > 0.0 {
             let width = (metrics::PREVIEW_WIDTH * level).round();
             let panel = container(self.preview_panel(now))
@@ -202,6 +221,9 @@ impl App {
         if let Some(folded) = self.folded_layer() {
             layers.push(folded);
         }
+        if let Some(transfers) = self.transfers_layer() {
+            layers.push(transfers);
+        }
         if let Some(suggestions) = self.path_suggestions() {
             layers.push(suggestions);
         }
@@ -236,6 +258,13 @@ impl App {
         }
         if let Some(paths) = &self.remote.confirm_delete {
             layers.push(self.delete_dialog(paths.len()));
+        }
+        // A saved server changed or removed (lot E-43).
+        if let Some(sheet) = &self.remote.editing {
+            layers.push(self.host_sheet(sheet));
+        }
+        if let Some(host) = &self.remote.confirm_remove {
+            layers.push(self.remove_host_dialog(host));
         }
         if let Some(ask) = &self.ask_password {
             layers.push(self.password_sheet(ask));
@@ -340,7 +369,23 @@ impl App {
             Some(Message::PresentationMenu),
         );
         let trail = self.path_bar();
-        let mut line = row![back, forward, views, presentation, trail]
+        let mut line = row![back, forward, views, presentation];
+        // « Deux volets », on a server's folder or while they are shown (lot E-39).
+        let on_server =
+            matches!(&self.location, Location::Folder(dir) if crate::remote::is_remote(dir));
+        if self.dual() || on_server {
+            let mut two = ui::toolbar_button(
+                Icon::Sidebar,
+                t::TWO_PANES.get(),
+                Some(Message::Run(Command::ToggleDual)),
+            );
+            if self.dual() {
+                two = two.status(button::Status::Pressed);
+            }
+            line = line.push(two);
+        }
+        let mut line = line
+            .push(trail)
             .spacing(metrics::GAP_ICON)
             .align_y(Alignment::Center);
         if let Some(branch) = self.repo.as_ref().and_then(|r| r.branch.as_deref()) {
@@ -1039,7 +1084,12 @@ impl App {
                 };
                 let body: Element<'_, Message> = match &self.preview {
                     Preview::Text(lines) => ui::code_block(lines).into(),
-                    Preview::Image(handle) => image(handle.clone()).width(Length::Fill).into(),
+                    // A photo higher than wide stays within a square, its middle in the middle,
+                    // so that the buttons stay in sight, as in the Finder's preview (lot Q-304).
+                    Preview::Image(handle) => container(image(handle.clone()).width(Length::Fill))
+                        .width(Length::Fill)
+                        .max_height(metrics::PREVIEW_WIDTH - 2.0 * metrics::PREVIEW_PADDING)
+                        .into(),
                     Preview::Info => self.info(entry),
                 };
                 // The preview fades in: a veil of the panel background that fades away.
@@ -1111,6 +1161,11 @@ impl App {
         let (left, tint) = match &self.notice {
             Some(notice) if notice.error => (notice.text.clone(), color::palette().salmon_text),
             Some(notice) => (notice.text.clone(), color::palette().text_tertiary),
+            // On the « Serveurs » page, its servers rather than the folder's items (E-38).
+            None if self.remote.page.is_some() => (
+                t::servers_count(self.remote.page_rows().len()),
+                color::palette().text_tertiary,
+            ),
             None => (
                 t::status(self.entries.len(), self.selection.len()),
                 color::palette().text_tertiary,
@@ -1122,27 +1177,48 @@ impl App {
                 .color(tint)
                 .wrapping(text::Wrapping::None)
         };
-        // A copy or a move under way: its bar and its stop button (lot E-11).
+        // A copy or a move under way: its bar and its stop button (lot E-11); paused, it says
+        // so (lot E-40).
         let right: Element<'_, Message> = match &self.progress {
             Some(progress) => {
                 let fraction = progress.fraction();
+                let state = match progress.paused() {
+                    true => t::TRANSFER_PAUSED.get().to_owned(),
+                    // In the language's own form: « 55 % » keeps its sign on its line,
+                    // « 55% » in English (lot UX-15b).
+                    false => sherlock_ui::strings::percent((fraction * 100.0).round() as u8),
+                };
                 row![
-                    small(
-                        format!("{} %", (fraction * 100.0).round()),
-                        color::palette().text_tertiary
-                    ),
-                    iced::widget::progress_bar(0.0..=1.0, fraction)
-                        .length(metrics::SEARCH_WIDTH)
-                        .girth(metrics::BORDER_WIDTH * 4.0),
+                    small(state, color::palette().text_tertiary),
+                    // The kit's bar (lot UX-13): its fill follows the share on a spring, as
+                    // an update's or a game's download does.
+                    container(ui::progress_bar(fraction)).width(metrics::SEARCH_WIDTH),
                     ui::secondary_button(t::STOP.get(), Some(Message::StopTransfer)),
                 ]
                 .spacing(metrics::GAP_ICON)
                 .align_y(Alignment::Center)
                 .into()
             }
+            None if self.remote.page.is_some() => {
+                small(t::SERVERS_KEYS.into(), color::palette().text_tertiary).into()
+            }
+            // The two panes: how to go from one to the other, and copy across (lot E-39).
+            None if self.dual() => {
+                small(t::SIDE_KEYS.into(), color::palette().text_tertiary).into()
+            }
             None => small(t::HINT.into(), color::palette().text_tertiary).into(),
         };
-        let line = row![small(left, tint), space::horizontal(), right].align_y(Alignment::Center);
+        // The list of transfers, from the first one asked (lot E-40).
+        let transfers = (!self.queue.jobs.is_empty()).then(|| {
+            ui::secondary_button(
+                t::TRANSFERS.get(),
+                Some(Message::Transfers(crate::app::TransferMessage::Toggle)),
+            )
+        });
+        let line = row![small(left, tint), space::horizontal(), right]
+            .push(transfers)
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center);
         container(line)
             .width(Length::Fill)
             .height(metrics::STATUS_BAR_HEIGHT)
@@ -1349,7 +1425,7 @@ impl App {
         ])
         .spacing(metrics::PREVIEW_GAP);
         let panel = ui::floating_panel(card, metrics::DIALOG_WIDTH);
-        opaque(container(panel).center(Length::Fill).style(theme::scrim))
+        self.over_window(sheets::Dialog::Properties, panel)
     }
 
     /// The sheet that asks an archive's password (lot E-28), as the server's.
@@ -1383,7 +1459,7 @@ impl App {
         ]
         .spacing(metrics::PREVIEW_GAP);
         let panel = ui::floating_panel(card, metrics::DIALOG_WIDTH);
-        opaque(container(panel).center(Length::Fill).style(theme::scrim))
+        self.over_window(sheets::Dialog::Password, panel)
     }
 
     /// The sheet that asks a server's name and password (lot E-07b), fading in.
@@ -1524,7 +1600,7 @@ impl App {
         ]
         .spacing(metrics::PREVIEW_GAP);
         let panel = ui::floating_panel(card, metrics::DIALOG_WIDTH * 1.4);
-        opaque(container(panel).center(Length::Fill).style(theme::scrim))
+        self.over_window(sheets::Dialog::Taken, panel)
     }
 
     /// The menu itself, unfolding or folding back from its top left corner (lot E-01).
@@ -1587,7 +1663,7 @@ impl App {
         ]
         .spacing(metrics::PREVIEW_GAP);
         let panel = ui::floating_panel(card, metrics::DIALOG_WIDTH);
-        opaque(container(panel).center(Length::Fill).style(theme::scrim))
+        self.over_window(sheets::Dialog::EmptyTrash, panel)
     }
 }
 
@@ -1662,7 +1738,7 @@ impl App {
         ]
         .spacing(metrics::PREVIEW_GAP);
         let panel = ui::floating_panel(card, metrics::DIALOG_WIDTH + 2.0 * metrics::PANEL_PADDING);
-        opaque(container(panel).center(Length::Fill).style(theme::scrim))
+        self.over_window(sheets::Dialog::Chooser, panel)
     }
 
     /// The tags' row of the menu (lot E-18): a dot per colour, ringed when every selected item
@@ -1684,11 +1760,14 @@ impl App {
                 };
                 let ring = if on { p.text_primary } else { p.menu_glass };
                 let dot = ui::tag_dots(&[*dot], more::TAG_DOT_MENU, ring);
-                iced::widget::button(dot)
-                    .padding(0)
-                    .style(iced::widget::button::text)
-                    .on_press(Message::Run(command))
-                    .into()
+                // It sinks under a press, as the kit's controls do (lot UX-32c).
+                ui::pressable(
+                    iced::widget::button(dot)
+                        .padding(0)
+                        .style(iced::widget::button::text)
+                        .on_press(Message::Run(command)),
+                    true,
+                )
             });
         container(
             Row::with_children(dots)

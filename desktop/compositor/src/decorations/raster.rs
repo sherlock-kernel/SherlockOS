@@ -42,6 +42,9 @@ pub struct Bar {
     pub pill: u8,
     /// The maximize button shows the restore icon.
     pub maximized: bool,
+    /// The window has the keyboard, or had it last while a panel has it (lot UX-16a). The
+    /// others' title and icons are a step quieter.
+    pub active: bool,
 }
 
 /// A button as drawn: rounded so that a settled button gives the same texture every frame.
@@ -92,6 +95,8 @@ impl Look {
             c.icon_shown,
             c.close_hover,
             c.close_icon,
+            c.title_inactive,
+            c.icon_inactive,
         ] {
             (color.r, color.g, color.b, color.a.to_bits()).hash(&mut hasher);
         }
@@ -248,6 +253,12 @@ pub fn draw(look: &Look, font: Option<&FontRef<'_>>) -> Option<Pixmap> {
         c.controls,
     );
     let shown = f32::from(look.bar.pill) / 255.0;
+    // Inactive: the title and the icons at rest a step quieter; under the pointer, the
+    // buttons light as an active window's do.
+    let (title_color, icon_rest) = match look.bar.active {
+        true => (c.title, c.icon),
+        false => (c.title_inactive, c.icon_inactive),
+    };
     for ((button, rect), state) in super::buttons(width).into_iter().zip(look.bar.buttons) {
         let (x, y, w, h) = px(rect);
         let center = (x + w / 2.0, y + h / 2.0);
@@ -271,7 +282,7 @@ pub fn draw(look: &Look, font: Option<&FontRef<'_>>) -> Option<Pixmap> {
             fill(&mut pixmap, rounded(rect, r, r), veil);
         }
         // The icons at rest, all three shown on the pill, then the button's own.
-        let color = c.icon.lerp(c.icon_shown, shown).lerp(icon, lit);
+        let color = icon_rest.lerp(c.icon_shown, shown).lerp(icon, lit);
         stroke_icon(
             &mut pixmap,
             button.icon(look.bar.maximized),
@@ -290,7 +301,7 @@ pub fn draw(look: &Look, font: Option<&FontRef<'_>>) -> Option<Pixmap> {
             &look.bar.title,
             (start, end, middle),
             s,
-            c.title,
+            title_color,
         );
     }
     Some(pixmap)
@@ -503,6 +514,50 @@ mod tests {
         let restore = icon_path(ui::RESTORE_ICON).unwrap();
         assert_eq!(restore.bounds().right(), 17.0);
         assert_eq!(restore.bounds().top(), 7.0);
+    }
+
+    /// Lot UX-16a: the bar of a window without the keyboard draws its title and its icons a
+    /// step quieter, still readable on its bar, in both themes.
+    #[test]
+    fn an_inactive_bar_is_a_step_quieter() {
+        use sherlock_ui::color::Theme;
+        for theme in [Theme::Dark, Theme::Light] {
+            let colors = Colors::of(theme.palette());
+            let look = |active: bool| Look {
+                bar: Bar {
+                    title: String::from("Inquiry"),
+                    buttons: [ButtonLook::default(); 3],
+                    pill: 0,
+                    maximized: false,
+                    active,
+                },
+                size: (400, 42),
+                scale: 1.0,
+                radius: 10.0,
+                colors,
+            };
+            let font = title_font();
+            let (on, off) = (
+                draw(&look(true), font.as_ref()).unwrap(),
+                draw(&look(false), font.as_ref()).unwrap(),
+            );
+            assert_ne!(on.data(), off.data(), "{theme:?}: the two bars differ");
+            assert_ne!(look(true).hash(), look(false).hash());
+            let bar = colors.bar;
+            let quieter = |color: sherlock_ui::color::Color| color.over(bar).contrast(bar);
+            assert!(
+                quieter(colors.title_inactive) < quieter(colors.title),
+                "{theme:?}"
+            );
+            assert!(
+                quieter(colors.title_inactive) >= 4.5,
+                "{theme:?}: the title reads"
+            );
+            assert!(
+                quieter(colors.icon_inactive) < quieter(colors.icon),
+                "{theme:?}"
+            );
+        }
     }
 
     #[test]

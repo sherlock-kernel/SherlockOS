@@ -61,6 +61,7 @@ fn session(tmp: &TempDir, data: &Path, start: PathBuf) -> App {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     };
     let (mut app, task) = App::new(config);
     drain(&mut app, task);

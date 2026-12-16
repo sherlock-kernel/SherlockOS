@@ -744,11 +744,8 @@ impl State {
                 Level::Destructive => Some((steps::text::IRREVERSIBLE.get().to_owned(), true)),
                 Level::Action => None,
             };
-            let details_label = format!(
-                "{} {}",
-                steps::text::DETAILS.get(),
-                if open { "⌄" } else { "›" }
-            );
+            // The word alone: its chevron is drawn (lot UX-24a), no longer a glyph of the font.
+            let details_label = steps::text::DETAILS.get().to_owned();
             rows.push(RowLayout {
                 index,
                 at: (0.0, top),
@@ -757,6 +754,7 @@ impl State {
                 lines,
                 level: level_label,
                 details_label,
+                details_open: open,
                 details,
                 destructive: *level == Level::Destructive,
                 hold: None,
@@ -838,7 +836,7 @@ impl State {
                     ui::META_SIZE,
                     &row.details_label,
                 ))
-            });
+            }) + f64::from(sherlock_ui::metrics::GAP_TIGHT + ui::DETAILS_CHEVRON);
             let loc = (viewport.loc.x + text_left + level_w, meta_top);
             let size = (details_w, f64::from(ui::META_LINE));
             details_toggles.push((row.index, Rectangle::new(loc.into(), size.into())));
@@ -908,6 +906,8 @@ pub struct RowLayout {
     /// « Lecture seule » or « Irréversible » (the latter in red), none for an action.
     pub level: Option<(String, bool)>,
     pub details_label: String,
+    /// « Détails » is open: its chevron points down.
+    pub details_open: bool,
     /// The arguments as they came, when « Détails » is open.
     pub details: Option<Vec<String>>,
     pub destructive: bool,

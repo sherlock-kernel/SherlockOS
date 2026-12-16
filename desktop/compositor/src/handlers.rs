@@ -569,6 +569,7 @@ impl XdgShellHandler for State {
 
     fn client_pong(&mut self, client: smithay::wayland::shell::xdg::ShellClient) {
         self.shell_client_pong(&client);
+        self.unresponsive_pong(&client);
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
@@ -810,6 +811,7 @@ impl State {
         let secret = is_secret(mime_types);
         tracing::debug!(?target, ?origin, ?mime_types, secret, "new selection");
         self.clipboard_saw(target, &origin, mime_types);
+        self.selection_ask_saw(target, &origin, mime_types);
     }
 
     /// No client is offered the selections any more.

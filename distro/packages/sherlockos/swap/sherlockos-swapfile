@@ -4,7 +4,7 @@
 # snapper's snapshots of @ never hold it and it never stops one; fstab turns it on at priority 10,
 # after zram's 100: the kernel swaps to memory first, to the disk when zram is full.
 #
-#   sherlockos-swapfile [--now]
+#   sherlockos-swapfile [--repair] [--now]
 #
 # Makes /swap/swapfile and adds its line to /etc/fstab, unless
 #   - a swap on a disk is there already: a line of type swap in fstab, or a swap that is on and is
@@ -13,11 +13,22 @@
 #   - the disk has less than 64 GiB free.
 # Its size: the memory, rounded up to a whole GiB, 4 GiB at least and 8 GiB at most.
 #
-# --now: turned on at once, on a running system (the migration 0016-swap); without it, at the
-# next start (the installer, in the chroot of the new system).
+# The file fstab names is checked first (lot Q-310): fstab lives in @, which snapshots and
+# rollbacks take back in time, and the file in @swap, which they never touch, so the two can
+# disagree, and then the swap failed at every start. A file that is on, or that holds a swap's
+# signature, is left. One that is not there, or is not a swap, is made again, as a new one would
+# be, under its line; when a reason above forbids it (/swap not @swap, less than 64 GiB free), its
+# line is removed instead, so that no start looks for it again.
 #
-# Says what it did on its standard output. Exit status 0 when the file is made or there is a
-# reason not to make it; 1 when making or turning it on failed, and then neither the file nor its
+# --repair: that check only; never a new file where fstab names none. sherlockos-swapfile.service
+# runs it at each start, before the swap unit turns the file on; the migration 0019-swapfile with
+# --now.
+# --now: turned on at once, on a running system (the migrations 0016-swap and 0019-swapfile);
+# without it, at the next start (the installer, in the chroot of the new system), or by the swap
+# unit that follows sherlockos-swapfile.service.
+#
+# Says what it did on its standard output. Exit status 0 when the file is there, made, or there is
+# a reason not to make it; 1 when making or turning it on failed, and then neither the file nor its
 # line is left; 2 for a wrong use.
 #
 # SHERLOCKOS_ROOT, for the tests only: the folder that stands for /.
@@ -30,25 +41,145 @@ gib=1073741824
 needed_gib=64
 
 now=0
-case "${1:-}" in
---now) now=1 ;;
-"") ;;
-*)
-	echo "usage: sherlockos-swapfile [--now]" >&2
-	exit 2
-	;;
-esac
+repair=0
+for argument in "$@"; do
+	case "$argument" in
+	--now) now=1 ;;
+	--repair) repair=1 ;;
+	*)
+		echo "usage: sherlockos-swapfile [--repair] [--now]" >&2
+		exit 2
+		;;
+	esac
+done
+
+# Whether /swap is the subvolume @swap of btrfs.
+on_swap_subvolume() {
+	options=$(findmnt -n -o FSTYPE,OPTIONS --mountpoint /swap || true)
+	case "${options%% *}:,${options#* }," in
+	btrfs:*,subvol=/@swap,*) return 0 ;;
+	*) return 1 ;;
+	esac
+}
+
+# Why no file may be made in /swap now, into $reason; empty when one may.
+check_room() {
+	reason=""
+	if ! on_swap_subvolume; then
+		reason="/swap is not the subvolume @swap of btrfs"
+		return 0
+	fi
+	free=$(df -B1 --output=avail "$root/swap" | tail -n 1 | tr -d ' ')
+	case "$free" in
+	'' | *[!0-9]*) reason="the free room of /swap cannot be read" ;;
+	*) [ "$free" -ge $((needed_gib * gib)) ] || reason="$((free / gib)) GiB free on the disk, $needed_gib needed" ;;
+	esac
+}
+
+# Whether the file is on.
+is_on() {
+	swapon --show=NAME --noheadings | grep -qx "$file"
+}
+
+# Whether the file holds a swap: a file, not a link, with the swap signature at the end of its
+# first page, as mkswap writes it and swapon reads it.
+is_swap() {
+	if [ ! -f "$root$file" ] || [ -L "$root$file" ]; then
+		return 1
+	fi
+	page=$(getconf PAGESIZE 2>/dev/null || echo 4096)
+	[ "$(dd if="$root$file" bs=1 skip=$((page - 10)) count=10 2>/dev/null | tr -d '\000')" = SWAPSPACE2 ]
+}
+
+# The file's line and the comment above it, out of fstab.
+remove_line() {
+	grep -v -e "^$file " -e '^# The swap file, after zram' "$fstab" >"$fstab.new" || true
+	mv -f "$fstab.new" "$fstab"
+}
+
+# Makes the file, adds its line unless fstab has it, and turns it on with --now. Made whole, then
+# listed: a file that cannot be made or turned on leaves neither itself nor its line.
+make_file() {
+	memory=$(awk '$1 == "MemTotal:" { print $2 }' "$root/proc/meminfo")
+	size=$(((${memory:-0} + 1048575) / 1048576))
+	[ "$size" -ge 4 ] || size=4
+	[ "$size" -le 8 ] || size=8
+	if ! btrfs filesystem mkswapfile --size "${size}g" --uuid clear "$root$file"; then
+		rm -f "$root$file"
+		remove_line
+		echo "error: btrfs could not make $file"
+		exit 1
+	fi
+	if [ "$1" = add-line ]; then
+		{
+			cat "$fstab"
+			echo "# The swap file, after zram (sherlockos-swapfile, docs/disk.md)."
+			echo "$file none swap defaults,pri=10 0 0"
+		} >"$fstab.new"
+		mv -f "$fstab.new" "$fstab"
+	fi
+	echo "$file made: $size GiB, at priority 10, after zram"
+	if [ "$now" = 1 ]; then
+		if ! swapon --priority 10 "$file"; then
+			remove_line
+			rm -f "$root$file"
+			echo "error: $file could not be turned on: removed"
+			exit 1
+		fi
+		echo "$file turned on"
+	fi
+}
 
 # The swaps fstab lists, one a line.
 listed=$(awk '$1 !~ /^#/ && $3 == "swap" { print $1 }' "$fstab")
-if [ "$listed" = "$file" ]; then
-	echo "$file is in $fstab already"
-	if [ "$now" = 1 ] && ! swapon --show=NAME --noheadings | grep -qx "$file"; then
-		swapon --priority 10 "$file"
-		echo "$file turned on"
+
+# The file fstab names: there and a swap, made again, or its line removed.
+if printf '%s\n' "$listed" | grep -qx "$file"; then
+	if is_on; then
+		echo "$file is in $fstab and on"
+		exit 0
 	fi
+	if is_swap; then
+		echo "$file is in $fstab already"
+		if [ "$now" = 1 ]; then
+			swapon --priority 10 "$file"
+			echo "$file turned on"
+		fi
+		exit 0
+	fi
+	if [ -e "$root$file" ] || [ -L "$root$file" ]; then
+		echo "$file is in $fstab but is not a swap file"
+	else
+		echo "$file is in $fstab but is not there"
+	fi
+	if ! on_swap_subvolume; then
+		remove_line
+		echo "/swap is not the subvolume @swap of btrfs: the line of $file removed from $fstab"
+		exit 0
+	fi
+	if [ -L "$root$file" ] || { [ -e "$root$file" ] && [ ! -f "$root$file" ]; }; then
+		remove_line
+		echo "$file is not a file: left as it is, its line removed from $fstab"
+		exit 0
+	fi
+	if [ -e "$root$file" ]; then
+		rm -f "$root$file"
+		echo "$file removed, to be made again"
+	fi
+	check_room
+	if [ -n "$reason" ]; then
+		remove_line
+		echo "$reason: no swap file, its line removed from $fstab"
+		exit 0
+	fi
+	make_file keep-line
 	exit 0
 fi
+if [ "$repair" = 1 ]; then
+	echo "$file is not in $fstab: nothing to check"
+	exit 0
+fi
+
 if [ -n "$listed" ]; then
 	echo "a swap is in $fstab already ($(echo "$listed" | tr '\n' ' ' | sed 's/ $//')): no swap file added"
 	exit 0
@@ -64,53 +195,9 @@ if [ -e "$root$file" ]; then
 	exit 0
 fi
 
-options=$(findmnt -n -o FSTYPE,OPTIONS --mountpoint /swap || true)
-case "${options%% *}:,${options#* }," in
-btrfs:*,subvol=/@swap,*) ;;
-*)
-	echo "/swap is not the subvolume @swap of btrfs: no swap file"
-	exit 0
-	;;
-esac
-
-memory=$(awk '$1 == "MemTotal:" { print $2 }' "$root/proc/meminfo")
-size=$(((${memory:-0} + 1048575) / 1048576))
-[ "$size" -ge 4 ] || size=4
-[ "$size" -le 8 ] || size=8
-
-free=$(df -B1 --output=avail "$root/swap" | tail -n 1 | tr -d ' ')
-case "$free" in
-'' | *[!0-9]*)
-	echo "the free room of /swap cannot be read: no swap file"
-	exit 0
-	;;
-esac
-if [ "$free" -lt $((needed_gib * gib)) ]; then
-	echo "$((free / gib)) GiB free on the disk, $needed_gib needed: no swap file"
+check_room
+if [ -n "$reason" ]; then
+	echo "$reason: no swap file"
 	exit 0
 fi
-
-# Made whole, then listed: a file that cannot be made leaves nothing behind.
-if ! btrfs filesystem mkswapfile --size "${size}g" --uuid clear "$root$file"; then
-	rm -f "$root$file"
-	echo "error: btrfs could not make $file"
-	exit 1
-fi
-{
-	cat "$fstab"
-	echo "# The swap file, after zram (sherlockos-swapfile, docs/disk.md)."
-	echo "$file none swap defaults,pri=10 0 0"
-} >"$fstab.new"
-mv -f "$fstab.new" "$fstab"
-echo "$file made: $size GiB, at priority 10, after zram"
-
-if [ "$now" = 1 ]; then
-	if ! swapon --priority 10 "$file"; then
-		grep -v -e "^$file " -e '^# The swap file, after zram' "$fstab" >"$fstab.new" || true
-		mv -f "$fstab.new" "$fstab"
-		rm -f "$root$file"
-		echo "error: $file could not be turned on: removed"
-		exit 1
-	fi
-	echo "$file turned on"
-fi
+make_file add-line

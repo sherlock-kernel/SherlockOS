@@ -309,6 +309,9 @@ pub struct Users {
     pub outcome: Option<(Target, Result<(), Failure>)>,
     /// That change was a password, and it was made.
     pub password_changed: bool,
+    /// The other accounts as rows that arrive and leave (lot UX-12b): one made opens its
+    /// place, one removed folds.
+    pub others: sherlock_ui::rows::Rows<String, Account>,
 }
 
 impl Default for Users {
@@ -321,7 +324,23 @@ impl Default for Users {
             busy: None,
             outcome: None,
             password_changed: false,
+            others: sherlock_ui::rows::Rows::new(),
         }
+    }
+}
+
+impl Users {
+    /// After a message, at `now`: the other accounts read. Nothing is listed until they are,
+    /// so that the list shown first is there whole.
+    pub fn sync_rows(&mut self, now: Duration) {
+        let Some(Ok(read)) = &self.read else {
+            self.others = sherlock_ui::rows::Rows::new();
+            return;
+        };
+        let me = self.me;
+        let others = read.accounts.iter().filter(|a| Some(a.uid) != me);
+        let others = others.map(|a| (a.path.clone(), a.clone())).collect();
+        self.others.sync(others, now);
     }
 }
 
@@ -820,12 +839,14 @@ fn square_picture(path: &Path, side: u32) -> Result<image::RgbaImage, Failure> {
     if size > PICTURE_MAX_BYTES {
         return Err(Failure::Picture);
     }
-    let picture = image::ImageReader::open(path)
+    let reader = image::ImageReader::open(path)
         .and_then(|r| r.with_guessed_format())
-        .map_err(|_| Failure::Picture)?
-        .decode()
         .map_err(|_| Failure::Picture)?;
-    let square = picture.resize_to_fill(side, side, image::imageops::FilterType::CatmullRom);
+    // A photo the right way up, as its EXIF tag asks (lot Q-304).
+    let square = sherlock_ui::photo::decode_shrunk(reader, image::Limits::default(), |p| {
+        p.resize_to_fill(side, side, image::imageops::FilterType::CatmullRom)
+    })
+    .map_err(|_| Failure::Picture)?;
     Ok(square.to_rgba8())
 }
 

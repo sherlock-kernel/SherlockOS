@@ -10,7 +10,7 @@ use sherlock_ui::icon::Icon;
 use sherlock_ui::theme::palette;
 use sherlock_ui::typography;
 
-use super::{label, muted, overline, title};
+use super::{label, muted, overline, pressing_if, title};
 use crate::app::{App, Message, Target};
 
 type Part<'a> = Element<'a, Message>;
@@ -270,6 +270,8 @@ impl App {
         focused: bool,
     ) -> Part<'a> {
         let p = sherlock_ui::color::palette();
+        let held = choice.target.as_ref().is_some_and(|t| self.shows_press(t))
+            || (focused && self.just_selected());
         let danger = matches!(choice.lead, Lead::Danger(_));
         let greyed = matches!(choice.lead, Lead::Greyed(_));
         let lead: Option<Part<'a>> = match choice.lead {
@@ -406,15 +408,15 @@ impl App {
         } else {
             container(content).center_y(Length::Fill)
         };
-        button(inner)
+        let enabled = press.is_some();
+        let button = button(inner)
             .padding([
                 if two_lines { look::TIGHT + 2.0 } else { 0.0 },
                 look::QUICK_CELL_PADDING,
             ])
             .width(Length::Fill)
             .height(height)
-            .on_press_maybe(press)
-            .style(look::panel_row(focused))
-            .into()
+            .on_press_maybe(press);
+        pressing_if(enabled, held, button, look::panel_row(focused))
     }
 }

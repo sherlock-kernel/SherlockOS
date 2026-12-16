@@ -12,7 +12,7 @@
 //!
 //! A picture (lot A-58: a capture pasted or dropped in Sherlock's application, a photo) is
 //! more than its metadata: PNG, JPEG, GIF or WebP, known by its first bytes, `MAX_PICTURE` at
-//! most, it goes to the model as a picture after the request (`claude_code`), under the same
+//! most (a HEIC or HEIF, `MAX_HEIF` at most, sent as a JPEG, lot Q-307), it goes to the model as a picture after the request (`claude_code`), under the same
 //! rules and the same journal.
 
 use std::io::Read;
@@ -32,8 +32,15 @@ pub const MAX_FILE: u64 = 256 * 1024;
 pub const MAX_TOTAL: usize = 512 * 1024;
 /// Bytes of one picture at most: 5 MB once in base64, the most the model takes of one.
 pub const MAX_PICTURE: u64 = 3_750_000;
-/// The first bytes that tell a picture.
-const PICTURE_HEAD: u64 = 12;
+/// The first bytes that tell a picture: a HEIF's `ftyp` box and its first brands.
+const PICTURE_HEAD: u64 = 32;
+/// Bytes of a HEIC or HEIF photo at most (lot Q-307): an iPhone's 48-megapixel ones pass. It is
+/// sent as a JPEG of `HEIF_SIDE` pixels at most, within `MAX_PICTURE`.
+pub const MAX_HEIF: u64 = 32 * 1024 * 1024;
+/// The long side of a HEIC sent to the model, in pixels: more than the model looks at.
+const HEIF_SIDE: u32 = 2048;
+/// How long libheif's `heif-dec` is given to decode one.
+const HEIF_TIME: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// A picture attached, as the model takes it.
 #[derive(Clone, PartialEq, Eq)]
@@ -67,6 +74,76 @@ pub fn picture_type(bytes: &[u8]) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+/// The largest side of a photo turned, and what its decoding may allocate.
+const TURNED_SIDE: u32 = 16_384;
+const TURNED_ALLOC: u64 = 256 * 1024 * 1024;
+
+/// `picture` the right way up (lot Q-304): a photo whose EXIF tag asks for a turn (a phone's,
+/// taken upright) is decoded, turned and written again, a JPEG as a JPEG, anything else as a
+/// PNG, so that the model sees it as the user does, whatever it makes of the tag. As it came
+/// when it needs no turn, or when the turned one does not decode or exceeds `MAX_PICTURE`.
+fn upright(picture: Picture) -> Picture {
+    use sherlock_ui::photo::{self, Orientation};
+    if photo::orientation(&picture.bytes) == Orientation::NoTransforms {
+        return picture;
+    }
+    let Ok(reader) =
+        image::ImageReader::new(std::io::Cursor::new(&picture.bytes)).with_guessed_format()
+    else {
+        return picture;
+    };
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(TURNED_SIDE);
+    limits.max_image_height = Some(TURNED_SIDE);
+    limits.max_alloc = Some(TURNED_ALLOC);
+    let Ok(turned) = photo::decode(reader, limits) else {
+        return picture;
+    };
+    let mut bytes = Vec::new();
+    let (media_type, written) = if picture.media_type == "image/jpeg" {
+        let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 92);
+        ("image/jpeg", turned.to_rgb8().write_with_encoder(encoder))
+    } else {
+        let png = turned.write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        );
+        ("image/png", png)
+    };
+    if written.is_err() || bytes.len() as u64 > MAX_PICTURE {
+        return picture;
+    }
+    Picture { media_type, bytes }
+}
+
+/// A HEIC or HEIF photo as the model takes it (lot Q-307): decoded by libheif's `heif-dec`, in a
+/// process of its own, which turns it as its `irot` and `imir` say (its EXIF tag, which says the
+/// same turn, is not applied again), made `HEIF_SIDE` at most and written as a JPEG without any
+/// tag. `None` without `heif-dec`, when it does not decode, or when the JPEG exceeds
+/// `MAX_PICTURE`: the file is then given as its metadata.
+fn heif_as_jpeg(bytes: &[u8]) -> Option<Picture> {
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(TURNED_SIDE);
+    limits.max_image_height = Some(TURNED_SIDE);
+    limits.max_alloc = Some(TURNED_ALLOC);
+    let picture = sherlock_ui::photo::heif::decode_bytes(bytes, HEIF_TIME, limits)?;
+    let picture = if picture.width().max(picture.height()) > HEIF_SIDE {
+        picture.thumbnail(HEIF_SIDE, HEIF_SIDE)
+    } else {
+        picture
+    };
+    let rgb = picture.to_rgb8();
+    [88u8, 70].into_iter().find_map(|quality| {
+        let mut jpeg = Vec::new();
+        let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, quality);
+        rgb.write_with_encoder(encoder).ok()?;
+        (jpeg.len() as u64 <= MAX_PICTURE).then_some(Picture {
+            media_type: "image/jpeg",
+            bytes: jpeg,
+        })
+    })
 }
 
 /// A file attached, as read.
@@ -111,6 +188,23 @@ pub fn read(places: &Places, path: &Path, left: usize) -> Result<Attached, Strin
         .take(take.max(PICTURE_HEAD))
         .read_to_end(&mut bytes)
         .map_err(|e| format!("{shown} : {e}"))?;
+    // A HEIC or HEIF photo, an iPhone's (lot Q-307): read whole, then sent as a JPEG.
+    if sherlock_ui::photo::heif::is_heif(&bytes) && meta.len() <= MAX_HEIF {
+        let rest = (MAX_HEIF + 1).saturating_sub(bytes.len() as u64);
+        file.by_ref()
+            .take(rest)
+            .read_to_end(&mut bytes)
+            .map_err(|e| format!("{shown} : {e}"))?;
+        if let Some(picture) = heif_as_jpeg(&bytes) {
+            return Ok(Attached {
+                path: path.to_owned(),
+                size: meta.len(),
+                text: None,
+                cut: false,
+                picture: Some(picture),
+            });
+        }
+    }
     // A picture: read whole, beside the text's bound, if it is not too large.
     let media_type = picture_type(&bytes).filter(|_| meta.len() <= MAX_PICTURE);
     if let Some(media_type) = media_type {
@@ -124,7 +218,7 @@ pub fn read(places: &Places, path: &Path, left: usize) -> Result<Attached, Strin
                 size: meta.len(),
                 text: None,
                 cut: false,
-                picture: Some(Picture { media_type, bytes }),
+                picture: Some(upright(Picture { media_type, bytes })),
             });
         }
     }
@@ -311,6 +405,71 @@ mod tests {
         let read = super::read(&p, &big, MAX_TOTAL).unwrap();
         assert!(read.picture.is_none() && read.cut);
         assert!(!as_data(&[Ok(read)]).contains("suivent la demande"));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// A photo taken upright on a phone, stored on its side with the EXIF tag 6, goes to the
+    /// model turned, as the user sees it (lot Q-304); one without a turn, as it came.
+    #[test]
+    fn a_photo_on_its_side_goes_to_the_model_turned() {
+        let home = std::env::temp_dir().join(format!("attached-turned-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        let p = places(&home);
+        // Stored 64 × 32: red on the left, blue on the right.
+        let stored = image::RgbImage::from_fn(64, 32, |x, _| {
+            if x < 32 {
+                image::Rgb([230, 20, 20])
+            } else {
+                image::Rgb([20, 20, 230])
+            }
+        });
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 95)
+            .encode_image(&stored)
+            .unwrap();
+        let plain = home.join("plain.jpg");
+        std::fs::write(&plain, &jpeg).unwrap();
+        let read_plain = read(&p, &plain, MAX_TOTAL).unwrap().picture.unwrap();
+        assert_eq!(read_plain.bytes, jpeg, "no turn: the bytes as they came");
+        let turned = home.join("IMG_0001.jpg");
+        std::fs::write(&turned, sherlock_ui::photo::with_exif_orientation(&jpeg, 6)).unwrap();
+        let picture = read(&p, &turned, MAX_TOTAL).unwrap().picture.unwrap();
+        assert_eq!(picture.media_type, "image/jpeg");
+        let seen = image::load_from_memory(&picture.bytes).unwrap().to_rgb8();
+        assert_eq!(seen.dimensions(), (32, 64), "a quarter turn");
+        // A quarter turn clockwise: the left of the stored photo is its top.
+        assert!(seen.get_pixel(16, 8)[0] > 150, "red on top");
+        assert!(seen.get_pixel(16, 56)[2] > 150, "blue below");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// Lot Q-307: an iPhone's HEIC goes to the model as a JPEG, upright: libheif's turn, its
+    /// EXIF tag not applied again, and no tag left in the JPEG.
+    #[test]
+    fn a_heic_goes_to_the_model_as_an_upright_jpeg() {
+        use sherlock_ui::photo::{self, heif};
+        if !heif::tests_can_decode() {
+            return;
+        }
+        let home = std::env::temp_dir().join(format!("attached-heic-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        let p = places(&home);
+        let heic = home.join("IMG_0002.HEIC");
+        std::fs::write(&heic, heif::UPRIGHT_FIXTURE).unwrap();
+        let read = read(&p, &heic, MAX_TOTAL).unwrap();
+        let picture = read.picture.clone().expect("a picture for the model");
+        assert_eq!(picture.media_type, "image/jpeg");
+        assert_eq!(read.size, heif::UPRIGHT_FIXTURE.len() as u64);
+        assert_eq!(
+            photo::orientation(&picture.bytes),
+            photo::Orientation::NoTransforms,
+            "no tag to turn it again"
+        );
+        let seen = image::load_from_memory(&picture.bytes).unwrap();
+        assert!(heif::is_upright_fixture(&seen));
+        assert!(as_data(&[Ok(read)]).contains("\"image_jointe\":true"));
         let _ = std::fs::remove_dir_all(&home);
     }
 

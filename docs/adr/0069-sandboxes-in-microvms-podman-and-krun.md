@@ -180,6 +180,10 @@ missing). Why both:
 
 Sherlock also gets to work in the user's sandboxes: listing them, and running a command in one
 the user names, an action asked each time (the consent broker, ADR 0031), shown whole.
+Done in lot L-32: `lister_bacs_labo` and `executer_dans_bac_labo` of Sherlock's sandboxes
+server (`docs/sherlockd.md`). Lot L-34 gave the engine ADR 0061's guarantees (a writable folder's `.git` read only, the
+VM's mounts fixed, no link followed at a mount); lot L-35 moved `creer_bac` onto it: a microVM
+where the engine answers « microVM », bubblewrap otherwise or when the VM cannot be made.
 
 ## Consequences
 

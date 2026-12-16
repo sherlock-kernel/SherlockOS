@@ -129,6 +129,11 @@ jobs:
       # libarchive-tools gives bsdtar, with which Evidence extracts and makes archives (E-28).
       # gvfs, gvfs-backends and gvfs-fuse mount the throwaway servers of Evidence's server tests
       # (lot E-36), which rclone (SFTP, WebDAV) and python3-pyftpdlib (FTP) serve on the loopback.
+      # openssh-server gives sshd and sftp-server, run as the user on the loopback by the test of
+      # the SFTP of Inquiry's files' panel (lot T-21).
+      # libheif-examples gives heif-dec (heif-convert before 1.17), with which Evidence, the
+      # sharing agent and sherlockd decode an iPhone's HEIC, and libheif-plugin-libde265 its
+      # HEVC decoder (lot Q-307): their tests fail without them on the CI.
       # Keep this list in line with the prerequisites of CONTRIBUTING.md and docs/ci.md.
       - name: Install the system libraries
         run: |
@@ -136,7 +141,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev \
             libudev-dev libinput-dev libseat-dev libgbm-dev libdrm-dev xwayland libegl1 libegl-mesa0 \
             dbus-daemon mesa-vulkan-drivers bubblewrap libarchive-tools \
-            gvfs gvfs-backends gvfs-fuse fuse3 rclone python3-pyftpdlib
+            gvfs gvfs-backends gvfs-fuse fuse3 rclone python3-pyftpdlib openssh-server \
+            libheif-examples libheif-plugin-libde265
+          heif-dec --version || heif-convert --version || true
           # bwrap runs the sandboxes server's tests (lot A-29), which fail on the CI without it.
           # Ubuntu 24.04 lets AppArmor refuse an unprivileged user namespace: allowed here, as
           # on SherlockOS.
@@ -181,6 +188,8 @@ jobs:
           INQUIRY_ESCTEST_REQUIRE: "1"
           # Evidence's server tests fail rather than skip when a tool is missing (lot E-36).
           EVIDENCE_SERVER_TESTS: required
+          # And Inquiry's files' panel's, against sshd (lot T-21).
+          INQUIRY_SERVER_TESTS: required
         run: just test-ci
 
       # The captures the tests wrote against desktop/visual-check/references (lot Q-05,

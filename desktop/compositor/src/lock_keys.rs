@@ -7,7 +7,9 @@
 //! keymap show nothing. A new keymap (the layout changed in Control Room) keeps the locks as
 //! they were: xkb starts it with none. See `docs/media-keys.md`.
 
-use sherlock_ui::osd::Kind;
+use std::path::PathBuf;
+
+use sherlock_ui::{caps_lock::Locks, osd::Kind};
 use smithay::{
     input::keyboard::{KeyboardTarget, Layout, LedState, ModifiersState},
     reexports::input::{self, DeviceCapability},
@@ -25,6 +27,17 @@ pub struct LockKeys {
     /// A new keymap is being given: xkb drops the locks for an instant, then they are set back;
     /// the LEDs never see that instant.
     reloading: bool,
+    /// `$XDG_RUNTIME_DIR/sherlockos-lock-keys`, where the password fields read Caps Lock (lot
+    /// D-80d), and what it says.
+    file: Option<PathBuf>,
+    written: Option<Locks>,
+}
+
+impl LockKeys {
+    /// The keyboards libinput has.
+    pub(crate) fn keyboards(&self) -> &[input::Device] {
+        &self.keyboards
+    }
 }
 
 /// The lock a key changed, from the LEDs before it and after it: Caps Lock first, then Num Lock,
@@ -65,6 +78,38 @@ impl State {
         let led = input::Led::from(leds);
         for device in &mut self.lock_keys.keyboards {
             device.led_update(led);
+        }
+        self.write_locks();
+    }
+
+    /// Tells the password fields the locks in `file` from now on (lot D-80d): iced does not say
+    /// whether Caps Lock is on. Written now, then at each change, before the key reaches the
+    /// window.
+    pub fn tell_lock_keys(&mut self, file: Option<PathBuf>) {
+        self.lock_keys.file = file;
+        self.lock_keys.written = None;
+        self.write_locks();
+    }
+
+    fn write_locks(&mut self) {
+        let Some(file) = &self.lock_keys.file else {
+            return;
+        };
+        let mods = self.modifiers();
+        let locks = Locks {
+            caps: mods.caps_lock,
+            num: mods.num_lock,
+        };
+        if self.lock_keys.written == Some(locks) {
+            return;
+        }
+        // A file renamed into place: a reader never sees half of it.
+        let tmp = file.with_extension("new");
+        let written =
+            std::fs::write(&tmp, locks.to_text()).and_then(|()| std::fs::rename(&tmp, file));
+        match written {
+            Ok(()) => self.lock_keys.written = Some(locks),
+            Err(err) => tracing::warn!("lock keys not written in {}: {err}", file.display()),
         }
     }
 
@@ -123,6 +168,9 @@ impl State {
             tracing::debug!(?kind, on, "lock key");
             if !self.nested {
                 self.show_osd(level(kind, on), None);
+            }
+            if kind == Kind::NumLock {
+                self.num_lock_moved();
             }
         }
     }
