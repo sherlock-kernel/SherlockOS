@@ -1,6 +1,7 @@
 //! `sherlockos-terminal`: Inquiry. `-e <program> [arguments…]` runs a program instead of the
 //! shell, `--working-directory <folder>` starts in a folder: the options of
-//! `x-terminal-emulator` and `xdg-terminal-exec`.
+//! `x-terminal-emulator` and `xdg-terminal-exec`. `--host <alias> [--cwd <folder>]` or
+//! `ssh://alias/folder` opens a host's tab instead (lot T-25).
 
 use std::process::ExitCode;
 
@@ -25,8 +26,8 @@ fn main() -> ExitCode {
     tracing::info!(?renderer, "renderer");
     sherlock_ui::i18n::init();
     terminal::menubar::enable();
-    let launch = match args::parse(std::env::args().skip(1)) {
-        Ok(launch) => launch,
+    let (launch, host) = match args::parse_start(std::env::args().skip(1)) {
+        Ok(parsed) => parsed,
         Err(error) => {
             tracing::error!(%error, "usage: {}", args::USAGE);
             return ExitCode::FAILURE;
@@ -36,7 +37,7 @@ fn main() -> ExitCode {
     if let Some(path) = appearance_config::path() {
         sherlock_ui::color::set_active(appearance_config::theme_now(&path));
     }
-    match terminal::shell::run(launch) {
+    match terminal::shell::run(launch, host) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             tracing::error!(%error, "the terminal stopped");

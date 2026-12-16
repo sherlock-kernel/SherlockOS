@@ -649,6 +649,12 @@ impl App {
         match message {
             Message::Ready(notes) => {
                 self.notes = Some(notes);
+                // A host's tab asked on the command line instead of this machine's (lot T-25).
+                if self.tabs.is_empty()
+                    && let Some(task) = self.start_host()
+                {
+                    return task;
+                }
                 if self.tabs.is_empty() {
                     self.new_tab();
                 }
