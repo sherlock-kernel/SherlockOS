@@ -307,6 +307,11 @@ from, with « Serveurs ».
   else `~/Downloads`). Files and folders dropped on the panel go to the folder
   shown (`put -pR`). « Nouveau dossier » asks for its name in the panel. The foot of the panel
   says what is running, then what was done or why it failed.
+- **In Evidence.** « Ouvrir dans Evidence », at the foot of the panel (E once it has the
+  keyboard), starts Evidence on the folder shown: `evidence sftp://<alias>/<folder>`, the path
+  percent-encoded (lot T-24). Evidence takes the same saved host from the shared store (lot
+  E-38) and connects through OpenSSH's alias, so its two panes and its queue of transfers
+  (lots E-39, E-40) take over for big moves. When Evidence does not start, the foot says so.
 - **The terminal there.** « Aller ici dans le terminal » writes `cd -- '<folder>'` on the tab's
   line (whatever was typed is replaced); the user presses Enter.
 - **Errors.** Said in words, with « Réessayer »: the server does not answer, the tab's
@@ -572,12 +577,25 @@ change the system carries the same warning as « Corriger ». Nothing is ever ru
 ## Command line
 
 ```
-sherlockos-terminal [--working-directory <folder>] [--sandbox <name>] [-e <program> [arguments…]]
+sherlockos-terminal [--working-directory <folder>] [--sandbox <name>]
+                    [--host <alias> [--cwd <folder>] | ssh://[user@]alias[:port]/folder]
+                    [-e <program> [arguments…]]
 ```
 
 `--sandbox <name>` names the tab after a Lab sandbox (« bac à sable : <name> »).
 
 `-x`, `--` and `--command` are taken as `-e`; `-d` and `--dir` as `--working-directory`.
+
+`--host <alias>` opens a host's tab instead of this machine's (lot T-25), `--cwd <folder>` the
+folder its shell starts in; `ssh://alias/folder` (or `sftp://`, as Evidence names its servers,
+the path percent-encoded) says both. A saved host connects as « Serveurs » connects it: its
+key checked against `known_hosts` first (a new or changed key asks), its secret from the
+keyring, its colour and square on the tab, its files beside it (Ctrl + Shift + O, the tab
+holding its connection), its startup command run in the folder. A host the store does not know
+is what ssh knows by that name (`~/.ssh/config`, `ada@nas.local`, the port of the address
+given with `-p`); ssh asks in the terminal, and its files go through the same connection. The
+folder is reached with `cd -- '<folder>' && exec "${SHELL:-/bin/sh}" -l` on the server (`~/…`
+read there). Evidence's « Ouvrir un terminal ici » on a server's folder runs it this way.
 
 ## Drawing
 
@@ -623,6 +641,17 @@ blocks, copies of the grid, reflow with it when the window is resized.
 The reading thread (`reader.rs`, after alacritty's own loop) changes the grid under a lock and tells the window through a channel, one
 wake-up waiting at most: a flood of output costs a frame, not a message per read. The answers the
 programs ask for (cursor position, colors, size) are written back on the reading thread.
+
+### What opens over the window arrives (lot UX-11)
+
+The palette (in any of its modes) and the cards (a host's form, an identity's, a snippet's,
+the key of a host met for the first time) grow from 0.96 into place while they fade in with
+their veil, in 250 ms, as every sheet of the desktop does (`motion::Appear::SHEET`). The
+context menu of a pane and the menu of the tab bar's « + » unfold from their corner in 150 ms
+(`motion::Appear::MENU`). Only the overlay on top, the one that just opened, moves: typing in
+the palette or changing its mode does not start it again. They close at once. Frames are asked
+only while one arrives; under « Réduire les animations » they are there at once and none is
+asked (`src/arrive.rs`, `tests/arrive.rs`).
 
 ## Pictures (lot T-11)
 
@@ -780,6 +809,8 @@ ordinary terminal, by lots:
 | T-21 | A shell tab of a host holds its connection (OpenSSH master, a minute after the last tab), for its files | Done |
 | T-22 | A host's files beside its terminal: Ctrl+Shift+O or the title bar's button, the folder entered and left (keyboard too), a file fetched to the downloads, files dropped sent, a folder made, `cd` there on the line; errors said with « Réessayer » | Done |
 | T-23 | Broadcast input: Ctrl+Shift+M, keys and pastes go to every pane of the tab, a band with « Arrêter », amber borders | Done |
+| T-24 | « Ouvrir dans Evidence » (E) at the foot of a host's files: Evidence on the same folder of the same saved host | Done |
+| T-25 | `--host <alias> --cwd <folder>` or `ssh://alias/folder`: a host's tab from the command line, as « Serveurs » opens it, in that folder | Done |
 
 ## Not yet
 

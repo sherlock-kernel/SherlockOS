@@ -788,6 +788,8 @@ pub mod texts {
     pub const CALL_MICROPHONE_HELP: Tr = Tr("cr-call-microphone-help");
     pub const CALL_MICROPHONE_NONE: Tr = Tr("cr-call-microphone-none");
     pub const VOLUME_HELP: Tr = Tr("cr-volume-help");
+    pub const MICROPHONE_GUARD: Tr = Tr("cr-microphone-guard");
+    pub const MICROPHONE_GUARD_HELP: Tr = Tr("cr-microphone-guard-help");
     pub const NO_DEVICE: Tr = Tr("cr-no-device");
     pub const SOUND_UNAVAILABLE: Tr = Tr("cr-sound-unavailable");
     pub const SOUND_LOADING: Tr = Tr("cr-sound-loading");
@@ -1188,6 +1190,7 @@ pub mod texts {
     pub const SOUND_WORDS: Tr = Tr("cr-sound-words");
     pub const MICROPHONE_WORDS: Tr = Tr("cr-microphone-words");
     pub const CALL_MICROPHONE_WORDS: Tr = Tr("cr-call-microphone-words");
+    pub const MICROPHONE_GUARD_WORDS: Tr = Tr("cr-microphone-guard-words");
     pub const LOCK_WORDS: Tr = Tr("cr-lock-words");
     pub const KEYBOARD_WORDS: Tr = Tr("cr-keyboard-words");
     pub const REPEAT_WORDS: Tr = Tr("cr-repeat-words");

@@ -231,6 +231,9 @@ pub struct App {
     /// What the first pane runs (`-e`), and where.
     launch: Launch,
     pub menu: Option<Menu>,
+    /// The overlay that just opened and when: it arrives (`arrive`, lot UX-11). Kept once it
+    /// is in place: it is then drawn at rest.
+    pub overlay_arrived: Option<(crate::arrive::Overlay, Instant)>,
     pub search: Option<Search>,
     pub panel: Option<Panel>,
     client: Option<Client>,
@@ -298,6 +301,7 @@ impl App {
             font_size: look::FONT_SIZE,
             launch,
             menu: None,
+            overlay_arrived: None,
             search: None,
             panel: None,
             client,
@@ -637,7 +641,9 @@ impl App {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        let overlay = self.overlay_open();
         let task = self.update_one(message);
+        self.overlay_changed(overlay);
         // The files' panel follows the tab with the keyboard (lot T-22).
         let follow = self.files_follow();
         // A tab that broadcasts: its panes, as they are now (lot T-23).
@@ -649,6 +655,12 @@ impl App {
         match message {
             Message::Ready(notes) => {
                 self.notes = Some(notes);
+                // A host's tab asked on the command line instead of this machine's (lot T-25).
+                if self.tabs.is_empty()
+                    && let Some(task) = self.start_host()
+                {
+                    return task;
+                }
                 if self.tabs.is_empty() {
                     self.new_tab();
                 }
@@ -1774,7 +1786,7 @@ impl App {
             let mut hovered = tab.hovered;
             hovered.tick(now)
         });
-        let frames = if self.theme.running() || crosses {
+        let frames = if self.theme.running() || crosses || self.overlay_arriving(Instant::now()) {
             window::frames().map(Message::Frame)
         } else {
             Subscription::none()
@@ -1884,16 +1896,22 @@ impl App {
                     return None;
                 }
                 use iced::keyboard::key::Named;
-                let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, .. }) = event
+                let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                    key, modifiers, ..
+                }) = event
                 else {
                     return None;
                 };
+                let bare = !(modifiers.control() || modifiers.alt() || modifiers.logo());
                 let message = match key {
                     iced::keyboard::Key::Named(Named::ArrowUp) => FilesMsg::Move(-1),
                     iced::keyboard::Key::Named(Named::ArrowDown) => FilesMsg::Move(1),
                     iced::keyboard::Key::Named(Named::Enter) => FilesMsg::OpenChosen,
                     iced::keyboard::Key::Named(Named::Backspace) => FilesMsg::Up,
                     iced::keyboard::Key::Named(Named::Escape) => FilesMsg::Release,
+                    iced::keyboard::Key::Character(c) if bare && c.as_str() == "e" => {
+                        FilesMsg::Evidence
+                    }
                     _ => return None,
                 };
                 Some(Message::Files(message))

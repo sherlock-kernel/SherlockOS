@@ -145,6 +145,7 @@ fn a_sandbox_is_exported_to_a_file_and_made_again_from_it() {
     s.folder = Some(Folder {
         host: fake.dir.join("home/Projets/site"),
         writable: true,
+        git_read_only: false,
     });
     fake.lists(&s, "running", port);
     let file = fake.dir.join("site.sandbox.tar");
@@ -364,6 +365,7 @@ fn a_sandbox_is_made_as_a_microvm_sealed_by_default() {
     s.folder = Some(Folder {
         host: "/home/ana/Projets/site".into(),
         writable: false,
+        git_read_only: false,
     });
     s.base = Some("localhost/sherlockos-sandbox/projet:s1".into());
     let args = engine::create_args(
@@ -387,6 +389,7 @@ fn a_sandbox_is_made_as_a_microvm_sealed_by_default() {
     s.folder = Some(Folder {
         host: "/p".into(),
         writable: true,
+        git_read_only: false,
     });
     let line = engine::create_args(
         &s,
@@ -426,6 +429,7 @@ fn a_sandbox_is_pulled_made_started_and_answers() {
     s.folder = Some(Folder {
         host: fake.dir.join("home/Projets/site"),
         writable: true,
+        git_read_only: false,
     });
     fake.lists(&s, "running", port);
     let mut steps = Vec::new();
@@ -562,6 +566,7 @@ fn a_bad_spec_a_bad_folder_or_a_taken_name_asks_nothing_of_podman() {
     s.folder = Some(Folder {
         host: fake.dir.join("home"),
         writable: false,
+        git_read_only: false,
     });
     assert_eq!(
         fake.engine.create(&s, &mut |_| {}),
@@ -1001,5 +1006,90 @@ fn a_vm_gone_as_it_starts_is_said_with_its_last_words() {
     assert_eq!(
         fake.engine.wait_guest("casse"),
         Err(Failure::Exited(String::new()))
+    );
+}
+
+#[test]
+fn a_folder_s_git_stays_read_only_and_no_link_is_followed_at_a_start() {
+    let fake = Fake::new("git-links");
+    let site = fake.dir.join("home/Projets/site");
+    std::fs::create_dir_all(site.join(".git/hooks")).unwrap();
+    let mut s = spec("bac-1");
+    s.folder = Some(Folder {
+        host: site.clone(),
+        writable: true,
+        git_read_only: true,
+    });
+    // Its `.git` mounted read only over the writable folder, the VM's mounts kept as made.
+    let args = engine::create_args(
+        &s,
+        Isolation::MicroVm,
+        KEY,
+        Path::new("/g"),
+        None,
+        &[],
+        true,
+    );
+    let line = args.join(" ");
+    let folder = format!("-v {}:/projet:rw", site.display());
+    let git = format!("-v {}/.git:/projet/.git:ro", site.display());
+    assert!(line.contains(&folder) && line.contains(&git), "{line}");
+    assert!(
+        line.find(&folder) < line.find(&git),
+        "the folder, then its .git over it"
+    );
+    assert!(line.contains("--env SHERLOCKOS_SANDBOX_FIXED_MOUNTS=1"));
+    // The Lab's own folders are left as they are: `.git` writable, mounts free.
+    let mut lab = s.clone();
+    lab.folder.as_mut().unwrap().git_read_only = false;
+    let line = engine::create_args(
+        &lab,
+        Isolation::MicroVm,
+        KEY,
+        Path::new("/g"),
+        None,
+        &[],
+        true,
+    )
+    .join(" ");
+    assert!(!line.contains("/projet/.git") && !line.contains("FIXED_MOUNTS"));
+    // The spec as Podman keeps it in its label says it too; an older label reads as before.
+    let label: Spec = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+    assert_eq!(label, s);
+    assert!(
+        !serde_json::to_string(&lab)
+            .unwrap()
+            .contains("git_read_only")
+    );
+
+    // The folder swapped for a link since it was given: the start is refused, never asked of
+    // Podman.
+    let port = guest();
+    fake.lists(&s, "exited", port);
+    std::fs::rename(&site, fake.dir.join("home/Projets/ailleurs")).unwrap();
+    std::fs::create_dir_all(fake.dir.join("home/.ssh")).unwrap();
+    std::os::unix::fs::symlink(fake.dir.join("home/.ssh"), &site).unwrap();
+    assert_eq!(
+        fake.engine.start("bac-1"),
+        Err(Failure::Folder(places::Refusal::Link(site.clone())))
+    );
+    assert!(
+        fake.calls().iter().all(|c| !c.starts_with("start")),
+        "{:?}",
+        fake.calls()
+    );
+    // A `.git` turned into a link: refused as well.
+    std::fs::remove_file(&site).unwrap();
+    std::fs::rename(fake.dir.join("home/Projets/ailleurs"), &site).unwrap();
+    std::fs::remove_dir_all(site.join(".git")).unwrap();
+    std::os::unix::fs::symlink(fake.dir.join("home/.ssh"), site.join(".git")).unwrap();
+    assert_eq!(
+        fake.engine.start("bac-1"),
+        Err(Failure::Folder(places::Refusal::Link(site.join(".git"))))
+    );
+    assert!(
+        fake.calls().iter().all(|c| !c.starts_with("start")),
+        "{:?}",
+        fake.calls()
     );
 }

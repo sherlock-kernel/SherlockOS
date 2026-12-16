@@ -206,10 +206,15 @@ lab-sbx-files-more = And { $count } more, not shown.
 lab-sbx-up = Parent folder
 lab-sbx-send = Send a file…
 lab-sbx-send-title = File to send into the sandbox
+lab-sbx-drop-hint = Or drag files here from Evidence: they are copied into this folder.
 lab-sbx-download = Download
 lab-sbx-sending = Sending…
 lab-sbx-downloading = Copying…
 lab-sbx-sent = Sent to { $path }.
+lab-sbx-sent-many = { $count ->
+    [one] 1 file sent to this folder.
+   *[other] { $count } files sent to this folder.
+}
 lab-sbx-downloaded = Copied to { $path }.
 lab-sbx-folder-entry = Folder
 
@@ -391,3 +396,13 @@ lab-install-done = { $tool } { $version } is installed.
 lab-install-failed = The install failed (code { $code }). Its output is below.
 lab-install-stopped = The install stopped before the end. Its output is below.
 lab-install-cancelled = Install cancelled. Start it again to resume.
+
+# The shortcuts, in the tooltips of the buttons they double (lot L-38).
+lab-key-section-1 = Ctrl + 1
+lab-key-section-2 = Ctrl + 2
+lab-key-section-3 = Ctrl + 3
+lab-key-section-4 = Ctrl + 4
+lab-key-new = Ctrl + N
+lab-key-terminal = Ctrl + T
+lab-key-refresh = F5
+lab-key-tabs = Ctrl + Page Down or Page Up

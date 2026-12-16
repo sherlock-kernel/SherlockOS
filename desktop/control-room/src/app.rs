@@ -23,7 +23,7 @@ use sherlock_ui::{dock, wallpapers};
 
 use mime_apps::Catalog;
 use system_services::Problem;
-use system_services::audio::{Device, Pactl};
+use system_services::audio::{Device, Pactl, guard};
 
 use crate::apps::{self, Choice, Kind};
 use crate::displays;
@@ -492,6 +492,10 @@ pub enum Message {
     SetSound(sound::Change),
     /// `pactl` made the change at the head of the queue, and read the devices again.
     SoundSet(Result<Audio, Problem>),
+    /// The switch that keeps the applications off the microphone's level (lot Q-296).
+    MicrophoneGuard(bool),
+    /// Whether the microphone's guard was written.
+    MicrophoneGuardWritten(bool),
     Catalog(Arc<Catalog>),
     SetApp(Kind, Choice),
     /// A settings file changed elsewhere.
@@ -675,6 +679,9 @@ pub struct App {
     /// whether it is busy: one call at a time, as the media keys do.
     pub(crate) sound_queue: Vec<sound::Change>,
     pub(crate) sound_busy: bool,
+    /// Whether the applications are kept off the microphone's level (lot Q-296,
+    /// `system_services::audio::guard`).
+    pub(crate) microphone_guard: bool,
     /// What was typed in the field where the keyboard is tried.
     pub(crate) trial: String,
     save_at: Option<Instant>,
@@ -739,7 +746,7 @@ impl App {
     pub fn new(config: Config) -> (Self, Task<Message>) {
         let (settings, locked) = Settings::load(&config.paths);
         let dirs = config.paths.wallpaper_dirs.clone();
-        let app = Self {
+        let mut app = Self {
             main: None,
             sherlock_socket: sherlock_ui::ask::session_socket(),
             list: None,
@@ -777,6 +784,7 @@ impl App {
             locked,
             sound_queue: Vec::new(),
             sound_busy: false,
+            microphone_guard: false,
             trial: String::new(),
             pending: Vec::new(),
             volumes: Vec::new(),
@@ -805,10 +813,10 @@ impl App {
         let load = Task::perform(async move { thumbnails::load(&dirs) }, |found| {
             Message::Thumbnails(Arc::new(found))
         });
+        app.microphone_guard = guard::enabled(&app.guard_file());
         let pactl = app.pactl();
         let audio = Task::perform(async move { sound::read(&pactl) }, Message::Audio);
         let catalog = app.load_catalog();
-        let mut app = app;
         let bluetooth = match app.page {
             Page::Bluetooth => app.bluetooth.open().map(Message::Bluetooth),
             Page::Lock => app.dynamic_lock.open().map(Message::DynamicLock),
@@ -886,6 +894,11 @@ impl App {
         Pactl {
             program: self.paths.pactl.clone(),
         }
+    }
+
+    /// The microphone's guard in the user's drop-ins of `pipewire-pulse`.
+    pub(crate) fn guard_file(&self) -> std::path::PathBuf {
+        guard::path(&self.paths.apps.config_home)
     }
 
     /// Reads the applications and their associations off the interface thread.
@@ -1377,6 +1390,26 @@ impl App {
                     return next;
                 }
                 return self.update(Message::Audio(read));
+            }
+            Message::MicrophoneGuard(on) => {
+                self.microphone_guard = on;
+                let file = self.guard_file();
+                return Task::perform(
+                    async move {
+                        guard::set(&file, on)
+                            .inspect_err(|error| {
+                                tracing::warn!(%error, "the microphone's guard is not written");
+                            })
+                            .is_ok()
+                    },
+                    Message::MicrophoneGuardWritten,
+                );
+            }
+            Message::MicrophoneGuardWritten(written) => {
+                // Not written: the switch shows the file as it is.
+                if !written {
+                    self.microphone_guard = guard::enabled(&self.guard_file());
+                }
             }
             Message::Audio(read) => {
                 self.sound = match read {

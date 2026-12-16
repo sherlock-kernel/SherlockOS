@@ -283,6 +283,10 @@ pub struct Hosts {
     pub prompt: Option<KeyPrompt>,
     /// The rule to open alone once the host's key is checked, instead of a shell (lot T-19).
     pub tunnel: Option<usize>,
+    /// The host's tab asked on the command line, opened once the window is ready (lot T-25).
+    pub start: Option<crate::args::HostStart>,
+    /// The folder the next tab of this host starts in: the alias, then the folder.
+    pub folder: Option<(String, String)>,
 }
 
 impl Hosts {
@@ -801,8 +805,24 @@ impl App {
             crate::forwards::tunnel(&resolved, index, checked, helper.as_deref())
         });
         let tunnel_tab = tunnel.is_some();
-        let mut launch =
-            tunnel.unwrap_or_else(|| crate::remote::launch(&resolved, checked, helper.as_deref()));
+        // The folder asked on the command line, for this host's tab only (lot T-25).
+        let folder = self
+            .hosts
+            .folder
+            .take()
+            .filter(|(alias, _)| *alias == host.alias && !tunnel_tab)
+            .map(|(_, folder)| folder);
+        let mut launch = tunnel.unwrap_or_else(|| {
+            crate::remote::launch_in(&resolved, checked, helper.as_deref(), folder.as_deref())
+        });
+        // A host the store does not know gives its port on the line (lot T-25).
+        if self.hosts.store.get(&host.alias).is_none()
+            && let Some(port) = host.port
+        {
+            launch
+                .command
+                .splice(1..1, ["-p".to_owned(), port.to_string()]);
+        }
         // A shell's tab holds the host's connection for the files' panel (lot T-21).
         if !tunnel_tab && let Some(dir) = remote_hosts::sftp::control_dir() {
             launch
@@ -818,17 +838,51 @@ impl App {
                 }
             }
         }
-        // In the history, shared with Evidence (lot T-17).
-        self.hosts
-            .store
-            .record(&host.alias, "inquiry", false, remote_hosts::store::now());
-        if let Some(path) = &self.hosts.path
-            && let Err(error) = self.hosts.store.save(path)
-        {
-            tracing::warn!(%error, "the last connection is not noted");
+        // In the history, shared with Evidence (lot T-17); a host not saved has none.
+        if self.hosts.store.get(&host.alias).is_some() {
+            self.hosts
+                .store
+                .record(&host.alias, "inquiry", false, remote_hosts::store::now());
+            if let Some(path) = &self.hosts.path
+                && let Err(error) = self.hosts.store.save(path)
+            {
+                tracing::warn!(%error, "the last connection is not noted");
+            }
         }
         self.open_tab(&launch);
     }
+
+    /// The host's tab asked on the command line (lot T-25): a saved host as « Serveurs »
+    /// connects it, its key checked and its secret from the keyring; another as ssh knows it
+    /// (`~/.ssh/config`, `ada@nas.local`), ssh asking in the terminal. Its folder is where the
+    /// shell starts. None when none was asked: the first tab is then this machine's.
+    pub fn start_host(&mut self) -> Option<Task<Message>> {
+        let start = self.hosts.start.take()?;
+        self.hosts.ensure_loaded();
+        if let Some(folder) = start.folder.clone() {
+            self.hosts.folder = Some((start.alias.clone(), folder));
+        }
+        if self.hosts.store.get(&start.alias).is_some() && start.port.is_none() {
+            return Some(self.check_host(&start.alias));
+        }
+        let host = ad_hoc(&start);
+        self.connect(&host, false, false);
+        Some(Task::none())
+    }
+}
+
+/// A host the store does not know, for one tab: ssh resolves its alias, the port given
+/// apart (`ssh://ada@nas.local:2222/`).
+fn ad_hoc(start: &crate::args::HostStart) -> Host {
+    let machine = start
+        .alias
+        .rsplit_once('@')
+        .map_or(start.alias.as_str(), |(_, machine)| machine);
+    let mut host = Host::new(machine);
+    host.alias.clone_from(&start.alias);
+    host.name.clone_from(&start.alias);
+    host.port = start.port;
+    host
 }
 
 /// The id of the form's first field, for the focus.
@@ -837,6 +891,20 @@ pub const EDITOR_FIRST: &str = "host-name";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Lot T-25: a host the store does not know, as ssh takes it.
+    #[test]
+    fn a_host_not_saved_is_named_as_asked() {
+        let host = ad_hoc(&crate::args::HostStart {
+            alias: "ada@pi.local".into(),
+            port: Some(2222),
+            folder: None,
+        });
+        assert_eq!(host.alias, "ada@pi.local");
+        assert_eq!(host.name, "ada@pi.local");
+        assert_eq!(host.hostname, "pi.local");
+        assert_eq!(host.port, Some(2222));
+    }
 
     #[test]
     fn the_form_gives_a_valid_host_or_says_why() {

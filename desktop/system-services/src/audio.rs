@@ -1,7 +1,8 @@
 //! Sound of the default output and of the default microphone through `pactl`, which PipeWire
 //! answers through its PulseAudio server, or else through `wpctl`, WirePlumber's own command:
 //! PipeWire has no D-Bus interface. The quick settings of the bar read and set the output
-//! (`Pactl`); the media keys step it and mute it, and mute the microphone (`Mixer`).
+//! (`Pactl`); the media keys step it and mute it, and mute the microphone (`Mixer`). `guard`
+//! keeps the applications' gain control off the microphone's level (lot Q-296).
 
 use std::ffi::OsString;
 use std::io::Read;
@@ -10,6 +11,8 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::{Problem, Result};
+
+pub mod guard;
 
 /// Longest wait for `pactl` or `wpctl`: past it, the command is killed and the sound reads as
 /// unavailable.

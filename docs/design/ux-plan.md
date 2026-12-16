@@ -44,14 +44,20 @@ pull request (`ROADMAP.md` keeps the state of every lot):
 | UX-30b | Control Room lists every saved Wi-Fi network, around or not, in the order NetworkManager tries them, and each is managed: joined automatically or not, metered or not, its password shown after polkit, forgotten after a question (`docs/control-room.md`). Not tried against a real NetworkManager |
 | UX-09d | Not written, waits for the owner: a destructive tool of Sherlock granted by Enter held 1.5 s. ADR 0031 decided that Enter does not grant it; a held key changes that guard against the model, so it is an amendment to decide, not a detail of the keyboard. To check first: no tool of Sherlock may press or hold a key while the window is shown |
 | UX-15a | Every French text keeps its punctuation on its line: a non-breaking space before « : ; ? ! % » and inside the quotes, in every file, held by a test that reads them all (`docs/writing-style.md`). Left of UX-15: what the code builds itself, the glossary, English sentence case |
+| UX-15b | A percent is no longer built by hand: Evidence's copy under way and the game mode's volume, brightness and Wi-Fi signal take the language's form (« 55 % » with its space, « 55% » in English), and the check of the interface's texts refuses a hand-built one. Left of UX-15: the glossary, English sentence case |
 | UX-10 | In the light theme, what shows a control and its state reads at 3 to 1 at least (WCAG 1.4.11): an edge around a field, an empty check box and the track of a toggle that is off; a deeper green for a toggle that is on, a slider and a progress bar. « Augmenter le contraste » strengthens these edges in both themes. Tested (`every_control_is_seen_at_3_to_1`). Left to the author: the same four edges in the dark theme, which stay as the boards draw them without that setting |
 | UX-13a | A page that reads says so with the spinner and its words on one line (`component::busy_line`): the Lab and Supplies no longer show a bare « Lecture… » or « Chargement… ». Left of UX-13: the skeletons, Evidence's folder and transfer, the notification center |
+| UX-13b | Evidence's copy or move under way shows its share on the kit's progress bar. Left of UX-13: the skeletons, Evidence's folder after 150 ms, the notification center |
+| UX-11b | Inquiry's palette, cards and menus no longer appear at once: a sheet grows into place in 250 ms, a menu unfolds from its corner in 150 ms (`docs/terminal.md`, « Drawing »). They still close at once |
 | UX-08a | The installer says its failures in our words: a closed password question (it was « exit status: 126 ») and a refused authorization, with « Réessayer » since nothing started; a step's failure by its cause (no room, a disk that answers with an error, busy, gone, read-only, the network), which the engine's `failed` event now carries. The program's line is under « Détails » (`component::failure`, for every program). Evidence and the Lab are the rest of UX-08 |
 | UX-08b | Evidence and the Lab no longer show a tool's line as their sentence: a server that is not reached, an archive that is not read, a refusal of the system and a refusal of Docker are each said by what the line means (`sherlock_ui::said`), with a plain sentence for the rest. The Lab folds Docker's words under « Détails »; Evidence's status bar has no room for it, its line goes to the journal |
 
 Still as the audit says: the keyring that does not follow a password that changes (UX-04c),
-the portals' other questions (UX-07), « Réduire les animations » in the rest of the compositor,
-the shell and the applications (UX-03), and everything from UX-08 on.
+a saved Wi-Fi network that fails alone and a list of the VPNs (UX-05b), the
+screenshot portal and a share that is remembered (UX-07), a destructive tool of Sherlock
+granted from the keyboard (UX-09d, which waits for the owner), the skeletons and the other
+blanks of UX-13, the glossary and the English sentence case of UX-15, and the lots not
+started: UX-11, UX-12, UX-14 and everything from UX-16 on.
 
 Open after UX-03: the login screen reads no appearance file (nobody is logged in), so it
 stays dark and moving; a machine-wide copy of the Accessibility settings, written with the

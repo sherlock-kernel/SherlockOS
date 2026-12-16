@@ -370,6 +370,7 @@ pub enum Setting {
     InputDevice,
     InputVolume,
     CallMicrophone,
+    MicrophoneGuard,
     LockAfter,
     LockWarning,
     DynamicLock,
@@ -452,7 +453,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 153] = [
+    pub const ALL: [Self; 154] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -522,6 +523,7 @@ impl Setting {
         Self::InputDevice,
         Self::InputVolume,
         Self::CallMicrophone,
+        Self::MicrophoneGuard,
         Self::LockAfter,
         Self::LockWarning,
         Self::DynamicLock,
@@ -696,6 +698,11 @@ impl Setting {
                 Sound,
                 t::CALL_MICROPHONE.get(),
                 t::CALL_MICROPHONE_WORDS.get(),
+            ),
+            Self::MicrophoneGuard => (
+                Sound,
+                t::MICROPHONE_GUARD.get(),
+                t::MICROPHONE_GUARD_WORDS.get(),
             ),
             Self::LockAfter => (Lock, t::LOCK_AFTER.get(), t::LOCK_WORDS.get()),
             Self::LockWarning => (Lock, t::LOCK_WARNING.get(), t::LOCK_WORDS.get()),

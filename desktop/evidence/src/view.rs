@@ -33,6 +33,7 @@ use crate::preview::{Preview, Real};
 mod columns;
 mod gallery;
 mod grid;
+mod host_edit;
 mod path;
 mod pick;
 mod search;
@@ -254,6 +255,13 @@ impl App {
         }
         if let Some(paths) = &self.remote.confirm_delete {
             layers.push(self.delete_dialog(paths.len()));
+        }
+        // A saved server changed or removed (lot E-43).
+        if let Some(sheet) = &self.remote.editing {
+            layers.push(self.host_sheet(sheet));
+        }
+        if let Some(host) = &self.remote.confirm_remove {
+            layers.push(self.remove_host_dialog(host));
         }
         if let Some(ask) = &self.ask_password {
             layers.push(self.password_sheet(ask));
@@ -1168,13 +1176,15 @@ impl App {
                 let fraction = progress.fraction();
                 let state = match progress.paused() {
                     true => t::TRANSFER_PAUSED.get().to_owned(),
-                    false => format!("{} %", (fraction * 100.0).round()),
+                    // In the language's own form: « 55 % » keeps its sign on its line,
+                    // « 55% » in English (lot UX-15b).
+                    false => sherlock_ui::strings::percent((fraction * 100.0).round() as u8),
                 };
                 row![
                     small(state, color::palette().text_tertiary),
-                    iced::widget::progress_bar(0.0..=1.0, fraction)
-                        .length(metrics::SEARCH_WIDTH)
-                        .girth(metrics::BORDER_WIDTH * 4.0),
+                    // The kit's bar (lot UX-13): its fill follows the share on a spring, as
+                    // an update's or a game's download does.
+                    container(ui::progress_bar(fraction)).width(metrics::SEARCH_WIDTH),
                     ui::secondary_button(t::STOP.get(), Some(Message::StopTransfer)),
                 ]
                 .spacing(metrics::GAP_ICON)

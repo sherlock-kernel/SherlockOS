@@ -206,10 +206,15 @@ lab-sbx-files-more = Et { $count } de plus, non affichés.
 lab-sbx-up = Dossier parent
 lab-sbx-send = Envoyer un fichier…
 lab-sbx-send-title = Fichier à envoyer dans le bac à sable
+lab-sbx-drop-hint = Ou glisse des fichiers ici depuis Evidence : ils sont copiés dans ce dossier.
 lab-sbx-download = Télécharger
 lab-sbx-sending = Envoi…
 lab-sbx-downloading = Copie…
 lab-sbx-sent = Envoyé dans { $path }.
+lab-sbx-sent-many = { $count ->
+    [one] 1 fichier envoyé dans ce dossier.
+   *[other] { $count } fichiers envoyés dans ce dossier.
+}
 lab-sbx-downloaded = Copié dans { $path }.
 lab-sbx-folder-entry = Dossier
 
@@ -391,3 +396,13 @@ lab-install-done = { $tool } { $version } est installé.
 lab-install-failed = L'installation a échoué (code { $code }). Sa sortie est ci-dessous.
 lab-install-stopped = L'installation s'est arrêtée avant la fin. Sa sortie est ci-dessous.
 lab-install-cancelled = Installation annulée. Relance-la pour la reprendre.
+
+# The shortcuts, in the tooltips of the buttons they double (lot L-38).
+lab-key-section-1 = Ctrl + 1
+lab-key-section-2 = Ctrl + 2
+lab-key-section-3 = Ctrl + 3
+lab-key-section-4 = Ctrl + 4
+lab-key-new = Ctrl + N
+lab-key-terminal = Ctrl + T
+lab-key-refresh = F5
+lab-key-tabs = Ctrl + Pg Suiv ou Pg Préc

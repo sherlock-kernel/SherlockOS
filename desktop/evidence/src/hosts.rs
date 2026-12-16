@@ -80,6 +80,9 @@ pub struct SavedHost {
     pub favourite: bool,
     /// Its folders kept to go back to, absolute on the server (lot E-41).
     pub bookmarks: Vec<Bookmark>,
+    /// Written by hand in `~/.ssh/config`: its machine, port and user stay the file's
+    /// (lot E-43).
+    pub by_hand: bool,
 }
 
 impl SavedHost {
@@ -123,6 +126,7 @@ impl SavedHost {
             group: host.group.clone(),
             favourite: host.favourite,
             bookmarks: host.bookmarks.clone(),
+            by_hand: host.origin == Origin::SshConfig,
         })
     }
 
@@ -270,6 +274,92 @@ pub fn bookmark(
     Ok(true)
 }
 
+/// What « Modifier… » changes of a saved host (lot E-43): its name, group and favourite, and
+/// for an SSH host saved here its machine, port and user. Its bookmarks' names, by path.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Change {
+    pub name: String,
+    pub group: Option<String>,
+    pub favourite: bool,
+    /// `None`: kept as they are (another protocol, or a host written by hand).
+    pub machine: Option<(String, Option<u16>, Option<String>)>,
+    pub bookmarks: Vec<Bookmark>,
+}
+
+/// Why a change is refused: the field to look at, or a file that could not be written.
+#[derive(Debug)]
+pub enum Refused {
+    Field(remote_hosts::store::Invalid),
+    Io(io::Error),
+}
+
+impl From<io::Error> for Refused {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+/// Applies `change` to the saved host `alias` in the vault Inquiry reads too, then writes
+/// OpenSSH's file again for an SSH host, as Inquiry's own form does (`terminal/src/hosts.rs`):
+/// the alias stays, and a host written by hand keeps what its file says.
+pub fn edit(places: &Places, alias: &str, change: Change) -> Result<(), Refused> {
+    let mut store = Store::load(&places.store)?;
+    let Some(old) = store.get(alias).cloned() else {
+        return Err(Refused::Io(io::ErrorKind::NotFound.into()));
+    };
+    let mut host = old.clone();
+    host.name = change.name.trim().to_owned();
+    host.group = change.group.filter(|g| !g.trim().is_empty());
+    host.favourite = change.favourite;
+    if let Some((hostname, port, user)) = change.machine
+        && old.protocol.has_shell()
+        && old.origin == Origin::Saved
+    {
+        host.hostname = hostname.trim().to_owned();
+        host.port = port.filter(|&p| p != 22);
+        host.user = user.filter(|u| !u.trim().is_empty());
+    }
+    // Only their names: a bookmark's path is the server's own.
+    for mark in &mut host.bookmarks {
+        if let Some(named) = change.bookmarks.iter().find(|b| b.path == mark.path)
+            && !named.name.trim().is_empty()
+        {
+            mark.name = named.name.trim().to_owned();
+        }
+    }
+    let taken = remote_hosts::ssh_config::taken_aliases(&places.ssh_dir);
+    store
+        .upsert(host, Some(alias), &taken)
+        .map_err(Refused::Field)?;
+    store.save(&places.store)?;
+    if old.protocol.has_shell() {
+        remote_hosts::ssh_config::install(&places.ssh_dir, &store)?;
+    }
+    Ok(())
+}
+
+/// Marks the saved host `alias` a favourite, or not: in the vault, for Inquiry too.
+pub fn star(places: &Places, alias: &str, on: bool) -> io::Result<()> {
+    let mut store = Store::load(&places.store)?;
+    if let Some(host) = store.hosts.iter_mut().find(|h| h.alias == alias) {
+        host.favourite = on;
+        store.save(&places.store)?;
+    }
+    Ok(())
+}
+
+/// Notes a connection by Evidence to the saved host `address` reaches in the vault's history,
+/// as Inquiry notes its own (`by: "evidence"`, lot E-43). `false`: no saved host for it.
+pub fn record(places: &Places, address: &Address, failed: bool) -> io::Result<bool> {
+    let mut store = Store::load(&places.store)?;
+    let Some(alias) = find(&store, address).map(|h| h.alias.clone()) else {
+        return Ok(false);
+    };
+    store.record(&alias, "evidence", failed, remote_hosts::store::now());
+    store.save(&places.store)?;
+    Ok(true)
+}
+
 /// Takes the server of `address` out of the vault (Inquiry's list too); an SSH host out of
 /// OpenSSH's file. Returns the host removed, for `forget_secrets`.
 pub fn remove(places: &Places, address: &Address) -> io::Result<Option<Host>> {
@@ -406,6 +496,87 @@ mod tests {
     /// protocol, never written for OpenSSH.
     /// Lot E-41: a folder kept for a saved server, in the vault Inquiry reads; kept once,
     /// taken away by its path; none for a server not saved.
+    /// Lot E-43: a host changed, starred, its connections noted and removed from Evidence, in
+    /// the vault and OpenSSH's file Inquiry reads.
+    #[test]
+    fn a_saved_server_is_changed_starred_noted_and_removed() {
+        let tmp = TempDir::new("hosts-edit");
+        let places = places(&tmp);
+        let nas = parse("sftp://ada@nas.local:2222/srv");
+        let alias = save(&places, &nas, None).expect("saved");
+        assert!(
+            bookmark(
+                &places,
+                &nas,
+                Bookmark {
+                    name: "www".into(),
+                    path: "/srv/www".into()
+                },
+                true
+            )
+            .expect("kept")
+        );
+        let change = Change {
+            name: "Serveur de la maison".into(),
+            group: Some("Maison".into()),
+            favourite: true,
+            machine: Some(("nas.lan".into(), Some(2200), Some("bob".into()))),
+            bookmarks: vec![Bookmark {
+                name: "Site".into(),
+                path: "/srv/www".into(),
+            }],
+        };
+        edit(&places, &alias, change.clone()).expect("changed");
+        let store = Store::load(&places.store).expect("the vault");
+        let host = store.get(&alias).expect("the same alias");
+        assert_eq!(
+            (
+                host.name.as_str(),
+                host.group.as_deref(),
+                host.favourite,
+                host.hostname.as_str(),
+                host.port,
+                host.user.as_deref(),
+                host.bookmarks[0].name.as_str(),
+            ),
+            (
+                "Serveur de la maison",
+                Some("Maison"),
+                true,
+                "nas.lan",
+                Some(2200),
+                Some("bob"),
+                "Site"
+            )
+        );
+        let written = std::fs::read_to_string(places.ssh_dir.join("sherlockos-hosts"))
+            .expect("OpenSSH's file");
+        assert!(written.contains("HostName nas.lan") && written.contains("Port 2200"));
+        // A space in the machine: the field is said, nothing written.
+        let bad = Change {
+            machine: Some(("nas lan".into(), None, None)),
+            ..change
+        };
+        assert!(matches!(
+            edit(&places, &alias, bad),
+            Err(Refused::Field(remote_hosts::store::Invalid::Hostname))
+        ));
+        star(&places, &alias, false).expect("starred");
+        let address = Address::new(Protocol::Sftp, &alias);
+        assert!(record(&places, &address, false).expect("noted"));
+        assert!(record(&places, &address, true).expect("noted"));
+        let store = Store::load(&places.store).expect("the vault");
+        assert!(!store.get(&alias).expect("host").favourite);
+        let by: Vec<(&str, bool)> = store.recent().map(|v| (v.by.as_str(), v.failed)).collect();
+        assert_eq!(by, [("evidence", true), ("evidence", false)]);
+        assert!(store.get(&alias).expect("host").last_used.is_some());
+        // Removed: out of the vault and OpenSSH's file.
+        assert!(remove(&places, &address).expect("removed").is_some());
+        let written =
+            std::fs::read_to_string(places.ssh_dir.join("sherlockos-hosts")).unwrap_or_default();
+        assert!(!written.contains("nas.lan"));
+    }
+
     #[test]
     fn a_saved_server_keeps_its_bookmarks() {
         let tmp = TempDir::new("hosts-bookmarks");

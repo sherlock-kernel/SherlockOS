@@ -24,8 +24,22 @@ install that runs is never cancelled by Escape: « Annuler » stays a choice mad
 Tests (`app/keyboard_tests.rs`, on `sherlock_ui::probe`):
 `everything_the_pointer_presses_the_keyboard_presses_too` in the four sections and their
 open states, `tab_walks_every_stop_once_and_shift_tab_walks_back`,
-`escape_closes_what_is_open_one_thing_at_a_time`. The dropdowns of the sandbox's form open
-with the pointer only until the kit's dropdown takes the keyboard (the rest of UX-09).
+`escape_closes_what_is_open_one_thing_at_a_time`. The dropdowns are stops of Tab whose
+choice the arrows change in place.
+
+Shortcuts (lot L-38), each the key of a button, said in its tooltip: Ctrl + 1 to 4 open the
+sections (the keys of the row of digits, whatever the layout writes on them, AZERTY's
+included); Ctrl + N is « Nouveau bac à sable » from any section, a sandbox's page closed first;
+on a sandbox's page, Ctrl + T is its « Terminal » and Ctrl + Page Down or Up (or Ctrl + Tab and
+Ctrl + Shift + Tab) go round its tabs; F5 or Ctrl + R read everything again, as « Actualiser ».
+A key does nothing where its button is not shown or waits (`App::shortcut`). Tests: the pages
+of a sandbox, its files, a model's name asked and the advanced form, a container's details
+and its removal asked are reached whole at the keyboard
+(`every_page_of_a_sandbox_is_reached_at_the_keyboard`,
+`a_container_s_details_are_reached_at_the_keyboard`); in a window 900 by 600, every stop of
+every page, once focused, is scrolled whole into view with its ring, and Tab goes down a page
+as it reads (`on_every_page_the_focus_goes_down_as_it_reads_and_is_seen`);
+`the_shortcuts_do_what_their_buttons_do`.
 
 | Part | What it shows |
 | --- | --- |
@@ -239,6 +253,16 @@ the page. Three tabs:
   ~/Téléchargements/notes.txt. » or the refusal. The guest lists the folder with the image's
   `stat` (`Engine::files`, 2000 entries at most, 300 shown); a stopped sandbox says « Démarre
   le bac à sable pour parcourir ses fichiers. » with « Démarrer ».
+- Files dropped from Evidence (lot L-33), said under the bar: « Ou glisse des fichiers ici
+  depuis Evidence : ils sont copiés dans ce dossier. » A drag that carries a `text/uri-list` is
+  accepted as a copy while a running sandbox shows its « Fichiers » and no copy is under way
+  (`App::takes_files`, told to the thread after each update), refused otherwise: the compositor
+  glides it back. Its local files (`file://`, decoded, no `..`, 10 000 at most) are sent one
+  after the other (`Engine::put`), then « 2 fichiers envoyés dans ce dossier. » or the refusal,
+  and the folder is read again. winit, under iced, receives no drop on Wayland, nor
+  `iced_exwlshell`: the Lab now opens its own Wayland connection, gives it to the runtime and to
+  `sherlock_ui::text_clipboard`, whose thread holds the data device (the text clipboard of
+  Control Room and the bar, which the Lab's fields now use too).
 - « Journaux » (lot L-25): what the VM and the image's program wrote (`Engine::logs`: `podman
   logs --timestamps`, its output and errors put back in order), the last 200 lines in the code
   font, each its time, the errors in red; read again with each read of the engine, every 3 s,
@@ -252,7 +276,8 @@ the page. Three tabs:
   Under them (lot L-28), « Variables d'environnement »: one `NAME=value` field each, with its
   « Retirer la variable » and « Ajouter une variable » (64 at most; an empty one is dropped; a
   wrong one, or one of the engine's own, is said before anything is asked), then « Commande de
-  démarrage », a shell line run at each start in place of the image's command.
+  démarrage », a shell line run at each start in place of the image's command. Their capture,
+  `lab-sandbox-variables-*-tall`, is 900 × 1150 so that both are in it (lot L-37).
 
 **« Terminal »** opens `sherlockos-terminal --sandbox <name> -e sherlockos-sandbox shell <name>`:
 Inquiry's tab tinted as a sandbox's, the shell in the VM through its guest. An agent's install
