@@ -873,7 +873,12 @@ the right of its title. The time is the hour on the day it came, the short date 
 notification still open keeps its buttons (three at most, the first one primary, `default`
 left out): a click runs the action through the daemon, which sends `ActionInvoked` to the
 application and closes it. « Tout effacer » empties the history; open notifications stay on
-screen. Without a notification, « Aucune notification »; without the daemon, « Le service des
+screen. Since lot UX-12b, as in macOS's centre, a notification cleared (or opened, or acted
+on) folds where it was, its card staying; the last of a card takes the card with it, and
+« Tout effacer » folds them all; one that comes while the centre is open opens its place. The
+centre read as the panel opens is there whole, and under « Réduire les animations » nothing
+moves (`history::Shown` on `sherlock_ui::rows`; test
+`what_is_cleared_folds_and_what_comes_opens_its_place`). Without a notification, « Aucune notification »; without the daemon, « Le service des
 notifications ne répond pas. » and a warning in the log.
 
 Since D-23d, as on macOS: « N autres notifications » opens the card on all its notifications

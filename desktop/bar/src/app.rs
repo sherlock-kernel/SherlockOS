@@ -140,6 +140,8 @@ pub struct Bar {
     pub options: Option<u32>,
     /// The applications of the centre whose card shows all their notifications (D-23d).
     pub expanded_groups: std::collections::HashSet<String>,
+    /// The centre's cards and notifications as they arrive and leave (lot UX-12b).
+    pub shown: history::Shown,
     /// The quick settings of the control centre.
     pub quick: Quick,
     /// The Wi-Fi signal, a connection under way, the Internet, from NetworkManager.
@@ -462,7 +464,8 @@ impl Bar {
                 && (self.unfold.running()
                     || self.quick.running()
                     || swapping
-                    || self.media.running(animated::clock())))
+                    || self.media.running(animated::clock())
+                    || self.shown.moving(animated::clock())))
     }
 
     fn animates(&self) -> bool {
@@ -736,7 +739,9 @@ impl Bar {
                         ..entry
                     })
                     .collect();
-                self.history = History::Ready(history::group(entries));
+                let groups = history::group(entries);
+                self.shown.sync(&groups, animated::clock());
+                self.history = History::Ready(groups);
             }
             Message::History(Err(error)) => {
                 tracing::warn!(%error, "cannot read the notification history");
@@ -917,6 +922,7 @@ impl Bar {
                 self.share_unfold.tick(at);
                 self.apple_unfold.tick(at);
                 self.quick.tick(at);
+                self.shown.tick(at);
                 self.media.settle(at);
                 if let Some((_, motion)) = &mut self.swap {
                     motion.tick(at);
@@ -1204,6 +1210,8 @@ impl Bar {
             Panel::Calendar => {
                 self.month = panel::today(self.clock.as_ref()).map(Month::of);
                 self.history = History::Loading;
+                // The list read next is there whole: only what changes while it shows moves.
+                self.shown = history::Shown::default();
                 let media = self.media.set_open(true).map(Message::Media);
                 load_history().chain(media)
             }
@@ -1579,7 +1587,12 @@ impl Bar {
                     );
                 }
                 let both = glasses.push(panel::glass(
-                    panel::center(&self.history, self.options, &self.expanded_groups),
+                    panel::center(
+                        &self.history,
+                        &self.shown,
+                        self.options,
+                        &self.expanded_groups,
+                    ),
                     width,
                     center,
                 ));

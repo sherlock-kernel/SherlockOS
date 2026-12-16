@@ -200,8 +200,9 @@ each row in `rows::slot`, asks for frames while `moving`, and calls `tick` at ea
   taken, the rest cut off below.
 - At rest a row is its content: nothing is added to the tree.
 
-Used by Control Room's « Bluetooth » (the devices). Still to move to it: Control Room's
-networks and accounts, the notification center, the clipboard, the launcher's list, the
+Used by Control Room's « Bluetooth » (the devices) and, since lot UX-12b, its « Autres
+comptes », the bar's notification centre (its cards, and the notifications of each card) and
+the clipboard's panel. Still to move to it: Control Room's networks, the launcher's list, the
 conversations.
 
 **« Réduire les animations »** (and « Effets visuels : Aucun ») is read by every helper
