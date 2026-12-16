@@ -135,26 +135,6 @@ fn copy_button<'a>(label: &'a str, height: f32, message: Message) -> Element<'a,
     confirm::said(ui::pressable(button, true)).into()
 }
 
-/// `small_button` for what copies: its words become « Copié » with a check for a moment
-/// once pressed (lot UX-33), and it sinks as a button of the kit does.
-fn copy_button<'a>(label: &'a str, height: f32, message: Message) -> Element<'a, Message> {
-    use sherlock_ui::confirm;
-    let words = confirm::swap(
-        confirm::words(
-            label,
-            typography::SMALL_SIZE,
-            color::palette().text_secondary,
-        ),
-        confirm::done_label(confirm::COPIED.get(), typography::SMALL_SIZE),
-    );
-    let button = button(container(words).center_y(Length::Fill))
-        .height(height)
-        .padding([0.0, look::BLOCK_BUTTON_PADDING])
-        .on_press(message)
-        .style(look::small_button);
-    confirm::said(ui::pressable(button, true)).into()
-}
-
 /// The name of a folder in a block's header: its last part, `~` for home.
 fn folder_name(path: &std::path::Path) -> String {
     let tilde = crate::context::tilde(path);

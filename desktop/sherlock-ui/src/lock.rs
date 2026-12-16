@@ -222,6 +222,8 @@ pub mod screen {
         pub bubble_border: Color,
         pub button: Color,
         pub button_hover: Color,
+        /// A button under a press, a step past its hover (lot UX-32c).
+        pub button_pressed: Color,
         pub armed: Color,
         pub error: Color,
         /// The warning before a power off with other sessions open (ADR 0056).
@@ -241,6 +243,7 @@ pub mod screen {
                 bubble_border: palette.mascot_bubble_border,
                 button: palette.glass,
                 button_hover: palette.hover,
+                button_pressed: palette.pressed,
                 armed: palette.amber_soft,
                 error: palette.salmon_text,
                 warning: palette.amber_text,
