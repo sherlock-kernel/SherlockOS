@@ -141,12 +141,13 @@ parcel for « SherlockOS », « Arch Linux » and « Applications », the chip f
 | « Dock » | Size, magnification and its strength, hiding, edge (on « Apparence » until D-26l); Sherlock in the dock; the downloads stack in the dock, how it opens (fan, grid, list, automatic), shows (its files stacked or the folder) and sorts | `$XDG_CONFIG_HOME/dock/dock.conf` (`IconSize`… `ShowSherlock`, `Stack`, `StackView`, `StackDisplay`, `StackSort`) | « Dock », « live » |
 | « Barre » | The date before the time, the seconds, the battery's percentage (D-26s) | `$XDG_CONFIG_HOME/bar/bar.conf` (`[Bar]`: `ShowDate`, `ShowSeconds`, `BatteryPercent`) | « Bar », « live (500 ms) » |
 | « Jeu et carte graphique » | The card that draws the desktop (on « Écrans » until D-26s) | `$XDG_CONFIG_HOME/sherlockos/graphics.conf` (`main-card`) | « Compositor », « at the next session (D-40) » |
-| « Clavier » | Layout (a menu of common xkb layouts, or « Celle du système »), delay before repetition (150 to 1000 ms) and repeats per second (2 to 50), a field to try them, « Touches en arrière-plan » (below), the desktop's shortcuts listed | `$XDG_CONFIG_HOME/sherlockos/keyboard.conf` | « Compositor » |
+| « Clavier » | Layout (a menu of common xkb layouts, or « Celle du système »), delay before repetition (150 to 1000 ms) and repeats per second (2 to 50), a field to try them, « Touches en arrière-plan » and « Verr. Num au démarrage » (below), the desktop's shortcuts listed | `$XDG_CONFIG_HOME/sherlockos/keyboard.conf` | « Compositor » |
 | « Pavé tactile et souris » | Right click: « Appuyer à deux doigts » (default) or « Coin en bas à droite »; tap to click; natural scrolling; speed; off while typing | `$XDG_CONFIG_HOME/sherlockos/touchpad.conf` | « Compositor » |
 | « Pavé tactile et souris » | Gestures: three fingers down (« Rien » or « Réduire la fenêtre »), tap and drag, drag lock; the gestures that do not change are listed | `$XDG_CONFIG_HOME/sherlockos/touchpad.conf` | « Compositor » |
 | « Pavé tactile et souris » | « Montrer les clics » | `$XDG_CONFIG_HOME/sherlockos/pointer.conf` | « Compositor » |
 | « Langue et région » | Language of the interface, region of the formats (an example under it), the keyboards in their order (added, moved, removed, `MAX_KEYBOARDS` at most), the time zone, found by a city or a country | `$XDG_CONFIG_HOME/locale.conf`, `$XDG_CONFIG_HOME/sherlockos/keyboard.conf`; the zone through `timedated` | « The session (at the next login) », « the compositor », « the system » |
 | « Son » | Output and microphone to use, the volume of each | PipeWire, through `pactl` | « Every application » |
+| « Bluetooth » | « Mettre en pause quand tu retires un écouteur » (ADR 0073, lot EB-05b), on by default | `$XDG_CONFIG_HOME/sherlockos/earbuds.conf` (`pause-on-removal`) | « `sherlockos-earbuds` », « at the next earbud taken out » |
 | « Verrouillage » | Delay before the lock: 1 to 60 minutes, or never; « Prévenir avant de verrouiller »: 5, 10, 15 or 30 s of darkened screens with a countdown, or « Non » (D-25o) | `$XDG_CONFIG_HOME/sherlockos/lock.conf` (`idle-minutes`, `warn-seconds`) | « Compositor (D-25a », « D-25o) » |
 | « Verrouillage » | « Verrouiller quand mon téléphone s'éloigne », the phone among the paired phones, « Sensibilité »: « Basse », « Moyenne » or « Haute » (lot DL-04, ADR 0074) | `$XDG_CONFIG_HOME/sherlockos/dynamic-lock.conf` (`enabled`, `phone`, `sensitivity`) | « `sherlockos-dynamic-lock` within a second » |
 | « Énergie » | When the screens go off without input: 1 to 60 minutes, or never (D-32); the brightness, the energy profile and the battery are not files (below) | `$XDG_CONFIG_HOME/sherlockos/power.conf` (`screen-off-minutes`) | « Compositor (D-38) » |
@@ -340,6 +341,11 @@ interface thread. The page has:
   it is left (« Recherche… » beside its title), each with « Appairer »;
 - while a device pairs, the agent's question in a card: the code, « Confirmer » and
   « Annuler ». Leaving the page cancels the pairing.
+
+Under the switch, « Mettre en pause quand tu retires un écouteur » (lot EB-05b): wear detection
+of the earbuds' service, `pause-on-removal` in `earbuds.conf`, which the service reads at each
+change of wear (see `docs/earbuds.md`). Under a connected pair the earbuds' service talks to,
+their batteries and listening mode (lot EB-04b).
 
 One device at a time: its line says « Connexion… » or « Appairage… » and the other buttons wait.
 The page follows what BlueZ announces (`bluetooth::changes`): another program connecting a
@@ -1005,6 +1011,9 @@ configuration:
 - « Touches en arrière-plan » (lot J-16b): « Toutes » clicked writes `x11-keys = all` beside
   the user's lines and says that a password is heard too, « Aucune » writes `never`, the search
   finds it by « discord » and « appuyer pour parler », a file that cannot be written disables it;
+- « Verr. Num au démarrage » (lot D-80c): « Désactivé » clicked writes `numlock = off` beside the
+  user's lines and says what it does, « Activé » writes `on`, the search finds it by « verr num »,
+  « pavé numérique » and « num lock », a file that cannot be written disables it;
 - captures of every page, dark and light, at 1920 by 1032 (a window maximized on a 1080p
   screen, under the bar) and 520 by 760, in `target/tmp/control-room-*.png`.
 
@@ -1018,6 +1027,13 @@ through; with « Toutes », that what is typed goes too, a password included, as
 The compositor reads the file again within 2 seconds, nothing else to reload. Search words:
 « discord », « appuyer pour parler », « push to talk », « micro », « raccourcis globaux », « jeu »,
 « arrière-plan », « x11 ».
+
+**Num Lock at the start (lot D-80c).** « Verr. Num au démarrage », under « Touches en
+arrière-plan », sets `numlock` of `keyboard.conf`: « Automatique » (`auto`, the default: as it
+was left last time; the first time, on with a keypad on a computer that is not a laptop),
+« Activé » (`on`) or « Désactivé » (`off`). The compositor reads it at its start and hands it to
+the login screen (« Num Lock at the start » in `docs/media-keys.md`), so that the password can be
+typed on the keypad there too. The help under the name says what the chosen one does.
 
 **Accessibility (lot D-26p).** « Réduire les animations », « Réduire la transparence » and
 « Augmenter le contraste » (switches), and « Effets visuels » (« Complets », « Réduits », « Aucun »), in the

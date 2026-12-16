@@ -1271,6 +1271,7 @@ dependencies = [
 name = "earbuds"
 version = "2027.0.0"
 dependencies = [
+ "aes",
  "async-io",
  "desktop-config",
  "futures",

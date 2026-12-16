@@ -241,8 +241,8 @@ on the desktop, is still to be checked on the reference laptop.
 | J-16 | Key forwarding to XWayland applications: Discord's push to talk over a game, `x11-keys` never/safe/all (ADR 0064, proposed) | Done (#995) |
 | J-16b | Control Room: « Touches en arrière-plan » on the keyboard page sets `x11-keys` (stacked on J-16) | Done (#1004) |
 | D-80a | The lock keys: the LEDs of every keyboard follow Caps Lock, Num Lock and Scroll Lock (smithay lights none), those plugged in later and after a console switch included; a lock that changes shows in the media keys' pill, « Verr. Maj activé », « Verr. Num désactivé », never at the start of the session nor for a new keymap, which keeps the locks (`docs/media-keys.md`) | Done (#1196) |
-| D-80b | Num Lock at the start of the session and on the login screen: on with a keypad on a computer that is not a laptop, off otherwise, the last state remembered; `numlock` in `keyboard.conf`; the login screen told by `sherlockos-login-numlock` (`docs/media-keys.md`) | In review |
-| D-80c | Control Room, keyboard page: « Verr. Num au démarrage : Automatique, Activé, Désactivé » | Planned |
+| D-80b | Num Lock at the start of the session and on the login screen: on with a keypad on a computer that is not a laptop, off otherwise, the last state remembered; `numlock` in `keyboard.conf`; the login screen told by `sherlockos-login-numlock` (`docs/media-keys.md`) | Done (#1231) |
+| D-80c | Control Room, keyboard page: « Verr. Num au démarrage : Automatique, Activé, Désactivé », `numlock` of `keyboard.conf` (`docs/control-room.md`) | Done (#1260) |
 | D-80d | « Verr. Maj activé » under every password field: the login screen, the lock screen, the access sheet, the Wi-Fi password of the bar (a shared `sherlock-ui` hint), read in `$XDG_RUNTIME_DIR/sherlockos-lock-keys` that the compositor writes (`docs/media-keys.md`) | Done (#1235) |
 | - | GlobalShortcuts portal (push-to-talk for Wayland applications) | Planned |
 
@@ -666,11 +666,13 @@ calls that keep the earbuds in listening quality when the computer has a microph
 | EB-04 | The control centre and Control Room's Bluetooth page: the batteries with their charging, the listening mode as a segmented control | Done (#1170, #1175) |
 | EB-04a | The control centre: the batteries and the listening mode under the earbuds' line, the drawing shared with Control Room | Done (#1170) |
 | EB-04b | Control Room's Bluetooth page: the same, with the modes' full names | Done (#1175) |
-| EB-05 | Wear detection: the playback paused and resumed through MPRIS, the player that played to the earbuds only, a setting | In progress (EB-05a, EB-05b) |
+| EB-05 | Wear detection: the playback paused and resumed through MPRIS, the player that played to the earbuds only, a setting | Done (#1177, #1185) |
 | EB-05a | Wear detection in the service: when to pause and resume, the players whose sound goes to the earbuds, the setting in `earbuds.conf` | Done (#1177) |
-| EB-05b | « Mettre en pause quand tu retires un écouteur » in Control Room's Bluetooth page | Planned |
+| EB-05b | « Mettre en pause quand tu retires un écouteur » in Control Room's Bluetooth page | Done (#1185) |
 | EB-06 | The microphone in calls: the computer's when it has one, « Micro des écouteurs » in Control Room › Son; merged after the owner's test | Planned |
-| EB-07 | The case opening: « Connecter » for one's own earbuds, « Appairer » for earbuds in pairing mode | Planned |
+| EB-07 | The case opening: « Connecter » for one's own earbuds, « Appairer » for earbuds in pairing mode | In progress (EB-07a, EB-07b) |
+| EB-07a | The case opening, what is read: the pair's key asked over AAP and kept 0600, the advertisement of an open case, its private address resolved | Done (#1193) |
+| EB-07b | The case opening, what is done: BlueZ's advertisement monitor, « Connecter » and « Appairer » as notifications | Planned |
 | EB-08 | Other families: Fast Pair's battery over its Message Stream; the common base for the rest | Planned |
 
 ## Files with Apple devices
