@@ -435,6 +435,7 @@ impl Form {
         made.folder = self.folder.clone().map(|host| Folder {
             host,
             writable: self.writable,
+            git_read_only: false,
         });
         made.env = self
             .variables

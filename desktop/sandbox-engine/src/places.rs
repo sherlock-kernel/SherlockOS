@@ -43,6 +43,9 @@ pub enum Refusal {
     Secrets(PathBuf),
     /// A folder of the system.
     System,
+    /// A part of its path became a link since it was given, or its `.git` is one (lot L-34):
+    /// a link is never followed when the sandbox mounts it.
+    Link(PathBuf),
 }
 
 /// The folder, canonical (every link followed once, here), or why it is refused.
@@ -53,6 +56,39 @@ pub fn check(folder: &Path, home: &Path) -> Result<PathBuf, Refusal> {
     }
     let home = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
     judge(&folder, &home)
+}
+
+/// Nothing in the path of `folder` (canonical when it was given) is a link now: checked right
+/// before each mount (lot L-34, ADR 0061's guarantee), so that a folder swapped for a link
+/// since (by a sandbox that could write in its parent) is refused, not followed.
+pub fn unlinked(folder: &Path) -> Result<(), Refusal> {
+    if !folder.is_absolute() {
+        return Err(Refusal::Missing);
+    }
+    let mut path = PathBuf::new();
+    for part in folder.components() {
+        path.push(part);
+        let meta = std::fs::symlink_metadata(&path).map_err(|_| Refusal::Missing)?;
+        if meta.file_type().is_symlink() {
+            return Err(Refusal::Link(path));
+        }
+    }
+    match std::fs::symlink_metadata(folder) {
+        Ok(meta) if meta.is_dir() => Ok(()),
+        _ => Err(Refusal::Missing),
+    }
+}
+
+/// The `.git` of `folder` to mount read only, when there is one: a folder, or a worktree's
+/// file. A link there is refused: a read-only mount of it would protect where it leads, not
+/// the folder's own.
+pub fn git(folder: &Path) -> Result<Option<PathBuf>, Refusal> {
+    let git = folder.join(".git");
+    match std::fs::symlink_metadata(&git) {
+        Err(_) => Ok(None),
+        Ok(meta) if meta.file_type().is_symlink() => Err(Refusal::Link(git)),
+        Ok(_) => Ok(Some(git)),
+    }
 }
 
 /// `check` on paths already canonical: what the tests reach without the folders.
@@ -107,6 +143,37 @@ mod tests {
         for system in ["/etc", "/usr/share", "/var/lib/docker", "/run/user/1000"] {
             assert_eq!(ok(system), Err(Refusal::System), "{system}");
         }
+    }
+
+    #[test]
+    fn a_folder_turned_into_a_link_is_refused_at_its_mount() {
+        let dir = std::env::temp_dir().join(format!("sandbox-unlinked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let project = dir.join("Projets/site");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::create_dir_all(dir.join(".ssh")).unwrap();
+        assert_eq!(unlinked(&project), Ok(()));
+        assert_eq!(git(&project), Ok(None));
+        // Its `.git`: a folder or a worktree's file is mounted read only, a link refused.
+        std::fs::create_dir(project.join(".git")).unwrap();
+        assert_eq!(git(&project), Ok(Some(project.join(".git"))));
+        std::fs::remove_dir(project.join(".git")).unwrap();
+        std::fs::write(project.join(".git"), "gitdir: /elsewhere\n").unwrap();
+        assert_eq!(git(&project), Ok(Some(project.join(".git"))));
+        std::fs::remove_file(project.join(".git")).unwrap();
+        std::os::unix::fs::symlink(dir.join(".ssh"), project.join(".git")).unwrap();
+        assert_eq!(git(&project), Err(Refusal::Link(project.join(".git"))));
+        // The folder swapped for a link, or one of its parents: refused, never followed.
+        std::fs::remove_dir_all(dir.join("Projets")).unwrap();
+        std::fs::create_dir_all(dir.join("Projets")).unwrap();
+        std::os::unix::fs::symlink(dir.join(".ssh"), &project).unwrap();
+        assert_eq!(unlinked(&project), Err(Refusal::Link(project.clone())));
+        std::fs::remove_dir_all(dir.join("Projets")).unwrap();
+        std::os::unix::fs::symlink(dir.join(".ssh"), dir.join("Projets")).unwrap();
+        assert_eq!(unlinked(&project), Err(Refusal::Link(dir.join("Projets"))));
+        assert_eq!(unlinked(&dir.join("absent")), Err(Refusal::Missing));
+        assert_eq!(unlinked(Path::new("relative")), Err(Refusal::Missing));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

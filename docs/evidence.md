@@ -440,7 +440,7 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   thread, for the names already taken where it goes. If any, a dialog asks once for all of them:
   « Remplacer » (the item there goes to the trash, never deleted for good), « Garder les deux »
   (« nom (copie) »), « Ignorer », or « Annuler ». While it runs, the status bar shows its share
-  done and an « Arrêter » button: the size is counted first (200 000 entries at most), the
+  done, on the kit's progress bar (lot UX-13), and an « Arrêter » button: the size is counted first (200 000 entries at most), the
   files are copied by chunks of 1 MB that count and check for a stop, and a copy stopped or
   failed leaves nothing half-written behind.
 - The queue of transfers (lot E-40, `transfer_queue`, `app/transfers.rs`): a paste, a drop or
