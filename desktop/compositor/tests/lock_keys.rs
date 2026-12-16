@@ -84,6 +84,34 @@ mod tests {
         );
     }
 
+    /// Lot D-80d: the password fields read Caps Lock in the runtime folder, written at each
+    /// change before the key reaches the window.
+    #[test]
+    fn the_password_fields_are_told_the_locks() {
+        use sherlock_ui::caps_lock::{CapsLock, Locks, read};
+        let (_event_loop, mut state) = session();
+        let dir = std::env::temp_dir().join(format!("lock-keys-file-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("sherlockos-lock-keys");
+        state.tell_lock_keys(Some(file.clone()));
+        assert_eq!(read(&file), Locks::default(), "written at once");
+        let mut caps = CapsLock::at(Some(file.clone()));
+        state.keyboard_key(Keycode::new(CAPS_LOCK), KeyState::Pressed, 1);
+        assert!(caps.refresh() && caps.on(), "on at the press");
+        state.keyboard_key(Keycode::new(CAPS_LOCK), KeyState::Released, 2);
+        tap(&mut state, NUM_LOCK);
+        assert_eq!(
+            read(&file),
+            Locks {
+                caps: true,
+                num: true
+            }
+        );
+        tap(&mut state, CAPS_LOCK);
+        assert!(caps.refresh() && !caps.on());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_new_keymap_keeps_the_locks_and_shows_nothing() {
         let (_event_loop, mut state) = session();

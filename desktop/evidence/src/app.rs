@@ -48,8 +48,9 @@ pub(crate) use network::shown_servers;
 pub use network::{Field, Login};
 mod servers;
 pub use servers::{
-    ADDRESS_FIELD as CONNECT_ADDRESS_FIELD, ConnectSheet, PASSWORD_FIELD as CONNECT_PASSWORD_FIELD,
-    ServerField, ServerMessage,
+    ADDRESS_FIELD as CONNECT_ADDRESS_FIELD, ConnectSheet, PAGE_CARDS as SERVERS_CARDS,
+    PAGE_SEARCH as SERVERS_SEARCH, PASSWORD_FIELD as CONNECT_PASSWORD_FIELD, Section, ServerField,
+    ServerMessage, ServerRow, card_places,
 };
 mod hint;
 mod path;
@@ -283,6 +284,8 @@ pub enum Command {
     GoToFolder,
     /// « Se connecter à un serveur… » (Ctrl+K, lot E-33).
     ConnectServer,
+    /// « Serveurs » (Ctrl+Maj+K): the page of the servers saved and connected (lot E-38).
+    ShowServers,
     /// The tag of this colour given to the selection, or taken from it when every item has
     /// it (lot E-18).
     ToggleTag(usize),
@@ -1015,14 +1018,13 @@ impl App {
             app.tag_names = crate::tags::Names::read(&file);
             app.tag_names_file = Some(file);
             crate::tags::use_store(dirs.data_home.join("evidence").join("tags"));
-            let servers = crate::saved_servers::path(&dirs.config_home);
-            app.remote.saved = crate::saved_servers::read(&servers);
-            app.remote.saved_file = Some(servers);
-            // The SFTP servers saved are the desktop's SSH hosts, shared with Inquiry.
-            let places = crate::ssh_hosts::Places::new(&dirs.config_home, &app.config.home);
-            app.remote.ssh = crate::ssh_hosts::read(&places);
-            app.remote.ssh_places = Some(places);
+            // The servers saved are the desktop's vault, shared with Inquiry (lot E-38).
+            app.remote.places = Some(crate::hosts::Places::new(
+                &dirs.config_home,
+                &app.config.home,
+            ));
         }
+        let hosts = app.read_hosts();
         let task = app.load(&[]);
         let devices = app.refresh_devices();
         let catalog = app.load_catalog();
@@ -1037,7 +1039,10 @@ impl App {
             }
             None => Task::none(),
         };
-        (app, Task::batch([task, devices, catalog, dnd, opened]))
+        (
+            app,
+            Task::batch([task, devices, catalog, dnd, opened, hosts]),
+        )
     }
 
     /// Keyboard, pointer and window size.
@@ -1117,11 +1122,9 @@ impl App {
             Subscription::none()
         };
         // The SSH hosts, which Inquiry may change meanwhile (lot E-35).
-        let ssh_hosts = match (&self.remote.ssh_places, self.config.watch_devices) {
-            (Some(places), true) => {
-                Subscription::run_with(places.clone(), crate::ssh_hosts::stream)
-                    .map(|hosts| Message::Server(ServerMessage::SshHosts(hosts)))
-            }
+        let ssh_hosts = match (&self.remote.places, self.config.watch_devices) {
+            (Some(places), true) => Subscription::run_with(places.clone(), crate::hosts::stream)
+                .map(|hosts| Message::Server(ServerMessage::Hosts(hosts))),
             _ => Subscription::none(),
         };
         Subscription::batch([
@@ -1876,6 +1879,14 @@ impl App {
                     || self.login.is_some()
                     || self.ask_password.is_some()
                     || self.properties.is_some();
+                // Escape in the search of the « Serveurs » page leaves the page (lot E-38).
+                if !open
+                    && self.remote.sheet.is_none()
+                    && self.remote.confirm_delete.is_none()
+                    && self.remote.page.take().is_some()
+                {
+                    return Task::none();
+                }
                 if !open && let Some(task) = self.pick_escape() {
                     return task;
                 }
@@ -2117,6 +2128,8 @@ impl App {
     }
 
     fn go_select(&mut self, location: Location, select: Vec<PathBuf>) -> Task<Message> {
+        // A place chosen leaves the « Serveurs » page, the folder it showed over included.
+        self.remote.page = None;
         if location == self.location {
             return Task::none();
         }
@@ -2127,6 +2140,7 @@ impl App {
     }
 
     fn reset_and_load(&mut self, select: &[PathBuf]) -> Task<Message> {
+        self.remote.page = None;
         self.search.clear();
         self.clear_filters();
         self.search_open = false;
@@ -3103,6 +3117,12 @@ impl App {
         if self.menu.is_some() {
             return self.menu_key(&key);
         }
+        // The « Serveurs » page takes the arrows, Enter and Escape (lot E-38).
+        if self.remote.page.is_some()
+            && let Some(task) = self.servers_page_key(&key, modifiers)
+        {
+            return task;
+        }
         // The large preview: Space or Escape close it, the arrows go to the next item and it
         // follows (lot E-12).
         if self.looking {
@@ -3256,6 +3276,7 @@ impl App {
                 ("g", true) => self.run(Command::GoToFolder),
                 // As in the Finder (Cmd+K).
                 ("k", false) => self.run(Command::ConnectServer),
+                ("k", true) => self.run(Command::ShowServers),
                 _ => Task::none(),
             },
             // Typing a path starts the field, as in Nautilus.
@@ -3403,6 +3424,7 @@ impl App {
             Command::EditPath => return self.start_path_edit(false, None),
             Command::GoToFolder => return self.start_path_edit(true, None),
             Command::ConnectServer => return self.open_connect(None),
+            Command::ShowServers => return self.show_servers_page(),
             // A preview the width had folded comes back, pinned, rather than a hidden one
             // being hidden (E-05); it slides in (E-08).
             Command::TogglePreview if self.show_preview && !self.panes().preview => {

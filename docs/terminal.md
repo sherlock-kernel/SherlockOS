@@ -136,7 +136,7 @@ only as a build-time dependency of a macro crate).
 
 | Feature | How |
 | --- | --- |
-| Shell | The user's login shell on a new pseudo-terminal, `TERM=xterm-256color`, `COLORTERM=truecolor` |
+| Shell | The user's login shell on a new pseudo-terminal, `TERM=xterm-256color`, `COLORTERM=truecolor`; without Inquiry's own renderer choice (lot Q-294, ADR 0018): the variables Inquiry set for its drawing are unset by `env -u` in front of the shell, those it unset are given back, so `vulkaninfo`, Steam or a game run here see every card. A new window and Sherlock's application get the same through `gpu::for_child` |
 | Tabs | Ctrl+Shift+T opens one in the folder of the current pane; the bar shows from two tabs on, as on the Terminal board (the active one underlined in green, with its dot) |
 | Split panes | Ctrl+Shift+D beside, Ctrl+Shift+E below; the gap between two panes drags; Ctrl+Alt+arrows move the keyboard; the pane with the keyboard has a green ring |
 | Scrollback | 10,000 lines; the wheel (3 lines a notch, smooth on a touchpad), Shift+PageUp/PageDown, Shift+Home/End; Ctrl+Shift+K clears it |

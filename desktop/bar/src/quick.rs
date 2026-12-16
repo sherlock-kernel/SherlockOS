@@ -18,13 +18,16 @@ use iced::{Alignment, Element, Length, Padding, Task};
 use launcher::source::Power as Command;
 use launcher::system::{NoSession, Session};
 use notifications_config::NotificationsConfig;
+use sherlock_ui::caps_lock::{self, CapsLock};
 use sherlock_ui::component::{self as ui, Trailing};
 use sherlock_ui::icon::Icon;
 use sherlock_ui::motion::Fade;
 use sherlock_ui::panels::{self, Glyph, text as words};
 use sherlock_ui::scroll::scroll;
+use sherlock_ui::share::text as share;
 use sherlock_ui::{color, metrics, typography};
 
+use crate::apple::{self, Apple, Phase as ApplePhase};
 use crate::source::battery::{Battery, Charge};
 use crate::system::audio::{Device, Output, Pactl};
 use crate::system::backlight::{self, Backlight};
@@ -278,6 +281,8 @@ pub struct Quick {
     /// The network chosen that needs its password, and the password typed.
     pub joining: Option<Network>,
     pub password: Secret,
+    /// « Verr. Maj activé » under the password while Caps Lock is on (lot D-80d).
+    pub caps_lock: CapsLock,
     /// The network being joined, until its activation ends (`network::ACTIVATION_LIMIT` at
     /// most).
     pub connecting: Option<String>,
@@ -308,8 +313,10 @@ pub struct Quick {
     pub reads: Reads,
     /// The instant of the animations (`animated::clock`), given by the bar.
     pub now: Duration,
-    /// The Wi-Fi, Bluetooth and Do not disturb tiles.
-    pub lit: [Lit; 3],
+    /// The Wi-Fi, Bluetooth, Do not disturb and Apple devices tiles.
+    pub lit: [Lit; 4],
+    /// Files with Apple devices (lot AD-05): the agent's state, given by the bar.
+    pub apple: Apple,
     /// The page coming in, and whether it comes from the right.
     pub page_motion: Unfold,
     page_forward: bool,
@@ -353,6 +360,8 @@ pub enum Message {
     /// « Ouvrir les Réglages » under a network joined from Control Room only (lot D-26n).
     OpenNetworkSettings,
     Password(Secret),
+    /// A key pressed or released: Caps Lock may have changed (lot D-80d).
+    Keys,
     SubmitPassword,
     /// The join of a network ended: joined, its password refused, failed or too long.
     Joined(Network, Result<Outcome, Problem>),
@@ -396,6 +405,10 @@ pub enum Message {
     Done(Service, Result<(), Problem>),
     /// A service says something changed: read it again.
     Changed(Service),
+    /// The « Appareils Apple » tile: opens a window, or stops it.
+    ToggleApple,
+    /// A call to the sharing agent ended, with its problem.
+    AppleCalled(Option<String>),
 }
 
 /// Runs `call` on the system bus in an iced task; `done` turns its result into a message.
@@ -479,6 +492,9 @@ impl Quick {
         self.held = None;
         Task::batch([
             stopped,
+            // The sharing agent asks the card again, started by the bus the first time, on a
+            // computer with a Wi-Fi interface only.
+            Task::perform(apple::wake(), |r| Message::AppleCalled(r.err())),
             self.read_do_not_disturb(),
             self.read(Service::Wifi),
             self.read(Service::Bluetooth),
@@ -548,6 +564,7 @@ impl Quick {
                 .map(|w| w.enabled && w.device.is_some() && !w.hardware_off),
             self.bluetooth.ready().map(|b| b.powered),
             self.do_not_disturb,
+            self.apple.shown().then_some(self.apple.on()),
         ];
         for (lit, on) in self.lit.iter_mut().zip(on) {
             match on {
@@ -580,6 +597,7 @@ impl Quick {
                 | Message::Audio(_)
                 | Message::Brightness(_)
                 | Message::Energy(_)
+                | Message::AppleCalled(_)
         );
         if !passive {
             self.armed = None;
@@ -661,6 +679,9 @@ impl Quick {
             // Started by the bar, which has the programs (`app.rs`).
             Message::OpenNetworkSettings => {}
             Message::Password(typed) => self.password = typed,
+            Message::Keys => {
+                self.caps_lock.refresh();
+            }
             Message::SubmitPassword => return self.submit(),
             Message::Joined(network, result) => return self.joined(network, result),
             Message::Reveal => self.reveal = !self.reveal,
@@ -772,6 +793,19 @@ impl Quick {
                 return Task::batch([sound, self.read(Service::Microphone)]);
             }
             Message::Changed(service) => return self.read(service),
+            Message::ToggleApple => {
+                let call = if self.apple.on() {
+                    Task::perform(apple::stop(), |r| Message::AppleCalled(r.err()))
+                } else {
+                    Task::perform(apple::receive(), |r| Message::AppleCalled(r.err()))
+                };
+                return call;
+            }
+            Message::AppleCalled(problem) => {
+                if let Some(problem) = problem {
+                    tracing::warn!(problem, "the sharing agent did not answer");
+                }
+            }
             Message::Audio(read) => return self.devices_read(read),
             Message::ShowSound(show) => return self.show_sound(show),
             Message::ChooseOutput(name) => return self.choose(Device::Output, name),
@@ -886,6 +920,7 @@ impl Quick {
         }
         self.forget_typed();
         self.joining = Some(chosen);
+        self.caps_lock.refresh();
         Task::none()
     }
 
@@ -1206,7 +1241,8 @@ impl Quick {
             row![self.wifi_tile(), self.bluetooth_tile()].spacing(panels::TILE_GAP),
             // « Mode jeu » and « Carte graphique » are not there: nothing behind them yet
             // (D-20f). The tile keeps its width, half the row.
-            row![self.do_not_disturb_tile(), space::horizontal()].spacing(panels::TILE_GAP),
+            // « Appareils Apple » in the other half once the card can (ADR 0072).
+            row![self.do_not_disturb_tile(), self.apple_slot()].spacing(panels::TILE_GAP),
         ]
         .spacing(panels::TILE_GAP);
         column![
@@ -1233,6 +1269,8 @@ impl Quick {
             Load::Ready(wifi) => {
                 let refused = self.refused.as_ref().map(|(_, outcome)| refusal(*outcome));
                 let line = match (wifi.enabled, &self.connecting, wifi.connected(), refused) {
+                    // Cut by a window for Apple devices (ADR 0072): said, not « Non connecté ».
+                    _ if self.apple.wifi_cut => share::WIFI_CUT_SHORT.get().to_owned(),
                     (false, _, _, _) => words::OFF.get().to_owned(),
                     (true, Some(_), _, _) => words::CONNECTING.get().to_owned(),
                     (true, None, Some(network), _) => network.ssid.clone(),
@@ -1251,6 +1289,38 @@ impl Quick {
             self.lit[0].value(self.now),
             enabled.then_some(Message::ToggleWifi),
             more,
+        )
+    }
+
+    /// The « Appareils Apple » tile, or the room it would take: absent, never greyed out,
+    /// while the card cannot.
+    fn apple_slot(&self) -> Element<'_, Message> {
+        if !self.apple.shown() {
+            return space::horizontal().into();
+        }
+        let line = match self.apple.phase {
+            ApplePhase::Asking => share::TILE_ASKING.get().to_owned(),
+            ApplePhase::Starting => share::TILE_STARTING.get().to_owned(),
+            ApplePhase::Open => {
+                let left = self
+                    .apple
+                    .left(std::time::SystemTime::now())
+                    .unwrap_or_default();
+                share::tile_open(&apple::clock(left))
+            }
+            ApplePhase::Receiving | ApplePhase::Finishing => share::TILE_RECEIVING.get().to_owned(),
+            ApplePhase::Restoring => share::TILE_RESTORING.get().to_owned(),
+            ApplePhase::Closed | ApplePhase::Absent => share::TILE_OFF.get().to_owned(),
+        };
+        // Stopping while the Wi-Fi comes back has nothing left to stop.
+        let press = (self.apple.phase != ApplePhase::Restoring).then_some(Message::ToggleApple);
+        panels::quick_tile(
+            Glyph::Phone,
+            share::TILE.get(),
+            line,
+            self.lit[3].value(self.now),
+            press,
+            None,
         )
     }
 
@@ -1388,6 +1458,7 @@ impl Quick {
         .spacing(metrics::GAP_ICON)
         .align_y(Alignment::Center);
         let body: Element<'_, Message> = match wifi {
+            _ if self.apple.wifi_cut => notice(share::WIFI_CUT.get()),
             Some(wifi) if wifi.enabled => {
                 // The one in use first, on its own; then the networks already joined once
                 // (« Réseaux connus »), then the others, the strongest first, and the form
@@ -1536,6 +1607,9 @@ impl Quick {
                     .line_height(LineHeight::Relative(typography::LINE_HEIGHT))
                     .style(panels::error_text),
             );
+        } else if self.caps_lock.on() {
+            let tint = color::palette().text_secondary;
+            lines = lines.push(caps_lock::hint(typography::SMALL_SIZE, tint));
         }
         container(lines)
             .padding(Padding {
