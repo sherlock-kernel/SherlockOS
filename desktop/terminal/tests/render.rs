@@ -330,11 +330,58 @@ mod tests {
         ] {
             let _ = app.update(Message::Event(event));
         }
-        assert!(found(&app, look::text::PANEL_LINE.get()));
         assert!(found(&app, "Lire l'erreur"));
         capture(&app, "terminal-sherlock");
         let _ = app.update(Message::ClosePanel);
         assert!(app.panel.is_none());
+    }
+
+    /// Lot SH-09: Ctrl + Maj + S shows the tab's panel, its field with the keyboard; the last
+    /// command goes with a question only when the user joins it; each tab keeps its panel.
+    #[test]
+    fn each_tab_has_its_sherlock_panel_and_joins_only_what_is_chosen() {
+        let mut app = app_with(SESSION);
+        settle(&mut app);
+        let _ = app.update(Message::Action(Action::Ask));
+        let panel = app.panel.as_ref().unwrap();
+        assert!(panel.shown && panel.typing && panel.id.is_none());
+        assert!(found(&app, look::text::PANEL_EMPTY.get()));
+        assert!(found(&app, look::text::PANEL_CONTEXT.get()));
+        assert!(found(&app, "$ cargo build"));
+        let _ = app.update(Message::PanelInput("Pourquoi port n'existe pas ?".into()));
+        capture(&app, "terminal-sherlock-panel");
+
+        // Without the choice, the question goes alone; with it, the command and its output.
+        let alone = app.question("Pourquoi ?", false);
+        assert!(!alone.contains("cargo build"));
+        let joined = app.question("Pourquoi ?", true);
+        assert!(joined.contains("cargo build") && joined.contains("E0425"));
+
+        // Another tab has none; back on the first, the panel and its question are there.
+        app.add_tab(fed(2, "$ "));
+        assert!(app.panel.is_none());
+        let _ = app.update(Message::SelectTab(0));
+        let panel = app.panel.as_ref().unwrap();
+        assert_eq!(panel.field, "Pourquoi port n'existe pas ?");
+        assert!(
+            panel.shown && !panel.typing,
+            "the pane has the keyboard back"
+        );
+
+        // Hidden then shown again, the panel keeps its conversation; « Échap » leaves the field.
+        let _ = app.update(Message::TogglePanel);
+        assert!(!app.panel.as_ref().unwrap().shown);
+        let _ = app.update(Message::TogglePanel);
+        assert!(app.panel.as_ref().unwrap().typing);
+        let _ = app.update(Message::PanelLeave);
+        assert!(!app.panel.as_ref().unwrap().typing);
+        let _ = app.update(Message::PanelContext(true));
+        let _ = app.update(Message::PanelSubmit);
+        let panel = app.panel.as_ref().unwrap();
+        assert!(
+            panel.field.is_empty() && !panel.context,
+            "the choice is made each time"
+        );
     }
 
     #[test]

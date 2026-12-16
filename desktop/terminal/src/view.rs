@@ -177,7 +177,7 @@ impl App {
             if self.sidebar_shown() {
                 body = body.push(rule_vertical()).push(self.sidebar());
             }
-            if self.panel.as_ref().is_some_and(|p| !p.fix) {
+            if self.panel.as_ref().is_some_and(|p| p.shown) {
                 body = body.push(self.panel());
             }
             if self.files.shown {
@@ -254,7 +254,35 @@ impl App {
         if let Some(notice) = &self.notice {
             line = line.push(ui::description(notice.clone()));
         }
+        // Sherlock's panel of the tab (lot SH-09): his head, lit while the panel shows.
+        let shown = self.panel.as_ref().is_some_and(|p| p.shown);
+        let head = sherlock_ui::app_icon::AppIcon::Sherlock.at(look::PANEL_BUTTON_ICON, 1.0);
+        let sherlock = button(
+            container(
+                svg(svg::Handle::from_memory(head.as_bytes()))
+                    .width(look::PANEL_BUTTON_ICON)
+                    .height(look::PANEL_BUTTON_ICON)
+                    .opacity(if shown { 1.0 } else { look::PANEL_BUTTON_REST }),
+            )
+            .center(metrics::ICON_BUTTON),
+        )
+        .padding(0)
+        .on_press(Message::TogglePanel)
+        .style(move |theme, status| look::panel_button(theme, status, shown));
+        let tip = container(small(
+            if shown {
+                t::PANEL_HIDE.get()
+            } else {
+                t::PANEL_SHOW.get()
+            },
+            p.text_primary,
+        ))
+        .padding(metrics::GAP_TIGHT)
+        .style(theme::tooltip);
+        let sherlock =
+            iced::widget::tooltip(sherlock, tip, iced::widget::tooltip::Position::Bottom);
         let line = line
+            .push(sherlock)
             .push(self.servers_button())
             .push(ui::icon_button(
                 Icon::Folder,
@@ -505,6 +533,7 @@ impl App {
     ) -> Element<'a, Message> {
         let font_size = self.font_size;
         let keys = focused
+            && !self.panel.as_ref().is_some_and(|p| p.shown && p.typing)
             && !(self.files.shown && self.files.keys)
             && self.palette.is_none()
             && self.hosts.editor.is_none()
@@ -1299,35 +1328,103 @@ impl App {
             .into()
     }
 
-    /// Sherlock's panel: what it reads, then his answer as his application shows it.
+    /// Sherlock's panel of the tab (lot SH-09): his conversation as his application shows
+    /// it, then a field to ask him, and what goes with the question only when the user says
+    /// so: « Joindre la dernière commande ».
     fn panel(&self) -> Element<'_, Message> {
         let Some(panel) = &self.panel else {
             return space().into();
         };
-        let head = row![
-            ui::section_label(t::PANEL_TITLE.get()),
+        let p = color::palette();
+        let mut head = row![
+            text(t::PANEL_TITLE.get())
+                .font(typography::UI_SEMIBOLD)
+                .size(typography::UI_SIZE)
+                .color(p.text_primary),
             space::horizontal(),
-            ui::icon_button(Icon::Close, t::PANEL_CLOSE.get(), Some(Message::ClosePanel)),
         ]
+        .spacing(metrics::GAP_TIGHT)
         .align_y(Alignment::Center);
-        let thread = sherlock_app::view::thread(&panel.thread, sherlock_ui::animated::clock()).map(
-            |message| match message {
-                sherlock_app::app::Message::Link(url) => Message::OpenLink(url),
-                sherlock_app::app::Message::Copy(text) => Message::CopyText(text),
-                sherlock_app::app::Message::Insert(code) => Message::InsertCommand(code),
-                _ => Message::Nothing,
-            },
-        );
-        let open = panel.id.as_ref().map(|_| Message::OpenInSherlock);
-        let body = column![
-            head,
-            ui::description(t::PANEL_LINE.get()),
+        if panel.id.is_some() {
+            head = head.push(ui::toolbar_button(
+                Icon::ArrowRight,
+                t::PANEL_OPEN.get(),
+                Some(Message::OpenInSherlock),
+            ));
+        }
+        let head = head.push(ui::icon_button(
+            Icon::Close,
+            t::PANEL_CLOSE.get(),
+            Some(Message::ClosePanel),
+        ));
+        let body: Element<'_, Message> = if panel.thread.parts.is_empty() && panel.id.is_none() {
+            // Nothing asked yet: what he can do here, and what he sees.
+            container(
+                column![
+                    ui::body(t::PANEL_EMPTY.get()),
+                    ui::description(t::PANEL_LINE.get()),
+                ]
+                .spacing(metrics::GAP_TIGHT),
+            )
+            .padding([metrics::GAP_TIGHT, 0.0])
+            .height(Length::Fill)
+            .into()
+        } else {
+            let thread = sherlock_app::view::thread(&panel.thread, sherlock_ui::animated::clock())
+                .map(|message| match message {
+                    sherlock_app::app::Message::Link(url) => Message::OpenLink(url),
+                    sherlock_app::app::Message::Copy(text) => Message::CopyText(text),
+                    sherlock_app::app::Message::Insert(code) => Message::InsertCommand(code),
+                    _ => Message::Nothing,
+                });
             sherlock_ui::scroll::scroll(thread)
                 .anchor_bottom()
-                .height(Length::Fill),
-            ui::secondary_button(t::PANEL_OPEN.get(), open),
+                .height(Length::Fill)
+                .into()
+        };
+        // What goes with the question: the user's choice, said with the command it names.
+        let last = self.last_command();
+        let context: Element<'_, Message> = match last {
+            Some(command) => column![
+                ui::checkbox(
+                    t::PANEL_CONTEXT.get(),
+                    panel.context,
+                    Some(Message::PanelContext)
+                ),
+                text(format!("$ {}", ellipsized(&command)))
+                    .font(typography::CODE)
+                    .size(typography::SMALL_SIZE)
+                    .color(p.text_tertiary)
+                    .wrapping(text::Wrapping::None),
+            ]
+            .spacing(2)
+            .into(),
+            None => ui::description(t::PANEL_NO_CONTEXT.get()).into(),
+        };
+        let field = mouse_area(
+            ui::text_field(
+                t::PANEL_FIELD.get(),
+                &panel.field,
+                Some(Message::PanelInput),
+            )
+            .id(crate::app::PANEL_FIELD)
+            .on_submit(Message::PanelSubmit),
+        )
+        .on_press(Message::PanelFocus);
+        let send = ui::icon_button(
+            Icon::ArrowRight,
+            t::PANEL_SEND.get(),
+            (!panel.field.trim().is_empty() && !panel.thread.running)
+                .then_some(Message::PanelSubmit),
+        );
+        let composer = column![
+            row![field, send]
+                .spacing(metrics::GAP_TIGHT)
+                .align_y(Alignment::Center),
+            context,
         ]
-        .spacing(metrics::GAP_ICON);
+        .spacing(metrics::GAP_TIGHT);
+        let body = column![head, body, composer].spacing(metrics::GAP_ICON);
         container(body)
             .width(look::PANEL_WIDTH)
             .height(Length::Fill)
@@ -1418,6 +1515,15 @@ impl App {
 }
 
 /// A line across the window, and down it.
+/// A command as the panel's choice names it: its first line, 40 characters at most.
+fn ellipsized(command: &str) -> String {
+    let line = command.lines().next().unwrap_or_default();
+    match line.char_indices().nth(look::PANEL_COMMAND_MAX) {
+        Some((at, _)) => format!("{}…", &line[..at]),
+        None => line.to_owned(),
+    }
+}
+
 fn rule<'a>() -> Element<'a, Message> {
     container(Space::new())
         .width(Length::Fill)

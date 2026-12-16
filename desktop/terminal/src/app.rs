@@ -59,6 +59,20 @@ pub enum Message {
     Asked(Result<Id, String>),
     Event(Value),
     ClosePanel,
+    /// The title bar's Sherlock button, Ctrl + Maj + S (lot SH-09): the tab's panel shown or
+    /// hidden, its field taking the keyboard.
+    TogglePanel,
+    /// The panel's field: typed, sent, clicked (it takes the keyboard from the pane).
+    PanelInput(String),
+    PanelSubmit,
+    PanelFocus,
+    /// « Échap » in the panel's field: the keyboard goes back to the pane.
+    PanelLeave,
+    /// « Joindre la dernière commande »: the user's consent to what the panel sends with his
+    /// question, off at first.
+    PanelContext(bool),
+    /// A question sent in the panel's conversation: done, or refused with its word.
+    Followed(Result<(), String>),
     OpenInSherlock,
     OpenLink(String),
     CopyText(String),
@@ -198,6 +212,10 @@ pub struct Tab {
     pub panes: pane_grid::State<PaneId>,
     pub focus: pane_grid::Pane,
     pub hovered: Level,
+    /// What tells it apart while tabs come and go (lot SH-09).
+    pub key: u64,
+    /// Its Sherlock panel while another tab is shown (lot SH-09).
+    pub parked: Option<Panel>,
     /// What is typed in one pane goes to all (lot T-23).
     pub broadcast: bool,
 }
@@ -221,6 +239,30 @@ pub struct Panel {
     /// command then proposed in the block.
     pub origin: Option<(PaneId, u64)>,
     pub fix: bool,
+    /// Shown beside the panes (a fix's conversation is followed hidden, lot SH-09).
+    pub shown: bool,
+    /// The question being typed, and whether the field has the keyboard rather than the pane.
+    pub field: String,
+    pub typing: bool,
+    /// The last command and its output go with the question: the user's choice, each time.
+    pub context: bool,
+}
+
+impl Panel {
+    /// A panel for a new conversation, shown or not.
+    pub fn new(generation: u64, origin: Option<(PaneId, u64)>, fix: bool) -> Self {
+        Self {
+            id: None,
+            thread: sherlock_app::thread::Thread::default(),
+            generation,
+            origin,
+            fix,
+            shown: !fix,
+            field: String::new(),
+            typing: false,
+            context: false,
+        }
+    }
 }
 
 /// The window.
@@ -238,7 +280,11 @@ pub struct App {
     /// is in place: it is then drawn at rest.
     pub overlay_arrived: Option<(crate::arrive::Overlay, Instant)>,
     pub search: Option<Search>,
+    /// The Sherlock panel of the tab shown; each tab keeps its own (lot SH-09).
     pub panel: Option<Panel>,
+    /// The key of the tab `panel` belongs to, and the next key of a tab.
+    panel_tab: u64,
+    tab_keys: u64,
     client: Option<Client>,
     pub notice: Option<String>,
     /// What a shortcut or a menu entry just did, said for a moment at the bottom of the
@@ -286,6 +332,9 @@ pub struct App {
 /// The id of the palette's field, for the focus.
 pub const PALETTE_FIELD: &str = "palette";
 
+/// The id of Sherlock's panel's field, for the focus (lot SH-09).
+pub const PANEL_FIELD: &str = "sherlock-panel";
+
 /// The id of the search's field, for the focus.
 pub const SEARCH_FIELD: &str = "search";
 
@@ -310,6 +359,8 @@ impl App {
             overlay_arrived: None,
             search: None,
             panel: None,
+            panel_tab: 0,
+            tab_keys: 0,
             client,
             notice: None,
             said: sherlock_ui::confirm::Notice::new(),
@@ -476,14 +527,145 @@ impl App {
         let (panes, focus) = pane_grid::State::new(pane.id);
         self.next = self.next.max(pane.id + 1);
         self.panes.insert(pane.id, pane);
+        self.tab_keys += 1;
         self.tabs.push(Tab {
             panes,
             focus,
             hovered: Level::default(),
+            key: self.tab_keys,
+            parked: None,
             broadcast: false,
         });
         self.active = self.tabs.len() - 1;
         self.home.shown = false;
+        self.sync_panel();
+    }
+
+    /// The panel follows the tab shown (lot SH-09): the one of the tab left is parked in it,
+    /// the one of the tab shown comes back, read again from its stored events; a closed tab's
+    /// goes with it.
+    fn sync_panel(&mut self) {
+        let Some(key) = self.tabs.get(self.active).map(|tab| tab.key) else {
+            return;
+        };
+        if key == self.panel_tab {
+            return;
+        }
+        let left = self.panel.take();
+        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.key == self.panel_tab) {
+            tab.parked = left;
+        }
+        self.panel_tab = key;
+        self.panel = self.tabs[self.active].parked.take().map(|mut panel| {
+            panel.thread = sherlock_app::thread::Thread::default();
+            panel.generation += 1;
+            panel.typing = false;
+            panel
+        });
+    }
+
+    /// The tab's panel shown or hidden; shown, its field takes the keyboard (lot SH-09).
+    fn toggle_panel(&mut self) -> Task<Message> {
+        match &mut self.panel {
+            Some(panel) if panel.shown => {
+                panel.shown = false;
+                panel.typing = false;
+                return Task::none();
+            }
+            Some(panel) => {
+                panel.shown = true;
+                panel.typing = true;
+            }
+            None => {
+                let mut panel = Panel::new(0, None, false);
+                panel.typing = true;
+                self.panel = Some(panel);
+            }
+        }
+        iced::widget::operation::focus(PANEL_FIELD)
+    }
+
+    /// The question typed in the panel, sent: in its conversation when there is one, else in
+    /// a new one. With it, only what the user chose to join: the folder, and the last command
+    /// and its output (secrets masked) when « Joindre la dernière commande » is on.
+    fn panel_submit(&mut self) -> Task<Message> {
+        let Some(panel) = &mut self.panel else {
+            return Task::none();
+        };
+        let question = panel.field.trim().to_owned();
+        if question.is_empty() {
+            return Task::none();
+        }
+        panel.field.clear();
+        let context = std::mem::take(&mut panel.context);
+        let id = panel.id.clone();
+        let request = self.question(&question, context);
+        let Some(id) = id else {
+            let task = self.ask_sherlock(request, None, false);
+            if let Some(panel) = &mut self.panel {
+                panel.typing = true;
+            }
+            return task;
+        };
+        let Some(client) = self.client.clone() else {
+            return Task::done(Message::Followed(Err("io".into())));
+        };
+        Task::perform(
+            async move {
+                sherlock_app::conversations::with_service(&client, |c| c.ask(&id, &request))
+                    .map(|_| ())
+                    .map_err(|error| match error {
+                        sherlock_conversations::client::ClientError::Refused(word) => word,
+                        sherlock_conversations::client::ClientError::Io(_) => "io".into(),
+                    })
+            },
+            Message::Followed,
+        )
+    }
+
+    /// The last command of the pane with the keyboard and its output: its last block, else
+    /// read between the prompts of the classic grid.
+    pub fn last_block(&self) -> Option<crate::explain::Last> {
+        let pane = self.focused()?;
+        let block = pane
+            .session
+            .blocks
+            .iter()
+            .rev()
+            .find(|b| !b.command.is_empty());
+        match block {
+            Some(block) => Some(crate::explain::Last {
+                command: block.command.clone(),
+                output: block.output.text().lines().map(str::to_owned).collect(),
+            }),
+            None => crate::explain::last(&*pane.term.lock()).filter(|l| !l.command.is_empty()),
+        }
+    }
+
+    /// The last command, as the panel's choice names it.
+    pub fn last_command(&self) -> Option<String> {
+        self.last_block().map(|last| last.command)
+    }
+
+    /// A question to Sherlock, its folder, and the last command and its output when `context`.
+    pub fn question(&self, question: &str, context: bool) -> String {
+        let folder = self
+            .focused()
+            .and_then(Pane::folder)
+            .map(|f| crate::context::tilde(&f))
+            .unwrap_or_default();
+        let mut request = format!(
+            "{}\n\n{} {}\n{}",
+            t::ASK_REQUEST.get(),
+            sherlock_ui::i18n::Tr("terminal-ask-question").get(),
+            question.trim(),
+            sherlock_ui::t!("terminal-ask-context", folder = folder),
+        );
+        if context && let Some(last) = self.last_block() {
+            request.push_str("\n\n");
+            request.push_str(&crate::explain::request_as("", &last));
+        }
+        request
     }
 
     /// Adds `pane` beside the pane with the keyboard, which it takes.
@@ -645,6 +827,7 @@ impl App {
             search.current = None;
         }
         self.menu = None;
+        self.sync_panel();
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
@@ -744,6 +927,34 @@ impl App {
                 self.fix_answered();
             }
             Message::ClosePanel => self.panel = None,
+            Message::TogglePanel => return self.toggle_panel(),
+            Message::PanelInput(field) => {
+                if let Some(panel) = &mut self.panel {
+                    panel.field = field;
+                    panel.typing = true;
+                }
+            }
+            Message::PanelSubmit => return self.panel_submit(),
+            Message::PanelFocus => {
+                if let Some(panel) = &mut self.panel {
+                    panel.typing = true;
+                }
+                return iced::widget::operation::focus(PANEL_FIELD);
+            }
+            Message::PanelLeave => {
+                if let Some(panel) = &mut self.panel {
+                    panel.typing = false;
+                }
+            }
+            Message::PanelContext(on) => {
+                if let Some(panel) = &mut self.panel {
+                    panel.context = on;
+                }
+            }
+            Message::Followed(Ok(())) => {}
+            Message::Followed(Err(word)) => {
+                self.notice = Some(sherlock_app::app::notice(&word).get().to_owned());
+            }
             Message::OpenInSherlock => {
                 if let Some(id) = self.panel.as_ref().and_then(|p| p.id.clone()) {
                     open_in_sherlock(&id);
@@ -895,7 +1106,11 @@ impl App {
     fn grid(&mut self, id: PaneId, event: GridEvent) -> Task<Message> {
         match event {
             GridEvent::Focus => {
-                // A click on the terminal takes the keyboard back from the files (lot T-22).
+                // A click in a pane gives it the keyboard back from the panel's field and from
+                // the files (lots SH-09, T-22).
+                if let Some(panel) = &mut self.panel {
+                    panel.typing = false;
+                }
                 self.files.keys = false;
                 self.focus_pane(id);
             }
@@ -1072,7 +1287,8 @@ impl App {
             Action::Explain => return self.explain(),
             Action::Palette => return self.open_palette(PaletteMode::Commands),
             Action::History => return self.open_palette(PaletteMode::History),
-            Action::Ask => return self.open_palette(PaletteMode::Ask),
+            // The question to Sherlock is the panel's (lot SH-09), no longer the palette's.
+            Action::Ask => return self.toggle_panel(),
             // « Serveurs » (lot T-17); the quick connect is still the palette's.
             Action::Hosts => return self.home_update(crate::servers::HomeMsg::Open),
             Action::QuickConnect => {
@@ -1300,13 +1516,8 @@ impl App {
         fix: bool,
     ) -> Task<Message> {
         self.notice = None;
-        self.panel = Some(Panel {
-            id: None,
-            thread: sherlock_app::thread::Thread::default(),
-            generation: self.panel.as_ref().map_or(0, |p| p.generation + 1),
-            origin,
-            fix,
-        });
+        let generation = self.panel.as_ref().map_or(0, |p| p.generation + 1);
+        self.panel = Some(Panel::new(generation, origin, fix));
         let Some(client) = self.client.clone() else {
             return Task::done(Message::Asked(Err("io".into())));
         };
@@ -1744,33 +1955,7 @@ impl App {
 
     /// Ctrl + Shift + S: a question to Sherlock, with the folder and the last block.
     fn ask_free(&mut self, question: &str) -> Task<Message> {
-        let folder = self
-            .focused()
-            .and_then(Pane::folder)
-            .map(|f| crate::context::tilde(&f))
-            .unwrap_or_default();
-        let mut request = format!(
-            "{}\n\n{} {}\n{}",
-            t::ASK_REQUEST.get(),
-            sherlock_ui::i18n::Tr("terminal-ask-question").get(),
-            question.trim(),
-            sherlock_ui::t!("terminal-ask-context", folder = folder),
-        );
-        let last = self.focused().and_then(|p| {
-            p.session
-                .blocks
-                .iter()
-                .rev()
-                .find(|b| !b.command.is_empty())
-        });
-        if let Some(block) = last {
-            let last = crate::explain::Last {
-                command: block.command.clone(),
-                output: block.output.text().lines().map(str::to_owned).collect(),
-            };
-            request.push_str("\n\n");
-            request.push_str(&crate::explain::request_as("", &last));
-        }
+        let request = self.question(question, true);
         self.ask_sherlock(request, None, false)
     }
 
@@ -1873,6 +2058,18 @@ impl App {
         } else {
             Subscription::none()
         };
+        // « Échap » in the panel's field gives the keyboard back to the pane (lot SH-09).
+        let panel_keys = if self.panel.as_ref().is_some_and(|p| p.shown && p.typing) {
+            iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                    key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                    ..
+                }) => Some(Message::PanelLeave),
+                _ => None,
+            })
+        } else {
+            Subscription::none()
+        };
         // « Serveurs » takes the arrows, Enter and Escape when nothing is over it (lot T-17).
         let home_keys = if self.home.shown
             && self.palette.is_none()
@@ -1950,6 +2147,7 @@ impl App {
             menubar,
             palette_keys,
             host_keys,
+            panel_keys,
             home_keys,
             files_keys,
             identity_keys,

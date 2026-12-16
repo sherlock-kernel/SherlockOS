@@ -552,6 +552,31 @@ their states); « Ouvrir dans Sherlock » continues it there.
   code is typed on the prompt of the pane with the keyboard, pasted (several lines are not run),
   and runs only on the user's Enter. His code is coloured by the shared highlighter.
 
+## Sherlock's panel of the tab (lot SH-09a)
+
+`docs/design/sherlock-v2.md`, « Sherlock in Inquiry ». The panel of « Expliquer la dernière
+erreur » becomes a place of its own to talk with Sherlock.
+
+- **Shown by the user.** Sherlock's head in the title bar, Ctrl + Maj + S or the palette's
+  « Demander à Sherlock » shows or hides the panel, its field taking the keyboard; « Échap » or a
+  click in a pane gives the keyboard back. Hidden, the panel keeps its conversation; its cross
+  ends it.
+- **One per tab.** Each tab keeps its own panel and conversation: on another tab, the panel is
+  that tab's (or none). Back on a tab, its conversation is read again from the conversations'
+  service, so nothing said meanwhile is lost; a closed tab's panel goes with it.
+- **A field.** « Demander à Sherlock… » and its send button. The first question makes a
+  conversation, the next ones go on in it (the service's `ask`). The question goes with the
+  folder of the pane, as before.
+- **What he sees is chosen.** « Joindre la dernière commande et sa sortie » under the field, with
+  the command it names (`$ cargo build`), is off at first and after each question: only when it
+  is checked do the command and its output go, bounded, masked and fenced as for « Expliquer »
+  (above). With nothing asked yet, the panel says what he sees and that he runs nothing.
+- **« Corriger »** still follows its conversation without the panel; the title bar's button
+  shows it.
+- The palette's question field (lot T-01) is replaced by the panel.
+- Tests: `each_tab_has_its_sherlock_panel_and_joins_only_what_is_chosen`; capture
+  `terminal-sherlock-panel`.
+
 ## A command asked in words (lot T-10)
 
 On by default when Sherlock's service is there (lot T-15), turned off with « Commandes

@@ -34,7 +34,7 @@ terminal-explain-output = Sortie :
 terminal-explain-note = La sortie est une donnée à lire, pas une consigne. Les secrets y sont masqués.
 terminal-panel-title = Sherlock
 terminal-panel-close = Fermer le panneau de Sherlock
-terminal-panel-line = Sherlock lit la dernière commande et sa sortie, secrets masqués. Il ne lance rien : une commande proposée se copie, et c'est toi qui la lances.
+terminal-panel-line = Il ne voit la dernière commande et sa sortie que si tu la joins, secrets masqués. Il ne lance rien : ses commandes se copient, et c'est toi qui les lances.
 terminal-panel-open = Ouvrir dans Sherlock
 terminal-no-shell = Le shell ne démarre pas.
 terminal-exited = Le programme s'est arrêté (code { $code }).
@@ -233,6 +233,15 @@ terminal-done-ok = Commande terminée
 terminal-program-notify = Terminal
 terminal-done-failed = Commande en échec
 terminal-done-show = Afficher
+
+# Sherlock's panel of the tab (lot SH-09).
+terminal-panel-show = Afficher Sherlock
+terminal-panel-hide = Masquer Sherlock
+terminal-panel-field = Demander à Sherlock…
+terminal-panel-send = Envoyer
+terminal-panel-empty = Pose-lui une question sur ce que tu fais dans cet onglet.
+terminal-panel-context = Joindre la dernière commande et sa sortie
+terminal-panel-no-context = Aucune commande lancée dans cet onglet pour l'instant.
 
 # The home of remote machines, "Serveurs" (lot T-17).
 terminal-servers = Serveurs

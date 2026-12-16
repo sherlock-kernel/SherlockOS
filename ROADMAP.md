@@ -449,7 +449,8 @@ what he does. The audit and the target are `docs/design/sherlock-v2.md`.
 | SH-06 | Mentions with « @ » (files, folders, windows, applications) and the mode « Agir » or « Expliquer » (read tools only, in `sherlockd`) | Planned |
 | SH-07 | Diffs of the files Sherlock writes, computed by `sherlockd`, unified or side by side, in the thread and the panel | Planned |
 | SH-08 | Settings (model, MCP servers, permissions), projects as cards, the setup when Claude Code is not logged in | Planned |
-| SH-09 | Sherlock in Inquiry: a panel per tab, what it sees with consent, « Insérer » and « Exécuter », « Demander à Sherlock » on a selection; « Corriger » and `#` in it | Planned |
+| SH-09a | Sherlock in Inquiry: a panel per tab (the title bar's head, Ctrl + Maj + S) with its own field and conversation; the last command joins a question only when the user checks it | Done |
+| SH-09b | Sherlock in Inquiry: « Demander à Sherlock » on a selection, « Exécuter » that still asks the user, « Corriger » and `#` shown in the tab's panel | Planned |
 | SH-10 | Sherlock in Evidence: a panel on the selection, quick actions with their previews, writes through the consent window | Planned |
 | SH-11 | Evidence's search in sentences, turned by Sherlock into the search's own filters, shown | Planned |
 
