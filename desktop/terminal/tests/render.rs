@@ -85,7 +85,10 @@ mod tests {
     }
 
     fn capture_at(app: &App, name: &str, size: (f32, f32)) {
+        // What just opened is drawn in place, not on its way in (lot UX-11).
+        sherlock_ui::motion::set_thread_still(Some(true));
         let mut ui = Simulator::with_size(terminal::settings(), size, app.view());
+        sherlock_ui::motion::set_thread_still(None);
         let snapshot = ui.snapshot(&theme::theme()).unwrap();
         let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.png"));
         // `matches_image` only writes a capture that is not there yet: one left by an older
@@ -117,6 +120,7 @@ mod tests {
 
     #[test]
     fn a_session_in_both_themes() {
+        let _turn = theme_turn();
         let mut app = app_with(SESSION);
         settle(&mut app);
         let pane = app.focused().unwrap();
@@ -590,6 +594,62 @@ mod tests {
         assert!(!shown(&app, 1).contains("lu:"));
     }
 
+    /// Lot T-23: Ctrl + Shift + M in a tab of two panes: a paste goes to both shells, a band
+    /// says so with « Arrêter »; what Inquiry writes itself stays in its pane; alone, a pane
+    /// is told to split first.
+    #[test]
+    fn what_is_typed_goes_to_every_pane_of_a_tab_that_broadcasts() {
+        use terminal::broadcast::text;
+        use terminal::input::Action;
+        let _turn = theme_turn();
+        let (sender, mut receiver) = mpsc::unbounded();
+        let mut app = App::new(Launch::default(), None);
+        app.add_tab(reader(1, sender.clone()));
+        // Alone, a pane says how to have several.
+        let _ = app.update(Message::Action(Action::Broadcast));
+        assert!(!app.tabs[0].broadcast);
+        assert_eq!(app.notice.as_deref(), Some(text::ALONE.get()));
+        app.add_split(reader(2, sender), iced::widget::pane_grid::Axis::Vertical);
+        let mut ready = 0;
+        assert!(wait_for(&mut receiver, |n| {
+            ready += usize::from(matches!(n, Note::Wakeup));
+            ready >= 2
+        }));
+        let _ = app.update(Message::Action(Action::Broadcast));
+        assert!(app.tabs[0].broadcast && app.notice.is_none());
+        assert_eq!(app.panes[&1].echoes.len(), 1);
+        assert_eq!(app.panes[&2].echoes.len(), 1);
+        for theme in [Theme::Dark, Theme::Light] {
+            color::set_active(theme);
+            let (name, at) = match theme {
+                Theme::Dark => ("terminal-broadcast-dark", size()),
+                Theme::Light => ("terminal-broadcast-light", size()),
+            };
+            assert!(found_at(&app, text::STOP.get(), at));
+            capture_at(&app, name, at);
+        }
+        color::set_active(Theme::Dark);
+        // Inquiry's own words stay in the pane; a paste goes to both.
+        app.panes[&2].write(b"seul ".to_vec());
+        let _ = app.update(Message::Pasted(Some("df -h\n".into())));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline
+            && !(shown(&app, 1).contains("lu:") && shown(&app, 2).contains("lu:"))
+        {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            shown(&app, 2).contains("lu:seul df -h|"),
+            "{}",
+            shown(&app, 2)
+        );
+        assert!(shown(&app, 1).contains("lu:df -h|"), "{}", shown(&app, 1));
+        // « Arrêter »: each pane its own again.
+        let _ = app.update(Message::Action(Action::Broadcast));
+        assert!(!app.tabs[0].broadcast);
+        assert!(app.panes[&1].echoes.is_empty() && app.panes[&2].echoes.is_empty());
+    }
+
     #[test]
     fn a_shell_that_fails_keeps_its_pane_and_one_that_ends_well_closes_it() {
         let mut app = app_with("$ make\r\nmake: *** Pas de règle\r\n");
@@ -695,6 +755,7 @@ mod tests {
 
     #[test]
     fn every_tab_shows_its_name_in_both_themes() {
+        let _turn = theme_turn();
         let mut app = named_tabs();
         assert_eq!(app.tabs.len(), 3);
         for (size, label) in [(LAPTOP, "1920x1080"), (size(), "small")] {
@@ -727,6 +788,7 @@ mod tests {
     /// The first takes the home folder's name, the title names neither.
     #[test]
     fn a_tab_in_the_home_folder_shows_its_name_not_a_tilde() {
+        let _turn = theme_turn();
         let home_name = PathBuf::from(home())
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -796,6 +858,7 @@ mod tests {
 
     #[test]
     fn a_cross_closes_the_tab_under_the_pointer_and_the_active_one() {
+        let _turn = theme_turn();
         let mut app = named_tabs();
         settle_at(&mut app, LAPTOP);
         let press = [
@@ -1057,6 +1120,34 @@ mod tests {
         assert_eq!(chosen(&app), None);
     }
 
+    /// A copy says that it is done (lot UX-33): the block's « Copier » becomes « Copié »
+    /// once pressed and sends its copy; the palette's « Copier la sortie du bloc », which
+    /// leaves no button on screen, is said by the pill at the bottom of the window.
+    #[test]
+    fn a_copy_says_that_it_is_done() {
+        let mut app = board_app();
+        settle_at(&mut app, BOARD);
+        sherlock_ui::motion::set_thread_still(Some(true));
+        let mut ui = Simulator::with_size(terminal::settings(), BOARD, app.view());
+        assert!(ui.find("Copié").is_err(), "nothing copied yet");
+        ui.click("Copier").expect("the first block's button");
+        assert!(ui.find("Copié").is_ok(), "the button says so");
+        let sent: Vec<Message> = ui.into_messages().collect();
+        assert!(
+            sent.iter()
+                .any(|m| matches!(m, Message::Block(1, _, BlockAction::Copy))),
+            "{sent:?}"
+        );
+        assert_eq!(app.said.count(), 0);
+        let _ = app.update(Message::Action(Action::CopyOutput));
+        assert_eq!((app.said.count(), app.said.words()), (1, "Copié"));
+        // A link copied from the menu, and the selection or the chosen block by « Copier ».
+        let _ = app.update(Message::Action(Action::PreviousBlock));
+        let _ = app.update(Message::Action(Action::Copy));
+        assert_eq!(app.said.count(), 2);
+        sherlock_ui::motion::set_thread_still(None);
+    }
+
     #[test]
     fn powerline_separators_are_drawn_on_the_cells() {
         // A prompt of Starship or Powerlevel10k: arrows, halves of circles, slopes.
@@ -1152,6 +1243,7 @@ mod tests {
 
     #[test]
     fn the_board_s_blocks_in_both_themes() {
+        let _turn = theme_turn();
         let mut app = board_app();
         settle_at(&mut app, BOARD);
         let pane = app.panes.get(&1).unwrap();
@@ -1473,6 +1565,7 @@ mod tests {
     /// their card: the card's own color after them, as wide as its padding at least.
     #[test]
     fn the_shell_is_told_the_columns_the_blocks_and_the_prompt_draw() {
+        let _turn = theme_turn();
         color::set_active(Theme::Dark);
         let colors = look::colors();
         let (red, magenta) = (colors.ansi[1], colors.ansi[5]);
@@ -1621,6 +1714,14 @@ mod tests {
     }
 
     /// A scratch home for the saved hosts: their file and `~/.ssh`.
+    /// The theme is the process's (`color::set_active`): the tests that change it, or that
+    /// read its colours in a capture, take turns.
+    fn theme_turn() -> std::sync::MutexGuard<'static, ()> {
+        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        TURN.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     fn hosts_home(name: &str) -> (PathBuf, terminal::hosts::Hosts) {
         let dir = std::env::temp_dir().join(format!("inquiry-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1664,7 +1765,7 @@ mod tests {
             hosts.store.upsert(host, None, &[]).unwrap();
         }
         app.hosts = hosts;
-        let _ = app.update(Message::Action(Action::Hosts));
+        let _ = app.update(Message::Action(Action::QuickConnect));
         assert_eq!(
             app.palette.as_ref().map(|p| p.mode),
             Some(PaletteMode::Hosts)
@@ -1685,6 +1786,601 @@ mod tests {
         // A query filters by name, address or tag.
         let _ = app.update(Message::PaletteInput("prod".into()));
         assert_eq!(app.palette_entries()[0].label(), "VPS de production");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Four hosts in two groups, one a favourite, one behind a jump host (lot T-17).
+    fn home_hosts(name: &str) -> (PathBuf, terminal::hosts::Hosts) {
+        let (dir, mut hosts) = hosts_home(name);
+        let mut nas = saved(
+            "nas",
+            "Serveur de la maison",
+            Some(remote_hosts::Color::Amber),
+        );
+        nas.favourite = true;
+        nas.tags = vec!["maison".into(), "sauvegardes".into()];
+        let mut vps = saved(
+            "vps",
+            "VPS de production",
+            Some(remote_hosts::Color::Salmon),
+        );
+        vps.group = Some("Travail/Production".into());
+        vps.os = Some(remote_hosts::Os::Debian);
+        vps.last_used = Some(remote_hosts::store::now() - 7200);
+        let mut ci = saved("ci", "Runner de la CI", None);
+        ci.group = Some("Travail/Production".into());
+        ci.os = Some(remote_hosts::Os::Ubuntu);
+        let mut pi = saved("pi", "Raspberry Pi", Some(remote_hosts::Color::Green));
+        pi.jump = Some("nas".into());
+        for host in [nas, vps, ci, pi] {
+            hosts.store.upsert(host, None, &[]).unwrap();
+        }
+        (dir, hosts)
+    }
+
+    /// Lot T-17: « Serveurs » opens from the title bar's button as a tab of its own: the hosts
+    /// by group, favourites first, with their system, tags, state and last connection; the
+    /// arrows choose a card, Enter connects; Escape goes back to the terminal.
+    #[test]
+    fn the_servers_home_shows_the_hosts_by_group_with_their_state() {
+        let _turn = theme_turn();
+        use remote_hosts::probe::Reach;
+        use terminal::servers::{HomeMsg, Section};
+        for theme in [Theme::Dark, Theme::Light] {
+            color::set_active(theme);
+            let mut app = app_with("$ ");
+            let (dir, hosts) = home_hosts(&format!("home-{theme:?}"));
+            app.hosts = hosts;
+            app.size = iced::Size::new(BOARD.0, BOARD.1);
+            let _ = app.update(Message::Home(HomeMsg::Open));
+            assert!(app.home.open && app.home.shown);
+            for (alias, reach) in [
+                (
+                    "nas",
+                    Reach::Up {
+                        banner: Some("SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.5".into()),
+                    },
+                ),
+                ("vps", Reach::Up { banner: None }),
+                ("ci", Reach::Down),
+                ("pi", Reach::Behind("nas".into())),
+            ] {
+                let _ = app.update(Message::Home(HomeMsg::Reached(alias.into(), reach)));
+            }
+            // The banner named the system of a host that had none.
+            assert_eq!(
+                app.hosts.store.get("nas").unwrap().os,
+                Some(remote_hosts::Os::Ubuntu)
+            );
+            for words in [
+                "FAVORIS",
+                "TRAVAIL › PRODUCTION",
+                "VPS de production",
+                "lea@vps.example.org",
+                "Injoignable · Jamais connecté",
+                "Par nas · Jamais connecté",
+                "Joignable · il y a 2 h",
+                "sauvegardes",
+            ] {
+                assert!(found_at(&app, words, BOARD), "{words}");
+            }
+            let name = match theme {
+                Theme::Dark => "terminal-servers-dark",
+                Theme::Light => "terminal-servers-light",
+            };
+            capture_at(&app, name, BOARD);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        color::set_active(Theme::Dark);
+        let mut app = app_with("$ ");
+        let (dir, hosts) = home_hosts("home");
+        app.hosts = hosts;
+        let _ = app.update(Message::Home(HomeMsg::Open));
+        // The search filters by group too.
+        let _ = app.update(Message::Home(HomeMsg::Query("production".into())));
+        assert_eq!(app.home.shown_hosts(&app.hosts.store.hosts).len(), 2);
+        let _ = app.update(Message::Home(HomeMsg::Query(String::new())));
+        let _ = app.update(Message::Home(HomeMsg::Move(1)));
+        assert_eq!(app.home.chosen, 1);
+        let _ = app.update(Message::Home(HomeMsg::Move(-1)));
+        assert_eq!(app.home.chosen, 0);
+        let _ = app.update(Message::Home(HomeMsg::Section(Section::History)));
+        assert!(found_at(
+            &app,
+            terminal::servers::text::HISTORY_EMPTY.get(),
+            BOARD
+        ));
+        // Escape: back to the terminal, the home's tab still there.
+        let _ = app.update(Message::Home(HomeMsg::Hide));
+        assert!(app.home.open && !app.home.shown);
+        let _ = app.update(Message::Home(HomeMsg::Show));
+        assert!(app.home.shown);
+        let _ = app.update(Message::SelectTab(0));
+        assert!(!app.home.shown);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// No host yet: the home says what it is for and offers the form and the import; the new
+    /// tab's menu offers « Serveurs »; the history lists the connections, latest first.
+    #[test]
+    fn the_servers_home_empty_its_history_and_the_new_tab_menu() {
+        use terminal::servers::{HomeMsg, Section};
+        let (dir, hosts) = hosts_home("home-empty");
+        let mut app = app_with("$ ");
+        app.hosts = hosts;
+        app.size = iced::Size::new(BOARD.0, BOARD.1);
+        let _ = app.update(Message::Home(HomeMsg::Open));
+        assert!(found_at(
+            &app,
+            terminal::servers::text::EMPTY_TITLE.get(),
+            BOARD
+        ));
+        assert!(found_at(&app, terminal::hosts::text::IMPORT.get(), BOARD));
+        capture_at(&app, "terminal-servers-empty", BOARD);
+        let _ = app.update(Message::Home(HomeMsg::New));
+        assert!(app.hosts.editor.is_some());
+        let _ = app.update(Message::Hosts(terminal::hosts::HostMsg::CloseEditor));
+        // A connection is in the history, shared with Evidence.
+        app.hosts
+            .store
+            .upsert(saved("vps", "VPS de production", None), None, &[])
+            .unwrap();
+        let now = remote_hosts::store::now();
+        app.hosts.store.record("vps", "evidence", true, now - 30);
+        app.hosts.store.record("vps", "inquiry", false, now);
+        let _ = app.update(Message::Home(HomeMsg::Section(Section::History)));
+        assert!(found_at(&app, "Inquiry · à l'instant", BOARD));
+        assert!(found_at(&app, "Échec", BOARD));
+        capture_at(&app, "terminal-servers-history", BOARD);
+        // The menu beside « + ».
+        let _ = app.update(Message::Home(HomeMsg::Hide));
+        let _ = app.update(Message::Home(HomeMsg::TabBarPointer(300.0)));
+        let _ = app.update(Message::Home(HomeMsg::NewTabMenu));
+        assert_eq!(app.home.menu, Some(300.0));
+        assert!(found_at(
+            &app,
+            terminal::servers::text::NEW_TAB.get(),
+            BOARD
+        ));
+        assert!(found_at(&app, "VPS de production", BOARD));
+        capture_at(&app, "terminal-new-tab-menu", BOARD);
+        // Closing the last terminal's tab keeps the window on the home.
+        let _ = app.update(Message::Home(HomeMsg::CloseNewTabMenu));
+        let _ = app.update(Message::CloseTab(0));
+        assert!(app.tabs.is_empty() && app.home.shown);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Lot T-18: « Clés et identités » lists the identities and the keys of `~/.ssh` with
+    /// their fingerprints, a key installed on a host chosen under it; « Hôtes connus » lists
+    /// `known_hosts`, a key forgotten after a question; an identity is made in its form and
+    /// chosen in a host's. No secret is typed: the session's keyring is left alone.
+    #[test]
+    fn the_keys_identities_and_known_hosts_of_the_servers_home() {
+        let _turn = theme_turn();
+        color::set_active(Theme::Dark);
+        use terminal::keys::{IdMsg, KeysMsg};
+        use terminal::servers::{HomeMsg, Section};
+        const BLOB: &str = "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+        let keys = |m: KeysMsg| Message::Home(HomeMsg::Keys(m));
+        let mut app = app_with("$ ");
+        let (dir, hosts) = home_hosts("keys");
+        app.hosts = hosts;
+        app.size = iced::Size::new(BOARD.0, BOARD.1);
+        let ssh = dir.join(".ssh");
+        std::fs::create_dir_all(&ssh).unwrap();
+        std::fs::write(ssh.join("id_ed25519_travail"), "private").unwrap();
+        std::fs::write(
+            ssh.join("id_ed25519_travail.pub"),
+            format!("ssh-ed25519 {BLOB} lea@portable\n"),
+        )
+        .unwrap();
+        std::fs::write(
+            ssh.join("known_hosts"),
+            format!("nas.example.org,192.0.2.4 ssh-ed25519 {BLOB}\n|1|abc=|def= ssh-rsa {BLOB}\n"),
+        )
+        .unwrap();
+        let _ = app.update(Message::Home(HomeMsg::Open));
+        let _ = app.update(Message::Home(HomeMsg::Section(Section::Keys)));
+        // What the scan finds, given as the task would.
+        let found = remote_hosts::inventory::keys(&ssh);
+        let known = remote_hosts::inventory::read_known_hosts(&ssh.join("known_hosts"))
+            .map_err(|e| e.to_string());
+        let _ = app.update(keys(KeysMsg::Scanned(found, known)));
+        // An identity made in its form, its key one of `~/.ssh`.
+        let _ = app.update(keys(KeysMsg::Identity(IdMsg::Edit(None))));
+        let _ = app.update(keys(KeysMsg::Identity(IdMsg::Name(
+            "Léa, clé du travail".into(),
+        ))));
+        let _ = app.update(keys(KeysMsg::Identity(IdMsg::User("lea".into()))));
+        let choice = terminal::keys::KeyChoice {
+            path: Some(ssh.join("id_ed25519_travail")),
+            label: "id_ed25519_travail".into(),
+        };
+        let _ = app.update(keys(KeysMsg::Identity(IdMsg::Key(choice))));
+        assert!(found_at(&app, terminal::keys::text::GENERATE.get(), BOARD));
+        capture_at(&app, "terminal-identity", BOARD);
+        let _ = app.update(keys(KeysMsg::Identity(IdMsg::Save)));
+        assert!(app.home.keys.editor.is_none());
+        let identity = app
+            .hosts
+            .store
+            .identity("lea-cle-du-travail")
+            .unwrap()
+            .clone();
+        assert_eq!(identity.user.as_deref(), Some("lea"));
+        // A host takes it in its form; its passphrase is then the identity's.
+        let _ = app.update(Message::Home(HomeMsg::Edit("vps".into())));
+        assert!(found_at(&app, terminal::keys::text::IDENTITY.get(), BOARD));
+        let _ = app.update(Message::Hosts(terminal::hosts::HostMsg::Identity(Some(
+            identity.id.clone(),
+        ))));
+        let _ = app.update(Message::Hosts(terminal::hosts::HostMsg::Save));
+        let vps = app.hosts.store.get("vps").unwrap().clone();
+        assert_eq!(vps.identity.as_deref(), Some("lea-cle-du-travail"));
+        assert_eq!(
+            terminal::remote::secret_alias(&app.hosts.store, &vps),
+            "@lea-cle-du-travail"
+        );
+        for words in [
+            "Léa, clé du travail",
+            "1 hôte",
+            "id_ed25519_travail",
+            "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU",
+            "lea@portable",
+            // Its key named as the page names the folder, not by the test's own path.
+            "lea · ~/.ssh/id_ed25519_travail",
+        ] {
+            assert!(found_at(&app, words, BOARD), "{words}");
+        }
+        let _ = app.update(keys(KeysMsg::InstallOn(Some(0))));
+        assert!(found_at(&app, "VPS de production", BOARD));
+        capture_at(&app, "terminal-servers-keys", BOARD);
+        let _ = app.update(keys(KeysMsg::Install(0, "vps".into())));
+        assert_eq!(app.home.keys.installing, None);
+        // The known hosts; the hashed one said so; a key forgotten after a question.
+        let _ = app.update(Message::Home(HomeMsg::Show));
+        let _ = app.update(Message::Home(HomeMsg::Section(Section::Known)));
+        assert!(found_at(&app, "nas.example.org, 192.0.2.4", BOARD));
+        assert!(found_at(&app, terminal::keys::text::HASHED.get(), BOARD));
+        let _ = app.update(keys(KeysMsg::Forget(Some(0))));
+        assert!(found_at(
+            &app,
+            "Oublier la clé de nas.example.org, 192.0.2.4\u{a0}?",
+            BOARD
+        ));
+        capture_at(&app, "terminal-servers-known", BOARD);
+        let _ = app.update(keys(KeysMsg::Forget(None)));
+        assert_eq!(app.home.keys.forgetting, None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Lot T-19: a host's port forwards set in its form, listed by host in « Redirections »,
+    /// each opened alone; its group typed; the rules marked « Au démarrage » and its startup
+    /// command go with its connection; its tab carries its square.
+    #[test]
+    fn the_port_forwards_of_the_hosts_their_page_and_the_connected_tab() {
+        use remote_hosts::{Forward, ForwardKind};
+        use terminal::forwards::RowEdit;
+        use terminal::hosts::{Field, HostMsg};
+        use terminal::servers::{HomeMsg, Section};
+        let _turn = theme_turn();
+        color::set_active(Theme::Dark);
+        let mut app = app_with("$ ");
+        let (dir, mut hosts) = home_hosts("forwards");
+        let vps = hosts
+            .store
+            .hosts
+            .iter_mut()
+            .find(|h| h.alias == "vps")
+            .unwrap();
+        vps.forwards = vec![
+            Forward {
+                kind: ForwardKind::Local,
+                name: "Postgres".into(),
+                bind: None,
+                port: 5432,
+                to: Some("localhost:5432".into()),
+                auto: true,
+            },
+            Forward {
+                kind: ForwardKind::Dynamic,
+                name: "Proxy".into(),
+                bind: None,
+                port: 1080,
+                to: None,
+                auto: false,
+            },
+        ];
+        vps.startup = Some("tmux new -A -s main".into());
+        app.hosts = hosts;
+        app.size = iced::Size::new(BOARD.0, BOARD.1);
+        // Its connection: the automatic rule and the startup command.
+        let launch = terminal::remote::launch(app.hosts.store.get("vps").unwrap(), true, None);
+        assert_eq!(
+            launch.command,
+            [
+                "ssh",
+                "-o",
+                "StrictHostKeyChecking=yes",
+                "-L",
+                "5432:localhost:5432",
+                "-t",
+                "--",
+                "vps",
+                "tmux new -A -s main; exec \"${SHELL:-/bin/sh}\" -l"
+            ]
+        );
+        let _ = app.update(Message::Home(HomeMsg::Open));
+        let _ = app.update(Message::Home(HomeMsg::Section(Section::Forwards)));
+        for words in [
+            "Postgres",
+            "5432 → localhost:5432",
+            "SOCKS 1080",
+            terminal::forwards::text::OPEN.get(),
+            terminal::forwards::text::AUTO.get(),
+        ] {
+            assert!(found_at(&app, words, BOARD), "{words}");
+        }
+        capture_at(&app, "terminal-servers-forwards", BOARD);
+        // The form: a rule added, its group changed; a rule ssh could not read refused.
+        let _ = app.update(Message::Home(HomeMsg::Edit("vps".into())));
+        let editor = app.hosts.editor.as_ref().unwrap();
+        assert_eq!(editor.group, "Travail/Production");
+        assert_eq!(editor.forwards.len(), 2);
+        let _ = app.update(Message::Hosts(HostMsg::AddForward));
+        let _ = app.update(Message::Hosts(HostMsg::Forward(
+            2,
+            RowEdit::Port("8080".into()),
+        )));
+        let _ = app.update(Message::Hosts(HostMsg::Forward(
+            2,
+            RowEdit::To("intranet".into()),
+        )));
+        // A tall window, to see the whole form.
+        app.size = iced::Size::new(BOARD.0, 1500.0);
+        capture_at(&app, "terminal-host-form-forwards", (BOARD.0, 1500.0));
+        app.size = iced::Size::new(BOARD.0, BOARD.1);
+        let _ = app.update(Message::Hosts(HostMsg::Save));
+        assert!(app.hosts.editor.as_ref().unwrap().error.is_some());
+        let _ = app.update(Message::Hosts(HostMsg::Forward(
+            2,
+            RowEdit::To("intranet:80".into()),
+        )));
+        let _ = app.update(Message::Hosts(HostMsg::Forward(1, RowEdit::Remove)));
+        let _ = app.update(Message::Hosts(HostMsg::Field(
+            Field::Group,
+            " Travail / Recette ".into(),
+        )));
+        let _ = app.update(Message::Hosts(HostMsg::Save));
+        assert!(app.hosts.editor.is_none());
+        let vps = app.hosts.store.get("vps").unwrap();
+        assert_eq!(vps.group.as_deref(), Some("Travail/Recette"));
+        assert_eq!(vps.forwards.len(), 2);
+        assert_eq!(vps.forwards[1].args(), ["-L", "8080:intranet:80"]);
+        // A tab connected to it carries its square.
+        let _ = app.update(Message::Home(HomeMsg::Hide));
+        let mut pane = fed(2, "lea@vps:~$ ");
+        pane.inside = Some(terminal::pane::Inside::Remote(terminal::remote::Remote {
+            alias: "vps".into(),
+            name: "VPS de production".into(),
+            color: Some(remote_hosts::Color::Salmon),
+            env: Vec::new(),
+        }));
+        app.add_tab(pane);
+        assert!(found_at(&app, "De", BOARD));
+        capture_at(&app, "terminal-host-tab", BOARD);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Lot T-25: `sherlockos-terminal --host vps --cwd /etc/nginx` (Evidence's « Ouvrir un
+    /// terminal ici ») connects the saved host as « Serveurs » does, its key checked first,
+    /// with no tab of this machine opened before; the folder waits for that host's tab.
+    #[test]
+    fn a_host_asked_on_the_command_line_is_connected_as_from_the_servers() {
+        let (dir, hosts) = home_hosts("start");
+        let mut app = App::new(Launch::default(), None);
+        app.hosts = hosts;
+        app.hosts.start = Some(terminal::args::HostStart {
+            alias: "vps".into(),
+            port: None,
+            folder: Some("/etc/nginx".into()),
+        });
+        let (sender, _receiver) = mpsc::unbounded();
+        let _ = app.update(Message::Ready(sender));
+        assert!(app.tabs.is_empty(), "no tab of this machine first");
+        assert!(app.hosts.start.is_none());
+        assert_eq!(
+            app.hosts.folder,
+            Some(("vps".to_owned(), "/etc/nginx".to_owned()))
+        );
+        assert!(
+            app.notice
+                .as_deref()
+                .is_some_and(|n| n.contains("VPS de production")),
+            "{:?}",
+            app.notice
+        );
+        // Without a host asked, the first tab is this machine's, as before.
+        let mut local = App::new(Launch::default(), None);
+        let (sender, _receiver) = mpsc::unbounded();
+        let _ = local.update(Message::Ready(sender));
+        assert_eq!(local.tabs.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Lot T-22: Ctrl + Shift + O shows the files of the tab's host beside its terminal: its
+    /// folder read over the tab's connection, entered and left with the keyboard; a local
+    /// tab says where the files come from; an error says what to do.
+    #[test]
+    fn the_files_of_a_tab_s_host_beside_its_terminal() {
+        use remote_hosts::sftp::{Entry, Error, Listing};
+        use terminal::files_panel::{FilesMsg, text};
+        use terminal::input::Action;
+        let _turn = theme_turn();
+        let files = |m: FilesMsg| Message::Files(m);
+        let entry = |name: &str, folder: bool, size: u64| Entry {
+            name: name.into(),
+            folder,
+            link: false,
+            size,
+            mode: String::new(),
+        };
+        let listing = |path: &str| Listing {
+            path: path.into(),
+            entries: vec![
+                entry("conf.d", true, 4096),
+                entry("sites-enabled", true, 4096),
+                entry("nginx.conf", false, 2_656),
+                entry("acces.log", false, 48_211_330),
+                entry(".htpasswd", false, 44),
+            ],
+        };
+        let mut app = app_with("$ ");
+        let (dir, hosts) = home_hosts("files");
+        app.hosts = hosts;
+        app.size = iced::Size::new(BOARD.0, BOARD.1);
+        // A tab of this machine: the panel says where a server's files come from.
+        let _ = app.update(Message::Action(Action::Files));
+        assert!(app.files.shown && app.files.alias.is_none());
+        assert!(found_at(&app, text::LOCAL.get(), BOARD));
+        let mut pane = fed(2, "lea@vps:/etc/nginx$ ");
+        pane.inside = Some(terminal::pane::Inside::Remote(terminal::remote::Remote {
+            alias: "vps".into(),
+            name: "VPS de production".into(),
+            color: Some(remote_hosts::Color::Salmon),
+            env: Vec::new(),
+        }));
+        app.add_tab(pane);
+        // The panel follows the tab: the host's files are asked for.
+        let _ = app.update(Message::Nothing);
+        assert_eq!(app.files.alias.as_deref(), Some("vps"));
+        assert!(app.files.loading);
+        let _ = app.update(files(FilesMsg::Listed(
+            "vps".into(),
+            Ok(listing("/etc/nginx")),
+        )));
+        // Another host's late answer is not shown.
+        let _ = app.update(files(FilesMsg::Listed(
+            "nas".into(),
+            Ok(Listing::default()),
+        )));
+        assert_eq!(app.files.path.as_deref(), Some("/etc/nginx"));
+        for words in [
+            "VPS de production",
+            "/etc/nginx",
+            "nginx.conf",
+            "48,2\u{a0}Mo",
+            // The same folder in Evidence, in sight (lot T-24).
+            "Ouvrir dans Evidence",
+        ] {
+            assert!(found_at(&app, words, BOARD), "{words}");
+        }
+        let _ = app.update(files(FilesMsg::Move(1)));
+        assert_eq!(app.files.chosen, Some(1));
+        for theme in [Theme::Dark, Theme::Light] {
+            color::set_active(theme);
+            let name = match theme {
+                Theme::Dark => "terminal-files-dark",
+                Theme::Light => "terminal-files-light",
+            };
+            capture_at(&app, name, BOARD);
+        }
+        color::set_active(Theme::Dark);
+        // Enter on a folder reads it; Escape gives the keyboard back to the terminal.
+        let _ = app.update(files(FilesMsg::OpenChosen));
+        assert!(app.files.loading);
+        let _ = app.update(files(FilesMsg::Release));
+        assert!(!app.files.keys && app.files.shown);
+        // The tab not connected yet: what to do, and « Réessayer ».
+        let _ = app.update(files(FilesMsg::Listed("vps".into(), Err(Error::Login))));
+        assert!(found_at(&app, text::RETRY.get(), BOARD));
+        // An empty folder says so.
+        let _ = app.update(files(FilesMsg::Listed(
+            "vps".into(),
+            Ok(Listing {
+                path: "/srv/vide".into(),
+                entries: Vec::new(),
+            }),
+        )));
+        assert!(found_at(&app, text::EMPTY.get(), BOARD));
+        // Ctrl + Shift + O with the keyboard in the terminal gives it to the panel; again, hides.
+        let _ = app.update(Message::Action(Action::Files));
+        assert!(app.files.shown && app.files.keys);
+        let _ = app.update(Message::Action(Action::Files));
+        assert!(!app.files.shown);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Lot T-20: « Extraits » lists the snippets and makes one in its form; Ctrl + Shift + I
+    /// offers them in a tab connected to a host, those used there first; the one chosen waits
+    /// on the line and remembers the host.
+    #[test]
+    fn the_snippets_page_their_form_and_the_palette() {
+        use terminal::app::{Entry, PaletteMode};
+        use terminal::servers::{HomeMsg, Section};
+        use terminal::snippets::SnippetMsg;
+        let _turn = theme_turn();
+        color::set_active(Theme::Dark);
+        let snippet = |m: SnippetMsg| Message::Home(HomeMsg::Snippet(m));
+        let mut app = app_with("$ ");
+        let (dir, mut hosts) = home_hosts("snippets");
+        hosts.store.upsert_snippet(
+            remote_hosts::Snippet {
+                name: "Journaux du service".into(),
+                command: "journalctl -u nginx -f".into(),
+                tags: vec!["web".into()],
+                hosts: vec!["vps".into()],
+            },
+            None,
+        );
+        app.hosts = hosts;
+        app.size = iced::Size::new(BOARD.0, BOARD.1);
+        let _ = app.update(Message::Home(HomeMsg::Open));
+        let _ = app.update(Message::Home(HomeMsg::Section(Section::Snippets)));
+        let _ = app.update(snippet(SnippetMsg::Edit(None)));
+        let _ = app.update(snippet(SnippetMsg::Name("Place sur les disques".into())));
+        let _ = app.update(snippet(SnippetMsg::Command("df -h | sort -k5 -r".into())));
+        let _ = app.update(snippet(SnippetMsg::Tags("disque, maintenance".into())));
+        capture_at(&app, "terminal-snippet-form", BOARD);
+        let _ = app.update(snippet(SnippetMsg::Save));
+        assert!(app.home.snippet.is_none());
+        assert_eq!(app.hosts.store.snippets.len(), 2);
+        for words in [
+            "Place sur les disques",
+            "df -h | sort -k5 -r",
+            "maintenance",
+            "journalctl -u nginx -f",
+        ] {
+            assert!(found_at(&app, words, BOARD), "{words}");
+        }
+        capture_at(&app, "terminal-servers-snippets", BOARD);
+        // In a tab connected to the VPS, the snippet used there comes first.
+        let _ = app.update(Message::Home(HomeMsg::Hide));
+        let mut pane = fed(2, "lea@vps:~$ ");
+        pane.inside = Some(terminal::pane::Inside::Remote(terminal::remote::Remote {
+            alias: "vps".into(),
+            name: "VPS de production".into(),
+            color: None,
+            env: Vec::new(),
+        }));
+        app.add_tab(pane);
+        let _ = app.update(Message::Action(Action::Snippets));
+        assert_eq!(app.palette.as_ref().unwrap().mode, PaletteMode::Snippets);
+        let names: Vec<String> = app.palette_entries().iter().map(Entry::label).collect();
+        assert_eq!(names, ["Journaux du service", "Place sur les disques"]);
+        capture_at(&app, "terminal-snippets-palette", BOARD);
+        let _ = app.update(Message::PaletteInput("disque".into()));
+        let _ = app.update(Message::PaletteSubmit);
+        assert!(app.palette.is_none());
+        let disks = app
+            .hosts
+            .store
+            .snippets
+            .iter()
+            .find(|s| s.name == "Place sur les disques")
+            .unwrap();
+        assert_eq!(disks.hosts, ["vps"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

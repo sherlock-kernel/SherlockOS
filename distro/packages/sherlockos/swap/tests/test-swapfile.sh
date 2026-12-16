@@ -3,7 +3,8 @@
 # btrfs and swapon stood in for, on any machine with bash and the coreutils: the file made at the
 # memory's size between 4 and 8 GiB, its fstab line at priority 10, turned on with --now; nothing
 # added beside a swap of the user's, outside @swap, on a disk with less than 64 GiB free; nothing
-# left when btrfs or swapon fails; a second run changes nothing. `just test-update`, and the
+# left when btrfs or swapon fails; a second run changes nothing; a file fstab names that is not
+# there, or not a swap, made again or its line removed (lot Q-310). `just test-update`, and the
 # `scripts` job of the CI.
 set -euo pipefail
 
@@ -18,7 +19,8 @@ not() {
 }
 
 # The stand-ins. findmnt says $FAKE_SWAP_MOUNT for /swap; df says $FAKE_FREE bytes; btrfs makes
-# the file (and fails with FAKE_BTRFS_FAIL=1); swapon lists $FAKE_ACTIVE, one a line, and turns a
+# the file, with a swap's signature at the end of its first page (and fails with
+# FAKE_BTRFS_FAIL=1); swapon lists $FAKE_ACTIVE, one a line, and turns a
 # file on (failing with FAKE_SWAPON_FAIL=1).
 install -d "$work/bin"
 stub() {
@@ -33,7 +35,9 @@ echo "$FAKE_SWAP_MOUNT"'
     stub df 'printf "Avail\n%s\n" "$FAKE_FREE"'
     stub btrfs 'echo "btrfs $*" >>"$FAKE_CALLS"
 [ "${FAKE_BTRFS_FAIL:-0}" = 0 ] || { : >"$7"; exit 1; }
-[ "$1 $2 $3 $5 $6" = "filesystem mkswapfile --size --uuid clear" ] && : >"$7"'
+[ "$1 $2 $3 $5 $6" = "filesystem mkswapfile --size --uuid clear" ] || exit 2
+head -c $(($(getconf PAGESIZE) - 10)) /dev/zero >"$7"
+printf SWAPSPACE2 >>"$7"'
     stub swapon 'echo "swapon $*" >>"$FAKE_CALLS"
 if [ "$1" = --show=NAME ]; then printf "%s" "$FAKE_ACTIVE" | tr " " "\n" | grep .; exit 0; fi
 [ "${FAKE_SWAPON_FAIL:-0}" = 0 ]'
@@ -171,4 +175,88 @@ check "  no file left" test ! -e "$root/swap/swapfile"
 check "  fstab as before" cmp -s "$root/etc/fstab" <(printf '%s\n' "$fstab_text")
 run --wrong
 check "a wrong argument: status 2" test "$code" == 2
+
+# The owner's laptop (lot Q-310): fstab names the file, /swap is @swap, mounted and empty; its swap
+# unit failed at every start. Made again under its line, turned on with --now.
+owner_state() {
+    system "$1" 16000000
+    printf '%s\n%s\n' '# The swap file, after zram (sherlockos-swapfile, docs/disk.md).' "$line" >>"$root/etc/fstab"
+    cp "$root/etc/fstab" "$work/fstab.listed"
+}
+owner_state laptop
+run --repair --now
+check "listed and gone: status 0" test "$code" == 0
+check "  made again, 8 GiB" grep -qx "btrfs filesystem mkswapfile --size 8g --uuid clear $root/swap/swapfile" "$FAKE_CALLS"
+check "  a swap file" test "$(tail -c 10 "$root/swap/swapfile")" == SWAPSPACE2
+check "  its line kept, once" cmp -s "$root/etc/fstab" "$work/fstab.listed"
+check "  turned on" grep -qx 'swapon --priority 10 /swap/swapfile' "$FAKE_CALLS"
+check "  said" grep -q 'is in .* but is not there' "$work/out"
+rm -f "$FAKE_CALLS"
+export FAKE_ACTIVE="/dev/zram0 /swap/swapfile"
+run --repair --now
+check "  again, on: nothing made" not grep -qE 'mkswapfile|swapon --priority' "$FAKE_CALLS"
+export FAKE_ACTIVE="/dev/zram0"
+run --repair
+check "  again, there and off, at a start: left for the swap unit" not grep -qE 'mkswapfile|swapon --priority' "$FAKE_CALLS"
+check "    said" grep -q 'is in .* already' "$work/out"
+# Without --repair (the installer, 0016-swap), the same check.
+owner_state laptop-install
+run
+check "listed and gone, without --repair: made again" test "$(tail -c 10 "$root/swap/swapfile")" == SWAPSPACE2
+check "  its line kept, once" cmp -s "$root/etc/fstab" "$work/fstab.listed"
+check "  not turned on without --now" not grep -q '^swapon --priority' "$FAKE_CALLS"
+# Listed beside a swap partition of the user's: still made again.
+owner_state beside-partition
+printf 'UUID=11111111-2222-3333-4444-555555555555 none swap defaults 0 0\n' >>"$root/etc/fstab"
+run --repair
+check "listed beside a partition and gone: made again" test -f "$root/swap/swapfile"
+
+# A file that is not a swap (empty, cut short): removed and made again.
+owner_state not-a-swap
+printf 'nothing\n' >"$root/swap/swapfile"
+run --repair --now
+check "listed and not a swap: made again" test "$(tail -c 10 "$root/swap/swapfile")" == SWAPSPACE2
+check "  said" grep -q 'is not a swap file' "$work/out"
+check "  its line kept, once" cmp -s "$root/etc/fstab" "$work/fstab.listed"
+# A folder in its place: not ours to remove; the line goes.
+owner_state folder
+install -d "$root/swap/swapfile"
+run --repair
+check "listed and a folder: left" test -d "$root/swap/swapfile"
+check "  its line removed" not grep -q swapfile "$root/etc/fstab"
+
+# A reason against the file: its line removed, nothing made, status 0.
+owner_state listed-small
+export FAKE_FREE=$((10 << 30))
+run --repair --now
+check "listed and gone, 10 GiB free: status 0" test "$code" == 0
+check "  nothing made" test ! -e "$root/swap/swapfile"
+check "  its line and comment removed" cmp -s "$root/etc/fstab" <(printf '%s\n' "$fstab_text")
+check "  said" grep -q '10 GiB free on the disk, 64 needed: no swap file, its line removed' "$work/out"
+owner_state not-mounted
+export FAKE_SWAP_MOUNT=""
+run --repair --now
+check "listed and gone, /swap not @swap: its line removed" cmp -s "$root/etc/fstab" <(printf '%s\n' "$fstab_text")
+check "  nothing made" test ! -e "$root/swap/swapfile"
+owner_state listed-swapon-fails
+export FAKE_SWAPON_FAIL=1
+run --repair --now
+check "made again but not turned on: status 1" test "$code" == 1
+check "  no file left" test ! -e "$root/swap/swapfile"
+check "  no line left" cmp -s "$root/etc/fstab" <(printf '%s\n' "$fstab_text")
+
+# A swap file that is there, off, and a swap: left as it is.
+owner_state there
+printf '%s' "$(head -c $(($(getconf PAGESIZE) - 10)) /dev/zero | tr '\0' x)SWAPSPACE2" >"$root/swap/swapfile"
+cp "$root/swap/swapfile" "$work/there.swapfile"
+run --repair
+check "listed and a swap: left" cmp -s "$root/swap/swapfile" "$work/there.swapfile"
+check "  nothing made" not grep -q mkswapfile "$FAKE_CALLS"
+
+# --repair where fstab names no swap file: nothing.
+system nothing-listed 16000000
+run --repair --now
+check "--repair, nothing listed: nothing made" test ! -e "$root/swap/swapfile"
+check "  fstab unchanged" cmp -s "$root/etc/fstab" <(printf '%s\n' "$fstab_text")
+check "  said" grep -q 'is not in .*: nothing to check' "$work/out"
 checks_end

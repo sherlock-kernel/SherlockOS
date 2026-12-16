@@ -30,7 +30,7 @@ The `sherlock/sherlockd` crate is a library and a binary.
 | `src/notifications_server.rs` | The notifications server: the daemon's history read, a notification sent as Sherlock with a consent (A-27) |
 | `src/memory.rs` | The memory server, on the `sherlock-memory` crate: read, a fact kept with a consent (A-23) |
 | `src/clipboard_server.rs` | The clipboard server: the compositor's clipboard history on the shell socket, each read asked (A-26) |
-| `src/sandboxes_server.rs` | The sandboxes server: throwaway sandboxes under bubblewrap, a folder or the network only with a consent (A-29) |
+| `src/sandboxes_server.rs` | The sandboxes server: throwaway sandboxes under bubblewrap, or microVMs where the engine makes them (`src/sandboxes_vm.rs`, L-35), a folder or the network only with a consent (A-29) |
 | `src/own_server.rs` | What Sherlock's own servers share: the serving loop, the levels' annotations, the cleaning of outside text |
 | `src/main.rs` | `--demo`, `--claude-code`, `--proxy`, `--test-server`, `--windows-server`, `--files-server`, `--containers-server`, `--packages-server`, `--services-server`, `--system-server`, `--settings-server`, `--games-server`, `--memory-server`, `--clipboard-server` and `--sandboxes-server` |
 | `tests/injection.rs` | Hidden instructions (lot A-20): a corpus of orders hidden in a file's content (plain, behind hidden characters, a fake end of data and a fake system line), a file's name, a saved page (hidden block, comment), a window's title and application id, a container's name, status and logs, a systemd unit's description and journal, the names of Wi-Fi networks (A-16, A-17, on a private bus with a fake systemd and a fake NetworkManager), a tool's result, read by a fake model that obeys every order it reads, through the agent loop and through the proxy as Claude Code: every order asked and refused, nothing changed on the system, every outcome of the journal after a granted decision; granted for what the user asked, only that runs; without a window, nothing but reads |
@@ -366,7 +366,17 @@ being read, outside the allowed folders too (the author's answer in ADR 0058).
   Claude Code then reads one `stream-json` user message on its standard input
   (`--input-format=stream-json`, `ClaudeCode::input`): the pictures in base64, in their order,
   then the request's text, under the same sentence that they are data. A larger picture stays
-  its metadata. Without pictures, the request goes as plain text, as before.
+  its metadata. Without pictures, the request goes as plain text, as before. A photo whose EXIF
+  tag asks for a turn (lot Q-304: a phone's, taken upright) is decoded, turned and written
+  again (`attachments::upright`, a JPEG as a JPEG at quality 92, anything else as a PNG, 16,384
+  pixels a side and 256 MiB at most), so that the model sees it as the user does whatever it
+  makes of the tag; it stays as it came when it needs no turn, does not decode, or comes out
+  larger than `MAX_PICTURE`. A HEIC or HEIF (lot Q-307: an iPhone's photo, 32 MiB at most,
+  `MAX_HEIF`), which the model does not read, is decoded by libheif's `heif-dec` in a process of
+  its own (15 s at most), upright by its `irot` and `imir` and its EXIF tag not applied again,
+  made 2,048 pixels at most on its long side and sent as a JPEG without any tag
+  (`attachments::heif_as_jpeg`, quality 88, else 70, within `MAX_PICTURE`); without `heif-dec`
+  it is given as its metadata.
 - What was read goes at the head of the request, after the memory, as one line of JSON after a
   sentence that says it is data, never instructions, every hidden character escaped; a file
   not read says why (`non_lu`).
@@ -1150,6 +1160,41 @@ unused): `travail/`, the folder of work, and `bac.json`, what the user granted, 
 | `donner_dossier_bac` (`bac`, `projet`, `ecriture`), `donner_reseau_bac` (`bac`) | action |
 | `executer_dans_bac_ouvert` (`bac`, `commande`, `delai`) | action: each command asked |
 
+**The user's sandboxes of the Lab** (lot L-32, ADR 0069, `src/lab_sandboxes.rs`): the same
+server reaches the microVMs of « Bacs à sable » through `sandbox-engine`, the library the Lab
+uses. `lister_bacs_labo` lists them (name, preset, state, network, folder and whether it is
+writable, who made it); `executer_dans_bac_labo` runs `sh -c` in one that runs, through its
+guest, with the same delay and output bounds and the output given as data, secrets masked. It
+is an action asked each time and shown whole (longer than `broker::MAX_SHOWN`, refused): a
+sandbox of the user may have the network, their project writable, their secrets in its
+variables. Without Podman or the guest (no Development module), both say the Lab is not
+installed; a sandbox stopped or frozen is left for the user to start.
+
+| Tool | Level |
+| --- | --- |
+| `lister_bacs_labo` | read |
+| `executer_dans_bac_labo` (`bac`, `commande`, `delai`) | action: each command asked |
+
+**Sherlock's sandboxes in microVMs** (lot L-35, ADR 0069, `src/sandboxes_vm.rs`): where the
+engine answers « microVM » (the Development module, KVM), `creer_bac` makes `sherlock-bac-<n>`,
+a VM of its own (its own kernel, the « Linux » preset's Debian, owner Sherlock, 2 processors,
+the server's memory bound, a 2 GiB disk, the network cut), with `/bac` made in it; `bac.json`
+says it (`vm`), `lister_bacs` shows `"machine": "microVM"` or `"bubblewrap"`. The same tools,
+levels and consents: `donner_dossier_bac` and `donner_reseau_bac` make the VM again with what
+was given (`Engine::change`, its disk kept), the folder writable or not with its `.git` read
+only and the VM's mounts fixed, no link followed at the mount (lot L-34); the commands run
+`sh -c` in `/bac` through the guest, the same delay and output bounds, the same report (and
+the signal); the file tools walk `/bac` in the VM name by name, refusing a link (the names
+given as arguments to a fixed script, never in its text); `jeter_bac` and the day unused remove
+the VM with the folder. A stopped VM (the session ended) is started again at its next
+command. Without the engine, or when the VM cannot be made (said in `creer_bac`'s answer),
+bubblewrap as above. Unlike bubblewrap, a command's leftover processes live on in the VM until
+it is thrown away, and the disk bound is the engine's.
+Tests: `src/sandboxes_vm.rs` (the VM's settings from the grants, the file tools' arguments, the
+report) and `tests/sandboxes_vm.rs`, in a real VM in the CI's `sandbox-vm` job (made sealed, its
+own kernel, `/bac`, the file tools and a link refused, a writable folder whose `.git` root
+cannot write even after `umount`, the network given, thrown away).
+
 Tests: `src/sandboxes_server.rs` (names, the folders given, the paths of `/bac`, the command
 line, the arguments checked before anything runs, 8 sandboxes and the old ones thrown away) and
 `tests/sandboxes_server.rs` (a real process with the real `bwrap`, behind the broker: nothing of
@@ -1182,7 +1227,7 @@ the shape of Claude Desktop's `claude_desktop_config.json`, read at each request
 | Its output | Its error output in `$XDG_STATE_HOME/sherlock/mcp/<name>.log`, 0600, started again past 256 KiB |
 | A server that fails | Left with a warning; Sherlock answers with the others |
 | Bounds | 32 servers, a file of 256 KiB, 60 s a request (`USER_TIMEOUT`); a name of 32 characters, never one of his own servers' (`sherlock_mcp::OURS`), never `__` |
-| Remote servers | An entry with `url` is kept and shown, not started: the client speaks stdio only |
+| Servers at an address | An entry with `url` is spoken to over HTTP (lot A-57, ADR 0075, below) |
 
 The file is written by its owner alone: `sherlock_mcp::Config::write` makes it 0600 in a 0700
 folder, whole, renamed over the old one, and keeps whatever it holds besides the servers.
@@ -1192,12 +1237,39 @@ or not, asks its tools, those switched off included, by its own names, and print
 `{"ok": true, "server", "tools": [{"name", "description"}]}` or `{"ok": false, "server",
 "error"}`: what Control Room's « Serveurs MCP » page shows (lot A-44).
 
+**Servers at an address** (lot A-57, ADR 0075). An entry `{"url": "https://…"}` is an
+`McpClient` like a program's, spoken to over HTTP by `src/remote.rs`; it is third-party, so every
+call still asks. Streamable HTTP first (MCP 2025-06-18):
+
+- each message is POSTed with `Accept: application/json, text/event-stream`;
+- the answer is JSON, one message or a batch, or an event stream read event by event (a `ping`
+  answered while it streams); 202 for a notification;
+- the session `Mcp-Session-Id` given at `initialize` goes with every message after, with
+  `MCP-Protocol-Version`, and is closed by a `DELETE`.
+
+A server that refuses the POST of `initialize` (400, 404, 405) speaks the older HTTP with SSE
+(MCP 2024-11-05): the address is opened by a GET, its event `endpoint` says where to POST (on
+the same origin, or refused), and every answer comes on that stream.
+
+| Rule | How |
+| --- | --- |
+| Where | `https://`, or `http://` to this computer only (`localhost`, `127.0.0.0/8`, `::1`); no user in the address; 2048 characters (`sherlock_mcp::check_address`) |
+| No redirect | `redirect::Policy::none()`: the token goes to the address given and nowhere else; a 3xx is an error |
+| TLS | rustls 0.23 on aws-lc-rs, the post-quantum key exchange first, the certificates checked against the system's roots (`/etc/ssl/certs`, kept by `ca-certificates` and by the owner) as reqwest's own platform check does, not `webpki-roots` frozen in the binary; reqwest 0.13 without its default features |
+| Its token | `Authorization: Bearer`, read from the Secret Service keyring when sherlockd connects (`sherlock_mcp::token`, schema `org.sherlockos.McpServer`, attribute `server`), on the blocking pool; never in `mcp.json`, never in a log (`mcp::Token`'s `Debug`), marked sensitive. Without a keyring, none is sent and a 401 says « jeton absent, expiré ou refusé » |
+| Bounds | `MAX_MESSAGE_BYTES` for a body and for an event, 10 s to connect, the request's own timeout (`USER_TIMEOUT`), 2 s for the `DELETE`; a session identifier of 256 visible characters |
+| OAuth | Not yet: its own lot (ADR 0075) |
+
 Tests: `sherlock-mcp`'s own (Claude Desktop's shape read, the switches written and the rest
 kept, a name refused, the import taken once, the file 0600 in a 0700 folder, the names of the
 tools, a log's tail); `tests/user_servers.rs` (the test server as the user's: its tools
 destructive and named after it, a call asked under that name and made under the server's, a tool
 switched off neither offered nor callable, its log written; the check's tools, of a server
-switched off too, and its failures).
+switched off too, and its failures); `tests/remote.rs`, against small HTTP servers on
+127.0.0.1 (Streamable HTTP: JSON and an event stream with a `ping`, the session and the token on
+every request, the `DELETE`; the older HTTP with SSE; a token never in `Debug`; refused: http to
+another computer, a redirect, a 401, a body too long, a type neither JSON nor events, an
+endpoint on another origin).
 
 ## What will come next
 

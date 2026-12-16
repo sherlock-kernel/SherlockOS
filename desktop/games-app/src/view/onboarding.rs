@@ -10,7 +10,7 @@ use sherlock_ui::icon::Icon;
 use sherlock_ui::theme::palette;
 use sherlock_ui::typography;
 
-use super::{label, muted, title};
+use super::{label, muted, pressing, title};
 use crate::app::{App, Message, Target};
 use crate::onboarding::{Choice, Onboarding, Presence, Service, Step, Wait};
 use crate::quick::{DiscordState, Panel};
@@ -192,14 +192,15 @@ impl App {
     /// A big button: the green one, or the dark one.
     fn big<'a>(&self, target: Target, words: &'a str, main: bool) -> Part<'a> {
         let focused = self.is_focused(&target);
+        let held = self.shows_press(&target);
         let button = button(label(words, look::PLAY_SIZE).font(typography::UI_SEMIBOLD))
             .height(look::PLAY_HEIGHT)
             .padding(look::PLAY_PADDING)
             .on_press(Message::Activate(target));
         if main {
-            button.style(look::play(focused)).into()
+            pressing(held, button, look::play(focused))
         } else {
-            button.style(look::action(focused)).into()
+            pressing(held, button, look::action(focused))
         }
     }
 
@@ -273,13 +274,14 @@ impl App {
                     .into()
             };
             let main = matches!(presence, Presence::SignedOut | Presence::Installed);
+            let held = self.shows_press(&target);
             let button = button(content)
                 .padding(look::ACTION_PADDING)
                 .on_press(Message::Activate(target));
             if main {
-                button.style(look::play(focused)).into()
+                pressing(held, button, look::play(focused))
             } else {
-                button.style(look::action(focused)).into()
+                pressing(held, button, look::action(focused))
             }
         } else {
             icon(Icon::Check, look::SERVICE_ICON, p.accent)
@@ -354,12 +356,13 @@ impl App {
         if pad.rumble {
             let target = Target::Rumble(pad.device.clone());
             let focused = self.is_focused(&target);
-            card = card.push(
+            card = card.push(pressing(
+                self.shows_press(&target),
                 button(label(t::RUMBLE_TEST.get(), look::BODY_SIZE).font(typography::UI_MEDIUM))
                     .padding(look::ACTION_PADDING)
-                    .on_press(Message::Activate(target))
-                    .style(look::action(focused)),
-            );
+                    .on_press(Message::Activate(target)),
+                look::action(focused),
+            ));
         }
         use look::Button::*;
         let tried = row([South, East, West, North, Shoulders, Start].map(|b| {
@@ -628,10 +631,13 @@ impl App {
             _ => (Target::ConnectDone, t::CONNECT_DONE.get()),
         };
         let action = |target: Target, words: &'static str| {
-            button(label(words, look::BODY_SIZE).font(typography::UI_SEMIBOLD))
-                .padding([4.0, look::TAB_PADDING])
-                .on_press(Message::Activate(target.clone()))
-                .style(look::action(focused.as_ref() == Some(&target)))
+            pressing(
+                self.shows_press(&target),
+                button(label(words, look::BODY_SIZE).font(typography::UI_SEMIBOLD))
+                    .padding([4.0, look::TAB_PADDING])
+                    .on_press(Message::Activate(target.clone())),
+                look::action(focused.as_ref() == Some(&target)),
+            )
         };
         let mut hints = row![
             self.hint_bar([(look::Button::East, words)]),

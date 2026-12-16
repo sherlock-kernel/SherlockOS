@@ -120,6 +120,28 @@ mod tests {
     }
 
     #[test]
+    fn each_line_wakes_the_reader_at_once() {
+        let fake = Fake::new();
+        let woken = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = woken.clone();
+        let owly = fake.owly.clone().with_wake(move || {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        });
+        let radio = owly.radio(Duration::from_secs(360)).unwrap();
+        radio.ready(SOON).unwrap();
+        // The wake comes right after the item is handed over.
+        let until = Instant::now() + SOON;
+        while woken.load(std::sync::atomic::Ordering::SeqCst) == 0 && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(
+            woken.load(std::sync::atomic::Ordering::SeqCst) >= 1,
+            "« ready » woke it"
+        );
+        assert_eq!(radio.stop(SOON), Stopped::Exited);
+    }
+
+    #[test]
     fn a_radio_that_never_gets_ready_fails_in_time_and_is_stopped() {
         let fake = Fake::new();
         fake.write("radio.late", "");

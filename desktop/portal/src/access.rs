@@ -16,7 +16,7 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-use sherlock_ui::access::{Kind, MAX_TEXT};
+use sherlock_ui::access::{Kind, MAX_CHOICES, MAX_TEXT};
 use zbus::{
     Connection,
     zvariant::{ObjectPath, OwnedObjectPath, OwnedValue},
@@ -33,8 +33,19 @@ pub const FAILED: u32 = 2;
 
 pub type Options = HashMap<String, OwnedValue>;
 
-/// The longest answer read from the sheet.
-const MAX_ANSWER: u64 = 64;
+/// The longest answer read from the sheet: `open`, then an application's id.
+const MAX_ANSWER: u64 = 512;
+
+/// An application the sheet lets the user choose (« Ouvrir avec », lot UX-07c).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Choice {
+    /// Its id as the portal gives it: a desktop file's name without `.desktop`.
+    pub id: String,
+    /// Its name, in the user's language.
+    pub name: String,
+    /// Its icon's file, or nothing.
+    pub icon: String,
+}
 
 /// What the sheet is asked.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -49,6 +60,10 @@ pub struct Request {
     /// The portal's labels for the buttons, when it gives some.
     pub allow: String,
     pub deny: String,
+    /// The applications to choose from, for « Ouvrir avec »; none for a permission.
+    pub choices: Vec<Choice>,
+    /// The id of the one chosen when the sheet shows: the last choice.
+    pub chosen: String,
 }
 
 /// A field on one line, without tabs, line ends nor hidden characters, bounded.
@@ -78,10 +93,21 @@ impl Request {
             ("body", self.body.as_str()),
             ("allow", self.allow.as_str()),
             ("deny", self.deny.as_str()),
+            ("chosen", self.chosen.as_str()),
         ];
         let mut out = String::new();
         for (name, value) in fields {
             out.push_str(&format!("{name}\t{}\n", field(value)));
+        }
+        // An application on three lines, its id first: it starts the next one.
+        for choice in self.choices.iter().take(MAX_CHOICES) {
+            for (name, value) in [
+                ("choice", &choice.id),
+                ("choice-name", &choice.name),
+                ("choice-icon", &choice.icon),
+            ] {
+                out.push_str(&format!("{name}\t{}\n", field(value)));
+            }
         }
         out
     }
@@ -89,6 +115,8 @@ impl Request {
     /// Reads a request; lines it does not know are left out.
     pub fn decode(text: &str) -> Self {
         let mut request = Self::default();
+        // Whether the last `choice` line was taken: its name and icon follow it.
+        let mut taken = false;
         for line in text.lines() {
             let Some((name, value)) = line.split_once('\t') else {
                 continue;
@@ -102,6 +130,26 @@ impl Request {
                 "body" => request.body = value,
                 "allow" => request.allow = value,
                 "deny" => request.deny = value,
+                "chosen" => request.chosen = value,
+                "choice" => {
+                    taken = !value.is_empty() && request.choices.len() < MAX_CHOICES;
+                    if taken {
+                        request.choices.push(Choice {
+                            id: value,
+                            ..Choice::default()
+                        });
+                    }
+                }
+                "choice-name" if taken => {
+                    if let Some(choice) = request.choices.last_mut() {
+                        choice.name = value;
+                    }
+                }
+                "choice-icon" if taken => {
+                    if let Some(choice) = request.choices.last_mut() {
+                        choice.icon = value;
+                    }
+                }
                 _ => {}
             }
         }
@@ -120,17 +168,40 @@ pub enum Error {
     Failed(std::process::ExitStatus),
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Asks `request` through the sheet that `command` starts, kept in `slot` while it runs so
 /// that the request's `Close` can stop it. `Ok(true)`: allowed.
 pub fn ask_with(
-    mut command: Command,
+    command: Command,
     request: &Request,
     slot: &Mutex<Option<Child>>,
 ) -> Result<bool, Error> {
+    Ok(answer_with(command, request, slot)? == "allow")
+}
+
+/// The same for « Ouvrir avec »: the id of the application chosen, one of `request.choices`;
+/// `Ok(None)`: cancelled, or an answer that names none of them.
+pub fn choose_with(
+    command: Command,
+    request: &Request,
+    slot: &Mutex<Option<Child>>,
+) -> Result<Option<String>, Error> {
+    let answer = answer_with(command, request, slot)?;
+    Ok(answer
+        .strip_prefix("open ")
+        .filter(|id| request.choices.iter().any(|choice| choice.id == *id))
+        .map(str::to_owned))
+}
+
+/// What the sheet wrote, trimmed; nothing when it was closed.
+fn answer_with(
+    mut command: Command,
+    request: &Request,
+    slot: &Mutex<Option<Child>>,
+) -> Result<String, Error> {
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -145,13 +216,13 @@ pub fn ask_with(
         let _ = BufReader::new(stdout.take(MAX_ANSWER)).read_to_string(&mut answer);
     }
     let Some(mut child) = lock(slot).take() else {
-        return Ok(false);
+        return Ok(String::new());
     };
     let status = child.wait()?;
     if !status.success() {
         return Err(Error::Failed(status));
     }
-    Ok(answer.trim() == "allow")
+    Ok(answer.trim().to_owned())
 }
 
 /// The request the sheet reads on its standard input, bounded.
@@ -159,7 +230,7 @@ pub fn read_request() -> Request {
     let mut text = String::new();
     let stdin = std::io::stdin().lock();
     for line in BufReader::new(stdin)
-        .take(1 << 16)
+        .take(1 << 18)
         .lines()
         .map_while(Result::ok)
     {
@@ -169,7 +240,7 @@ pub fn read_request() -> Request {
     Request::decode(&text)
 }
 
-fn text(options: &Options, key: &str) -> String {
+pub(crate) fn text(options: &Options, key: &str) -> String {
     options
         .get(key)
         .and_then(|value| <&str>::try_from(value).ok())
@@ -287,6 +358,7 @@ impl Access {
             body: body.clone(),
             allow: text(&options, "grant_label"),
             deny: text(&options, "deny_label"),
+            ..Request::default()
         };
         let slot: Arc<Mutex<Option<Child>>> = Arc::default();
         let object = RequestObject {
@@ -334,11 +406,11 @@ impl Access {
 
 /// `org.freedesktop.impl.portal.Request` at the call's handle: the frontend closes it when the
 /// application gives up.
-struct RequestObject {
-    slot: Arc<Mutex<Option<Child>>>,
-    closed: Arc<Mutex<bool>>,
+pub(crate) struct RequestObject {
+    pub(crate) slot: Arc<Mutex<Option<Child>>>,
+    pub(crate) closed: Arc<Mutex<bool>>,
     /// The backend the call went to, closed in turn.
-    fallback: Option<String>,
+    pub(crate) fallback: Option<String>,
 }
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Request")]
@@ -381,6 +453,7 @@ mod tests {
             body: String::from("Access can be\u{202e} changed later."),
             allow: String::from("Allow"),
             deny: String::new(),
+            ..Request::default()
         }
     }
 
@@ -436,5 +509,96 @@ mod tests {
         ));
         let missing = ask_with(Command::new("/nonexistent/sheet"), &request, &slot);
         assert!(matches!(missing, Err(Error::Spawn(_))), "{missing:?}");
+    }
+
+    fn choice(id: &str, name: &str, icon: &str) -> Choice {
+        Choice {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            icon: icon.to_owned(),
+        }
+    }
+
+    fn open_with() -> Request {
+        Request {
+            app_id: String::from("org.example.Appels"),
+            kind: Some(Kind::Open),
+            subtitle: String::from("rapport.pdf"),
+            choices: vec![
+                choice(
+                    "org.gnome.Evince",
+                    "Visionneur de documents",
+                    "/icons/evince.svg",
+                ),
+                choice("firefox", "Firefox", ""),
+            ],
+            chosen: String::from("firefox"),
+            ..Request::default()
+        }
+    }
+
+    #[test]
+    fn the_applications_to_choose_from_read_back_in_their_order() {
+        let request = open_with();
+        let decoded = Request::decode(&request.encode());
+        assert_eq!(decoded, request);
+        // A name on two lines stays one application; a line of an application without an id
+        // before it is left out; the list is bounded.
+        let odd = Request {
+            choices: vec![choice("a", "Deux\nlignes", "")],
+            ..Request::default()
+        };
+        assert_eq!(
+            Request::decode(&odd.encode()).choices[0].name,
+            "Deux lignes"
+        );
+        assert!(Request::decode("choice-name\tSeul\n").choices.is_empty());
+        assert!(
+            Request::decode("choice\t\nchoice-name\tSans id\n")
+                .choices
+                .is_empty()
+        );
+        let many = Request {
+            choices: (0..200)
+                .map(|n| choice(&format!("app{n}"), "x", ""))
+                .collect(),
+            ..Request::default()
+        };
+        assert_eq!(Request::decode(&many.encode()).choices.len(), MAX_CHOICES);
+        // An application beyond the bound does not give its name to the last one kept.
+        let mut text = many.encode();
+        text.push_str("choice\tde-trop\nchoice-name\tDe trop\n");
+        assert_eq!(Request::decode(&text).choices[MAX_CHOICES - 1].name, "x");
+    }
+
+    #[test]
+    fn only_an_application_of_the_list_is_chosen() {
+        let request = open_with();
+        let slot = Mutex::new(None);
+        let answer = |script: &str| {
+            let mut command = Command::new("sh");
+            command.args(["-c", script]);
+            choose_with(command, &request, &slot)
+        };
+        let chosen = answer("cat >/dev/null; echo 'open org.gnome.Evince'");
+        assert!(
+            matches!(&chosen, Ok(Some(id)) if id == "org.gnome.Evince"),
+            "{chosen:?}"
+        );
+        // Nothing, the word of a permission, an application that was not offered: no choice.
+        for script in [
+            "cat >/dev/null",
+            "cat >/dev/null; echo allow",
+            "cat >/dev/null; echo open",
+            "cat >/dev/null; echo 'open org.example.Autre'",
+            "cat >/dev/null; echo 'open firefox'; echo 'open firefox'",
+        ] {
+            assert!(matches!(answer(script), Ok(None)), "{script}");
+        }
+        // A sheet that fails is an error, so that the question goes to the other backend.
+        assert!(matches!(
+            answer("cat >/dev/null; echo 'open firefox'; exit 1"),
+            Err(Error::Failed(_))
+        ));
     }
 }

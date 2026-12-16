@@ -139,6 +139,8 @@ impl App {
                     .on_press(open.clone());
             // A stop of Tab (lot UX-09).
             let link = super::stop(link, open, metrics::ICON_BUTTON_RADIUS, None);
+            // It sinks under a press (lot UX-32c).
+            let link = ui::pressable(link, true);
             rows = rows.push(detail(t::HOMEPAGE.get(), link));
         }
         if let Some(sandbox) = &sheet.sandbox {

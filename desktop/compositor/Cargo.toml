@@ -31,7 +31,8 @@ smithay = { version = "=0.7.0", default-features = false, features = [
 xcursor = "=0.3.11"
 # Colors and sizes of the snap preview and of the grab band. Only the tokens: without the
 # `iced` feature, the compositor does not build the shell toolkit.
-sherlock-ui = { path = "../sherlock-ui", default-features = false }
+# `photo`: a wallpaper and a picture of the clipboard history the right way up (lot Q-304).
+sherlock-ui = { path = "../sherlock-ui", default-features = false, features = ["photo"] }
 # Wallpaper setting, shared with Control Room, and the picture of the lock, its curtain (lot
 # D-24e), shared with the lock and login screens (workspace crate).
 desktop-config = { path = "../desktop-config", features = ["lock-background"] }

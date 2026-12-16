@@ -8,6 +8,7 @@ use std::io::{self, BufReader, Read, Write};
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
@@ -31,6 +32,24 @@ const POLL: Duration = Duration::from_millis(20);
 #[derive(Debug, Clone)]
 pub struct Owly {
     program: PathBuf,
+    wake: Option<Wake>,
+}
+
+/// Called by the reader threads each time a process says something: the one who reads the
+/// items is woken at once instead of finding them at its next look.
+#[derive(Clone)]
+pub struct Wake(Arc<dyn Fn() + Send + Sync>);
+
+impl Wake {
+    fn call(&self) {
+        (self.0)();
+    }
+}
+
+impl std::fmt::Debug for Wake {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Wake")
+    }
 }
 
 /// One thing read from a running `owly`.
@@ -65,7 +84,14 @@ impl Owly {
     pub fn new(program: impl Into<PathBuf>) -> Owly {
         Owly {
             program: program.into(),
+            wake: None,
         }
+    }
+
+    /// The same command, `wake` called each time one of its processes says something.
+    pub fn with_wake(mut self, wake: impl Fn() + Send + Sync + 'static) -> Owly {
+        self.wake = Some(Wake(Arc::new(wake)));
+        self
     }
 
     /// The installed command, or `None` without the package: nothing is then offered.
@@ -126,6 +152,7 @@ impl Owly {
         Running::start(
             self.command(&["radio", "up", "--json", "--for", &seconds]),
             "radio",
+            self.wake.clone(),
         )
     }
 
@@ -135,7 +162,7 @@ impl Owly {
         let name = format!("--name={name}");
         let mut command = self.command(&["receive", "--json", &folder, &name]);
         command.stdin(Stdio::piped());
-        Running::start(command, "receive")
+        Running::start(command, "receive", self.wake.clone())
     }
 
     /// `owly browse --json --seconds N`: the devices that answer, as they answer.
@@ -144,6 +171,7 @@ impl Owly {
         Running::start(
             self.command(&["browse", "--json", "--seconds", &seconds]),
             "browse",
+            self.wake.clone(),
         )
     }
 
@@ -153,8 +181,13 @@ impl Owly {
         let to = format!("--to={to}");
         let mut command = self.command(&["send", "--seconds", &seconds, &to, "--"]);
         command.args(files).stderr(Stdio::piped());
-        Sending::start(command)
+        Sending::start(command, self.wake.clone())
     }
+}
+
+/// Milliseconds since `since`, for the logs.
+fn elapsed_ms(since: Instant) -> u64 {
+    u64::try_from(since.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
 /// SIGTERM to the child when the thread that starts it ends, and so when the agent ends.
@@ -221,8 +254,10 @@ pub struct Running {
 const DROP_BOUND: Duration = Duration::from_secs(2);
 
 impl Running {
-    fn start(mut command: Command, what: &'static str) -> io::Result<Running> {
+    fn start(mut command: Command, what: &'static str, wake: Option<Wake>) -> io::Result<Running> {
+        let started = Instant::now();
         let mut child = command.spawn()?;
+        tracing::info!(what, pid = child.id(), "owly started");
         let input = child.stdin.take();
         let Some(stdout) = child.stdout.take() else {
             terminate(&mut child, Duration::ZERO);
@@ -235,7 +270,17 @@ impl Running {
                 for line in Lines::new(BufReader::new(stdout), LINE_MAX) {
                     let item = match line {
                         Ok(Line::Text(text)) => match event::parse(&text) {
-                            Ok(Some(event)) => Item::Event(event),
+                            Ok(Some(event)) => {
+                                // One line per event, with the time since the start: where the
+                                // time goes, in the journal.
+                                tracing::info!(
+                                    what,
+                                    event = event.name(),
+                                    after_ms = elapsed_ms(started),
+                                    "owly said"
+                                );
+                                Item::Event(event)
+                            }
                             Ok(None) => continue,
                             Err(error) => {
                                 tracing::warn!(what, %error, "skipped");
@@ -251,8 +296,15 @@ impl Running {
                     if sender.send(item).is_err() {
                         return;
                     }
+                    if let Some(wake) = &wake {
+                        wake.call();
+                    }
                 }
+                tracing::info!(what, after_ms = elapsed_ms(started), "owly's output ended");
                 let _ = sender.send(Item::Ended);
+                if let Some(wake) = &wake {
+                    wake.call();
+                }
             });
         if let Err(error) = spawned {
             terminate(&mut child, Duration::ZERO);
@@ -320,7 +372,15 @@ impl Running {
     pub fn stop(mut self, bound: Duration) -> Stopped {
         self.stopped = true;
         self.input = None;
-        terminate(&mut self.child, bound)
+        let asked = Instant::now();
+        let stopped = terminate(&mut self.child, bound);
+        tracing::info!(
+            what = self.what,
+            ?stopped,
+            took_ms = elapsed_ms(asked),
+            "owly stopped"
+        );
+        stopped
     }
 }
 
@@ -358,8 +418,11 @@ pub struct Sending {
 }
 
 impl Sending {
-    fn start(mut command: Command) -> io::Result<Sending> {
+    fn start(mut command: Command, wake: Option<Wake>) -> io::Result<Sending> {
+        let started = Instant::now();
         let mut child = command.spawn()?;
+        tracing::info!(pid = child.id(), "owly send started");
+        let wake_err = wake.clone();
         let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
             terminate(&mut child, Duration::ZERO);
             return Err(io::Error::other("no output"));
@@ -374,9 +437,19 @@ impl Sending {
                     for line in lines.map_while(Result::ok) {
                         if let Line::Text(text) = line
                             && let Some(step) = progress_step(&text)
-                            && progress.send(step).is_err()
                         {
-                            return;
+                            if step == Step::Accepted {
+                                tracing::info!(
+                                    after_ms = elapsed_ms(started),
+                                    "owly send: accepted"
+                                );
+                            }
+                            if progress.send(step).is_err() {
+                                return;
+                            }
+                            if let Some(wake) = &wake_err {
+                                wake.call();
+                            }
                         }
                     }
                 }),
@@ -390,7 +463,11 @@ impl Sending {
                         }
                     }
                     let outcome = outcome.unwrap_or(Outcome::Failed(String::new()));
+                    tracing::info!(?outcome, after_ms = elapsed_ms(started), "owly send ended");
                     let _ = sender.send(Step::Done(outcome));
+                    if let Some(wake) = &wake {
+                        wake.call();
+                    }
                 }),
         ];
         if let Some(Err(error)) = threads.into_iter().find(Result::is_err) {

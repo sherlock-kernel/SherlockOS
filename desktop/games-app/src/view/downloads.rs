@@ -10,7 +10,7 @@ use iced::{Alignment, Length};
 use sherlock_ui::games::{self as look, text as t};
 use sherlock_ui::typography;
 
-use super::{Part, fraction, label, muted, overline};
+use super::{Part, fraction, label, muted, overline, pressing};
 use crate::app::downloads::Group;
 use crate::app::{App, Message, Picture, Tab, Target};
 
@@ -70,13 +70,17 @@ impl App {
                 ),
                 label(t::NO_DOWNLOAD.get(), look::BODY_SIZE).font(typography::UI_SEMIBOLD),
                 muted(t::NO_DOWNLOAD_LINE.get(), look::BODY_SIZE),
-                button(
-                    label(t::HOME_OPEN_LIBRARY.get(), look::BODY_SIZE).font(typography::UI_MEDIUM)
-                )
-                .height(look::PLAY_HEIGHT)
-                .padding(look::ACTION_PADDING)
-                .on_press(Message::Activate(target))
-                .style(look::play(focused)),
+                pressing(
+                    self.shows_press(&target),
+                    button(
+                        label(t::HOME_OPEN_LIBRARY.get(), look::BODY_SIZE)
+                            .font(typography::UI_MEDIUM)
+                    )
+                    .height(look::PLAY_HEIGHT)
+                    .padding(look::ACTION_PADDING)
+                    .on_press(Message::Activate(target)),
+                    look::play(focused)
+                ),
             ]
             .spacing(look::SMALL_GAP)
             .align_x(Alignment::Center),
@@ -118,16 +122,19 @@ impl App {
         {
             words = words.push(muted(log, look::META_SIZE));
         }
-        let main = button(
-            row![picture, words]
-                .spacing(look::PANEL_PADDING)
-                .align_y(Alignment::Center),
-        )
-        .padding(look::SMALL_GAP)
-        .width(Length::Fill)
-        .height(look::DOWNLOAD_HEIGHT)
-        .on_press(Message::Activate(open.clone()))
-        .style(look::row(self.is_focused(&open)));
+        let main = pressing(
+            self.shows_press(&open),
+            button(
+                row![picture, words]
+                    .spacing(look::PANEL_PADDING)
+                    .align_y(Alignment::Center),
+            )
+            .padding(look::SMALL_GAP)
+            .width(Length::Fill)
+            .height(look::DOWNLOAD_HEIGHT)
+            .on_press(Message::Activate(open.clone())),
+            look::row(self.is_focused(&open)),
+        );
         let mut line = row![main]
             .spacing(look::SMALL_GAP)
             .align_y(Alignment::Center);
@@ -202,16 +209,18 @@ impl App {
             Target::Play(_) => (t::PLAY, Box::new(look::play(focused))),
             _ => (t::CANCEL, Box::new(look::danger(focused))),
         };
-        button(
-            container(label(words.get(), look::BODY_SIZE).font(typography::UI_MEDIUM))
-                .center(Length::Fill),
+        pressing(
+            self.shows_press(&target),
+            button(
+                container(label(words.get(), look::BODY_SIZE).font(typography::UI_MEDIUM))
+                    .center(Length::Fill),
+            )
+            .width(look::ROW_BUTTON)
+            .height(look::PLAY_HEIGHT)
+            .padding(0)
+            .on_press(Message::Activate(target)),
+            style,
         )
-        .width(look::ROW_BUTTON)
-        .height(look::PLAY_HEIGHT)
-        .padding(0)
-        .on_press(Message::Activate(target))
-        .style(style)
-        .into()
     }
 
     /// « Annuler » on a download under way: held with the controller, the keyboard or the

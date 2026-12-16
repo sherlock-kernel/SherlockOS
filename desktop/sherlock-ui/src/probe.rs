@@ -187,3 +187,44 @@ impl<'a, Message: 'a> Probe<'a, Message> {
         self.renderer.screenshot(size, 1.0, iced::Color::BLACK)
     }
 }
+
+/// Clicks `text` in `ui`, a window of `size`, as a person would: first brought into sight with
+/// the wheel when it is beyond the window's edge (lot L-38). iced_test's own `click` refuses a
+/// target out of sight, and the tests made their window taller to reach one.
+///
+/// The wheel turns over the middle of the window, in the target's column: down first, then
+/// up, three lines a notch, until the target shows. Then, as on a screen, the wheel rests, the
+/// pointer moves onto the target and a frame is drawn before the click: the scroller keeps the
+/// pointer from its content while the wheel turns, and the kit's controls take the pointer
+/// where they were last drawn.
+pub fn click_seen<Message>(
+    ui: &mut iced_test::Simulator<'_, Message>,
+    text: &str,
+    size: (f32, f32),
+) -> Result<(), iced_test::Error> {
+    const NOTCHES: usize = 60;
+    let target = ui.find(text)?;
+    if target.visible_bounds().is_none() {
+        let x = target.bounds().center_x().clamp(1.0, size.0 - 1.0);
+        ui.point_at(Point::new(x, size.1 / 2.0));
+        'wheel: for lines in [-3.0, 3.0] {
+            for _ in 0..NOTCHES {
+                let wheel = Event::Mouse(mouse::Event::WheelScrolled {
+                    delta: mouse::ScrollDelta::Lines { x: 0.0, y: lines },
+                });
+                let _ = ui.simulate([wheel]);
+                if ui.find(text)?.visible_bounds().is_some() {
+                    break 'wheel;
+                }
+            }
+        }
+        // The scroller lets the pointer through to its content once the wheel has rested
+        // 100 ms and the pointer moves; then a frame is drawn.
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        let seen = ui.find(text)?.visible_bounds().unwrap_or_default().center();
+        ui.point_at(seen);
+        let _ = ui.simulate([Event::Mouse(mouse::Event::CursorMoved { position: seen })]);
+        ui.snapshot(&crate::theme::window_theme())?;
+    }
+    ui.click(text).map(|_| ())
+}
