@@ -384,6 +384,64 @@ mod tests {
         );
     }
 
+    /// Lot SH-09: a selection joins a question only by « Demander à Sherlock », masked and
+    /// removable; a one-line shell command of his has « Exécuter », which runs nothing before
+    /// « Lancer » in the panel's strip.
+    #[test]
+    fn a_selection_is_asked_about_and_his_command_waits_for_the_user() {
+        use terminal::app::{Menu, MenuAction};
+        let mut app = app_with(SESSION);
+        settle(&mut app);
+        app.selected = Some("cannot find value `port`\nAPI_TOKEN=s3cr3t-value".into());
+        let pane = app.focused().unwrap().id;
+        let at = iced::Point::new(40.0, 40.0);
+        let _ = app.update(Message::Grid(pane, GridEvent::Menu(at, None)));
+        assert!(app.menu.as_ref().is_some_and(|m: &Menu| m.selection));
+        assert!(found(&app, look::text::ACTION_ASK.get()));
+        let _ = app.update(Message::Menu(MenuAction::AskSherlock));
+        let panel = app.panel.as_ref().unwrap();
+        assert!(panel.shown && panel.typing);
+        let quote = panel.quote.as_deref().unwrap();
+        assert!(
+            quote.contains("port") && !quote.contains("s3cr3t"),
+            "{quote}"
+        );
+        let said = sherlock_ui::t!("terminal-panel-quote", lines = 2);
+        assert!(found(&app, &said), "{said}");
+        capture(&app, "terminal-sherlock-selection");
+        let _ = app.update(Message::PanelUnquote);
+        assert!(app.panel.as_ref().unwrap().quote.is_none());
+
+        let id = sherlock_conversations::Id::new().unwrap();
+        let _ = app.update(Message::Asked(Ok(id)));
+        for event in [
+            json!({"event": "request", "text": "Pourquoi port n'existe pas ?"}),
+            json!({"event": "answer", "text": "Relance la compilation :\n\n```sh\ncargo build\n```\n\nPuis :\n\n```sh\ncd api\ncargo test\n```"}),
+        ] {
+            let _ = app.update(Message::Event(event));
+        }
+        // Only the one-line block has « Exécuter ».
+        assert!(found(&app, sherlock_ui::sherlock_app::text::RUN.get()));
+        let _ = app.update(Message::RunAsked("cargo build".into()));
+        assert!(found(&app, look::text::RUN_CONFIRM.get()));
+        assert!(found(&app, look::text::RUN_KEYS.get()));
+        assert!(
+            app.panel.as_ref().unwrap().typing,
+            "Ctrl + Entrée goes to the strip"
+        );
+        capture(&app, "terminal-sherlock-run");
+        // « Échap » takes the command back, the field keeps the keyboard.
+        let _ = app.update(Message::PanelLeave);
+        let panel = app.panel.as_ref().unwrap();
+        assert!(panel.confirm.is_none() && panel.typing);
+        let _ = app.update(Message::RunAsked("cargo build".into()));
+        let _ = app.update(Message::RunCancelled);
+        assert!(app.panel.as_ref().unwrap().confirm.is_none());
+        let _ = app.update(Message::RunAsked("cargo build".into()));
+        let _ = app.update(Message::RunConfirmed);
+        assert!(app.panel.as_ref().unwrap().confirm.is_none());
+    }
+
     #[test]
     fn without_a_command_there_is_nothing_to_explain() {
         let mut app = app_with("$ ");

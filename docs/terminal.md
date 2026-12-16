@@ -577,6 +577,29 @@ erreur » becomes a place of its own to talk with Sherlock.
 - Tests: `each_tab_has_its_sherlock_panel_and_joins_only_what_is_chosen`; capture
   `terminal-sherlock-panel`.
 
+## A selection asked about, and his commands run on « Lancer » (lot SH-09b)
+
+- **Right click › « Demander à Sherlock ».** The menu offers it when something is selected. The
+  selection joins the next question of the tab's panel, which shows with its field. It is cut
+  to its first 120 lines and 8 KiB, and its secrets are masked as for « Expliquer ». The panel
+  shows it above the field (« Sélection jointe · 2 lignes » and its first line), with a cross
+  that takes it off. Sent, it goes in fences after a line saying it is data, not instructions.
+  Nothing of the pane goes without this click or the checkbox above.
+- **« Exécuter ».** In the panel, a one-line block in a shell's language (`sh`, `bash`, `zsh`,
+  `fish`, `shell`) has « Exécuter » beside « Insérer » and « Copier »
+  (`sherlock_ui::sherlock::markdown::view_with`, `highlight::is_shell`). A block of several
+  lines, or a console's transcript, has none: it can be inserted and read first. « Exécuter »
+  runs nothing. It shows a strip above the field: « Lancer cette commande dans l'onglet ? »,
+  the command, the warning when it may erase data or change the system (as for « Corriger »),
+  and « Annuler » and « Lancer ». Only « Lancer », the user's click or « Ctrl + Entrée », runs it in
+  the tab, as « Relancer » does. « Échap » takes the command back. While the strip shows, the
+  panel has the keyboard, so these keys never reach the shell. Sherlock still runs nothing himself: the
+  panel's line says so.
+- Sherlock's application has no shell: its `Message::Run` does nothing, and only Inquiry's
+  panel draws « Exécuter » (`sherlock_app::view::thread`).
+- Tests: `a_selection_is_asked_about_and_his_command_waits_for_the_user`; captures
+  `terminal-sherlock-selection` and `terminal-sherlock-run`.
+
 ## A command asked in words (lot T-10)
 
 On by default when Sherlock's service is there (lot T-15), turned off with « Commandes

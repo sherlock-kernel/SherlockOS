@@ -71,6 +71,12 @@ pub enum Message {
     /// « Joindre la dernière commande »: the user's consent to what the panel sends with his
     /// question, off at first.
     PanelContext(bool),
+    /// The passage chosen with « Demander à Sherlock », taken off the next question (lot SH-09).
+    PanelUnquote,
+    /// A shell block's « Exécuter »: the panel asks first; « Lancer » runs it in the tab.
+    RunAsked(String),
+    RunConfirmed,
+    RunCancelled,
     /// A question sent in the panel's conversation: done, or refused with its word.
     Followed(Result<(), String>),
     OpenInSherlock,
@@ -197,6 +203,8 @@ pub enum MenuAction {
     SplitDown,
     Search,
     Explain,
+    /// The selection, joined to a question in the tab's panel (lot SH-09).
+    AskSherlock,
     ClosePane,
 }
 
@@ -205,6 +213,8 @@ pub enum MenuAction {
 pub struct Menu {
     pub at: iced::Point,
     pub link: Option<String>,
+    /// Something is selected: « Demander à Sherlock » joins it (lot SH-09).
+    pub selection: bool,
 }
 
 /// A tab: its panes, the one with the keyboard, and the pointer over it (its cross fades in).
@@ -246,6 +256,10 @@ pub struct Panel {
     pub typing: bool,
     /// The last command and its output go with the question: the user's choice, each time.
     pub context: bool,
+    /// A passage of the pane the user chose to join, bounded and masked (lot SH-09).
+    pub quote: Option<String>,
+    /// A command of Sherlock's that the user asked to run, waiting for « Lancer ».
+    pub confirm: Option<String>,
 }
 
 impl Panel {
@@ -261,6 +275,8 @@ impl Panel {
             field: String::new(),
             typing: false,
             context: false,
+            quote: None,
+            confirm: None,
         }
     }
 }
@@ -598,8 +614,13 @@ impl App {
         }
         panel.field.clear();
         let context = std::mem::take(&mut panel.context);
+        let quote = panel.quote.take();
         let id = panel.id.clone();
-        let request = self.question(&question, context);
+        let mut request = self.question(&question, context);
+        if let Some(quote) = quote {
+            request.push_str("\n\n");
+            request.push_str(&crate::explain::quoted(&quote));
+        }
         let Some(id) = id else {
             let task = self.ask_sherlock(request, None, false);
             if let Some(panel) = &mut self.panel {
@@ -640,6 +661,30 @@ impl App {
             }),
             None => crate::explain::last(&*pane.term.lock()).filter(|l| !l.command.is_empty()),
         }
+    }
+
+    /// What is selected in the pane with the keyboard.
+    fn selection(&self) -> Option<String> {
+        self.focused()
+            .and_then(|p| p.term.lock().selection_to_string())
+            .or_else(|| self.selected.clone())
+            .filter(|s| !s.trim().is_empty())
+    }
+
+    /// Right click › « Demander à Sherlock » (lot SH-09): the selection, bounded and its
+    /// secrets masked, joins the next question of the tab's panel, which shows with its field.
+    /// The user chose it, and can take it off before sending.
+    fn ask_selection(&mut self) -> Task<Message> {
+        let Some(selection) = self.selection() else {
+            return Task::none();
+        };
+        let lines: Vec<String> = selection.lines().map(str::to_owned).collect();
+        let quote = crate::explain::masked(&crate::explain::bounded_head(&lines)).join("\n");
+        let panel = self.panel.get_or_insert_with(|| Panel::new(0, None, false));
+        panel.quote = Some(quote);
+        panel.shown = true;
+        panel.typing = true;
+        iced::widget::operation::focus(PANEL_FIELD)
     }
 
     /// The last command, as the panel's choice names it.
@@ -942,13 +987,38 @@ impl App {
                 return iced::widget::operation::focus(PANEL_FIELD);
             }
             Message::PanelLeave => {
-                if let Some(panel) = &mut self.panel {
+                // « Échap » takes back a command waiting for « Lancer » before the field.
+                if let Some(panel) = &mut self.panel
+                    && panel.confirm.take().is_none()
+                {
                     panel.typing = false;
                 }
             }
             Message::PanelContext(on) => {
                 if let Some(panel) = &mut self.panel {
                     panel.context = on;
+                }
+            }
+            Message::PanelUnquote => {
+                if let Some(panel) = &mut self.panel {
+                    panel.quote = None;
+                }
+            }
+            Message::RunAsked(command) => {
+                // The panel takes the keyboard: « Ctrl + Entrée » is « Lancer », « Échap » is « Annuler ».
+                if let Some(panel) = &mut self.panel {
+                    panel.confirm = Some(command);
+                    panel.typing = true;
+                }
+            }
+            Message::RunCancelled => {
+                if let Some(panel) = &mut self.panel {
+                    panel.confirm = None;
+                }
+            }
+            Message::RunConfirmed => {
+                if let Some(command) = self.panel.as_mut().and_then(|p| p.confirm.take()) {
+                    self.run_command(&command);
                 }
             }
             Message::Followed(Ok(())) => {}
@@ -1121,7 +1191,14 @@ impl App {
             }
             GridEvent::Shortcut(action) => return self.action(action),
             GridEvent::Selected(text) => return iced::clipboard::write_primary(text),
-            GridEvent::Menu(at, link) => self.menu = Some(Menu { at, link }),
+            GridEvent::Menu(at, link) => {
+                let selection = self.selection().is_some();
+                self.menu = Some(Menu {
+                    at,
+                    link,
+                    selection,
+                });
+            }
             GridEvent::Open(url) => self.open_link(id, &url),
         }
         Task::none()
@@ -1367,6 +1444,7 @@ impl App {
             MenuAction::SplitDown => self.action(Action::SplitDown),
             MenuAction::Search => self.action(Action::Search),
             MenuAction::Explain => self.action(Action::Explain),
+            MenuAction::AskSherlock => self.ask_selection(),
             MenuAction::ClosePane => self.action(Action::ClosePane),
         }
     }
@@ -2059,12 +2137,22 @@ impl App {
             Subscription::none()
         };
         // « Échap » in the panel's field gives the keyboard back to the pane (lot SH-09).
-        let panel_keys = if self.panel.as_ref().is_some_and(|p| p.shown && p.typing) {
+        let panel_keys = if self
+            .panel
+            .as_ref()
+            .is_some_and(|p| p.shown && (p.typing || p.confirm.is_some()))
+        {
             iced::event::listen_with(|event, _, _| match event {
                 iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
                     key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
                     ..
                 }) => Some(Message::PanelLeave),
+                // « Lancer » from the keyboard (does nothing without a command waiting).
+                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                    key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter),
+                    modifiers,
+                    ..
+                }) if modifiers.control() => Some(Message::RunConfirmed),
                 _ => None,
             })
         } else {

@@ -1375,6 +1375,7 @@ impl App {
                     sherlock_app::app::Message::Link(url) => Message::OpenLink(url),
                     sherlock_app::app::Message::Copy(text) => Message::CopyText(text),
                     sherlock_app::app::Message::Insert(code) => Message::InsertCommand(code),
+                    sherlock_app::app::Message::Run(code) => Message::RunAsked(code),
                     _ => Message::Nothing,
                 });
             sherlock_ui::scroll::scroll(thread)
@@ -1417,19 +1418,94 @@ impl App {
             (!panel.field.trim().is_empty() && !panel.thread.running)
                 .then_some(Message::PanelSubmit),
         );
-        let composer = column![
-            row![field, send]
-                .spacing(metrics::GAP_TIGHT)
-                .align_y(Alignment::Center),
-            context,
-        ]
-        .spacing(metrics::GAP_TIGHT);
-        let body = column![head, body, composer].spacing(metrics::GAP_ICON);
+        let mut composer = Column::new().spacing(metrics::GAP_TIGHT);
+        // The passage chosen with « Demander à Sherlock », that the user can take off.
+        if let Some(quote) = &panel.quote {
+            let lines = quote.lines().count();
+            composer = composer.push(
+                container(
+                    row![
+                        column![
+                            text(sherlock_ui::t!("terminal-panel-quote", lines = lines))
+                                .size(typography::SMALL_SIZE)
+                                .color(p.text_secondary),
+                            text(ellipsized(quote))
+                                .font(typography::CODE)
+                                .size(typography::SMALL_SIZE)
+                                .color(p.text_tertiary)
+                                .wrapping(text::Wrapping::None),
+                        ]
+                        .spacing(2)
+                        .width(Length::Fill),
+                        ui::icon_button(
+                            Icon::Close,
+                            t::PANEL_UNQUOTE.get(),
+                            Some(Message::PanelUnquote)
+                        ),
+                    ]
+                    .spacing(metrics::GAP_TIGHT)
+                    .align_y(Alignment::Center),
+                )
+                .padding([metrics::FIELD_PADDING / 2.0, metrics::FIELD_PADDING])
+                .style(sherlock_ui::theme::inset),
+            );
+        }
+        let composer = composer
+            .push(
+                row![field, send]
+                    .spacing(metrics::GAP_TIGHT)
+                    .align_y(Alignment::Center),
+            )
+            .push(context);
+        let mut body = column![head, body].spacing(metrics::GAP_ICON);
+        if let Some(command) = &panel.confirm {
+            body = body.push(self.confirm_strip(command));
+        }
+        let body = body.push(composer);
         container(body)
             .width(look::PANEL_WIDTH)
             .height(Length::Fill)
             .padding(look::PANEL_PADDING)
             .style(look::panel)
+            .into()
+    }
+
+    /// A command of Sherlock's that the user asked to run (lot SH-09): it runs in the tab only
+    /// on « Lancer », the user's own click; « Annuler » or « Échap » takes it back.
+    fn confirm_strip<'a>(&self, command: &'a str) -> Element<'a, Message> {
+        let p = color::palette();
+        let mut said = column![
+            text(t::RUN_CONFIRM.get())
+                .size(typography::UI_SIZE)
+                .color(p.text_primary),
+            text(format!("$ {command}"))
+                .font(typography::CODE)
+                .size(typography::SMALL_SIZE)
+                .color(p.text_secondary)
+                .wrapping(text::Wrapping::WordOrGlyph),
+        ]
+        .spacing(4.0);
+        if crate::help::destructive(command) {
+            said = said.push(
+                text(t::SHERLOCK_DESTRUCTIVE.get())
+                    .size(typography::SMALL_SIZE)
+                    .color(p.amber_text),
+            );
+        }
+        let buttons = row![
+            text(t::RUN_KEYS.get())
+                .size(typography::SMALL_SIZE)
+                .color(p.text_tertiary),
+            space::horizontal(),
+            ui::secondary_button(t::SHERLOCK_CANCEL.get(), Some(Message::RunCancelled)),
+            ui::primary_button(t::SHERLOCK_RUN.get(), Some(Message::RunConfirmed)),
+        ]
+        .spacing(metrics::GAP_TIGHT)
+        .align_y(Alignment::Center);
+        container(column![said, buttons].spacing(metrics::FIELD_PADDING / 2.0))
+            .padding(metrics::FIELD_PADDING)
+            .width(Length::Fill)
+            .style(sherlock_ui::theme::inset)
             .into()
     }
 
@@ -1484,6 +1560,11 @@ impl App {
                 Some(look::keys::EXPLAIN),
                 MenuAction::Explain,
             ),
+        ]);
+        if menu.selection {
+            entries.push(item(t::ACTION_ASK.get(), None, MenuAction::AskSherlock));
+        }
+        entries.extend([
             ui::menu_separator(),
             item(
                 t::CLOSE_PANE.get(),
@@ -1542,7 +1623,8 @@ pub(crate) fn rule_vertical<'a>() -> Element<'a, Message> {
 
 /// The entries and the separators of the menu.
 fn entries_count(menu: &Menu) -> (usize, usize) {
-    if menu.link.is_some() { (10, 4) } else { (8, 3) }
+    let (items, separators) = if menu.link.is_some() { (10, 4) } else { (8, 3) };
+    (items + usize::from(menu.selection), separators)
 }
 
 /// The id of the list of blocks of pane `pane`, that the keyboard scrolls (lot T-09).
