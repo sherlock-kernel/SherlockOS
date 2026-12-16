@@ -290,7 +290,7 @@ mod tests {
                 done: 43,
                 total: 100
             }),
-            "Téléchargement de l'image… 43\u{a0}%"
+            "Téléchargement de l'image… 43\u{202F}%"
         );
         set_thread_language(None);
     }

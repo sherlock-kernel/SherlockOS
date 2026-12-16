@@ -162,7 +162,7 @@ mod tests {
         };
         assert_eq!(
             super::batteries(&batteries),
-            "Gauche 80\u{a0}% · Boîtier 50\u{a0}% (en charge)"
+            "Gauche 80\u{202F}% · Boîtier 50\u{202F}% (en charge)"
         );
         let offer = Offer::Connect {
             path: String::from("/org/bluez/hci0/dev_1"),
@@ -173,7 +173,7 @@ mod tests {
         assert_eq!(summary, "AirPods de Dorian");
         assert_eq!(
             body,
-            "Boîtier ouvert à côté de l'ordinateur\nGauche 80\u{a0}% · Boîtier 50\u{a0}% (en charge)"
+            "Boîtier ouvert à côté de l'ordinateur\nGauche 80\u{202F}% · Boîtier 50\u{202F}% (en charge)"
         );
         assert_eq!((key, label), (CONNECT, "Connecter"));
         let (summary, _, key, label) = texts_of(&Offer::Pair {

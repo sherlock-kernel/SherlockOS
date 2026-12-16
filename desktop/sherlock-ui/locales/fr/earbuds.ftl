@@ -21,8 +21,8 @@ earbuds-short-adaptive = Adaptatif
 
 # The case opening (lot EB-07b): the notification.
 earbuds-case-open = Boîtier ouvert à côté de l'ordinateur
-earbuds-battery = { $part } { $level } %
-earbuds-battery-charging = { $part } { $level } % (en charge)
+earbuds-battery = { $part } { $level } %
+earbuds-battery-charging = { $part } { $level } % (en charge)
 earbuds-connect = Connecter
 earbuds-pairing = Écouteurs prêts à être appairés
 earbuds-pairing-body = Leur boîtier est ouvert à côté de l'ordinateur.

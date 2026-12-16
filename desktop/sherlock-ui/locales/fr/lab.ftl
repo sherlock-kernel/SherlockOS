@@ -116,7 +116,7 @@ lab-sbx-microvm = microVM
 lab-sbx-container = conteneur
 lab-sbx-throwaway = jetable
 lab-sbx-kept = persistant
-lab-sbx-usage = Processeur { $cpu } % · { $memory } sur { $total }
+lab-sbx-usage = Processeur { $cpu } % · { $memory } sur { $total }
 lab-sbx-usage-memory = Mémoire { $memory } sur { $total }
 lab-sbx-mib = { $size } Mio
 lab-sbx-gib = { $size } Gio
@@ -152,7 +152,7 @@ lab-sbx-removing = Suppression…
 lab-sbx-snapshotting = Instantané en cours…
 lab-sbx-restoring = Restauration…
 lab-sbx-cloning = Clonage…
-lab-percent = { $percent } %
+lab-percent = { $percent } %
 
 # A sandbox's page (lot L-23): its tabs, its facts, its settings.
 lab-sbx-details = Détails
@@ -187,7 +187,7 @@ lab-sbx-cpus-count = { $count ->
     [one] 1 processeur
    *[other] { $count } processeurs
 }
-lab-sbx-cpu-now = { $cpu } % d'un processeur
+lab-sbx-cpu-now = { $cpu } % d'un processeur
 lab-sbx-memory-of = { $memory } sur { $total }
 lab-sbx-disk-of = { $used } écrits, { $total } au plus
 lab-sbx-disk-max = { $total } au plus

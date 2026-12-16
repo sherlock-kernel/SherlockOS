@@ -208,7 +208,7 @@ mod tests {
         wait(&seen, |s| !s.notified.is_empty());
         let (summary, body, actions) = seen.lock().unwrap().notified[0].clone();
         assert_eq!(summary, "AirPods de Dorian");
-        assert!(body.contains("Gauche 80\u{a0}%"), "{body}");
+        assert!(body.contains("Gauche 80\u{202F}%"), "{body}");
         assert_eq!(
             actions,
             vec![String::from("connect"), String::from("Connecter")]
