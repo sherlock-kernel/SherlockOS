@@ -56,6 +56,15 @@ impl Settings {
     }
 }
 
+/// « Appareils Apple » is offered only while the sharing agent says the card can, as Control
+/// Room shows it (lot AD-07): its file in `$XDG_RUNTIME_DIR`, read without waking it.
+fn apple_offered() -> bool {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .map(std::path::PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .is_some_and(|dir| dir.join("sherlockos-share").join("available").exists())
+}
+
 impl Source for Settings {
     fn section(&self) -> &'static str {
         text::SETTINGS.get()
@@ -67,6 +76,7 @@ impl Source for Settings {
             .pages
             .iter()
             .enumerate()
+            .filter(|(_, page)| page.0 != "apple" || apple_offered())
             .filter_map(|(at, page)| Some((page.3.score(&query.terms)?, at)))
             .collect();
         found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));

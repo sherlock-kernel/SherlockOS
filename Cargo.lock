@@ -1953,6 +1953,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
+name = "hayro-jpeg2000"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a290bb5f51468fc428edf8099674e85ce10fdf5257d9b3cc144a3b7eb94f1776"
+dependencies = [
+ "image",
+ "moxcms",
+]
+
+[[package]]
 name = "hermit-abi"
 version = "0.3.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3508,8 +3518,10 @@ dependencies = [
  "iced",
  "iced_exwlshell",
  "iced_test",
+ "icon-theme",
  "libloading",
  "memmap2",
+ "mime-apps",
  "rustix 1.1.6",
  "shell-protocol",
  "sherlock-ui",
@@ -3751,10 +3763,12 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 name = "remote-hosts"
 version = "2027.0.0"
 dependencies = [
+ "base64",
  "libc",
  "mime-apps",
  "serde",
  "serde_json",
+ "sha2",
  "tracing",
  "zbus",
 ]
@@ -4029,6 +4043,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "share-agent"
+version = "2027.0.0"
+dependencies = [
+ "futures",
+ "hayro-jpeg2000",
+ "iced",
+ "iced_exwlshell",
+ "image",
+ "launcher",
+ "libc",
+ "owly-session",
+ "shell-protocol",
+ "sherlock-ui",
+ "system-services",
+ "tracing",
+ "tracing-subscriber",
+ "zbus",
+]
+
+[[package]]
 name = "shell-protocol"
 version = "2027.0.0"
 dependencies = [
@@ -4087,6 +4121,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sherlock-ui",
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",

@@ -18,6 +18,8 @@ use crate::trash::Trash;
 const MAX_COUNTED: usize = 200_000;
 /// Bytes copied between two looks at `Progress`.
 const CHUNK: usize = 1024 * 1024;
+/// How often a paused copy looks whether it may go on (lot E-40).
+const PAUSE_STEP: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// How far an operation is, shared between its thread and the interface.
 #[derive(Debug, Default)]
@@ -25,6 +27,9 @@ pub struct Progress {
     pub done: AtomicU64,
     pub total: AtomicU64,
     stop: AtomicBool,
+    /// Paused by the user (lot E-40): the copy waits between two chunks, in the middle of a
+    /// file as well, since Evidence copies the bytes itself.
+    paused: AtomicBool,
 }
 
 impl Progress {
@@ -35,6 +40,15 @@ impl Progress {
 
     pub fn stopped(&self) -> bool {
         self.stop.load(Ordering::Relaxed)
+    }
+
+    /// Pauses the copy at its next chunk, or lets it go on.
+    pub fn set_paused(&self, paused: bool) {
+        self.paused.store(paused, Ordering::Relaxed);
+    }
+
+    pub fn paused(&self) -> bool {
+        self.paused.load(Ordering::Relaxed)
     }
 
     /// From 0 to 1; 0 while the size is unknown.
@@ -66,6 +80,13 @@ pub fn copy_bytes(source: &mut impl Read, target: &mut impl Write) -> io::Result
     let mut buffer = vec![0u8; CHUNK];
     let mut copied = 0;
     loop {
+        // Paused: it waits, unless asked to stop meanwhile.
+        while progress
+            .as_ref()
+            .is_some_and(|p| p.paused() && !p.stopped())
+        {
+            std::thread::sleep(PAUSE_STEP);
+        }
         if progress.as_ref().is_some_and(|p| p.stopped()) {
             return Err(io::ErrorKind::Interrupted.into());
         }
@@ -261,6 +282,47 @@ mod tests {
         let other = tmp.path().join("other");
         fs::create_dir_all(&other).expect("folder");
         assert!(copy(&sources, &other, Taken::KeepBoth, None, stopped).is_err());
+        assert!(!other.join("a").exists());
+    }
+
+    /// Lot E-40: a paused copy waits in the middle of its file, then goes on where it was;
+    /// stopped while paused, it ends at once.
+    #[test]
+    fn a_paused_copy_waits_and_goes_on() {
+        let tmp = TempDir::new("pause");
+        let (src, dest) = (tmp.path().join("src"), tmp.path().join("dest"));
+        fs::create_dir_all(&src).expect("folder");
+        fs::create_dir_all(&dest).expect("folder");
+        fs::write(src.join("a"), vec![1u8; 4 * CHUNK]).expect("write");
+        let progress = Arc::new(Progress::default());
+        progress.set_paused(true);
+        let (job, sources, to) = (progress.clone(), vec![src.join("a")], dest.clone());
+        let copying = std::thread::spawn(move || copy(&sources, &to, Taken::KeepBoth, None, job));
+        std::thread::sleep(PAUSE_STEP * 4);
+        assert_eq!(
+            progress.done.load(Ordering::Relaxed),
+            0,
+            "nothing while paused"
+        );
+        assert!(!copying.is_finished());
+        progress.set_paused(false);
+        copying.join().expect("the thread").expect("copied");
+        assert_eq!(progress.fraction(), 1.0);
+        assert_eq!(
+            fs::metadata(dest.join("a")).expect("copied").len(),
+            4 * CHUNK as u64
+        );
+        // Stopped while paused: it ends, nothing half-written left.
+        let stopped = Arc::new(Progress::default());
+        stopped.set_paused(true);
+        let (job, sources) = (stopped.clone(), vec![src.join("a")]);
+        let other = tmp.path().join("other");
+        fs::create_dir_all(&other).expect("folder");
+        let to = other.clone();
+        let copying = std::thread::spawn(move || copy(&sources, &to, Taken::KeepBoth, None, job));
+        std::thread::sleep(PAUSE_STEP * 2);
+        stopped.stop();
+        assert!(copying.join().expect("the thread").is_err());
         assert!(!other.join("a").exists());
     }
 
