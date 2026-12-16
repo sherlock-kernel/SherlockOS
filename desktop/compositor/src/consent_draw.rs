@@ -376,7 +376,7 @@ pub fn draw(layout: &ConsentLayout, colors: &Colors, look: Look) -> Option<Pixma
         let (x, y) = local(rect_f.loc.x, rect_f.loc.y);
         let (bw, bh) = (rect_f.size.w as f32 * s, rect_f.size.h as f32 * s);
         let bg = if look.hovered == Some(choice) {
-            bg.mix(Color::rgb(255, 255, 255), ui::HOVER_LIGHT)
+            ui::hovered(bg, sherlock_ui::color::palette())
         } else {
             bg
         };
@@ -515,7 +515,7 @@ fn draw_row(
             colors.danger
         };
         let bg = if hovered {
-            bg.mix(Color::rgb(255, 255, 255), ui::HOVER_LIGHT)
+            ui::hovered(bg, sherlock_ui::color::palette())
         } else {
             bg
         };
