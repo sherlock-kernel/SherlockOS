@@ -197,11 +197,7 @@ impl App {
             );
         }
         if let (Screen::Game(id), Some(sheet)) = (&self.screen, self.sheet) {
-            layers = layers.push(
-                container(self.sheet(id, sheet))
-                    .center(Length::Fill)
-                    .style(look::scrim),
-            );
+            layers = layers.push(self.sheet_layer(id, sheet));
         }
         if let Some(menu) = &self.account_menu {
             layers = layers.push(self.menu_layer(menu));
@@ -691,6 +687,27 @@ impl App {
                     .or(Some(name))
             })
             .unwrap_or_else(|| t::PROTON_DEFAULT.get().to_owned())
+    }
+
+    /// The sheet in the middle of the window, on its veil. On its way in (lot UX-11) the veil
+    /// fades in and the sheet grows into place with it, as every sheet of the desktop
+    /// (`motion::Appear::SHEET`); at rest it is the veil and the sheet.
+    fn sheet_layer(&self, id: &Id, sheet: Sheet) -> Part<'_> {
+        let pose = self.motion.sheet_pose();
+        if pose.is_rest() {
+            return container(self.sheet(id, sheet))
+                .center(Length::Fill)
+                .style(look::scrim)
+                .into();
+        }
+        let veil =
+            container(Space::new().width(Length::Fill).height(Length::Fill)).style(look::scrim);
+        iced::widget::stack![
+            sherlock_ui::animated::reveal(veil).opacity(pose.opacity),
+            container(sherlock_ui::animated::reveal(self.sheet(id, sheet)).pose(pose))
+                .center(Length::Fill),
+        ]
+        .into()
     }
 
     fn sheet(&self, id: &Id, sheet: Sheet) -> Part<'_> {

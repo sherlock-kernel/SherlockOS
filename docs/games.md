@@ -1416,6 +1416,17 @@ its Documents' link come from `Source::details`, read with the library.
   background is the next game's, the grid is where the focus is, the placeholders keep one
   opacity, and no frame is asked for (`motion.rs`, test
   `when_nothing_may_move_everything_is_at_its_end`).
+- **A sheet and the toast arrive** (lot UX-11): a sheet over a game's page (install,
+  uninstall, Sherlock's) grows into place from 96 % while its veil fades in, in
+  250 ms, and the toast rises 16 px into place while it fades in, as every sheet and every
+  toast of the desktop do (`motion::Appear::SHEET` and `TOAST` of the kit). `App::update` sees
+  it: a sheet that was not there, a toast that says something else; a move inside the sheet
+  and the same words again start nothing. Frames are asked until each is in place, and under
+  « Réduire les animations » both are there at once. They still leave at once. The rest of the
+  movements stays on the game mode's own `Tween` (`motion.rs`). Tests:
+  `a_sheet_and_a_toast_arrive_as_the_kit_says`,
+  `a_sheet_that_opens_and_a_toast_that_speaks_arrive`; pictures a third of the way in, for the
+  eye: `captures_of_a_sheet_and_a_toast_on_their_way_in`.
 - **Pictures** are cropped to the box they fill, with their corners rounded, by the interface
   itself (`picture.rs`): the renderers neither crop nor round a picture.
 - **Size**: the board's sizes, scaled with the screen (at 1920 by 1080, 1.2: read from a sofa),

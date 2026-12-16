@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use sherlock_ui::games as look;
-use sherlock_ui::motion::{self, Animation, Ease, SCALE_PRECISION};
+use sherlock_ui::motion::{self, Animation, Appear, Ease, Pose, SCALE_PRECISION};
 
 /// A value going from `from` to `to` from `start`, over `length`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -88,6 +88,11 @@ pub struct Motion {
     started: Instant,
     /// When a panel last opened: it slides in from then (lot J-36).
     panel_at: Instant,
+    /// When a sheet last opened, when the toast last spoke: each arrives from then, as every
+    /// sheet and every toast of the desktop does (`motion::Appear`, lot UX-11). `None` when
+    /// none did, or when nothing may move.
+    sheet_at: Option<Instant>,
+    toast_at: Option<Instant>,
 }
 
 impl Motion {
@@ -105,6 +110,8 @@ impl Motion {
             wheeled: false,
             started: now,
             panel_at: now,
+            sheet_at: None,
+            toast_at: None,
         }
     }
 
@@ -144,6 +151,35 @@ impl Motion {
 
     pub fn panel_opened(&mut self) {
         self.panel_at = self.now;
+    }
+
+    /// A sheet opens over a game's page: it grows into place from now.
+    pub fn sheet_opened(&mut self) {
+        self.sheet_at = (!Appear::SHEET.entered(Duration::ZERO)).then_some(self.now);
+    }
+
+    /// How the sheet is drawn now: on its way in, or at rest.
+    pub fn sheet_pose(&self) -> Pose {
+        self.sheet_at.map_or(Pose::REST, |at| {
+            Appear::SHEET.entering(self.now.saturating_duration_since(at))
+        })
+    }
+
+    /// The toast says something new: it rises into place from now.
+    pub fn toast_shown(&mut self) {
+        self.toast_at = (!Appear::TOAST.entered(Duration::ZERO)).then_some(self.now);
+    }
+
+    /// How the toast is drawn now: on its way in, or at rest.
+    pub fn toast_pose(&self) -> Pose {
+        self.toast_at.map_or(Pose::REST, |at| {
+            Appear::TOAST.entering(self.now.saturating_duration_since(at))
+        })
+    }
+
+    /// Whether `appear` that started at `at` is still on its way in.
+    fn arriving(&self, at: Option<Instant>, appear: Appear) -> bool {
+        at.is_some_and(|at| !appear.entered(self.now.saturating_duration_since(at)))
     }
 
     /// How far the panel came in, from 0 to 1.
@@ -244,6 +280,8 @@ impl Motion {
             || self.focus_growing()
             || self.now < self.screen_at + look::SCREEN_ENTER
             || self.now < self.panel_at + look::PANEL_ENTER
+            || self.arriving(self.sheet_at, Appear::SHEET)
+            || self.arriving(self.toast_at, Appear::TOAST)
             || self.now < self.backdrop_at + look::BACKDROP_FADE
             || self.parallax.moving(self.now)
             || self.slides.values().any(|s| s.moving(self.now))
@@ -339,5 +377,55 @@ mod tests {
         );
         let b = motion.breath();
         assert!(b >= look::SKELETON_ALPHA.0 && b <= look::SKELETON_ALPHA.1);
+    }
+
+    /// Lot UX-11: a sheet grows into place and a toast rises into place, on the kit's
+    /// `Appear`; each asks for frames until it is there, and neither does when nothing may
+    /// move.
+    #[test]
+    fn a_sheet_and_a_toast_arrive_as_the_kit_says() {
+        motion::set_thread_still(Some(false));
+        let t0 = Instant::now();
+        let mut moves = Motion::new(t0);
+        // Long after the start: nothing else moves.
+        moves.now = t0 + Duration::from_secs(10);
+        assert!(!moves.moving(false));
+        assert_eq!(moves.sheet_pose(), Pose::REST);
+        assert_eq!(moves.toast_pose(), Pose::REST);
+
+        let opened = moves.now;
+        moves.sheet_opened();
+        let first = moves.sheet_pose();
+        assert_eq!((first.opacity, first.scale), (0.0, Appear::SHEET.scale));
+        assert!(moves.moving(false), "frames come");
+        moves.now = opened + Appear::SHEET.enter / 2;
+        let half = moves.sheet_pose();
+        assert!(half.opacity > 0.0 && half.opacity < 1.0, "{half:?}");
+        assert!(half.scale > Appear::SHEET.scale && half.scale < 1.0);
+        assert_eq!(moves.toast_pose(), Pose::REST, "the toast did not speak");
+        moves.now = opened + Appear::SHEET.enter;
+        assert_eq!(moves.sheet_pose(), Pose::REST);
+        assert!(!moves.moving(false));
+
+        let said = moves.now;
+        moves.toast_shown();
+        let first = moves.toast_pose();
+        assert_eq!((first.opacity, first.offset), (0.0, Appear::TOAST.rise));
+        assert!(moves.moving(false));
+        moves.now = said + Appear::TOAST.enter / 2;
+        let half = moves.toast_pose();
+        assert!(half.offset > 0.0 && half.offset < Appear::TOAST.rise);
+        moves.now = said + Appear::TOAST.enter;
+        assert_eq!(moves.toast_pose(), Pose::REST);
+        assert!(!moves.moving(false));
+
+        // « Réduire les animations »: there at once, nothing kept, no frame.
+        motion::set_thread_still(Some(true));
+        moves.sheet_opened();
+        moves.toast_shown();
+        assert_eq!(moves.sheet_pose(), Pose::REST);
+        assert_eq!(moves.toast_pose(), Pose::REST);
+        assert!(!moves.moving(false));
+        motion::set_thread_still(None);
     }
 }
