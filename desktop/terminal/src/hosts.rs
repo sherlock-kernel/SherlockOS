@@ -295,6 +295,12 @@ impl Hosts {
         true
     }
 
+    /// Writes the file and OpenSSH's, a failure in the log only: a detail learned (a host's
+    /// system).
+    pub fn save_quietly(&self) {
+        let _ = self.save();
+    }
+
     /// The aliases written by hand in `~/.ssh/config`.
     fn taken(&self) -> Vec<String> {
         self.ssh_dir
@@ -714,9 +720,10 @@ impl App {
     fn connect(&mut self, host: &Host, checked: bool, secret: bool) {
         let helper = secret.then(|| std::env::current_exe().ok()).flatten();
         let launch = crate::remote::launch(host, checked, helper.as_deref());
+        // In the history, shared with Evidence (lot T-17).
         self.hosts
             .store
-            .touch(&host.alias, remote_hosts::store::now());
+            .record(&host.alias, "inquiry", false, remote_hosts::store::now());
         if let Some(path) = &self.hosts.path
             && let Err(error) = self.hosts.store.save(path)
         {
