@@ -101,7 +101,8 @@ with the last sheet, and a click in another application (`popup_done`) closes th
 | `probe` | `--measure`: smoothness measurement | no |
 | `log_file` | Its own log beside the session's, `evidence.log`, moved aside past 2 MiB (lot E-21) | no |
 | `remote` | Servers by address (lot E-33): addresses read and written, `gio mount` on a pseudo-terminal, its questions, the FUSE folder | no |
-| `saved_servers` | The servers saved, one address per line, no password | no |
+| `hosts` | The servers saved in the desktop's vault (`desktop/remote-hosts`), every protocol, shared with Inquiry (lots E-35, E-38) | no |
+| `saved_servers` | The old file of servers saved (one address per line), folded into the vault once (lot E-38) | no |
 | `selection` | Selected items, cursor and anchor; clicks with Ctrl and Shift, ranges, the lasso and its scrolling at the edges | no |
 | `app` | State, messages, keyboard, commands, animations | yes |
 | `view` | The window, after the design board | yes |
@@ -555,8 +556,9 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   Then Evidence opens the folder gvfs shows the server in (`gio info`, « local path »), and the
   server joins the sidebar's « Serveurs » section, where a click opens it and the eject button
   disconnects it (leaving its folder first). « Enregistrer le serveur et son mot de passe »
-  (on by default) keeps the address, never the password, in `$XDG_CONFIG_HOME/evidence/servers`
-  (`saved_servers`, one address per line), and the password in the Secret Service keyring under
+  (on by default) keeps the server, never the password, in the desktop's vault (since lot
+  E-38, below; before it, `$XDG_CONFIG_HOME/evidence/servers`), and the password of a server
+  that is not SFTP in the Secret Service keyring under
   gvfs's and Nautilus's schema (`org.gnome.keyring.NetworkPassword`: protocol, server, port
   when it is not the protocol's own, user, domain), so that they share it; the next connection
   reads it first. gvfs, gvfs-dnssd (WebDAV), gvfs-smb (SMB) and openssh (the ssh of gvfs's SFTP)
@@ -567,18 +569,58 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   file chooser, an earlier Evidence): gvfs's FUSE folder is looked at every 3 s on a thread of
   its own (`remote::mounts_stream`), as gvfs says nothing when another program mounts or
   unmounts. The SFTP servers saved are the desktop's SSH hosts, the very list Inquiry shows
-  (`desktop/remote-hosts`, `src/ssh_hosts.rs`): listed first, by the name given in Inquiry;
+  (`desktop/remote-hosts`, `src/hosts.rs`): listed by the name given in Inquiry;
   Evidence connects to `sftp://<alias>/`, which OpenSSH resolves (machine, port, user, key,
   jump host), with the password kept under the alias; a host mounted by its machine's address
   shows on its row. An SFTP server saved from the sheet becomes such a host (alias
   `ada-nas.local`, its password under it), and appears in Inquiry. The list is read again when
-  its file changes (every 3 s, on its own thread). The other servers saved are in
-  `$XDG_CONFIG_HOME/evidence/servers`. A click on a server opens its folder, connecting it
+  its file changes (every 3 s, on its own thread). The other servers saved are in the same
+  vault since lot E-38 (below). A click on a server opens its folder, connecting it
   first: with the password kept, else the sheet comes, filled, the password field focused.
   The sheet of a saved server that is not an SSH host offers « Oublier ce serveur » (out of
   the list, its password out of the keyring); SSH hosts are edited and removed in Inquiry. A
   server's address typed in the path field (Ctrl+L, Maj+Ctrl+G), `sftp://ada@nas/srv`,
   connects it as the sheet does.
+- One vault (lot E-38): every server saved, whatever its protocol, is a host of the desktop's
+  vault (`~/.config/sherlockos/remote-hosts.json`, `docs/remote-hosts.md`), with its
+  `protocol` (`ssh`, `ftp`, `ftps`, `webdav`, `webdavs`, `smb`), machine, port, user and
+  folder (`path`, an SMB server's share); `hosts::SavedHost::of` turns one into Evidence's
+  address. Only an SSH host goes through its alias (`sftp://<alias>/`); the others are
+  reached by their own address and never written for OpenSSH. An SMB login in a Windows
+  domain is kept as `DOMAINE;ada`, as gvfs writes it; an FTP or WebDAV login may be an e-mail
+  address. Saving a server from the sheet adds its host, under an alias after its address
+  (`ada-nas.local` for SFTP, `ftp-lea-ftp.example.org` for the others), and Inquiry lists it
+  in its vault (it opens a terminal only on SSH hosts). Passwords stay where they were: an
+  SSH host's under its alias (`org.sherlockos.RemoteHost`), the others' under gvfs's
+  `org.gnome.keyring.NetworkPassword`, because gvfs reads that schema itself when it mounts
+  the server and Nautilus and the file choosers share it; moving them would mean reading and
+  writing every secret at start, a prompt on a locked keyring. « Oublier ce serveur » takes a
+  server that is not SSH out of the vault and its password out of the keyring; SSH hosts are
+  still removed in Inquiry, with their keys and jump hosts. The old file,
+  `$XDG_CONFIG_HOME/evidence/servers`, is folded into the vault once at start, off the
+  window's thread (`saved_servers::fold`): each address becomes a host unless the vault has
+  that server and user already (`Address::same_server`), the SFTP ones written for OpenSSH;
+  then the file is renamed `servers.migrated`, kept. Without the file nothing is done, so the
+  step runs at every start and works once; a vault a newer SherlockOS wrote leaves the file
+  as it is.
+- The « Serveurs » page (lot E-38), as Inquiry's « Serveurs » and Transmit's favourites:
+  « Tous les serveurs » at the top of the sidebar's « Serveurs » (always there, even with no
+  server), « Aller › Serveurs » in the bar's menu and Ctrl+Maj+K show it in place of the
+  files (`app.remote.page`, the preview hidden). Its header names it and says that Inquiry
+  sees the same servers, with « Se connecter à un serveur… » (the sheet) and a search; then
+  the servers as cards: the favourites first, each group of the vault by name
+  (`Travail › Clients`), the others last (« Sans groupe » when there is another section). A
+  card shows the protocol's square, the name, the machine (`ada@nas.local:2222`), the
+  protocol's badge (SFTP, FTP, FTPS, WebDAV, SMB) and its state: « Déconnecté », or a dot,
+  « Connecté », « Déconnecter » and « Ouvrir ». A click on a card connects the server if
+  needed (the keyring's password, else the sheet) and shows its folder, which leaves the page.
+  The search keeps the cards whose name, machine, protocol or group hold each word typed. The
+  keyboard: down from the search chooses the first card, the arrows go from card to card
+  (up and down a line, the cards of a section starting a line), up from the first line goes
+  back to the search, Enter opens the card chosen (or the first found), Escape leaves the
+  page; any place, Back, Forward or tab leaves it too. Empty, the page says what it is for
+  and offers the sheet. Captures: `evidence-servers-page-{dark,light}-{1366,720}`,
+  `evidence-servers-empty-{dark-1366,light-720}`.
 - Network machines with SFTP (lot E-35): « Réseau » also asks mDNS for `_sftp-ssh._tcp` and
   `_ssh._tcp`. A machine listed for SMB that announces SFTP too gets « Se connecter en
   SFTP… » in its menu; a machine that announces only SFTP is listed as well, and a click on it
@@ -697,6 +739,24 @@ the handles, came back well after: a press in between was not a press that may d
 drag never began, with nothing in the log (`a_file_is_dragged_onto_a_place_of_the_sidebar`
 failing in CI). Before the window's surface reaches the thread, a drag starts from the surface
 the button was pressed on, which the thread's own `wl_pointer` knows from its `enter`.
+
+The thread never reads the socket (lot Q-297): the runtime is the connection's only reader.
+The runtime looks at its queue, then waits on the socket (`blocking_dispatch` in `exwlshellev`
+as it starts, its calloop source afterwards). The thread read the socket too, every 16 ms, and
+when it took the runtime's events off it between that look and that wait, they lay in the
+runtime's queue while the runtime waited on a socket with nothing more to say: no window, the
+log stopping at `drag and drop: the pointer is followed` (main's user journey, 15/12, run
+49600442235). Now the runtime's reads put the thread's events in its queue, whose waker wakes it
+(`poll_dispatch_pending`); between two events it wakes every 16 ms for its commands. Under
+winit, winit reads, and the same dispatch moves the events of the display's own state into the
+queue. The interface waits for the text of the clipboard (`SessionText::read`) while it does
+not read the socket: the text Evidence put on the clipboard or the primary selection itself is
+answered by the thread from what it keeps (`clipped`, `selected`, forgotten when another
+selection replaces it), without the compositor's request to write it. `tests/startup.rs` checks
+that the runtime's answer waits in the socket while the thread lives, and reads the runtime's
+way 30 000 times without a wait on a silent socket (it waited forever after some 17 000 when the
+thread read too). The user's journey says where each thread of a program that showed no window
+waits (`waiting`).
 
 One connection on Wayland (lot Q-63). Under `iced_exwlshell` (lot E-02a), Evidence opens the
 Wayland connection itself and gives it to the runtime (`ExWlSettings::with_connection`); the

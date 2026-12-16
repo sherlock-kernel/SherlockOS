@@ -206,19 +206,26 @@ impl App {
         opaque(container(panel).center(Length::Fill).style(theme::scrim))
     }
 
-    /// The sidebar's « Serveurs » (lots E-33, E-35): the servers saved and those connected,
-    /// each with its state. A click opens one, connecting it first; the eject button of one
-    /// connected disconnects it.
+    /// The sidebar's « Serveurs » (lots E-33, E-35, E-38): « Tous les serveurs », the page of
+    /// them all, then the servers saved and those connected, each with its state. A click
+    /// opens one, connecting it first; the eject button of one connected disconnects it.
     pub(crate) fn servers_section<'a>(
         &'a self,
         mut nav: Column<'a, Message>,
     ) -> Column<'a, Message> {
         let rows = self.remote.rows();
-        if rows.is_empty() {
-            return nav;
-        }
-        nav = nav.push(ui::nav_section(t::SERVERS.get()));
-        let shown = self.server_shown();
+        let page = self.remote.page.is_some();
+        nav = nav
+            .push(ui::nav_section(t::SERVERS.get()))
+            .push(ui::nav_item(
+                Icon::Globe,
+                t::ALL_SERVERS.get(),
+                None,
+                page,
+                Some(Message::Server(ServerMessage::ShowPage)),
+            ));
+        // On the page, no server of the list is the one shown.
+        let shown = self.server_shown().filter(|_| !page);
         for row in rows {
             let root = row.connected.as_ref().map(|c| c.root.clone());
             let active = root.is_some() && root == shown;

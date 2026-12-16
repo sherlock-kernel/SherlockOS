@@ -6,11 +6,16 @@
 //! Nothing allows but a click on « Autoriser », and not at once (`look::ARMING`): the sheet
 //! comes over what the user was doing. Escape refuses; Enter does nothing unless Tab put the
 //! focus on a button.
+//!
+//! « Ouvrir avec » (lot UX-07c) is the same sheet with a list: the applications that can
+//! open a file or a link, the last one chosen first under the eye. A click or the arrows
+//! choose, « Ouvrir » or Enter opens, after the same delay; the sheet then writes
+//! `open <id>`.
 
 use std::time::{Duration, Instant};
 
 use iced::keyboard::{self, key::Named};
-use iced::widget::{Space, column, container, row, text};
+use iced::widget::{Space, button, column, container, row, scrollable, svg, text};
 use iced::window::{self, Id};
 use iced::{Alignment, Element, Event, Length, Subscription, Task, event};
 use iced_exwlshell::reexport::{Anchor, KeyboardInteractivity, Layer, LayerSize};
@@ -21,6 +26,7 @@ use sherlock_ui::access::{self as look, Kind, text as texts};
 use sherlock_ui::animated::reveal;
 use sherlock_ui::component as ui;
 use sherlock_ui::focus;
+use sherlock_ui::icon::Icon;
 use sherlock_ui::motion::Animation;
 use sherlock_ui::surface::{Elevation, shadowed};
 use sherlock_ui::{color, metrics, theme, typography};
@@ -39,7 +45,16 @@ pub enum Message {
     Allow,
     Deny,
     Focus(focus::Direction),
+    /// « Ouvrir avec »: the application of this row is the chosen one.
+    Choose(usize),
+    /// An arrow: the choice moves by that many rows.
+    Move(isize),
+    /// Enter, away from a button: opens with the chosen application.
+    Confirm,
 }
+
+/// The list of applications, for the scroll that follows the arrows.
+const CHOICES: &str = "access-choices";
 
 pub struct Sheet {
     pub request: Request,
@@ -50,11 +65,20 @@ pub struct Sheet {
     since: Option<Duration>,
     /// The answer, once given: written when the sheet has left.
     answer: Option<bool>,
+    /// « Ouvrir avec »: the row of the chosen application.
+    selected: usize,
 }
 
 impl Sheet {
     pub fn new(request: Request) -> Self {
+        // The last choice, when it is still offered; the first application otherwise.
+        let selected = request
+            .choices
+            .iter()
+            .position(|choice| choice.id == request.chosen)
+            .unwrap_or(0);
         Self {
+            selected,
             request,
             presence: Animation::new(look::OPEN_SPRING, 0.0, 0.0, Duration::ZERO),
             origin: Instant::now(),
@@ -106,6 +130,30 @@ impl Sheet {
         self.request.kind.unwrap_or(Kind::Other)
     }
 
+    /// Whether the sheet is « Ouvrir avec »: a list to choose from.
+    pub fn choosing(&self) -> bool {
+        self.kind() == Kind::Open && !self.request.choices.is_empty()
+    }
+
+    /// The id of the chosen application, for « Ouvrir avec ».
+    pub fn chosen(&self) -> Option<&str> {
+        self.choosing()
+            .then(|| self.request.choices.get(self.selected))
+            .flatten()
+            .map(|choice| choice.id.as_str())
+    }
+
+    /// What the sheet writes when it leaves: `allow`, `open <id>`, or nothing.
+    pub fn word(&self) -> Option<String> {
+        if self.answer != Some(true) {
+            return None;
+        }
+        match self.kind() {
+            Kind::Open => self.chosen().map(|id| format!("open {id}")),
+            _ => Some(String::from("allow")),
+        }
+    }
+
     /// The title: ours for what we know, the portal's otherwise.
     pub fn title(&self) -> String {
         if let Some(title) = texts::title(self.kind()) {
@@ -119,6 +167,10 @@ impl Sheet {
 
     /// The sentences under the title: ours, or what the portal says.
     pub fn needed(&self) -> Vec<String> {
+        if self.kind() == Kind::Open {
+            // What is opened, named by the portal: a file's name, or nothing.
+            return vec![texts::open_what(&self.request.subtitle)];
+        }
         if let Some(needed) = texts::needed(self.kind(), &self.app()) {
             let mut lines = vec![needed];
             if self.kind() == Kind::Account {
@@ -142,7 +194,10 @@ impl Sheet {
     /// The buttons' labels, « Refuser » then « Autoriser »: ours for what we know, the
     /// portal's when it gives some.
     pub fn labels(&self) -> (&str, &str) {
-        let ours = (texts::DENY.get(), texts::allow(self.kind()).get());
+        let ours = (
+            texts::deny(self.kind()).get(),
+            texts::allow(self.kind()).get(),
+        );
         if self.request.kind.is_some() {
             return ours;
         }
@@ -167,14 +222,34 @@ impl Sheet {
             }
             Message::Frame(at) => {
                 self.now = self.now.max(at.saturating_duration_since(self.origin));
-                if let Some(answer) = self.answer
-                    && self.presence.is_done(self.now, look::PRECISION)
-                {
-                    write_answer(answer);
+                if self.answer.is_some() && self.presence.is_done(self.now, look::PRECISION) {
+                    write_answer(self.word());
                     return iced::exit();
                 }
             }
-            Message::Allow | Message::Deny if self.answer.is_some() => {}
+            Message::Allow
+            | Message::Deny
+            | Message::Confirm
+            | Message::Choose(_)
+            | Message::Move(_)
+                if self.answer.is_some() => {}
+            // « Ouvrir avec »: a click chooses, the arrows move the choice and the list
+            // follows; Enter opens as « Ouvrir » does. Enter answers no permission.
+            Message::Choose(row) if row < self.request.choices.len() => self.selected = row,
+            Message::Move(by) if self.choosing() => {
+                let last = self.request.choices.len().saturating_sub(1);
+                self.selected = self.selected.saturating_add_signed(by).min(last);
+                let y = look::choices_scroll(self.selected, self.request.choices.len());
+                return iced::widget::operation::scroll_to(
+                    iced::advanced::widget::Id::new(CHOICES),
+                    scrollable::AbsoluteOffset {
+                        x: None,
+                        y: Some(y),
+                    },
+                );
+            }
+            Message::Confirm if self.choosing() && self.armed() => self.close(true),
+            Message::Confirm | Message::Choose(_) | Message::Move(_) => {}
             // Refusing is never held back; allowing waits for the sheet to have been seen.
             Message::Allow if self.armed() => self.close(true),
             Message::Allow => {}
@@ -243,8 +318,12 @@ impl Sheet {
         ]
         .spacing(metrics::BUTTON_STACK_GAP)
         .align_y(Alignment::Center);
-        let content = column![container(glyph).center_x(Length::Fill), head, buttons]
+        let mut content = column![container(glyph).center_x(Length::Fill), head]
             .spacing(look::GAP + metrics::GAP_TIGHT);
+        if self.choosing() {
+            content = content.push(self.view_choices());
+        }
+        let content = content.push(buttons);
         let card = container(content)
             .width(look::WIDTH)
             .padding(look::PADDING)
@@ -255,26 +334,82 @@ impl Sheet {
     }
 }
 
-/// `allow` on the standard output when the user allowed; nothing otherwise.
-fn write_answer(allowed: bool) {
+impl Sheet {
+    /// The applications to choose from: an icon and a name a row, the chosen one marked;
+    /// more than `look::CHOICES_SHOWN` scroll.
+    fn view_choices(&self) -> Element<'_, Message> {
+        let p = color::palette();
+        let mut rows = column![].spacing(metrics::GAP_TIGHT);
+        for (index, choice) in self.request.choices.iter().enumerate() {
+            let chosen = index == self.selected;
+            let picture: Element<'_, Message> = match choice.icon.is_empty() {
+                false => sherlock_ui::raster::app_icon(
+                    &svg::Handle::from_path(&choice.icon),
+                    look::CHOICE_ICON,
+                )
+                .into(),
+                // An application without an icon: the glyph of the applications.
+                true => container(ui::icon(Icon::Grid, metrics::LIST_ICON, p.text_secondary))
+                    .center(look::CHOICE_ICON)
+                    .into(),
+            };
+            let name = match choice.name.is_empty() {
+                true => choice.id.as_str(),
+                false => choice.name.as_str(),
+            };
+            let mut line = row![picture, ui::ellipsis(name).width(Length::Fill)]
+                .spacing(metrics::GAP_ICON)
+                .align_y(Alignment::Center);
+            if chosen {
+                line = line.push(ui::icon(
+                    Icon::Check,
+                    metrics::ICON_SIZE_SMALL,
+                    p.accent_text,
+                ));
+            }
+            let entry = button(line)
+                .padding(look::CHOICE_PADDING)
+                .width(Length::Fill)
+                .on_press_maybe(self.answer.is_none().then_some(Message::Choose(index)))
+                .style(theme::menu_item);
+            rows = rows.push(container(entry).style(theme::list_row(chosen)));
+        }
+        let count = self.request.choices.len();
+        scrollable(rows)
+            .id(iced::advanced::widget::Id::new(CHOICES))
+            .height(look::choices_height(count))
+            .into()
+    }
+}
+
+/// The sheet's word on the standard output: `allow`, `open <id>`; nothing for a refusal.
+fn write_answer(word: Option<String>) {
     use std::io::Write as _;
-    if allowed {
+    if let Some(word) = word {
         let mut out = std::io::stdout().lock();
-        let _ = writeln!(out, "allow");
+        let _ = writeln!(out, "{word}");
         let _ = out.flush();
     }
 }
 
-pub fn on_event(event: Event, _: event::Status, _: Id) -> Option<Message> {
+pub fn on_event(event: Event, status: event::Status, _: Id) -> Option<Message> {
     let Event::Keyboard(event) = event else {
         return None;
     };
     if let keyboard::Event::KeyPressed {
-        key: keyboard::Key::Named(Named::Escape),
+        key: keyboard::Key::Named(named),
         ..
-    } = event
+    } = &event
     {
-        return Some(Message::Deny);
+        match named {
+            Named::Escape => return Some(Message::Deny),
+            Named::ArrowUp => return Some(Message::Move(-1)),
+            Named::ArrowDown => return Some(Message::Move(1)),
+            // Enter on a button is the button's; elsewhere it opens with the chosen
+            // application, and answers no permission (`Sheet::update`).
+            Named::Enter if status == event::Status::Ignored => return Some(Message::Confirm),
+            _ => {}
+        }
     }
     focus::tab(event).map(Message::Focus)
 }
@@ -351,6 +486,7 @@ mod tests {
             body: String::from("Access to your microphone can be changed at any time."),
             allow: String::new(),
             deny: String::new(),
+            ..Request::default()
         }
     }
 
@@ -489,7 +625,13 @@ mod tests {
             text: None,
             repeat: false,
         });
-        assert!(on_event(enter, event::Status::Ignored, Id::unique()).is_none());
+        assert!(matches!(
+            on_event(enter.clone(), event::Status::Ignored, Id::unique()),
+            Some(Message::Confirm)
+        ));
+        let _ = sheet.update(Message::Confirm);
+        assert_eq!(sheet.answer(), None, "Enter answers no permission");
+        assert!(on_event(enter, event::Status::Captured, Id::unique()).is_none());
         let _ = sheet.update(Message::Deny);
         assert_eq!(sheet.answer(), Some(false));
         // An answer given is the answer: nothing after it changes it.
@@ -596,6 +738,19 @@ mod tests {
             Theme::Light,
             Language::French,
         );
+        // « Ouvrir avec » (lot UX-07c), in each theme: the last choice is the chosen one.
+        capture(
+            "access-sheet-open-dark",
+            open_with(),
+            Theme::Dark,
+            Language::French,
+        );
+        capture(
+            "access-sheet-open-light",
+            open_with(),
+            Theme::Light,
+            Language::French,
+        );
         color::set_active(Theme::Dark);
         set_thread_language(None);
     }
@@ -646,6 +801,161 @@ mod tests {
         assert_eq!(
             sheet.needed()[2],
             "What the application says: “For your profile”"
+        );
+        set_thread_language(None);
+    }
+
+    /// « Ouvrir avec » as the application chooser asks it (lot UX-07c): three applications
+    /// with the kit's own icons, one without, the second chosen last time.
+    fn open_with() -> Request {
+        let icon = |name: &str| {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../sherlock-ui/icons/hicolor/scalable/apps")
+                .join(name);
+            assert!(path.is_file(), "{name}");
+            path.display().to_string()
+        };
+        let choice = |id: &str, name: &str, icon: String| crate::access::Choice {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            icon,
+        };
+        Request {
+            app_id: String::from("org.example.Appels"),
+            kind: Some(Kind::Open),
+            subtitle: String::from("rapport.pdf"),
+            choices: vec![
+                choice("evidence", "Evidence", icon("evidence.svg")),
+                choice("sherlock-app", "Sherlock", icon("sherlock-app.svg")),
+                choice("inquiry", "Inquiry", icon("inquiry.svg")),
+                choice("org.example.Lecteur", "Lecteur de documents", String::new()),
+            ],
+            chosen: String::from("sherlock-app"),
+            ..Request::default()
+        }
+    }
+
+    fn key(named: Named, code: keyboard::key::Code) -> Event {
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(named),
+            modified_key: keyboard::Key::Named(named),
+            physical_key: keyboard::key::Physical::Code(code),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::default(),
+            text: None,
+            repeat: false,
+        })
+    }
+
+    /// Lot UX-07c: the applications are listed with the last choice chosen; a click or the
+    /// arrows choose, « Ouvrir » and Enter open once the sheet has been seen, and the sheet's
+    /// word names the application. Captures `access-sheet-open-dark` and `-light`.
+    #[test]
+    fn open_with_lists_the_applications_and_opens_with_the_chosen_one() {
+        set_thread_language(Some(Language::French));
+        let mut sheet = shown(open_with(), Duration::from_millis(100));
+        assert!(sheet.choosing());
+        assert_eq!(sheet.title(), "Ouvrir avec");
+        assert_eq!(
+            sheet.needed(),
+            ["Choisis l'application qui ouvre «\u{a0}rapport.pdf\u{a0}»."]
+        );
+        assert_eq!(sheet.labels(), ("Annuler", "Ouvrir"));
+        // The last choice is the chosen one; every application is a row.
+        assert_eq!(sheet.chosen(), Some("sherlock-app"));
+        {
+            let mut ui =
+                Simulator::with_size(settings(), (1280.0, 720.0), sheet.view(Id::unique()));
+            for name in ["Evidence", "Sherlock", "Inquiry", "Lecteur de documents"] {
+                assert!(ui.find(name).is_ok(), "{name}");
+            }
+            let _ = ui.click("Inquiry");
+            assert!(matches!(
+                ui.into_messages().next(),
+                Some(Message::Choose(2))
+            ));
+        }
+        let _ = sheet.update(Message::Choose(2));
+        assert_eq!(sheet.chosen(), Some("inquiry"));
+        // A row that is not there chooses nothing.
+        let _ = sheet.update(Message::Choose(40));
+        assert_eq!(sheet.chosen(), Some("inquiry"));
+        // The arrows move the choice and stop at the ends.
+        let down = on_event(
+            key(Named::ArrowDown, keyboard::key::Code::ArrowDown),
+            event::Status::Ignored,
+            Id::unique(),
+        );
+        assert!(matches!(down, Some(Message::Move(1))), "{down:?}");
+        let up = on_event(
+            key(Named::ArrowUp, keyboard::key::Code::ArrowUp),
+            event::Status::Ignored,
+            Id::unique(),
+        );
+        assert!(matches!(up, Some(Message::Move(-1))), "{up:?}");
+        let _ = sheet.update(Message::Move(1));
+        assert_eq!(sheet.chosen(), Some("org.example.Lecteur"));
+        let _ = sheet.update(Message::Move(1));
+        assert_eq!(sheet.chosen(), Some("org.example.Lecteur"));
+        for _ in 0..9 {
+            let _ = sheet.update(Message::Move(-1));
+        }
+        assert_eq!(sheet.chosen(), Some("evidence"));
+        // Not seen long enough: neither « Ouvrir » nor Enter opens; nothing is written.
+        assert!(!sheet.armed());
+        let _ = sheet.update(Message::Allow);
+        let _ = sheet.update(Message::Confirm);
+        assert_eq!(sheet.answer(), None);
+        assert_eq!(sheet.word(), None);
+        // Seen: Enter opens with the chosen application, and the word names it.
+        let mut sheet = shown(open_with(), look::ARMING);
+        let _ = sheet.update(Message::Move(1));
+        let _ = sheet.update(Message::Confirm);
+        assert_eq!(sheet.answer(), Some(true));
+        assert_eq!(sheet.word().as_deref(), Some("open inquiry"));
+        // The choice no longer moves once the answer is given.
+        let _ = sheet.update(Message::Choose(0));
+        assert_eq!(sheet.word().as_deref(), Some("open inquiry"));
+        // « Ouvrir » does the same; « Annuler » and Escape write nothing.
+        let mut sheet = shown(open_with(), look::ARMING);
+        {
+            let mut ui =
+                Simulator::with_size(settings(), (1280.0, 720.0), sheet.view(Id::unique()));
+            let _ = ui.click("Ouvrir");
+            assert!(matches!(ui.into_messages().next(), Some(Message::Allow)));
+        }
+        let _ = sheet.update(Message::Allow);
+        assert_eq!(sheet.word().as_deref(), Some("open sherlock-app"));
+        let mut sheet = shown(open_with(), look::ARMING);
+        let _ = sheet.update(Message::Deny);
+        assert_eq!(sheet.answer(), Some(false));
+        assert_eq!(sheet.word(), None);
+        // A last choice that is no longer offered: the first application.
+        let gone = Request {
+            chosen: String::from("org.example.Parti"),
+            ..open_with()
+        };
+        assert_eq!(Sheet::new(gone).chosen(), Some("evidence"));
+        // No name of what is opened: the plain sentence. A permission writes its own word.
+        let nameless = Request {
+            subtitle: String::new(),
+            ..open_with()
+        };
+        assert_eq!(
+            Sheet::new(nameless).needed(),
+            ["Choisis l'application à utiliser."]
+        );
+        let mut permission = shown(microphone(), look::ARMING);
+        assert!(!permission.choosing());
+        let _ = permission.update(Message::Allow);
+        assert_eq!(permission.word().as_deref(), Some("allow"));
+        set_thread_language(Some(Language::English));
+        let sheet = shown(open_with(), look::ARMING);
+        assert_eq!(sheet.title(), "Open with");
+        assert_eq!(sheet.labels(), ("Cancel", "Open"));
+        assert_eq!(
+            sheet.needed(),
+            ["Choose the application that opens “rapport.pdf”."]
         );
         set_thread_language(None);
     }

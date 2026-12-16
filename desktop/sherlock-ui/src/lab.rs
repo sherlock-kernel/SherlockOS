@@ -37,13 +37,15 @@ pub const TEMPLATE_ICON: f32 = 20.0;
 /// the advanced panel and its menus; the timeline's rail.
 pub const NAME_FIELD_WIDTH: f32 = 280.0;
 pub const PRESET_WIDTH: f32 = 216.0;
-pub const PRESET_HEIGHT: f32 = 96.0;
+pub const PRESET_HEIGHT: f32 = 116.0;
 pub const FIELD_LABEL_WIDTH: f32 = 130.0;
 pub const SIZE_MENU_WIDTH: f32 = 120.0;
 pub const NETWORK_MENU_WIDTH: f32 = 180.0;
 pub const RAIL_WIDTH: f32 = 12.0;
 /// A sandbox's state, network and usage, on the right of its card.
 pub const FACTS_WIDTH: f32 = 300.0;
+/// The widest a fact of a sandbox's page reads, its bars included (lot L-23).
+pub const FACT_MAX_WIDTH: f32 = 520.0;
 /// Narrower than this, a tool's buttons go under its texts.
 pub const NARROW_TOOLS: f32 = 700.0;
 /// The field of a version, and the install's output: its height and the lines kept.
@@ -160,6 +162,90 @@ pub mod text {
     pub const SBX_NO_NOTE: Tr = Tr("lab-sbx-no-note");
     pub const SBX_RESTORE: Tr = Tr("lab-sbx-restore");
     pub const SBX_CLONE: Tr = Tr("lab-sbx-clone");
+    pub const SBX_IMAGE_READY: Tr = Tr("lab-sbx-image-ready");
+    pub const SBX_IMAGE_MISSING: Tr = Tr("lab-sbx-image-missing");
+    pub const SBX_PREPARE_ALL: Tr = Tr("lab-sbx-prepare-all");
+    pub const SBX_PREPARE_LINE: Tr = Tr("lab-sbx-prepare-line");
+    pub const SBX_STARTING: Tr = Tr("lab-sbx-starting");
+    pub const SBX_STOPPING: Tr = Tr("lab-sbx-stopping");
+    pub const SBX_FREEZING: Tr = Tr("lab-sbx-freezing");
+    pub const SBX_THAWING: Tr = Tr("lab-sbx-thawing");
+    pub const SBX_REMOVING: Tr = Tr("lab-sbx-removing");
+    pub const SBX_SNAPSHOTTING: Tr = Tr("lab-sbx-snapshotting");
+    pub const SBX_RESTORING: Tr = Tr("lab-sbx-restoring");
+    pub const SBX_CLONING: Tr = Tr("lab-sbx-cloning");
+    /// A sandbox's page (lot L-23): its tabs, its facts, its settings.
+    pub const SBX_DETAILS: Tr = Tr("lab-sbx-details");
+    pub const SBX_TAB_OVERVIEW: Tr = Tr("lab-sbx-tab-overview");
+    pub const SBX_TAB_SETTINGS: Tr = Tr("lab-sbx-tab-settings");
+    pub const SBX_RESTART: Tr = Tr("lab-sbx-restart");
+    pub const SBX_RESTARTING: Tr = Tr("lab-sbx-restarting");
+    pub const SBX_APPLYING: Tr = Tr("lab-sbx-applying");
+    pub const SBX_APPLY: Tr = Tr("lab-sbx-apply");
+    pub const SBX_REVERT: Tr = Tr("lab-sbx-revert");
+    pub const SBX_SETTINGS_LINE: Tr = Tr("lab-sbx-settings-line");
+    pub const SBX_SETTINGS_SAME: Tr = Tr("lab-sbx-settings-same");
+    pub const SBX_FACT_STATE: Tr = Tr("lab-sbx-fact-state");
+    pub const SBX_FACT_ISOLATION: Tr = Tr("lab-sbx-fact-isolation");
+    pub const SBX_FACT_CPU: Tr = Tr("lab-sbx-fact-cpu");
+    pub const SBX_FACT_MEMORY: Tr = Tr("lab-sbx-fact-memory");
+    pub const SBX_FACT_DISK: Tr = Tr("lab-sbx-fact-disk");
+    pub const SBX_FACT_NETWORK: Tr = Tr("lab-sbx-fact-network");
+    pub const SBX_FACT_PORTS: Tr = Tr("lab-sbx-fact-ports");
+    pub const SBX_FACT_IMAGE: Tr = Tr("lab-sbx-fact-image");
+    pub const SBX_FACT_MADE: Tr = Tr("lab-sbx-fact-made");
+    pub const SBX_NO_PORT: Tr = Tr("lab-sbx-no-port");
+    pub const SBX_STOPPED_USAGE: Tr = Tr("lab-sbx-stopped-usage");
+    pub const SBX_ISOLATION_MICROVM: Tr = Tr("lab-sbx-isolation-microvm");
+    pub const SBX_ISOLATION_CONTAINER: Tr = Tr("lab-sbx-isolation-container");
+
+    /// « 4 processeurs ».
+    pub fn sbx_cpus(count: u8) -> String {
+        crate::t!("lab-sbx-cpus-count", count = u32::from(count))
+    }
+
+    /// « 12 % d'un processeur »: a running sandbox's processor, once read twice.
+    pub fn sbx_cpu_now(cpu: f32) -> String {
+        let cpu = crate::i18n::Region::current().number(f64::from(cpu.round()), 0);
+        crate::t!("lab-sbx-cpu-now", cpu = cpu)
+    }
+
+    /// « 340 Mio sur 4 Gio »: `memory` and `total` in bytes.
+    pub fn sbx_memory_of(memory: u64, total: u64) -> String {
+        crate::t!(
+            "lab-sbx-memory-of",
+            memory = size_mib(memory >> 20),
+            total = size_mib(total >> 20)
+        )
+    }
+
+    /// « 1,2 Go écrits, 20 Gio au plus », or the limit alone while unread.
+    pub fn sbx_disk_of(used: Option<u64>, total_gib: u32) -> String {
+        let total = size_mib(u64::from(total_gib) * 1024);
+        match used {
+            Some(used) => crate::t!(
+                "lab-sbx-disk-of",
+                used = crate::texts::size(used),
+                total = total
+            ),
+            None => crate::t!("lab-sbx-disk-max", total = total),
+        }
+    }
+
+    /// « Il y a 3 j »: when a sandbox was made.
+    pub fn sbx_made_ago(seconds: i64) -> String {
+        crate::t!("lab-sbx-made-ago", age = age(seconds))
+    }
+
+    /// « 43 % »: a download's share.
+    pub fn percent(percent: u8) -> String {
+        crate::t!("lab-percent", percent = u32::from(percent))
+    }
+
+    /// « L'image de « Rust » n'a pas pu être téléchargée. » and the engine's reason.
+    pub fn sbx_prepare_failed(preset: &str, reason: &str) -> String {
+        crate::t!("lab-sbx-prepare-failed", preset = preset, reason = reason)
+    }
     /// « 512 Mio », « 2 Gio », « 1,5 Gio »: a size in mebibytes, as a VM's memory is given.
     pub fn size_mib(mib: u64) -> String {
         let region = crate::i18n::Region::current();

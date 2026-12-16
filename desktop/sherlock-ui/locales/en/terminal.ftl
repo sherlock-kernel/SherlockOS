@@ -229,3 +229,70 @@ terminal-done-ok = Command finished
 terminal-program-notify = Terminal
 terminal-done-failed = Command failed
 terminal-done-show = Show
+
+# The home of remote machines, "Servers" (lot T-17).
+terminal-servers = Servers
+terminal-servers-hosts = Hosts
+terminal-servers-history = History
+terminal-servers-search = Name, address, tag or group
+terminal-servers-empty-title = No servers yet
+terminal-servers-empty-line = Add a machine to connect to over SSH, or bring in those of your ~/.ssh/config: your file is read, never rewritten.
+terminal-servers-no-match = No server matches “{ $query }”.
+terminal-servers-favourites = Favourites
+terminal-servers-ungrouped = No group
+terminal-servers-up = Reachable
+terminal-servers-down = Unreachable
+terminal-servers-checking = Checking…
+terminal-servers-behind = Through { $jump }
+terminal-servers-never = Never connected
+terminal-servers-edit = Edit
+terminal-servers-history-empty = No connections yet. Those of Inquiry and Evidence will show here.
+terminal-servers-failed = Failed
+terminal-servers-now = just now
+terminal-servers-yesterday = yesterday
+terminal-servers-minutes = { $count } min ago
+terminal-servers-hours = { $count } h ago
+terminal-servers-days = { $count } d ago
+terminal-servers-new-tab = New tab
+terminal-servers-more = More tab options
+terminal-servers-hint-move = Arrows: choose
+terminal-servers-hint-connect = Enter: connect
+terminal-servers-hint-back = Esc: back to the terminal
+
+# The keys, identities and known hosts of "Serveurs" (lot T-18).
+terminal-keys = Keys and identities
+terminal-known = Known hosts
+terminal-keys-identities = Identities
+terminal-keys-identities-line = An identity joins a user and a key that several hosts share: change it once, they follow.
+terminal-keys-new-identity = New identity…
+terminal-keys-files = Keys in ~/.ssh
+terminal-keys-none = No key in ~/.ssh. A new identity can make one, ed25519.
+terminal-keys-copy = Copy the public key
+terminal-keys-install = Install on a server…
+terminal-keys-install-on = On:
+terminal-keys-no-hosts = no saved host
+terminal-keys-used = { $count ->
+    [0] no host
+    [one] 1 host
+   *[other] { $count } hosts
+}
+terminal-identity = Identity
+terminal-identity-none = None
+terminal-identity-hint = The identity's user and key are used when these fields are empty.
+terminal-identity-new = New identity
+terminal-identity-edit = Edit the identity
+terminal-identity-name = Name
+terminal-identity-name-hint = Lea, work key
+terminal-identity-user = User
+terminal-identity-key = Key
+terminal-identity-no-key = No key
+terminal-identity-generate = Generate an ed25519 key
+terminal-identity-invalid = This name, user or key cannot be written for OpenSSH.
+terminal-known-line = The servers' keys this machine already accepted (~/.ssh/known_hosts). Forgetting a key asks again at the next connection.
+terminal-known-none = No known server yet: its key is added at the first connection, once checked.
+terminal-known-unread = The file ~/.ssh/known_hosts could not be read.
+terminal-known-hashed = Hashed name
+terminal-known-forget = Forget
+terminal-known-ask = Forget the key of { $host }?
+terminal-known-forgotten = Key forgotten. The old file is kept as known_hosts.old.
+terminal-known-not-forgotten = The key was not forgotten: the file changed or cannot be written.

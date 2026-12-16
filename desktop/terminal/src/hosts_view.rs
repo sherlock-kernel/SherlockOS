@@ -11,14 +11,17 @@ use crate::app::{App, Message};
 use crate::hosts::{EDITOR_FIRST, Editor, Field, HostMsg, KeyPrompt, color_name, text as t, tint};
 
 /// The width of the form and of the card.
-const WIDTH: f32 = 540.0;
+pub(crate) const WIDTH: f32 = 540.0;
 
 fn send(message: HostMsg) -> Message {
     Message::Hosts(message)
 }
 
 /// A label over its field.
-fn labelled<'a>(label: &'a str, field: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+pub(crate) fn labelled<'a>(
+    label: &'a str,
+    field: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
     column![
         text(label)
             .font(typography::UI)
@@ -31,7 +34,7 @@ fn labelled<'a>(label: &'a str, field: impl Into<Element<'a, Message>>) -> Eleme
     .into()
 }
 
-fn field<'a>(
+pub(crate) fn field<'a>(
     placeholder: &str,
     value: &str,
     on_input: fn(String) -> Message,
@@ -40,7 +43,7 @@ fn field<'a>(
 }
 
 /// The form over a scrim; a click beside it closes nothing (what is typed would be lost).
-fn overlay<'a>(app: &App, panel: Element<'a, Message>) -> Element<'a, Message> {
+pub(crate) fn overlay<'a>(app: &App, panel: Element<'a, Message>) -> Element<'a, Message> {
     let veil = mouse_area(
         container(space())
             .width(Length::Fill)
@@ -105,6 +108,39 @@ impl App {
         .into_iter()
         .map(|(auth, label)| (label, editor.auth == auth, Some(send(HostMsg::Auth(auth)))))
         .collect();
+        // An identity gives its user and key to the hosts that have none (lot T-18).
+        let identities = &self.hosts.store.identities;
+        if !identities.is_empty() {
+            let mut choices = vec![(None, crate::keys::text::NO_IDENTITY.get().to_owned())];
+            choices.extend(
+                identities
+                    .iter()
+                    .map(|i| (Some(i.id.clone()), i.name.clone())),
+            );
+            let chosen = choices
+                .iter()
+                .find(|(id, _)| *id == editor.identity_id)
+                .map(|(_, name)| name.clone());
+            let ids = choices.clone();
+            form = form.push(labelled(
+                crate::keys::text::IDENTITY.get(),
+                ui::dropdown(
+                    choices.into_iter().map(|(_, name)| name).collect(),
+                    chosen,
+                    move |name: String| {
+                        let id = ids
+                            .iter()
+                            .find(|(_, n)| *n == name)
+                            .and_then(|(id, _)| id.clone());
+                        send(HostMsg::Identity(id))
+                    },
+                    300.0,
+                ),
+            ));
+            if editor.identity_id.is_some() {
+                form = form.push(ui::description(crate::keys::text::IDENTITY_HINT.get()));
+            }
+        }
         form = form.push(labelled(t::AUTH.get(), ui::segmented(auth)));
         if editor.auth == Auth::Key {
             form = form.push(labelled(
