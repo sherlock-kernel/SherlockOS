@@ -33,6 +33,7 @@ use crate::preview::{Preview, Real};
 mod columns;
 mod gallery;
 mod grid;
+mod host_edit;
 mod path;
 mod pick;
 mod search;
@@ -254,6 +255,13 @@ impl App {
         }
         if let Some(paths) = &self.remote.confirm_delete {
             layers.push(self.delete_dialog(paths.len()));
+        }
+        // A saved server changed or removed (lot E-43).
+        if let Some(sheet) = &self.remote.editing {
+            layers.push(self.host_sheet(sheet));
+        }
+        if let Some(host) = &self.remote.confirm_remove {
+            layers.push(self.remove_host_dialog(host));
         }
         if let Some(ask) = &self.ask_password {
             layers.push(self.password_sheet(ask));
