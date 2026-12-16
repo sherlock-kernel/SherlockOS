@@ -2,6 +2,9 @@
 # control centre and Control Room.
 
 earbuds-left = Gauche
+# The initials of each earbud's level in the bar, when they are far apart (lot EB-10).
+earbuds-side-left = G
+earbuds-side-right = D
 earbuds-right = Droite
 earbuds-case = Boîtier
 earbuds-headset = Casque

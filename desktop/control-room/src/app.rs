@@ -401,6 +401,8 @@ pub enum Change {
     BarDate(bool),
     BarSeconds(bool),
     BarPercent(bool),
+    /// The earbuds' battery in the bar (lot EB-10).
+    BarEarbuds(bool),
     Click(Click),
     TapToClick(bool),
     NaturalScroll(bool),
@@ -437,6 +439,8 @@ pub enum Change {
     GamesOnDesktop(bool),
     /// « Mettre en pause quand tu retires un écouteur » (ADR 0073, `earbuds.conf`).
     PauseOnRemoval(bool),
+    /// « Micro pour les appels » (ADR 0073, lot EB-06, `earbuds.conf`).
+    CallMicrophone(desktop_config::earbuds::CallMicrophone),
     MainCard(MainCardChoice),
     ReduceMotion(bool),
     ReduceTransparency(bool),
@@ -984,6 +988,7 @@ impl App {
             || self.save_at.is_some()
             || self.displays.confirm.is_some()
             || self.network.arriving(now)
+            || self.bluetooth.rows_moving(now)
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
@@ -1111,6 +1116,8 @@ impl App {
     pub fn update(&mut self, message: Message) -> Task<Message> {
         let before = self.page;
         let task = self.handle(message);
+        // The devices listed arrive and leave (lot UX-12).
+        self.bluetooth.sync_rows(self.now());
         // The Bluetooth page reads BlueZ and scans while it is open, and stops when it is left.
         let follow = match (before == Page::Bluetooth, self.page == Page::Bluetooth) {
             (false, true) => self.bluetooth.open(),
@@ -1299,6 +1306,7 @@ impl App {
             Message::Frame(instant) => {
                 self.theme.tick(instant);
                 self.tick_displays(instant);
+                self.bluetooth.tick_rows(now);
                 if self
                     .leaving
                     .is_some_and(|(_, at)| now >= at + cr::PAGE_FADE)
@@ -1695,6 +1703,8 @@ impl App {
         self.sidebar = Slide::at_rest(self.sidebar.shown());
         self.spotlight = None;
         self.network.opened_at = None;
+        self.bluetooth.mine.settle();
+        self.bluetooth.around.settle();
     }
 }
 
@@ -1786,7 +1796,10 @@ pub(crate) fn file_of(change: Change) -> File {
         | Change::StackView(_)
         | Change::StackDisplay(_)
         | Change::StackSort(_) => File::Dock,
-        Change::BarDate(_) | Change::BarSeconds(_) | Change::BarPercent(_) => File::Bar,
+        Change::BarDate(_)
+        | Change::BarSeconds(_)
+        | Change::BarPercent(_)
+        | Change::BarEarbuds(_) => File::Bar,
         Change::ShowClicks(_) => File::Pointer,
         Change::LockAfter(_) | Change::LockWarning(_) => File::Lock,
         Change::DynamicLock(..) | Change::Phone(_) | Change::Sensitivity(_) => File::DynamicLock,
@@ -1804,7 +1817,7 @@ pub(crate) fn file_of(change: Change) -> File {
         Change::Alert(_) => File::Alerts,
         Change::Presence(_) => File::Sherlock,
         Change::GamesOnDesktop(_) => File::Games,
-        Change::PauseOnRemoval(_) => File::Earbuds,
+        Change::PauseOnRemoval(_) | Change::CallMicrophone(_) => File::Earbuds,
         Change::MainCard(_) => File::Graphics,
         _ => File::Touchpad,
     }
@@ -1845,6 +1858,7 @@ fn apply(s: &mut Settings, change: Change) {
         Change::BarDate(on) => s.bar.show_date = on,
         Change::BarSeconds(on) => s.bar.show_seconds = on,
         Change::BarPercent(on) => s.bar.battery_percent = on,
+        Change::BarEarbuds(on) => s.bar.earbuds_battery = on,
         Change::Click(click) => s.touchpad.click = click,
         Change::TapToClick(on) => s.touchpad.tap_to_click = on,
         Change::NaturalScroll(on) => s.touchpad.natural_scroll = on,
@@ -1938,6 +1952,7 @@ fn apply(s: &mut Settings, change: Change) {
         Change::Presence(Presence::Seasons(on)) => s.sherlock.seasons = on,
         Change::GamesOnDesktop(on) => s.games.desktop = on,
         Change::PauseOnRemoval(on) => s.earbuds.pause_on_removal = on,
+        Change::CallMicrophone(choice) => s.earbuds.call_microphone = choice,
         Change::ClipboardKeep(on) => s.clipboard.keep_on_disk = on,
         Change::MainCard(MainCardChoice(main)) => s.graphics.main_card = main,
         Change::ReduceMotion(on) => s.appearance.accessibility.reduce_motion = on,

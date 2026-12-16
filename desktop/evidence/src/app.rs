@@ -853,6 +853,15 @@ pub struct App {
     /// The transfers asked, one under way at a time, and whether their list is open (E-40).
     pub(crate) queue: crate::transfer_queue::Queue,
     pub(crate) transfers_open: bool,
+    /// The file the transfers left unfinished are kept in for the next start (lot E-44): the
+    /// window started without a folder only, as for its tabs; none in the tests.
+    pub(crate) transfers_file: Option<PathBuf>,
+    /// What was written there last (`None`: no file), the number of the last write, and the
+    /// mark of the transfer under way when it was written, with its time.
+    transfers_saved: Option<Option<String>>,
+    transfers_writes: u64,
+    transfers_mark: Option<(u64, usize, Option<PathBuf>)>,
+    transfers_saved_at: Option<Instant>,
     pub(crate) pending_paste: Option<(Vec<PathBuf>, PathBuf, bool, Vec<String>)>,
     /// The sheet that asks an archive's password (lot E-28).
     pub(crate) ask_password: Option<AskPassword>,
@@ -866,6 +875,9 @@ pub struct App {
     /// The sheet that asks a server's name and password, its fade, and the last name typed.
     pub(crate) login: Option<Login>,
     pub(crate) login_fade: Option<Fade>,
+    /// The dialog that just opened and when: it arrives as every sheet of the desktop does
+    /// (`view::sheets`, lot UX-11). Kept once it is in place: it is then drawn at rest.
+    pub(crate) dialog_arrived: Option<(crate::view::Dialog, Duration)>,
     login_user: String,
     /// Servers reached by address: the sheet, the connections (lot E-33).
     pub(crate) remote: servers::Servers,
@@ -1012,6 +1024,11 @@ impl App {
             progress: None,
             queue: Default::default(),
             transfers_open: false,
+            transfers_file: None,
+            transfers_saved: None,
+            transfers_writes: 0,
+            transfers_mark: None,
+            transfers_saved_at: None,
             pending_paste: None,
             ask_password: None,
             properties: None,
@@ -1020,6 +1037,7 @@ impl App {
             all_servers: false,
             login: None,
             login_fade: None,
+            dialog_arrived: None,
             login_user: String::new(),
             remote: servers::Servers::default(),
             side: None,
@@ -1084,6 +1102,12 @@ impl App {
                 app.restore_tabs(crate::session::read(&file));
             }
             app.tabs.file = Some(file);
+        }
+        // The transfers left unfinished last time, offered again (lot E-44).
+        if crate::session::enabled()
+            && let Some(dir) = desktop_config::session::state_dir(|v| std::env::var_os(v))
+        {
+            app.restore_transfers(crate::transfer_saved::path(&dir));
         }
         // The views chosen folder by folder (lot E-13), read the same way.
         app.views_file = app
@@ -1363,6 +1387,7 @@ impl App {
             || self.hint_pending()
             || fade(&self.tabs.fade)
             || fade(&self.login_fade)
+            || self.dialog_arriving(now)
             || fade(&self.remote.fade)
             || fade(&self.preview_slide)
             || fade(&self.look_fade)
@@ -1381,6 +1406,7 @@ impl App {
     /// Sets every animation to its end. For captures.
     pub fn settle(&mut self) {
         let now = self.now();
+        self.dialog_arrived = None;
         self.content_fade = None;
         self.preview_fade = None;
         self.preview_slide = None;
@@ -1433,7 +1459,9 @@ impl App {
         if elsewhere {
             self.folded_menu(false);
         }
+        let dialog = self.dialog_open();
         let task = self.handle(message);
+        self.dialog_changed(dialog);
         self.sync_menubar();
         // The tabs, kept for the next launch when they changed (lot E-37).
         let task = Task::batch([task, self.save_session()]);
@@ -1844,7 +1872,8 @@ impl App {
             Message::Frame(now) => {
                 self.theme.tick(now);
                 let spring = self.dnd_spring();
-                return Task::batch([spring, self.frame(now)]);
+                let kept = self.save_running_transfer();
+                return Task::batch([spring, self.frame(now), kept]);
             }
             Message::Theme(theme) => self.theme.set(theme, Instant::now()),
             Message::Devices(volumes) => {

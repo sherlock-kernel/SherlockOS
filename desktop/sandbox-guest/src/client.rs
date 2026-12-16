@@ -10,6 +10,9 @@ use crate::wire::{self, Kind, Request, Status};
 /// How long the guest has to accept and answer the opening.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// The input of `run`, in frames the guest takes (`wire::MAX_FRAME` at most).
+const INPUT_CHUNK: usize = 64 * 1024;
+
 /// What the guest sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
@@ -48,10 +51,30 @@ impl Session {
             ));
         }
         stream.set_read_timeout(None)?;
-        stream.write_all(wire::MAGIC)?;
-        wire::write_frame(&mut stream, Kind::Hello, key)?;
-        wire::write_frame(&mut stream, Kind::Spawn, &request.encode())?;
-        Ok(Self { stream })
+        let asked = stream
+            .write_all(wire::MAGIC)
+            .and_then(|()| wire::write_frame(&mut stream, Kind::Hello, key))
+            .and_then(|()| wire::write_frame(&mut stream, Kind::Spawn, &request.encode()));
+        let mut session = Self { stream };
+        match asked {
+            Ok(()) => Ok(session),
+            Err(e) => Err(session.refusal_or(e)),
+        }
+    }
+
+    /// The guest's refusal when a write was cut short by its close: it says why (the key, the
+    /// command) before closing, and a close with the rest of the request unread is a reset, the
+    /// write's broken pipe. Any other error, or no refusal to read, is `error` itself.
+    fn refusal_or(&mut self, error: io::Error) -> io::Error {
+        if !cut_short(&error) {
+            return error;
+        }
+        // What the guest sent before its close is still there to read, at once.
+        let _ = self.set_timeout(Some(CONNECT_TIMEOUT));
+        match self.next_event() {
+            Ok(Event::Error(text)) => io::Error::other(text),
+            _ => error,
+        }
     }
 
     pub fn input(&self) -> io::Result<Input> {
@@ -125,12 +148,9 @@ pub fn run(
     limit: usize,
     timeout: Duration,
 ) -> io::Result<Output> {
+    let deadline = Instant::now() + timeout;
     let mut session = Session::open(addr, key, request)?;
     let mut writer = session.input()?;
-    if !input.is_empty() {
-        writer.write(input)?;
-    }
-    writer.end()?;
     let mut output = Output {
         stdout: Vec::new(),
         stderr: Vec::new(),
@@ -138,7 +158,33 @@ pub fn run(
         timed_out: false,
         dropped: 0,
     };
-    let deadline = Instant::now() + timeout;
+    // The input is written within the time too.
+    let left = deadline.saturating_duration_since(Instant::now());
+    writer
+        .stream
+        .set_write_timeout(Some(left.max(Duration::from_millis(1))))?;
+    // A command may stop reading its input and end, or the guest refuse it: what the guest said
+    // is read all the same, the broken write given only when it said nothing.
+    let mut broken = None;
+    if let Err(e) = input
+        .chunks(INPUT_CHUNK)
+        .try_for_each(|chunk| writer.write(chunk))
+        .and_then(|()| writer.end())
+    {
+        if matches!(
+            e.kind(),
+            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+        ) {
+            // A frame may be cut: no signal after it. The connection closed, the guest hangs
+            // the command up, then kills it.
+            output.timed_out = true;
+            return Ok(output);
+        }
+        if !cut_short(&e) {
+            return Err(e);
+        }
+        broken = Some(e);
+    }
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
@@ -155,7 +201,7 @@ pub fn run(
                 return Ok(output);
             }
             Ok(Event::Error(text)) => return Err(io::Error::other(text)),
-            Ok(Event::Closed) => return Ok(output),
+            Ok(Event::Closed) => return broken.map_or(Ok(output), Err),
             Err(e)
                 if matches!(
                     e.kind(),
@@ -166,9 +212,17 @@ pub fn run(
                 let _ = writer.signal(libc::SIGKILL);
                 return Ok(output);
             }
-            Err(e) => return Err(e),
+            Err(e) => return Err(broken.unwrap_or(e)),
         }
     }
+}
+
+/// A write that failed because the guest closed: its answer may still be read.
+fn cut_short(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset
+    )
 }
 
 fn keep(into: &mut Vec<u8>, data: &[u8], limit: usize, dropped: &mut usize) {

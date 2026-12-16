@@ -9,11 +9,12 @@ publish.workspace = true
 
 [features]
 # The variant generator (`wallpaper-variants`), run when the image is built, needs
-# an image codec. Control Room only reads the settings.
-variants = ["dep:image"]
+# an image codec. Control Room only reads the settings. Both read a photo the right way up
+# (`sherlock_ui::photo`, lot Q-304).
+variants = ["dep:image", "sherlock-ui/photo"]
 # The picture behind the lock and login screens (`lock_background`): the lock screen, the login
 # screen and the compositor, which draws it as their curtain (lot D-24e), read it alike.
-lock-background = ["dep:image"]
+lock-background = ["dep:image", "sherlock-ui/photo"]
 
 [dependencies]
 # PNG and JPEG only, version already used by evidence (and pulled by iced 0.14).

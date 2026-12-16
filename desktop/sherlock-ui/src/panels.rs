@@ -197,10 +197,12 @@ pub enum Glyph {
     Pause,
     Previous,
     Next,
+    /// A pair of earbuds, the bar's earbuds battery (lot EB-10).
+    Earbuds,
 }
 
 impl Glyph {
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::Wifi,
         Self::Bluetooth,
         Self::Moon,
@@ -225,6 +227,7 @@ impl Glyph {
         Self::Pause,
         Self::Previous,
         Self::Next,
+        Self::Earbuds,
     ];
 
     /// Path on the 24 grid.
@@ -264,6 +267,10 @@ impl Glyph {
             Self::Pause => "M8.5 5.5v13M15.5 5.5v13",
             Self::Previous => "M18 6.5v11L9.5 12zM6 6v12",
             Self::Next => "M6 6.5v11l8.5-5.5zM18 6v12",
+            // Two buds seen from the front, each a head and a stem hanging on the inner side.
+            Self::Earbuds => {
+                "M7.5 4a3.5 3.5 0 1 0 0 7a3.5 3.5 0 0 0 0-7zM10 10v9a1 1 0 0 1-2 0v-8M16.5 4a3.5 3.5 0 1 0 0 7a3.5 3.5 0 0 0 0-7zM14 10v9a1 1 0 0 0 2 0v-8"
+            }
         }
     }
 

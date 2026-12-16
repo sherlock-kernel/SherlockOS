@@ -3,7 +3,7 @@
 //! the notifications and the system what to do. Nothing here draws or speaks D-Bus itself: the
 //! `Sinks` do, so that the tests drive it with a fake `owly` and a recorder.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -58,6 +58,8 @@ pub enum Command {
     SearchAgain,
     /// « Annuler » on the picker or the progress.
     CancelSend,
+    /// An `owly` process said something: read it now rather than at the next tick.
+    Wake,
     /// The session ends.
     Quit,
 }
@@ -214,6 +216,68 @@ pub struct Controller<S: Sinks> {
     outgoing_shown: Option<outgoing::Shown>,
     /// A sending cut the Wi-Fi: its return is told.
     wifi_after_send: bool,
+    /// When things happened, for the timing lines of the journal.
+    times: Times,
+}
+
+/// The moments of a window, logged with their durations (lot AD-09): where the time goes
+/// from the tile to the file in « Téléchargements ».
+#[derive(Default)]
+struct Times {
+    opened: Option<Instant>,
+    receiver_ready: Option<Instant>,
+    shown: HashMap<u64, Instant>,
+    answered: HashMap<u64, Instant>,
+}
+
+/// Milliseconds from `from` to `to`.
+fn ms(from: Instant, to: Instant) -> u64 {
+    u64::try_from(to.saturating_duration_since(from).as_millis()).unwrap_or(u64::MAX)
+}
+
+/// The bytes of the files received, read from the folder.
+fn bytes_of(paths: &[PathBuf]) -> u64 {
+    paths
+        .iter()
+        .filter_map(|path| std::fs::symlink_metadata(path).ok())
+        .map(|meta| meta.len())
+        .sum()
+}
+
+/// The timing line of an event of the receiver: the transfer's bytes, seconds and speed once a
+/// request's files are whole.
+fn log_event(times: &Times, event: &Event, now: Instant) {
+    match event {
+        Event::Received { id, paths } => {
+            let bytes = bytes_of(paths);
+            let since = times.answered.get(id).copied();
+            let seconds = since.map(|at| now.saturating_duration_since(at).as_secs_f64());
+            let kb_per_s = seconds
+                .filter(|s| *s > 0.0)
+                .map(|s| (bytes as f64 / 1024.0 / s).round() as u64);
+            tracing::info!(
+                id,
+                files = paths.len(),
+                bytes,
+                seconds = seconds.map(|s| (s * 10.0).round() / 10.0),
+                kb_per_s,
+                since_shown_ms = times.shown.get(id).map(|at| ms(*at, now)),
+                "receiving: files whole in the folder (from the answer to the last byte)"
+            );
+        }
+        Event::Request(request) => {
+            tracing::info!(id = request.id, "receiving: owly has a request");
+        }
+        Event::Withdrawn { id } | Event::Urls { id, .. } | Event::Failed { id, .. } => {
+            tracing::info!(
+                id,
+                event = event.name(),
+                since_answer_ms = times.answered.get(id).map(|at| ms(*at, now)),
+                "receiving: request over"
+            );
+        }
+        Event::Ready | Event::Receiver(_) => {}
+    }
 }
 
 impl<S: Sinks> Controller<S> {
@@ -225,6 +289,12 @@ impl<S: Sinks> Controller<S> {
         name: String,
         wireless: bool,
     ) -> Controller<S> {
+        // Each line of an `owly` process wakes the loop: a request, a file, the radio ready are
+        // handled at once, not up to a tick later.
+        let waker = commands.clone();
+        let owly = owly.with_wake(move || {
+            let _ = waker.send(Command::Wake);
+        });
         Controller {
             owly,
             sinks,
@@ -243,6 +313,7 @@ impl<S: Sinks> Controller<S> {
             outgoing: None,
             outgoing_shown: None,
             wifi_after_send: false,
+            times: Times::default(),
         }
     }
 
@@ -293,6 +364,11 @@ impl<S: Sinks> Controller<S> {
                 let mode = self.report.as_ref().and_then(Report::mode);
                 match (mode, self.phase()) {
                     (Some(mode), Phase::Closed) if self.outgoing.is_none() => {
+                        tracing::info!(?mode, "receiving: opened");
+                        self.times = Times {
+                            opened: Some(now),
+                            ..Times::default()
+                        };
                         self.window = Some(Window::new(mode, now));
                         Input::Open
                     }
@@ -356,6 +432,7 @@ impl<S: Sinks> Controller<S> {
                 self.publish(now);
                 return;
             }
+            Command::Wake => return,
             Command::Quit => return,
         };
         self.pending.push_back(input);
@@ -438,6 +515,10 @@ impl<S: Sinks> Controller<S> {
                 match item {
                     Item::Event(Event::Ready) if !radio.ready => {
                         radio.ready = true;
+                        tracing::info!(
+                            took_ms = ms(radio.since, now),
+                            "receiving: the radio is up"
+                        );
                         self.pending.push_back(Input::RadioReady);
                     }
                     Item::Ended => {
@@ -459,10 +540,19 @@ impl<S: Sinks> Controller<S> {
                     Item::Event(Event::Ready) => {
                         if !receiver.ready {
                             receiver.ready = true;
+                            self.times.receiver_ready = Some(now);
+                            tracing::info!(
+                                took_ms = ms(receiver.since, now),
+                                since_opened_ms = self.times.opened.map(|at| ms(at, now)),
+                                "receiving: listening, devices can see this computer"
+                            );
                             self.pending.push_back(Input::ReceiverReady);
                         }
                     }
-                    Item::Event(event) => self.pending.push_back(Input::Event(event)),
+                    Item::Event(event) => {
+                        log_event(&self.times, &event, now);
+                        self.pending.push_back(Input::Event(event));
+                    }
                     Item::Malformed => {}
                     Item::Ended => {
                         tracing::warn!("the receiver ended by itself");
@@ -554,6 +644,14 @@ impl<S: Sinks> Controller<S> {
             Output::ShowRequest(mut request) => {
                 let id = request.id;
                 let icon = request.icon.take();
+                self.times.shown.insert(id, now);
+                tracing::info!(
+                    id,
+                    items = request.items.len() + request.more,
+                    preview_bytes = icon.as_ref().map(Vec::len),
+                    since_listening_ms = self.times.receiver_ready.map(|at| ms(at, now)),
+                    "receiving: a request, its sheet shown"
+                );
                 self.sinks.show(Show::Request(request));
                 match icon {
                     Some(bytes) => self.sinks.decode(id, bytes),
@@ -562,6 +660,13 @@ impl<S: Sinks> Controller<S> {
             }
             Output::CloseRequest(id) => self.sinks.show(Show::CloseRequest(id)),
             Output::Answer { id, accept } => {
+                self.times.answered.insert(id, now);
+                tracing::info!(
+                    id,
+                    accept,
+                    after_ms = self.times.shown.get(&id).map(|at| ms(*at, now)),
+                    "receiving: answered"
+                );
                 let answered = self
                     .receiver
                     .as_mut()
@@ -574,6 +679,10 @@ impl<S: Sinks> Controller<S> {
             Output::StopAll => {
                 self.stop_processes();
                 self.sinks.release_sleep();
+                tracing::info!(
+                    open_ms = self.times.opened.map(|at| ms(at, Instant::now())),
+                    "receiving: closed, the radio given back"
+                );
             }
             Output::WatchWifi => self.sinks.watch_wifi(self.commands.clone()),
             Output::Notify(notice) => self.sinks.notify(notice, &self.folder),
@@ -581,6 +690,8 @@ impl<S: Sinks> Controller<S> {
     }
 
     /// The receiver, then the radio, each within its bound: the Wi-Fi comes back.
+    ///
+    /// (Each stop is timed by `Running::stop`.)
     fn stop_processes(&mut self) {
         if let Some(receiver) = self.receiver.take() {
             let stopped = receiver.running.stop(RECEIVER_STOP);

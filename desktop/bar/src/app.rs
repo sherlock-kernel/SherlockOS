@@ -25,6 +25,7 @@ use sherlock_ui::scroll::scroll;
 use sherlock_ui::surface::{self, Elevation};
 use sherlock_ui::{metrics, panels, screen_share, strings, typography};
 
+pub mod earbuds;
 mod global;
 mod layouts;
 mod pins;
@@ -179,6 +180,12 @@ pub struct Bar {
     /// « En cours de lecture » in the panel of the clock (lot D-79): the players, followed
     /// whether the panel is open or not.
     pub media: card::Card,
+    /// Where the earbuds' battery is in the bar, for its popup (lot EB-10).
+    earbuds_button: Option<iced::Rectangle>,
+    /// The popup of the earbuds' battery, while the pointer is on it.
+    pub earbuds_tip: Option<Id>,
+    /// The room around its glass, for the renderer it opened with.
+    earbuds_margins: Padding,
 }
 
 /// An indicator of the bar. Together they make one button, which opens the control centre.
@@ -201,6 +208,8 @@ pub enum Target {
     Workspace(usize),
     /// The chevron of the notification area (lot D-45).
     Tray,
+    /// The earbuds' battery: the control centre on its Bluetooth devices (lot EB-10).
+    Earbuds,
     /// The indicators, one button: the control centre.
     Status,
     /// The date and time: the calendar.
@@ -323,6 +332,12 @@ pub enum Message {
     ToggleKeyboardMenu,
     /// Where the keyboard layout's button is in the bar.
     KeyboardButton(iced::Rectangle),
+    /// The earbuds' battery clicked: their settings in the control centre (lot EB-10).
+    OpenEarbuds,
+    /// The pointer on the earbuds' battery, or not.
+    EarbudsHover(bool),
+    /// Where the earbuds' battery is drawn in the bar.
+    EarbudsButton(iced::Rectangle),
     /// « En cours de lecture » (lot D-79).
     Media(card::Message),
     /// A button of the mouse on the icon of this key.
@@ -469,13 +484,8 @@ impl Bar {
             Some(Panel::Calendar) => {
                 Subscription::run(history::watch).map(|()| Message::HistoryChanged)
             }
-            Some(Panel::Control) => Subscription::batch([
-                Subscription::run(quick::watch)
-                    .map(|service| Message::Quick(quick::Message::Changed(service))),
-                Subscription::run(quick::earbuds::watch).map(|()| {
-                    Message::Quick(quick::Message::Earbuds(quick::earbuds::Event::Changed))
-                }),
-            ]),
+            Some(Panel::Control) => Subscription::run(quick::watch)
+                .map(|service| Message::Quick(quick::Message::Changed(service))),
             None => Subscription::none(),
         };
         let app_menu = match &self.global.address {
@@ -500,6 +510,9 @@ impl Bar {
             Subscription::run(|| watch(SystemClock::default(), "clock")).map(Message::Clock),
             Subscription::run(|| watch(SettingsFile::default(), "settings")).map(Message::Settings),
             Subscription::run(|| watch(UPower::default(), "battery")).map(Message::Battery),
+            // The earbuds' batteries, for the bar too, open or not (lot EB-10).
+            Subscription::run(earbuds::watch)
+                .map(|()| Message::Quick(quick::Message::Earbuds(quick::earbuds::Event::Changed))),
             Subscription::run(|| watch(NetworkManager::default(), "network")).map(Message::Network),
             Subscription::run(|| watch(Pactl::default(), "sound")).map(Message::Sound),
             Subscription::run(live::link).map(Message::Link),
@@ -548,6 +561,9 @@ impl Bar {
             Message::ToggleTray => return self.toggle_tray(),
             Message::TrayChevron(bounds) => self.tray.chevron = Some(bounds),
             Message::KeyboardButton(bounds) => self.keyboard_button_at(bounds),
+            Message::OpenEarbuds => return self.open_earbuds(),
+            Message::EarbudsHover(on) => return self.earbuds_hover(on),
+            Message::EarbudsButton(bounds) => self.earbuds_button_at(bounds),
             Message::ToggleKeyboardMenu => return self.toggle_keyboard_menu(),
             Message::TrayClick(key, click) => return self.tray_click(&key, click),
             Message::TrayScroll(key, delta) => return self.tray_scroll(&key, delta),
@@ -615,6 +631,7 @@ impl Bar {
                 self.settings = settings;
                 // The clock's thread reads to the second from its next look (within a second).
                 crate::source::clock::SECONDS.store(settings.show_seconds, Ordering::Relaxed);
+                return self.settle_earbuds();
             }
             Message::DoNotDisturb(on) => self.do_not_disturb = on,
             Message::Battery(battery) => self.battery = Some(battery),
@@ -771,7 +788,7 @@ impl Bar {
                 if let Some(on) = self.quick.do_not_disturb {
                     self.do_not_disturb = on;
                 }
-                return task;
+                return task.chain(self.settle_earbuds());
             }
             Message::HistoryDone(done) => {
                 if let Err(error) = done {
@@ -928,6 +945,9 @@ impl Bar {
                     self.lifecycle.closed().log();
                 }
                 self.leaving.retain(|(other, _)| *other != id);
+                if self.earbuds_tip == Some(id) {
+                    self.earbuds_tip = None;
+                }
                 self.app_menu_closed(id);
                 self.tray_closed(id);
                 if self.menu == Some(id) {
@@ -1017,6 +1037,7 @@ impl Bar {
             .chain(app_menus.into_iter().map(Target::AppMenu))
             .chain((0..workspaces).map(Target::Workspace))
             .chain(self.tray.has_icons().then_some(Target::Tray))
+            .chain(self.earbuds_shown().map(|_| Target::Earbuds))
             .chain(status.then_some(Target::Status))
             .chain(self.clock.is_some().then_some(Target::Clock))
             .collect()
@@ -1034,6 +1055,7 @@ impl Bar {
             Target::AppMenu(id) => Message::OpenAppMenuByKey(id),
             Target::Workspace(i) => Message::SelectWorkspace(i),
             Target::Tray => Message::ToggleTray,
+            Target::Earbuds => Message::OpenEarbuds,
             Target::Status => Message::TogglePanel(Panel::Control),
             Target::Clock => Message::TogglePanel(Panel::Calendar),
         })
@@ -1450,6 +1472,9 @@ impl Bar {
         if self.menu == Some(id) {
             return self.view_menu();
         }
+        if self.earbuds_tip == Some(id) {
+            return self.view_earbuds_tip();
+        }
         // A popup dropped and not closed yet (Q-65): what it showed, as the compositor keeps
         // its last image to fade it out; never the bar, laid out at the popup's size, whose
         // chevron would report a place in the popup as its place in the bar.
@@ -1735,6 +1760,10 @@ impl Bar {
         // The keyboard layout, before the indicators, when there are several (lot I-02e).
         if let Some(keyboard) = self.view_keyboard() {
             buttons = buttons.push(keyboard);
+        }
+        // The earbuds' battery, its own button, before the indicators (lot EB-10).
+        if let Some(earbuds) = self.view_earbuds() {
+            buttons = buttons.push(earbuds);
         }
         if !status.is_empty() {
             let line = row(status)
@@ -2518,7 +2547,11 @@ mod tests {
                 Target::Workspace(i) => {
                     assert!(matches!(activated, Some(Message::SelectWorkspace(j)) if j == i));
                 }
-                Target::Status | Target::Clock | Target::AppMenu(_) | Target::Tray => {
+                Target::Status
+                | Target::Clock
+                | Target::AppMenu(_)
+                | Target::Tray
+                | Target::Earbuds => {
                     panic!("no indicator nor menu in this bar")
                 }
             }
@@ -2563,6 +2596,7 @@ mod tests {
             show_date: false,
             show_seconds: true,
             battery_percent: false,
+            earbuds_battery: true,
         }));
         assert!(
             SECONDS.load(Ordering::Relaxed),

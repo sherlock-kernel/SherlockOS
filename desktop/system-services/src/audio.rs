@@ -89,6 +89,12 @@ fn drain(mut pipe: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8
     })
 }
 
+/// Runs `program` (`wpctl`, `pw-metadata`) with `args` in the C locale and returns its standard
+/// output, killing it past `TIMEOUT`: for the earbuds' microphone policy (ADR 0073).
+pub fn run_command(program: &str, args: &[&str]) -> Result<String> {
+    run(&OsString::from(program), args)
+}
+
 /// Runs `program` with `args` and returns its standard output, killing it past `TIMEOUT`.
 fn run(program: &OsString, args: &[&str]) -> Result<String> {
     let shown = Path::new(program).file_name().unwrap_or(program).to_owned();

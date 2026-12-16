@@ -199,12 +199,13 @@ mod styles {
             let label = container(crate::ellipsis::ellipsis(label).font(font))
                 .center_x(Length::Fill)
                 .center_y(Length::Fill);
-            iced::widget::button(label)
+            let button = iced::widget::button(label)
                 .width(Length::Fill)
                 .height(BUTTON_HEIGHT)
                 .padding([0.0, BUTTON_PADDING])
                 .style(action(primary))
-                .on_press(message)
+                .on_press(message);
+            crate::component::pressable(button, true)
         };
         let mut actions = actions.into_iter();
         let crowded = actions.len() > MAX_BUTTONS;

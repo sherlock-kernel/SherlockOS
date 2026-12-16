@@ -346,6 +346,7 @@ pub enum Setting {
     BarDate,
     BarSeconds,
     BarPercent,
+    BarEarbuds,
     RightClick,
     TapToClick,
     NaturalScroll,
@@ -369,6 +370,7 @@ pub enum Setting {
     OutputVolume,
     InputDevice,
     InputVolume,
+    CallMicrophone,
     MicrophoneGuard,
     LockAfter,
     LockWarning,
@@ -452,7 +454,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 153] = [
+    pub const ALL: [Self; 155] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -498,6 +500,7 @@ impl Setting {
         Self::BarDate,
         Self::BarSeconds,
         Self::BarPercent,
+        Self::BarEarbuds,
         Self::RightClick,
         Self::TapToClick,
         Self::NaturalScroll,
@@ -521,6 +524,7 @@ impl Setting {
         Self::OutputVolume,
         Self::InputDevice,
         Self::InputVolume,
+        Self::CallMicrophone,
         Self::MicrophoneGuard,
         Self::LockAfter,
         Self::LockWarning,
@@ -665,6 +669,7 @@ impl Setting {
             Self::BarDate => (Bar, t::BAR_DATE.get(), t::BAR_WORDS.get()),
             Self::BarSeconds => (Bar, t::BAR_SECONDS.get(), t::BAR_WORDS.get()),
             Self::BarPercent => (Bar, t::BAR_PERCENT.get(), t::BAR_WORDS.get()),
+            Self::BarEarbuds => (Bar, t::BAR_EARBUDS.get(), t::BAR_WORDS.get()),
             Self::RightClick => (Touchpad, t::RIGHT_CLICK.get(), t::CLICK_WORDS.get()),
             Self::TapToClick => (Touchpad, t::TAP_TO_CLICK.get(), t::CLICK_WORDS.get()),
             Self::NaturalScroll => (Touchpad, t::NATURAL_SCROLL.get(), t::SCROLL_WORDS.get()),
@@ -692,6 +697,11 @@ impl Setting {
             Self::OutputVolume => (Sound, t::OUTPUT_VOLUME.get(), t::SOUND_WORDS.get()),
             Self::InputDevice => (Sound, t::INPUT_DEVICE.get(), t::MICROPHONE_WORDS.get()),
             Self::InputVolume => (Sound, t::INPUT_VOLUME.get(), t::MICROPHONE_WORDS.get()),
+            Self::CallMicrophone => (
+                Sound,
+                t::CALL_MICROPHONE.get(),
+                t::CALL_MICROPHONE_WORDS.get(),
+            ),
             Self::MicrophoneGuard => (
                 Sound,
                 t::MICROPHONE_GUARD.get(),
@@ -932,10 +942,13 @@ impl Setting {
                 Self::PauseOnRemoval => File::Earbuds,
                 _ => return None,
             },
+            Page::Sound => match self {
+                Self::CallMicrophone => File::Earbuds,
+                _ => return None,
+            },
             Page::Displays
             | Page::Containers
             | Page::Modules
-            | Page::Sound
             | Page::Apple
             | Page::Network
             | Page::About

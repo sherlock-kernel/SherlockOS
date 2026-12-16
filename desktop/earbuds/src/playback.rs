@@ -39,6 +39,9 @@ pub trait Playback: Send + Sync {
 pub struct Stream {
     pub sink: u32,
     pub pid: Option<u32>,
+    /// `pipewire.sec.pid`: the process as PipeWire saw it connect, outside a sandbox's
+    /// namespace (a Flatpak's `application.process.id` is the one inside it).
+    pub host_pid: Option<u32>,
     /// `application.process.binary`.
     pub binary: Option<String>,
     /// `pipewire.access.portal.app_id`: a Flatpak application's id.
@@ -63,23 +66,33 @@ pub trait Processes {
     fn program(&self, pid: u32) -> Option<String>;
 }
 
-/// The sinks of the earbuds at `address` in `pactl list short sinks`.
-pub fn sinks_of(listed: &str, address: &str) -> Vec<u32> {
-    let wanted = format!("bluez_output.{}", address.replace(':', "_"));
+/// Whether the sink `name` is the earbuds' at `address` (`AA:BB:…`). PipeWire names it
+/// `bluez_output.AA_BB_….1`, `.a2dp-sink`, or with colons as WirePlumber versions go: the
+/// comparison ignores the separators and the case.
+pub fn is_earbuds_sink(name: &str, address: &str) -> bool {
+    let plain = |text: &str| -> String {
+        text.chars()
+            .filter(char::is_ascii_alphanumeric)
+            .map(|c| c.to_ascii_lowercase())
+            .collect()
+    };
+    let wanted = plain(address);
+    let name = plain(name);
+    wanted.len() == 12
+        && name
+            .strip_prefix("bluezoutput")
+            .is_some_and(|rest| rest.starts_with(&wanted))
+}
+
+/// The sinks of the earbuds at `address` in `pactl list short sinks`: their number and name.
+pub fn sinks_of(listed: &str, address: &str) -> Vec<(u32, String)> {
     listed
         .lines()
         .filter_map(|line| {
             let mut columns = line.split('\t');
             let id = columns.next()?.trim().parse().ok()?;
             let name = columns.next()?.trim();
-            name.eq_ignore_ascii_case(&wanted)
-                .then_some(())
-                .or_else(|| {
-                    let rest = name.get(..wanted.len())?;
-                    let next = name.get(wanted.len()..)?;
-                    (rest.eq_ignore_ascii_case(&wanted) && next.starts_with('.')).then_some(())
-                })
-                .map(|()| id)
+            is_earbuds_sink(name, address).then(|| (id, name.to_owned()))
         })
         .collect()
 }
@@ -104,6 +117,7 @@ pub fn streams(listed: &str) -> Vec<Stream> {
             let value = value.trim().trim_matches('"').to_owned();
             match key.trim() {
                 "application.process.id" => stream.pid = value.parse().ok(),
+                "pipewire.sec.pid" => stream.host_pid = value.parse().ok(),
                 "application.process.binary" => stream.binary = Some(value),
                 "pipewire.access.portal.app_id" => stream.app_id = Some(value),
                 _ => {}
@@ -135,28 +149,26 @@ pub fn choose(players: &[Player], streams: &[Stream], processes: &dyn Processes)
     let playing: Vec<&Player> = players.iter().filter(|p| p.playing).collect();
     let mut chosen = BTreeSet::new();
     for stream in streams {
-        let by_process: Vec<&str> = match stream.pid {
-            Some(pid) => {
-                let stream_line = lineage(processes, pid);
-                playing
-                    .iter()
-                    .filter(|player| {
-                        player.pid.is_some_and(|ppid| {
-                            stream_line.contains(&ppid) || lineage(processes, ppid).contains(&pid)
-                        })
+        let pids: Vec<u32> = stream.pid.into_iter().chain(stream.host_pid).collect();
+        let by_process: Vec<&str> = playing
+            .iter()
+            .filter(|player| {
+                player.pid.is_some_and(|ppid| {
+                    pids.iter().any(|&pid| {
+                        lineage(processes, pid).contains(&ppid)
+                            || lineage(processes, ppid).contains(&pid)
                     })
-                    .map(|player| player.name.as_str())
-                    .collect()
-            }
-            None => Vec::new(),
-        };
+                })
+            })
+            .map(|player| player.name.as_str())
+            .collect();
         if !by_process.is_empty() {
             chosen.extend(by_process.into_iter().map(str::to_owned));
             continue;
         }
-        let program = stream
-            .pid
-            .and_then(|pid| processes.program(pid))
+        let program = pids
+            .iter()
+            .find_map(|&pid| processes.program(pid))
             .or_else(|| stream.binary.clone());
         for player in &playing {
             let same_program =
@@ -168,6 +180,70 @@ pub fn choose(players: &[Player], streams: &[Stream], processes: &dyn Processes)
         }
     }
     chosen.into_iter().collect()
+}
+
+/// Why the players were chosen, or why none was: written in the log at each pause.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reason {
+    /// Their streams go to the earbuds (same process, program or application).
+    Streams,
+    /// No stream tied to a player, but the earbuds are the default output: the players that
+    /// play, as an iPhone pauses what plays through the earbuds.
+    DefaultOutput,
+    /// No stream tied to a player, and every stream that plays goes to the earbuds.
+    OnlyEarbudsPlay,
+    /// No player of the session plays.
+    NoPlayerPlays,
+    /// Streams go to the earbuds, others elsewhere, and none is tied to a player that plays.
+    Unmatched,
+    /// Nothing plays to the earbuds and they are not the default output.
+    NotOnEarbuds,
+}
+
+/// The players to pause, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    pub players: Vec<String>,
+    pub reason: Reason,
+}
+
+/// The players to pause when an earbud leaves the ear: those of the streams that go to the
+/// earbuds' `sinks`; failing a stream tied to a player, those that play when the earbuds are
+/// the default output or when everything that plays goes to them. Never worse than nothing.
+pub fn decide(
+    sinks: &[(u32, String)],
+    default_is_earbuds: bool,
+    streams: &[Stream],
+    players: &[Player],
+    processes: &dyn Processes,
+) -> Choice {
+    let (ours, elsewhere): (Vec<Stream>, Vec<Stream>) = streams
+        .iter()
+        .cloned()
+        .partition(|s| sinks.iter().any(|(id, _)| *id == s.sink));
+    let playing: Vec<String> = players
+        .iter()
+        .filter(|p| p.playing)
+        .map(|p| p.name.clone())
+        .collect();
+    let choice = |players: Vec<String>, reason| Choice { players, reason };
+    if playing.is_empty() {
+        return choice(Vec::new(), Reason::NoPlayerPlays);
+    }
+    let chosen = choose(players, &ours, processes);
+    if !chosen.is_empty() {
+        return choice(chosen, Reason::Streams);
+    }
+    if default_is_earbuds {
+        return choice(playing, Reason::DefaultOutput);
+    }
+    if !ours.is_empty() && elsewhere.is_empty() {
+        return choice(playing, Reason::OnlyEarbudsPlay);
+    }
+    if ours.is_empty() {
+        return choice(Vec::new(), Reason::NotOnEarbuds);
+    }
+    choice(Vec::new(), Reason::Unmatched)
 }
 
 /// `/proc`.
@@ -264,15 +340,38 @@ impl Playback for Mpris {
             }
         };
         let sinks = sinks_of(&read("short sinks"), address);
-        let streams: Vec<Stream> = streams(&read("sink-inputs"))
-            .into_iter()
-            .filter(|s| sinks.contains(&s.sink))
+        let default = self
+            .pactl
+            .default_name(system_services::audio::Device::Output)
+            .unwrap_or_default();
+        let default_is_earbuds = is_earbuds_sink(&default, address);
+        let streams = streams(&read("sink-inputs"));
+        let players = self.players();
+        let choice = decide(&sinks, default_is_earbuds, &streams, &players, &Proc);
+        let on_earbuds = streams
+            .iter()
+            .filter(|s| sinks.iter().any(|(id, _)| *id == s.sink))
+            .count();
+        let playing: Vec<&str> = players
+            .iter()
+            .filter(|p| p.playing)
+            .map(|p| p.name.as_str())
             .collect();
-        if streams.is_empty() {
-            return Vec::new();
-        }
-        let chosen = choose(&self.players(), &streams, &Proc);
-        chosen
+        let sink_names: Vec<&str> = sinks.iter().map(|(_, name)| name.as_str()).collect();
+        tracing::info!(
+            address,
+            sinks = ?sink_names,
+            default = %default,
+            streams = streams.len(),
+            on_earbuds,
+            players = players.len(),
+            ?playing,
+            reason = ?choice.reason,
+            chosen = ?choice.players,
+            "an earbud left the ear: the players to pause"
+        );
+        choice
+            .players
             .into_iter()
             .filter(|name| self.call(name, "Pause"))
             .inspect(|name| tracing::info!(player = %name, "paused: an earbud left the ear"))
@@ -282,8 +381,11 @@ impl Playback for Mpris {
     fn resume(&self, players: &[String]) {
         for name in players {
             // Stopped, playing again, or gone: the user decided, nothing is resumed.
-            if self.status(name).as_deref() == Some("Paused") && self.call(name, "Play") {
+            let status = self.status(name);
+            if status.as_deref() == Some("Paused") && self.call(name, "Play") {
                 tracing::info!(player = %name, "resumed: the earbud is back");
+            } else {
+                tracing::info!(player = %name, ?status, "not resumed: no longer paused by us");
             }
         }
     }
@@ -332,8 +434,11 @@ mod tests {
 
     #[test]
     fn the_earbuds_sinks_and_their_streams_are_read() {
-        assert_eq!(sinks_of(SINKS, "AC:12:34:56:78:9A"), vec![57]);
-        assert_eq!(sinks_of(SINKS, "ac:12:34:56:78:9b"), vec![58]);
+        assert_eq!(
+            sinks_of(SINKS, "AC:12:34:56:78:9A"),
+            vec![(57, String::from("bluez_output.AC_12_34_56_78_9A.1"))]
+        );
+        assert_eq!(sinks_of(SINKS, "ac:12:34:56:78:9b")[0].0, 58);
         assert!(sinks_of(SINKS, "AC:12:34:56:78:9").is_empty());
         let streams = streams(INPUTS);
         assert_eq!(streams.len(), 3);
@@ -343,7 +448,7 @@ mod tests {
                 sink: 57,
                 pid: Some(501),
                 binary: Some(String::from("firefox")),
-                app_id: None,
+                ..Stream::default()
             }
         );
         assert_eq!(streams[2].app_id.as_deref(), Some("com.spotify.Client"));
@@ -378,7 +483,7 @@ mod tests {
         ];
         let to_earbuds: Vec<Stream> = streams(INPUTS)
             .into_iter()
-            .filter(|s| sinks_of(SINKS, "AC:12:34:56:78:9A").contains(&s.sink))
+            .filter(|s| s.sink == 57)
             .collect();
         assert_eq!(
             choose(&players, &to_earbuds, &processes),
@@ -408,7 +513,7 @@ mod tests {
             sink: 57,
             pid: Some(20),
             binary: Some(String::from("mpv")),
-            app_id: None,
+            ..Stream::default()
         };
         assert_eq!(
             choose(&players, std::slice::from_ref(&stream), &processes),
@@ -425,9 +530,132 @@ mod tests {
             sink: 57,
             pid: Some(40),
             binary: Some(String::from("game")),
-            app_id: None,
+            ..Stream::default()
         };
         assert!(choose(&players, &[other], &processes).is_empty());
+    }
+
+    #[test]
+    fn the_earbuds_sink_is_known_whatever_its_separators() {
+        let address = "74:77:86:0D:A3:6C";
+        for name in [
+            "bluez_output.74_77_86_0D_A3_6C.1",
+            "bluez_output.74_77_86_0D_A3_6C.a2dp-sink",
+            "bluez_output.74:77:86:0D:A3:6C.1",
+            "bluez_output.74_77_86_0d_a3_6c",
+        ] {
+            assert!(is_earbuds_sink(name, address), "{name}");
+        }
+        for name in [
+            "bluez_output.74_77_86_0D_A3_6D.1",
+            "bluez_input.74_77_86_0D_A3_6C.0",
+            "alsa_output.pci-0000_00_1f.3.analog-stereo",
+            "",
+        ] {
+            assert!(!is_earbuds_sink(name, address), "{name}");
+        }
+        assert!(!is_earbuds_sink("bluez_output.", ""));
+    }
+
+    #[test]
+    fn a_flatpak_is_matched_by_the_pid_pipewire_saw() {
+        // The browser's stream says 2 (its pid inside the sandbox); PipeWire saw 4242, a
+        // child of the process that owns the MPRIS name.
+        let processes = Fake(HashMap::from([
+            (4242, (4200, "firefox")),
+            (4200, (1, "bwrap")),
+        ]));
+        let stream = Stream {
+            sink: 57,
+            pid: Some(2),
+            host_pid: Some(4242),
+            ..Stream::default()
+        };
+        let players = [player(
+            "org.mpris.MediaPlayer2.firefox.instance_1_4200",
+            4200,
+            None,
+            true,
+        )];
+        assert_eq!(
+            choose(&players, &[stream], &processes),
+            vec![String::from(
+                "org.mpris.MediaPlayer2.firefox.instance_1_4200"
+            )]
+        );
+    }
+
+    #[test]
+    fn without_a_stream_tied_to_a_player_the_players_that_play_are_paused_on_the_earbuds() {
+        let none = Fake(HashMap::new());
+        let sinks = [(57, String::from("bluez_output.AC_12_34_56_78_9A.1"))];
+        // YouTube in a browser whose stream names no process the player owns.
+        let to_earbuds = Stream {
+            sink: 57,
+            pid: Some(31337),
+            ..Stream::default()
+        };
+        let to_speakers = Stream {
+            sink: 56,
+            pid: Some(600),
+            ..Stream::default()
+        };
+        let players = [
+            player(
+                "org.mpris.MediaPlayer2.chromium.instance9",
+                9,
+                Some("chromium"),
+                true,
+            ),
+            player("org.mpris.MediaPlayer2.vlc", 8, None, false),
+        ];
+        let browser = vec![String::from("org.mpris.MediaPlayer2.chromium.instance9")];
+        // The earbuds are the default output: what plays is paused.
+        let choice = decide(
+            &sinks,
+            true,
+            &[to_earbuds.clone(), to_speakers.clone()],
+            &players,
+            &none,
+        );
+        assert_eq!(
+            choice,
+            Choice {
+                players: browser.clone(),
+                reason: Reason::DefaultOutput
+            }
+        );
+        // Not the default, but all that plays goes to them.
+        let choice = decide(
+            &sinks,
+            false,
+            std::slice::from_ref(&to_earbuds),
+            &players,
+            &none,
+        );
+        assert_eq!(
+            choice,
+            Choice {
+                players: browser,
+                reason: Reason::OnlyEarbudsPlay
+            }
+        );
+        // Not the default, something plays elsewhere: nothing is guessed.
+        let choice = decide(
+            &sinks,
+            false,
+            &[to_earbuds, to_speakers.clone()],
+            &players,
+            &none,
+        );
+        assert_eq!(choice.reason, Reason::Unmatched);
+        assert!(choice.players.is_empty());
+        // Nothing to the earbuds, not the default: nothing.
+        let choice = decide(&sinks, false, &[to_speakers], &players, &none);
+        assert_eq!(choice.reason, Reason::NotOnEarbuds);
+        // No player plays: nothing.
+        let choice = decide(&sinks, true, &[], &players[1..], &none);
+        assert_eq!(choice.reason, Reason::NoPlayerPlays);
     }
 
     #[test]

@@ -119,8 +119,8 @@ impl<R: Seek> Seek for Cancellable<R> {
     }
 }
 
-/// Decodes an image and scales it down to the panel, keeping its proportions. Its size is
-/// read from its header first; a picture too large is never decoded.
+/// Decodes an image and scales it down to the panel, keeping its proportions, the right way up.
+/// Its size is read from its header first; a picture too large is never decoded.
 fn decode_image(path: PathBuf) -> Option<Handle> {
     let ticket = LATEST_IMAGE.fetch_add(1, Ordering::Relaxed) + 1;
     let given_up = Arc::new(AtomicBool::new(false));
@@ -139,10 +139,13 @@ fn decode_image(path: PathBuf) -> Option<Handle> {
         if !image_fits(width, height) {
             return None;
         }
-        let mut reader = reader(open_regular(&path)?)?;
-        reader.limits(image_limits());
+        let reader = reader(open_regular(&path)?)?;
         let side = metrics::PREVIEW_IMAGE_PIXELS;
-        let picture = reader.decode().ok()?.thumbnail(side, side).to_rgba8();
+        // The right way up, as the EXIF tag of a photo asks (lot Q-304).
+        let picture =
+            sherlock_ui::photo::decode_shrunk(reader, image_limits(), |p| p.thumbnail(side, side))
+                .ok()?
+                .to_rgba8();
         let (width, height) = picture.dimensions();
         Some(Handle::from_rgba(width, height, picture.into_raw()))
     });
@@ -587,6 +590,30 @@ mod tests {
         text.extend("é".as_bytes());
         std::fs::write(&cut, text).expect("write");
         assert!(matches!(load(&entry(cut)), Preview::Text(_)));
+    }
+
+    /// Lot Q-304: a photo taken upright on a phone, stored on its side with its EXIF tag 6, is
+    /// previewed the right way up (the panel and Quick Look show the same picture).
+    #[test]
+    fn a_photo_on_its_side_is_previewed_the_right_way_up() {
+        let _decoding = decoding();
+        let tmp = TempDir::new("preview-turned");
+        let photo = tmp.path().join("IMG_0001.jpg");
+        crate::thumbs::tests::photo_on_its_side(&photo);
+        let Some(Handle::Rgba {
+            width,
+            height,
+            pixels,
+            ..
+        }) = decode_image(photo)
+        else {
+            panic!("a preview in pixels");
+        };
+        let picture = image::RgbaImage::from_raw(width, height, pixels.to_vec()).expect("pixels");
+        assert!(
+            crate::thumbs::tests::upright(&picture),
+            "{width} × {height}"
+        );
     }
 
     /// A decode given up, or superseded by the next image, stops at its next read instead of

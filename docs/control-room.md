@@ -139,7 +139,7 @@ parcel for « SherlockOS », « Arch Linux » and « Applications », the chip f
 | « Apparence » | Theme: Sombre, Clair, Auto, and the hours of Auto (half-hour steps) | `$XDG_CONFIG_HOME/appearance/appearance.conf` | « Every program (`appearance-config`) » |
 | « Apparence » | Wallpaper among the installed ones, « Suivre le thème » | `$XDG_CONFIG_HOME/sherlockos/wallpaper.conf` | « Compositor » |
 | « Dock » | Size, magnification and its strength, hiding, edge (on « Apparence » until D-26l); Sherlock in the dock; the downloads stack in the dock, how it opens (fan, grid, list, automatic), shows (its files stacked or the folder) and sorts | `$XDG_CONFIG_HOME/dock/dock.conf` (`IconSize`… `ShowSherlock`, `Stack`, `StackView`, `StackDisplay`, `StackSort`) | « Dock », « live » |
-| « Barre » | The date before the time, the seconds, the battery's percentage (D-26s) | `$XDG_CONFIG_HOME/bar/bar.conf` (`[Bar]`: `ShowDate`, `ShowSeconds`, `BatteryPercent`) | « Bar », « live (500 ms) » |
+| « Barre » | The date before the time, the seconds, the battery's percentage (D-26s), the earbuds' battery (EB-10) | `$XDG_CONFIG_HOME/bar/bar.conf` (`[Bar]`: `ShowDate`, `ShowSeconds`, `BatteryPercent`, `EarbudsBattery`) | « Bar », « live (500 ms) » |
 | « Jeu et carte graphique » | The card that draws the desktop (on « Écrans » until D-26s) | `$XDG_CONFIG_HOME/sherlockos/graphics.conf` (`main-card`) | « Compositor », « at the next session (D-40) » |
 | « Clavier » | Layout (a menu of common xkb layouts, or « Celle du système »), delay before repetition (150 to 1000 ms) and repeats per second (2 to 50), a field to try them, « Touches en arrière-plan » and « Verr. Num au démarrage » (below), the desktop's shortcuts listed | `$XDG_CONFIG_HOME/sherlockos/keyboard.conf` | « Compositor » |
 | « Pavé tactile et souris » | Right click: « Appuyer à deux doigts » (default) or « Coin en bas à droite »; tap to click; natural scrolling; speed; off while typing | `$XDG_CONFIG_HOME/sherlockos/touchpad.conf` | « Compositor » |
@@ -147,6 +147,7 @@ parcel for « SherlockOS », « Arch Linux » and « Applications », the chip f
 | « Pavé tactile et souris » | « Montrer les clics » | `$XDG_CONFIG_HOME/sherlockos/pointer.conf` | « Compositor » |
 | « Langue et région » | Language of the interface, region of the formats (an example under it), the keyboards in their order (added, moved, removed, `MAX_KEYBOARDS` at most), the time zone, found by a city or a country | `$XDG_CONFIG_HOME/locale.conf`, `$XDG_CONFIG_HOME/sherlockos/keyboard.conf`; the zone through `timedated` | « The session (at the next login) », « the compositor », « the system » |
 | « Son » | Output and microphone to use, the volume of each, the applications kept off the microphone's level | PipeWire, through `pactl`; a drop-in of `pipewire-pulse` | « Every application » |
+| « Son » | « Micro pour les appels » (ADR 0073, lot EB-06): « Micro de l'ordinateur » or « Micro des écouteurs »; not offered without a microphone of the computer | `$XDG_CONFIG_HOME/sherlockos/earbuds.conf` (`call-microphone`) | « `sherlockos-earbuds` », « within 5 s » |
 | « Bluetooth » | « Mettre en pause quand tu retires un écouteur » (ADR 0073, lot EB-05b), on by default | `$XDG_CONFIG_HOME/sherlockos/earbuds.conf` (`pause-on-removal`) | « `sherlockos-earbuds` », « at the next earbud taken out » |
 | « Verrouillage » | Delay before the lock: 1 to 60 minutes, or never; « Prévenir avant de verrouiller »: 5, 10, 15 or 30 s of darkened screens with a countdown, or « Non » (D-25o) | `$XDG_CONFIG_HOME/sherlockos/lock.conf` (`idle-minutes`, `warn-seconds`) | « Compositor (D-25a », « D-25o) » |
 | « Verrouillage » | « Verrouiller quand mon téléphone s'éloigne », the phone among the paired phones, « Sensibilité »: « Basse », « Moyenne » or « Haute » (lot DL-04, ADR 0074) | `$XDG_CONFIG_HOME/sherlockos/dynamic-lock.conf` (`enabled`, `phone`, `sensitivity`) | « `sherlockos-dynamic-lock` within a second » |
@@ -355,6 +356,13 @@ One device at a time: its line says « Connexion… » or « Appairage… » and
 The page follows what BlueZ announces (`bluetooth::changes`): another program connecting a
 device, a battery level, a device found. `control-room --page bluetooth` opens it, as the
 bar's « Réglages Bluetooth… » does.
+
+**The devices arrive and leave (lot UX-12).** A device the scan finds opens its place in
+« À proximité » while it fades in, the devices below moving down with it; a device that is
+gone stays drawn, without its buttons taking a click, while it fades out and its place closes;
+a device that pairs leaves « À proximité » and arrives in « Mes appareils ». The list read
+when the page opens is there whole, and under « Réduire les animations » a device is there or
+not at once (`sherlock_ui::rows`, `docs/sherlock-ui.md`; tests in `scenarios/devices.rs`).
 
 **Why an action failed, and beacons (lot Q-284).** A failure says why, from BlueZ's error
 (`bluetooth::trouble`), with the device's name: no answer (`Page Timeout`,
@@ -680,7 +688,8 @@ an account the installer made is read from `/etc/passwd` like any other.
 « Barre » sets what the top bar shows beside its icons, in `[Bar]` of `bar.conf`
 (`dock_config::bar`), which the bar follows live (`docs/bar.md`): « Afficher la date » (the short
 date before the time), « Afficher les secondes » (the clock ticks each second; the 12 or 24 hour
-format follows the region), « Afficher le pourcentage de la batterie ». Only the key that changes
+format follows the region), « Afficher le pourcentage de la batterie », « Afficher la batterie des écouteurs » (lot EB-10:
+the connected earbuds' level before the indicators, on by default). Only the key that changes
 is written; the icons kept in the bar (`[Tray]`) stay as they are. A note says where the bar's
 other settings are: an icon of the notification area is kept by dragging it into the bar,
 Sherlock's head is on « Sherlock ».

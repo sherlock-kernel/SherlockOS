@@ -22,6 +22,10 @@ markdown = ["iced", "iced/markdown"]
 # A window without a screen for the tests of the programs at the keyboard (lot UX-09,
 # `probe`): only their `[dev-dependencies]` turn it on, nothing of it is in a program.
 probe = ["iced", "dep:iced_test"]
+# Photos the right way up (lot Q-304, `photo`): the EXIF orientation read and applied by the
+# version of `image` the workspace pins, without any codec of its own; each program brings the
+# formats it reads.
+photo = ["dep:image"]
 layer-shell = [
     "iced",
     "dep:iced_exwlshell",
@@ -93,8 +97,11 @@ unic-langid = "=0.9.6"
 # The steps of the scroll areas, at trace level, which the touchpad tests count (lot Q-84).
 # The version the programs already pull: nothing new is compiled.
 tracing = "=0.1.44"
+image = { version = "=0.25.10", optional = true, default-features = false }
 
 [dev-dependencies]
+# The tests of `photo`: JPEGs made and read in the test, the eight orientations.
+image = { version = "=0.25.10", default-features = false, features = ["jpeg"] }
 # Headless rendering of the gallery, for the snapshot test and the mouse test.
 iced_test = "=0.14.0"
 # Windowless interface to run the focus operations in, for the keyboard test. Already pulled

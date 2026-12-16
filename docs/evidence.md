@@ -455,9 +455,25 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   needs no help from gvfs; « Reprendre » goes on where it was. « Annuler » takes a waiting one
   out of the list, or stops the one under way (nothing half-written left). A failed one says
   why under its title (« Le serveur ne répond plus. » for a server gone, « Ce fichier n'existe
-  plus. »…) and « Réessayer » puts it back in the queue, from the start; « Retirer » and
-  « Effacer les terminés » clear the list. A rename on the same disk is not paused: it is
-  instant. Captures: `evidence-transfers-{dark-1366,light-720}`.
+  plus. »…) and « Réessayer » puts it back in the queue; « Retirer » and « Effacer les
+  terminés » clear the list. Captures: `evidence-transfers-{dark-1366,light-720}`.
+- What the queue keeps (lot E-44, `transfer_saved`, `transfer_job`). Tried again, a transfer
+  goes on after what it did: the items handled are counted one by one, and a move passes over
+  an item no longer in its place whose name is in the destination, so a move called off
+  partway no longer fails on the items it moved with « Ce fichier n'existe plus. ». A move on
+  one disk is a rename, instant: its sizes are not counted, its row says « Même disque : déplacé
+  d'un coup, sans pause possible. » and « En cours », without « Pause » (« Annuler » stops it
+  before its next item). The transfers not over (waiting, under way, left from last time) are
+  kept in `$XDG_STATE_HOME/sherlockos/evidence-transfers`, rewritten atomically
+  (`mime_apps::file`) at each change of the queue and, while one runs, at most once a second
+  as its items are handled; the file goes when nothing is left. One block per transfer: `copy`
+  or `move`, how taken names are handled, the destination's address, then the addresses of
+  the items left, as `text/uri-list` writes them; for a copy cut in the middle of an item,
+  `partial` and that item, which goes to the trash before the copy goes on (on a server, which
+  has no trash, it is deleted: only the copy wrote it). At the next start they are in the list,
+  open, « Interrompu à la fermeture », with « Reprendre » and « Abandonner »; nothing starts by
+  itself. Only the window started without a folder keeps the file, as for its tabs. Capture:
+  `evidence-transfers-resume-{dark-1366,light-720}`.
 - Views (lot E-13a), as in the Finder: four buttons of icons in the toolbar, after back and
   forward (« Icônes », « Liste », « Colonnes », « Galerie », a thumb sliding to the one
   shown), the « Vue » submenu, and Ctrl+1 to Ctrl+4 choose how the folder shows. The grid of
@@ -527,6 +543,18 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   the interface thread, three at a time, for the items in sight first (the grid's lines and
   the strip's tiles in sight, nearest first); what scrolled away is not asked. The last 600
   stay in memory; a file whose date changes gets a new one.
+  Since lot Q-304 a photo is shown the right way up, as GNOME's Files and the Finder do: its
+  EXIF tag `Orientation` (a photo taken upright on an iPhone is stored on its side with the
+  value 6) is applied to the thumbnail, the preview, Quick Look and the picture of a drag, by
+  `sherlock_ui::photo` (`docs/sherlock-ui.md`). The thumbnails Evidence keeps now carry the
+  `Software` key, `SherlockOS Evidence 2`: one without the key (written before Q-304, maybe on
+  its side) or of an earlier making is made again once; another program's (GNOME's, KDE's) is
+  used as it is. In the preview panel a picture higher than wide stays within a square, so that
+  « Ouvrir » and « Copier le chemin » stay in sight below a portrait photo. Tests:
+  `thumbs::a_photo_on_its_side_gets_its_thumbnail_turned_and_an_old_one_is_made_again`,
+  `preview::a_photo_on_its_side_is_previewed_the_right_way_up`, and the scenario
+  `a_photo_of_a_phone_is_shown_the_right_way_up` (grid, preview, the capture
+  `evidence-photo-upright-dark`, a visual reference).
 - Network (lot E-07): a « Réseau » section of the sidebar lists the file servers of the local
   network, found without any tool installed (`network`): a multicast DNS question for
   `_smb._tcp.local` (Samba, macOS and NAS boxes, announced by Avahi or mDNSResponder) and a
@@ -982,6 +1010,16 @@ The sheet's captures (`evidence-properties-*`) hold still (lot E-31): the items'
 dates are a fixed day of 2025, and the creation date, the bench's folder (named after the
 test's process) and the owner are set in the test, so that the references take no tolerance.
 
+Every capture of Evidence holds still the same way since lot UX-31. The benches date what
+they write of that fixed day (`testing::still`, 3 March 2025: a day of another year is written
+whole, « 3 mars 2025 », where a date of the run reads « aujourd'hui, 14:07 »), and a scenario
+that writes more dates it again before the folder is read (`Bench::still`). A capture refuses a
+listing with an item dated of the run and names it, so that a new one cannot bring the clock
+back. The scenario whose capture shows the folder's path (the archive's password, beside the
+preview pane's « Emplacement ») works in a folder whose path is the same at every run
+(`TempDir::at_fixed_path`, a lock makes two runs take turns): the process's number is no longer
+in the picture. `references/tolerances.txt` is empty.
+
 ## File picker of the portal (lot D-75)
 
 `evidence --choose` is the open and save dialog of every application that asks the portal
@@ -1140,6 +1178,7 @@ its animations runs (or during `--measure`), never at rest.
 | Opening a folder | The rows rise 8 px and fade in over 150 ms |
 | Context menu | Unfolds from its corner and folds back when it closes (lot E-01): scale from `panels::OPEN_SCALE` to 1 on `panels::OPEN_SPRING`, and a 150 ms fade, like the bar's panels. Its last entries are drawn while it folds back, without answering |
 | Preview | Fades in over 150 ms when its content arrives |
+| Dialogs (lot UX-11) | « Vider la corbeille ? », « Supprimer définitivement ? », the archive's password, « Propriétés », a name already taken, « Ouvrir avec une autre application » and the picker's « existe déjà » grow from 0.96 into place while they fade in with their veil, in 250 ms (`motion::Appear::SHEET`, `view/sheets.rs`). Only the dialog that just opened moves; a message that leaves it open does not start it again. They close at once. Under « Réduire les animations » they are there at once and no frame is asked |
 
 iced 0.14 has no group opacity. A fade is a veil of the background colour laid over the
 content and fading out. The context menu cannot use that trick (it floats over the list):
