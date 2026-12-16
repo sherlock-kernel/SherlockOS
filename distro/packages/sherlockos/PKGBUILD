@@ -174,6 +174,10 @@ package_sherlockos-shell() {
     "$pkgdir/usr/share/wayland-sessions/sherlockos-game.desktop"
   install -Dm644 desktop/compositor/session/sherlockos-portals.conf \
     "$pkgdir/usr/share/sherlockos/xdg-desktop-portal/sherlockos-portals.conf"
+  # The microphone's guard, which sherlockos-session copies into the user's drop-ins of
+  # pipewire-pulse (lot Q-296, docs/sound.md).
+  install -Dm644 desktop/system-services/pipewire/50-sherlockos-microphone.conf \
+    "$pkgdir/usr/share/sherlockos/pipewire/50-sherlockos-microphone.conf"
   install -Dm644 desktop/lock/pam/sherlockos-lock "$pkgdir/etc/pam.d/sherlockos-lock"
   install -Dm644 -t "$pkgdir/usr/share/sherlockos/lock" assets/lock/lock-dark.jpg \
     assets/lock/lock-light.jpg
