@@ -1310,6 +1310,7 @@ impl Quick {
             }
             ApplePhase::Receiving | ApplePhase::Finishing => share::TILE_RECEIVING.get().to_owned(),
             ApplePhase::Restoring => share::TILE_RESTORING.get().to_owned(),
+            ApplePhase::Sending => share::INDICATOR_SENDING.get().to_owned(),
             ApplePhase::Closed | ApplePhase::Absent => share::TILE_OFF.get().to_owned(),
         };
         // Stopping while the Wi-Fi comes back has nothing left to stop.

@@ -6,6 +6,10 @@ use std::process::Command as Process;
 
 /// The sandboxes' command (`docs/sandboxes.md`), there when the module Development is.
 const SANDBOX_COMMAND: &str = "/usr/bin/sherlockos-sandbox";
+/// The sharing agent (ADR 0072): `--send -- FILES` asks it to send them to an Apple device.
+const SHARE_COMMAND: &str = "/usr/lib/sherlockos/sherlockos-share";
+/// The files sent at once, at most (the agent's own bound).
+const SHARE_FILES_MAX: usize = 100;
 
 mod drag;
 pub(crate) use drag::{Place as DropPlace, crumb_id, device_id, place_id, tab_id};
@@ -47,10 +51,14 @@ mod network;
 pub(crate) use network::shown_servers;
 pub use network::{Field, Login};
 mod servers;
+/// The two panes, a local folder beside a server's (lot E-39).
+mod side;
 pub use servers::{
-    ADDRESS_FIELD as CONNECT_ADDRESS_FIELD, ConnectSheet, PASSWORD_FIELD as CONNECT_PASSWORD_FIELD,
-    ServerField, ServerMessage,
+    ADDRESS_FIELD as CONNECT_ADDRESS_FIELD, ConnectSheet, PAGE_CARDS as SERVERS_CARDS,
+    PAGE_SEARCH as SERVERS_SEARCH, PASSWORD_FIELD as CONNECT_PASSWORD_FIELD, Section, ServerField,
+    ServerMessage, ServerRow, card_places,
 };
+pub use side::{SIDE_ROWS, Side, SideMessage, side_id};
 mod hint;
 mod path;
 pub mod pick;
@@ -233,6 +241,8 @@ pub enum Command {
     OpenTerminal,
     /// « Ouvrir dans un bac à sable » (lot L-19): the file examined in a throwaway microVM.
     OpenInSandbox,
+    /// « Envoyer à un appareil Apple… » (lot AD-06): the files selected, to the sharing agent.
+    SendToApple,
     Rename,
     Duplicate,
     /// Archives (lot E-28): the ones selected extracted beside themselves, or a zip made.
@@ -283,6 +293,11 @@ pub enum Command {
     GoToFolder,
     /// « Se connecter à un serveur… » (Ctrl+K, lot E-33).
     ConnectServer,
+    /// « Serveurs » (Ctrl+Maj+K): the page of the servers saved and connected (lot E-38).
+    ShowServers,
+    /// « Deux volets », and F6 « Copier dans l'autre volet » (lot E-39).
+    ToggleDual,
+    CopyAcross,
     /// The tag of this colour given to the selection, or taken from it when every item has
     /// it (lot E-18).
     ToggleTag(usize),
@@ -601,6 +616,8 @@ pub enum Message {
     LoginCancel,
     /// Servers reached by address (lot E-33).
     Server(ServerMessage),
+    /// The local pane of the two panes (lot E-39).
+    Side(SideMessage),
     /// An archive extracted beside itself, or why not (lot E-28): the archive, whether into a
     /// folder, the outcome.
     Extracted(PathBuf, bool, archives::Made),
@@ -797,6 +814,8 @@ pub struct App {
     login_user: String,
     /// Servers reached by address: the sheet, the connections (lot E-33).
     pub(crate) remote: servers::Servers,
+    /// The local pane beside the listing, while the two panes are shown (lot E-39).
+    pub(crate) side: Option<Side>,
     device_menu: Option<String>,
     /// The server whose menu is open (lot Q-56).
     server_menu: Option<String>,
@@ -812,6 +831,10 @@ pub struct App {
     pub(crate) always: bool,
     /// The sandboxes' command, offered in « Ouvrir avec » when installed (lot L-19).
     pub(crate) sandbox_command: PathBuf,
+    /// The sharing agent, and the file that says the card can (lot AD-06): the entry shows
+    /// only then, absent rather than greyed out.
+    pub(crate) share_command: PathBuf,
+    pub(crate) share_marker: Option<PathBuf>,
     /// The chooser of every application is open, with its search.
     pub(crate) chooser: Option<String>,
     /// Application icons, by desktop id.
@@ -942,6 +965,7 @@ impl App {
             login_fade: None,
             login_user: String::new(),
             remote: servers::Servers::default(),
+            side: None,
             device_menu: None,
             server_menu: None,
             available: Vec::new(),
@@ -950,6 +974,11 @@ impl App {
             open_with: Vec::new(),
             always: false,
             sandbox_command: PathBuf::from(SANDBOX_COMMAND),
+            share_command: PathBuf::from(SHARE_COMMAND),
+            share_marker: std::env::var_os("XDG_RUNTIME_DIR")
+                .map(PathBuf::from)
+                .filter(|dir| dir.is_absolute())
+                .map(|dir| dir.join("sherlockos-share").join("available")),
             chooser: None,
             icons: Arc::default(),
             type_icons: type_icons::Known::default(),
@@ -1015,14 +1044,13 @@ impl App {
             app.tag_names = crate::tags::Names::read(&file);
             app.tag_names_file = Some(file);
             crate::tags::use_store(dirs.data_home.join("evidence").join("tags"));
-            let servers = crate::saved_servers::path(&dirs.config_home);
-            app.remote.saved = crate::saved_servers::read(&servers);
-            app.remote.saved_file = Some(servers);
-            // The SFTP servers saved are the desktop's SSH hosts, shared with Inquiry.
-            let places = crate::ssh_hosts::Places::new(&dirs.config_home, &app.config.home);
-            app.remote.ssh = crate::ssh_hosts::read(&places);
-            app.remote.ssh_places = Some(places);
+            // The servers saved are the desktop's vault, shared with Inquiry (lot E-38).
+            app.remote.places = Some(crate::hosts::Places::new(
+                &dirs.config_home,
+                &app.config.home,
+            ));
         }
+        let hosts = app.read_hosts();
         let task = app.load(&[]);
         let devices = app.refresh_devices();
         let catalog = app.load_catalog();
@@ -1037,7 +1065,10 @@ impl App {
             }
             None => Task::none(),
         };
-        (app, Task::batch([task, devices, catalog, dnd, opened]))
+        (
+            app,
+            Task::batch([task, devices, catalog, dnd, opened, hosts]),
+        )
     }
 
     /// Keyboard, pointer and window size.
@@ -1117,11 +1148,9 @@ impl App {
             Subscription::none()
         };
         // The SSH hosts, which Inquiry may change meanwhile (lot E-35).
-        let ssh_hosts = match (&self.remote.ssh_places, self.config.watch_devices) {
-            (Some(places), true) => {
-                Subscription::run_with(places.clone(), crate::ssh_hosts::stream)
-                    .map(|hosts| Message::Server(ServerMessage::SshHosts(hosts)))
-            }
+        let ssh_hosts = match (&self.remote.places, self.config.watch_devices) {
+            (Some(places), true) => Subscription::run_with(places.clone(), crate::hosts::stream)
+                .map(|hosts| Message::Server(ServerMessage::Hosts(hosts))),
             _ => Subscription::none(),
         };
         Subscription::batch([
@@ -1198,6 +1227,9 @@ impl App {
         // The columns show the preview in their last column (lot E-13b): no pane beside.
         let preview =
             self.show_preview && !matches!(self.view_mode, ViewMode::Columns | ViewMode::Gallery);
+        if self.dual() {
+            return crate::layout::Panes::dual(self.size.width);
+        }
         crate::layout::Panes::at(self.size.width, preview, self.preview_pinned)
     }
 
@@ -1436,6 +1468,7 @@ impl App {
             in_trash: self.location == Location::Trash,
             show_hidden: self.show_hidden,
             show_preview: self.show_preview,
+            dual: self.dual(),
             can_undo: !self.steps.undo.is_empty(),
             can_redo: !self.steps.redo.is_empty(),
             can_back: self.can_go_back(),
@@ -1539,6 +1572,7 @@ impl App {
             Message::Click(index) => {
                 self.menu = None;
                 self.renaming = None;
+                self.side_activate(false);
                 let how = Click::new(self.modifiers.command(), self.modifiers.shift());
                 // A press on an item, anywhere on its row or tile, takes it: moved, it becomes
                 // a drag out of the window (lot E-03), never a lasso, which starts on the
@@ -1626,6 +1660,7 @@ impl App {
             Message::Blank => {
                 self.menu = None;
                 self.renaming = None;
+                self.side_activate(false);
                 // A press on the background may start a lasso; with Ctrl or Shift held, it
                 // adds to the selection.
                 let base = self.lasso_base();
@@ -1730,7 +1765,8 @@ impl App {
                         Vec::new()
                     }
                 };
-                return self.load(&select);
+                // The local pane may have taken or given files (lot E-39).
+                return Task::batch([self.load(&select), self.side_read()]);
             }
             Message::Git(dir, repo) => {
                 if self.location == Location::Folder(dir) {
@@ -1851,6 +1887,7 @@ impl App {
             Message::LoginSubmit => return self.login_submit(),
             Message::LoginCancel => self.login = None,
             Message::Server(message) => return self.server_message(message),
+            Message::Side(message) => return self.side_message(message),
             Message::Extracted(archive, into_folder, made) => {
                 return self.archive_done(made, Some((archive, into_folder)));
             }
@@ -1876,6 +1913,14 @@ impl App {
                     || self.login.is_some()
                     || self.ask_password.is_some()
                     || self.properties.is_some();
+                // Escape in the search of the « Serveurs » page leaves the page (lot E-38).
+                if !open
+                    && self.remote.sheet.is_none()
+                    && self.remote.confirm_delete.is_none()
+                    && self.remote.page.take().is_some()
+                {
+                    return Task::none();
+                }
                 if !open && let Some(task) = self.pick_escape() {
                     return task;
                 }
@@ -2117,6 +2162,8 @@ impl App {
     }
 
     fn go_select(&mut self, location: Location, select: Vec<PathBuf>) -> Task<Message> {
+        // A place chosen leaves the « Serveurs » page, the folder it showed over included.
+        self.remote.page = None;
         if location == self.location {
             return Task::none();
         }
@@ -2127,6 +2174,7 @@ impl App {
     }
 
     fn reset_and_load(&mut self, select: &[PathBuf]) -> Task<Message> {
+        self.remote.page = None;
         self.search.clear();
         self.clear_filters();
         self.search_open = false;
@@ -2375,7 +2423,7 @@ impl App {
             _ => 0.0,
         };
         Point::new(
-            self.panes().sidebar_width() + metrics::LIST_PADDING,
+            self.panes().left_width() + metrics::LIST_PADDING,
             metrics::TITLE_BAR_HEIGHT
                 + metrics::TOOLBAR_HEIGHT
                 + metrics::LIST_HEADER_HEIGHT
@@ -2634,6 +2682,17 @@ impl App {
                         checked: false,
                     },
                 ];
+                // Files with Apple devices (lot AD-06), after « Demander à Sherlock ».
+                if self.apple_offered() {
+                    items.insert(
+                        3,
+                        MenuItem::action(
+                            sherlock_ui::share::text::SEND_TO.get(),
+                            None,
+                            Command::SendToApple,
+                        ),
+                    );
+                }
                 // Archives (lot E-28): extracted beside themselves, after « Ouvrir avec ».
                 if !self.selected_archives().is_empty() {
                     let extract = [
@@ -2785,6 +2844,27 @@ impl App {
             checked: self.always,
         });
         items
+    }
+
+    /// « Envoyer à un appareil Apple… », in a folder's menu (never the trash's): files only, on
+    /// this computer, and the sharing agent saying the card can (ADR 0072).
+    fn apple_offered(&self) -> bool {
+        let selected: Vec<_> = self
+            .selection
+            .iter()
+            .filter_map(|i| self.entries.get(i))
+            .collect();
+        !selected.is_empty()
+            && selected.len() <= SHARE_FILES_MAX
+            && selected.iter().all(|entry| entry.kind != Kind::Folder)
+            && !self
+                .current_dir()
+                .is_some_and(|dir| crate::remote::is_remote(&dir))
+            && self.share_command.exists()
+            && self
+                .share_marker
+                .as_ref()
+                .is_some_and(|marker| marker.exists())
     }
 
     /// « Ouvrir dans un bac à sable »: one file selected, not in the trash, and the sandboxes'
@@ -2945,7 +3025,7 @@ impl App {
             + metrics::LIST_HEADER_HEIGHT
             + 3.0 * metrics::BORDER_WIDTH
             + metrics::LIST_TOP_GAP;
-        let left = self.panes().sidebar_width() + metrics::LIST_PADDING + metrics::LIST_ROW_HEIGHT;
+        let left = self.panes().left_width() + metrics::LIST_PADDING + metrics::LIST_ROW_HEIGHT;
         self.open_menu(Point::new(left, top + row - self.scroll.0));
     }
 
@@ -3103,6 +3183,18 @@ impl App {
         if self.menu.is_some() {
             return self.menu_key(&key);
         }
+        // The « Serveurs » page takes the arrows, Enter and Escape (lot E-38).
+        if self.remote.page.is_some()
+            && let Some(task) = self.servers_page_key(&key, modifiers)
+        {
+            return task;
+        }
+        // The local pane of the two panes, when it has the keyboard (lot E-39).
+        if self.dual()
+            && let Some(task) = self.side_key(&key, modifiers)
+        {
+            return task;
+        }
         // The large preview: Space or Escape close it, the arrows go to the next item and it
         // follows (lot E-12).
         if self.looking {
@@ -3145,7 +3237,13 @@ impl App {
             // And Ctrl+Page Up and Ctrl+Page Down, as in Nautilus (lot E-37).
             Key::Named(Named::PageUp) if ctrl => self.cycle_tab(true),
             Key::Named(Named::PageDown) if ctrl => self.cycle_tab(false),
+            // Tab goes from the listing to the local pane of the two panes (lot E-39).
+            Key::Named(Named::Tab) if self.dual() => {
+                self.side_activate(true);
+                Task::none()
+            }
             Key::Named(Named::Tab) => focus::advance(direction(modifiers)),
+            Key::Named(Named::F6) if self.dual() => self.copy_across(),
             Key::Named(Named::ArrowLeft) if modifiers.alt() => self.update(Message::Back),
             Key::Named(Named::ArrowRight) if modifiers.alt() => self.update(Message::Forward),
             Key::Named(Named::ArrowUp) if modifiers.alt() => self.update(Message::Up),
@@ -3235,7 +3333,8 @@ impl App {
                 ("c", false) => self.run(Command::Copy),
                 ("x", _) => self.run(Command::Cut),
                 ("v", _) => self.run(Command::Paste),
-                ("d", _) => self.run(Command::Duplicate),
+                ("d", true) => self.run(Command::ToggleDual),
+                ("d", false) => self.run(Command::Duplicate),
                 // As in Files and the Finder (Cmd+I).
                 ("i", _) => self.run(Command::Properties),
                 ("n", true) => self.run(Command::NewFolder),
@@ -3256,6 +3355,7 @@ impl App {
                 ("g", true) => self.run(Command::GoToFolder),
                 // As in the Finder (Cmd+K).
                 ("k", false) => self.run(Command::ConnectServer),
+                ("k", true) => self.run(Command::ShowServers),
                 _ => Task::none(),
             },
             // Typing a path starts the field, as in Nautilus.
@@ -3334,6 +3434,12 @@ impl App {
                     .arg(file);
                 return self.launch(terminal);
             }
+            Command::SendToApple if !in_trash && !selected.is_empty() => {
+                // The agent shows the devices nearby and the progress; this ends at once.
+                let mut send = Process::new(&self.share_command);
+                send.arg("--send").arg("--").args(&selected);
+                return self.launch(send);
+            }
             Command::Rename if !in_trash => return self.start_rename(),
             Command::Duplicate if !in_trash && !selected.is_empty() => {
                 let text = texts::copying(selected.len());
@@ -3376,7 +3482,7 @@ impl App {
             Command::NewFolder => return self.new_folder(),
             Command::ToggleHidden => {
                 self.show_hidden = !self.show_hidden;
-                return self.load(&[]);
+                return Task::batch([self.load(&[]), self.side_read()]);
             }
             Command::Trash if !in_trash && !selected.is_empty() => {
                 return self.trash_paths(selected);
@@ -3403,6 +3509,9 @@ impl App {
             Command::EditPath => return self.start_path_edit(false, None),
             Command::GoToFolder => return self.start_path_edit(true, None),
             Command::ConnectServer => return self.open_connect(None),
+            Command::ShowServers => return self.show_servers_page(),
+            Command::ToggleDual => return self.side_message(SideMessage::Toggle),
+            Command::CopyAcross => return self.copy_across(),
             // A preview the width had folded comes back, pinned, rather than a hidden one
             // being hidden (E-05); it slides in (E-08).
             Command::TogglePreview if self.show_preview && !self.panes().preview => {
