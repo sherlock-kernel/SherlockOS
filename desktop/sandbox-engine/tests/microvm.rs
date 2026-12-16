@@ -43,7 +43,7 @@ fn a_sandbox_is_a_microvm_of_its_own() {
     }
     let engine = Engine::system();
     assert_eq!(engine.readiness(), Readiness::Ready(Isolation::MicroVm));
-    for name in ["it-cut", "it-allow", "it-port"] {
+    for name in ["it-cut", "it-cut-2", "it-allow", "it-port"] {
         let _ = engine.remove(name);
     }
 
@@ -88,6 +88,33 @@ fn a_sandbox_is_a_microvm_of_its_own() {
     engine.restore("it-cut", &snapshot.tag).unwrap();
     let (mark, _) = sh(&engine, "it-cut", "cat /root/mark");
     assert_eq!(mark, "gardé\n");
+
+    // Its files (lot L-24): listed by the guest, a file put in and taken out by `podman cp`.
+    let listed = engine.files("it-cut", "/root").unwrap();
+    assert!(listed.iter().any(|e| e.name == "mark"), "{listed:?}");
+    let put = engine
+        .put("it-cut", &folder.join("hello.txt"), "/root")
+        .unwrap();
+    assert_eq!(put, "/root/hello.txt");
+    assert_eq!(
+        sh(&engine, "it-cut", "cat /root/hello.txt").0,
+        "bonjour du dossier\n"
+    );
+    let out = std::env::temp_dir().join(format!("it-take-{}", std::process::id()));
+    std::fs::create_dir_all(&out).unwrap();
+    let taken = engine.take("it-cut", "/root/mark", &out).unwrap();
+    assert_eq!(std::fs::read_to_string(&taken).unwrap(), "gardé\n");
+
+    // Exported to a file and made again from it (lot L-29): its disk came along.
+    let file = out.join("it-cut.sandbox.tar");
+    engine.export("it-cut", &file).unwrap();
+    assert!(std::fs::metadata(&file).unwrap().len() > 1 << 20);
+    let _ = engine.remove("it-cut-2");
+    let imported = engine.import(&file).unwrap();
+    assert_eq!(imported.spec.name, "it-cut-2");
+    assert_eq!(sh(&engine, "it-cut-2", "cat /root/mark").0, "gardé\n");
+    engine.remove("it-cut-2").unwrap();
+    let _ = std::fs::remove_dir_all(&out);
 
     // Frozen and thawed, where Podman has cgroups.
     if engine.limits {

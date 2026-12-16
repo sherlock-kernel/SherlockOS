@@ -233,3 +233,143 @@ terminal-done-ok = Commande terminée
 terminal-program-notify = Terminal
 terminal-done-failed = Commande en échec
 terminal-done-show = Afficher
+
+# The home of remote machines, "Serveurs" (lot T-17).
+terminal-servers = Serveurs
+terminal-servers-hosts = Hôtes
+terminal-servers-history = Historique
+terminal-servers-search = Nom, adresse, étiquette ou groupe
+terminal-servers-empty-title = Aucun serveur pour l'instant
+terminal-servers-empty-line = Ajoute une machine où te connecter en SSH, ou reprends celles de ton ~/.ssh/config : ton fichier est lu, jamais réécrit.
+terminal-servers-no-match = Aucun serveur ne correspond à « { $query } ».
+terminal-servers-favourites = Favoris
+terminal-servers-ungrouped = Sans groupe
+terminal-servers-up = Joignable
+terminal-servers-down = Injoignable
+terminal-servers-checking = Vérification…
+terminal-servers-behind = Par { $jump }
+terminal-servers-never = Jamais connecté
+terminal-servers-edit = Modifier
+terminal-servers-history-empty = Aucune connexion pour l'instant. Celles d'Inquiry et d'Evidence s'inscriront ici.
+terminal-servers-failed = Échec
+terminal-servers-now = à l'instant
+terminal-servers-yesterday = hier
+terminal-servers-minutes = il y a { $count } min
+terminal-servers-hours = il y a { $count } h
+terminal-servers-days = il y a { $count } j
+terminal-servers-new-tab = Nouvel onglet
+terminal-servers-more = Plus d'options d'onglet
+terminal-servers-hint-move = Flèches : choisir
+terminal-servers-hint-connect = Entrée : se connecter
+terminal-servers-hint-back = Échap : revenir au terminal
+
+# The keys, identities and known hosts of "Serveurs" (lot T-18).
+terminal-keys = Clés et identités
+terminal-known = Hôtes connus
+terminal-keys-identities = Identités
+terminal-keys-identities-line = Une identité réunit un utilisateur et une clé que plusieurs hôtes partagent : changez-la une fois, ils suivent.
+terminal-keys-new-identity = Nouvelle identité…
+terminal-keys-files = Clés de ~/.ssh
+terminal-keys-none = Aucune clé dans ~/.ssh. Une nouvelle identité peut en créer une, ed25519.
+terminal-keys-copy = Copier la clé publique
+terminal-keys-install = Installer sur un serveur…
+terminal-keys-install-on = Sur :
+terminal-keys-no-hosts = aucun hôte enregistré
+terminal-keys-used = { $count ->
+    [0] aucun hôte
+    [one] 1 hôte
+   *[other] { $count } hôtes
+}
+terminal-identity = Identité
+terminal-identity-none = Aucune
+terminal-identity-hint = L'utilisateur et la clé de l'identité servent quand ces champs sont vides.
+terminal-identity-new = Nouvelle identité
+terminal-identity-edit = Modifier l'identité
+terminal-identity-name = Nom
+terminal-identity-name-hint = Léa, clé du travail
+terminal-identity-user = Utilisateur
+terminal-identity-key = Clé
+terminal-identity-no-key = Pas de clé
+terminal-identity-generate = Générer une clé ed25519
+terminal-identity-invalid = Ce nom, cet utilisateur ou cette clé ne peut pas être écrit pour OpenSSH.
+terminal-known-line = Les clés des serveurs que ce poste a déjà acceptées (~/.ssh/known_hosts). Oublier une clé fait reposer la question à la prochaine connexion.
+terminal-known-none = Aucun serveur connu pour l'instant : sa clé s'ajoute à la première connexion, une fois vérifiée.
+terminal-known-unread = Le fichier ~/.ssh/known_hosts n'a pas pu être lu.
+terminal-known-hashed = Nom chiffré
+terminal-known-forget = Oublier
+terminal-known-ask = Oublier la clé de { $host } ?
+terminal-known-forgotten = Clé oubliée. L'ancien fichier est gardé dans known_hosts.old.
+terminal-known-not-forgotten = La clé n'a pas été oubliée : le fichier a changé ou ne peut pas être écrit.
+
+# Port forwards, groups and startup commands (lot T-19).
+terminal-forwards = Redirections
+terminal-forwards-line = Les redirections de ports de chaque hôte. Celles « Au démarrage » s'ouvrent avec chaque connexion ; les autres, ici, chacune dans son onglet.
+terminal-forwards-none = Aucune redirection de port pour l'instant.
+terminal-forwards-in-form = Elles se règlent dans la fiche d'un hôte : un port d'ici vers une machine derrière le serveur, un port du serveur vers ici, ou un proxy SOCKS.
+terminal-forwards-open = Ouvrir le tunnel
+terminal-forwards-auto = Au démarrage
+terminal-forwards-local = Locale
+terminal-forwards-remote = Distante
+terminal-forwards-dynamic = SOCKS
+terminal-forwards-add = Ajouter une redirection
+terminal-forwards-remove = Retirer la redirection
+terminal-forwards-port-hint = 5432
+terminal-forwards-to-hint = machine:port
+terminal-forwards-name-hint = Nom (facultatif)
+terminal-forwards-remote-spec = port { $port } du serveur → { $to }
+terminal-forwards-tab = { $name } · { $host }
+terminal-host-group = Groupe
+terminal-host-group-hint = Travail/Production
+terminal-host-startup = Commande au démarrage
+terminal-host-startup-hint = tmux new -A -s main
+terminal-host-startup-line = Lancée par le shell du serveur à chaque connexion d'Inquiry ; le shell reste ensuite.
+
+# Snippets (lot T-20).
+terminal-key-snippets = Ctrl+Maj+I
+terminal-snippets = Extraits
+terminal-snippets-line = Des commandes gardées avec un nom, partagées avec Evidence. Ctrl+Maj+I les propose dans un onglet, celles déjà servies sur son hôte en premier ; celle choisie attend sur la ligne, vous la lancez.
+terminal-snippets-none = Aucun extrait pour l'instant. Gardez ici les commandes que vous tapez souvent sur vos serveurs.
+terminal-snippets-new = Nouvel extrait…
+terminal-snippets-action = Insérer un extrait
+terminal-snippets-field = Un extrait, par nom, commande ou étiquette
+terminal-snippet-new = Nouvel extrait
+terminal-snippet-edit = Modifier l'extrait
+terminal-snippet-name = Nom
+terminal-snippet-name-hint = Place sur les disques
+terminal-snippet-command = Commande
+terminal-snippet-command-hint = df -h | sort -k5 -r
+terminal-snippet-command-line = Elle s'écrit sur la ligne de l'onglet sans être lancée.
+terminal-snippet-tags-hint = disque, maintenance
+terminal-snippet-invalid = Un extrait a un nom et une commande.
+terminal-snippet-lines = Cet extrait a plusieurs lignes, et le shell de l'onglet les lancerait l'une après l'autre en les recevant : il n'est pas inséré.
+terminal-snippet-no-tab = Aucun onglet où insérer l'extrait.
+
+# Les fichiers d'un serveur à côté de son terminal (lot T-22).
+terminal-files = Fichiers du serveur
+terminal-key-files = Ctrl+Maj+O
+terminal-files-up = Dossier parent
+terminal-files-refresh = Relire le dossier
+terminal-files-new-folder = Nouveau dossier
+terminal-files-name-hint = Nom du dossier
+terminal-files-create = Créer
+terminal-files-cancel = Annuler
+terminal-files-cd = Aller ici dans le terminal
+terminal-files-close = Fermer les fichiers
+terminal-files-empty = Ce dossier est vide.
+terminal-files-drop = Déposez des fichiers ici pour les envoyer dans ce dossier.
+terminal-files-local = Cet onglet est sur cette machine
+terminal-files-local-line = Les fichiers d'un serveur s'affichent ici, à côté d'un onglet connecté depuis « Serveurs ».
+terminal-files-retry = Réessayer
+terminal-files-unreachable = Le serveur ne répond pas.
+terminal-files-login = La connexion de l'onglet n'est pas encore ouverte : connectez-vous dans le terminal, puis réessayez.
+terminal-files-not-found = Ce dossier n'existe plus.
+terminal-files-denied = Le serveur refuse l'accès à ce dossier.
+terminal-files-name = Ce nom ne peut pas servir : il est vide, ou contient « / » ou un retour à la ligne.
+terminal-files-sending = Transfert en cours…
+terminal-files-keys = Flèches : choisir · Entrée : ouvrir · Retour arrière : remonter · Échap : revenir au terminal
+terminal-files-downloaded = « { $name } » est dans { $folder }.
+terminal-files-made = Dossier « { $name } » créé.
+terminal-files-sent = { $count ->
+    [one] Un élément envoyé.
+   *[other] { $count } éléments envoyés.
+}

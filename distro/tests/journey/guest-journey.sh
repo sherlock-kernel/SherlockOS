@@ -306,6 +306,17 @@ start() {
     done
     return 1
 }
+# waiting NAME: where each thread of the processes started since `start` waits, for a program
+# that showed no window (lot Q-297): its name, the kernel function it sleeps in and its system
+# call (7 is poll on x86_64), so that a program blocked on its own socket says so.
+waiting() {
+    local name=$1 pid task
+    for pid in $(started); do
+        for task in /proc/"$pid"/task/*; do
+            say "$name: process $pid ($(cat /proc/"$pid"/comm 2>/dev/null)), thread $(cat "$task"/comm 2>/dev/null): waits in $(cat "$task"/wchan 2>/dev/null), system call $(cut -d' ' -f1 "$task"/syscall 2>/dev/null)"
+        done
+    done
+}
 # The processes started since `start`, the session's own programs aside.
 started() {
     local pid
@@ -362,6 +373,7 @@ for file in "${entries[@]}"; do
     else
         fail "$name: no window within 45 s ($command)"
         sed 's/^/journey: '"$name"': /' "/run/journey/$name.log" | tail -n 20
+        waiting "$name"
         shot "app-$name"
     fi
     stop "$name"
@@ -395,6 +407,7 @@ if [[ -n "$documents" && -f /usr/share/applications/evidence.desktop ]]; then
     else
         fail "Evidence: no window on $documents within 45 s"
         sed 's/^/journey: evidence: /' /run/journey/evidence-documents.log | tail -n 20
+        waiting evidence-documents
     fi
     stop evidence-documents
 fi

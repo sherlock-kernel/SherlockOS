@@ -13,12 +13,15 @@ pub const KIND: usize = 2;
 pub const LAST: usize = 3;
 
 /// The panes and columns shown.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Panes {
     pub sidebar: bool,
     pub preview: bool,
     /// Modified (or Deleted), Size, Type, Git (or Origin).
     pub columns: [bool; 4],
+    /// The local pane of the two panes, left of the listing, its rule included (lot E-39):
+    /// half the room beside the sidebar.
+    pub local: f32,
 }
 
 /// What folds, in turn, while the name lacks room.
@@ -42,12 +45,26 @@ impl Panes {
     /// The panes for a window `width` wide. `preview`: the preview is wanted (Space).
     /// `pinned`: it was asked for at this width, so it stays and the rest folds instead.
     pub fn at(width: f32, preview: bool, pinned: bool) -> Self {
+        Self::fold(width, preview, pinned, false)
+    }
+
+    /// The panes beside the local pane of the two panes (lot E-39): no preview, the listing
+    /// and the local pane share the room right of the sidebar.
+    pub fn dual(width: f32) -> Self {
+        Self::fold(width, false, false, true)
+    }
+
+    fn fold(width: f32, preview: bool, pinned: bool, dual: bool) -> Self {
         let mut panes = Self {
             sidebar: true,
             preview,
             columns: [true; 4],
+            local: 0.0,
         };
         for fold in ORDER {
+            if dual {
+                panes.local = ((width - panes.sidebar_width()) / 2.0).floor();
+            }
             if panes.name_width(width) >= more::NAME_MIN_WIDTH {
                 break;
             }
@@ -58,7 +75,15 @@ impl Panes {
                 Fold::Sidebar => panes.sidebar = false,
             }
         }
+        if dual {
+            panes.local = ((width - panes.sidebar_width()) / 2.0).floor();
+        }
         panes
+    }
+
+    /// Width left of the listing: the sidebar, and the local pane of the two panes.
+    pub fn left_width(&self) -> f32 {
+        self.sidebar_width() + self.local
     }
 
     /// Width of the sidebar with its rule, as laid out.
@@ -88,7 +113,7 @@ impl Panes {
             .map(|(w, _)| w + metrics::LIST_COLUMN_GAP)
             .sum();
         width
-            - self.sidebar_width()
+            - self.left_width()
             - self.preview_width()
             - 2.0 * (metrics::LIST_PADDING + metrics::LIST_ROW_PADDING)
             - metrics::LIST_ICON
@@ -137,5 +162,22 @@ mod tests {
         assert_eq!(pinned.columns, [false; 4]);
         // Without the preview, the columns come back sooner.
         assert!(Panes::at(1100.0, false, false).columns[KIND]);
+    }
+
+    #[test]
+    fn the_two_panes_share_the_room_beside_the_sidebar() {
+        // A laptop: the sidebar stays, the listing keeps its dates and sizes.
+        let laptop = Panes::dual(1366.0);
+        assert!(laptop.sidebar && !laptop.preview);
+        assert_eq!(
+            laptop.local,
+            ((1366.0 - laptop.sidebar_width()) / 2.0).floor()
+        );
+        assert_eq!(laptop.columns, [true, true, false, false]);
+        // The smallest window gives up the sidebar, then the columns.
+        let small = Panes::dual(720.0);
+        assert!(!small.sidebar);
+        assert_eq!(small.local, 360.0);
+        assert!(small.name_width(720.0) >= more::NAME_MIN_WIDTH);
     }
 }

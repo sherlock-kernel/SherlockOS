@@ -20,6 +20,33 @@ cr-bluetooth-about = Casques, souris, claviers et autres appareils sans fil.
 cr-bluetooth-switch = Bluetooth
 cr-bluetooth-switch-help = Les appareils appairés se reconnectent automatiquement.
 cr-bluetooth-words = sans fil casque écouteurs souris clavier manette appairer
+
+## The « Appareils Apple » page (lot AD-07, ADR 0072, docs/apple-devices.md)
+cr-apple = Appareils Apple
+cr-apple-about = Recevoir des fichiers d'un iPhone, d'un iPad ou d'un Mac, et leur en envoyer.
+cr-apple-none = La carte Wi-Fi de cet ordinateur ne peut pas échanger de fichiers avec les appareils Apple.
+cr-apple-receive-card = Réception
+cr-apple-this-card = Cet ordinateur
+cr-apple-receive = Recevoir des fichiers d'un appareil Apple
+cr-apple-receive-now = Recevoir
+cr-apple-stop = Arrêter
+cr-apple-closed = Fermée. Ouvre-la quand quelqu'un veut t'envoyer un fichier.
+cr-apple-busy = Ouverte.
+cr-apple-open = { $minutes ->
+    [one] Ouverte encore 1 minute.
+   *[other] Ouverte encore { $minutes } minutes.
+}
+cr-apple-wifi-cut = Le Wi-Fi est coupé pendant la réception : elle dure 1 minute, puis le Wi-Fi revient.
+cr-apple-wifi-kept = Le Wi-Fi reste connecté pendant la réception : elle dure 10 minutes.
+cr-apple-name = Nom vu par les appareils Apple
+cr-apple-name-help = Celui de l'ordinateur.
+cr-apple-who = Qui peut t'envoyer des fichiers
+cr-apple-who-help = Chaque envoi t'est demandé avant d'être reçu.
+cr-apple-everyone = Tout le monde, pendant la réception
+cr-apple-folder = Dossier des fichiers reçus
+cr-apple-folder-help = Une notification les ouvre dans Evidence.
+cr-apple-downloads = Téléchargements
+cr-apple-words = airdrop apple iphone ipad mac partager envoyer recevoir fichiers proximité
 cr-my-devices = Mes appareils
 cr-nearby = Appareils à proximité
 cr-nearby-search = Appareils à proximité Bluetooth
@@ -135,15 +162,20 @@ cr-mcp-checked = { $count ->
    *[other] { $count } outils, vérifiés en { $seconds } s
 }
 cr-mcp-failed = Ne démarre pas : { $error }
-cr-mcp-url = Serveur distant, pas encore pris en charge : { $url }
 cr-mcp-invalid-name = Nom invalide : des lettres, des chiffres, « - » ou « _ », 32 caractères au maximum.
 cr-mcp-reserved = Ce nom est celui d'un des serveurs de Sherlock.
 cr-mcp-invalid = Ni commande ni adresse lisibles.
 cr-mcp-too-many = 32 serveurs au maximum.
 cr-mcp-name = Nom
-cr-mcp-command = Commande
+cr-mcp-command = Commande ou adresse
 cr-mcp-env = Variables
 cr-mcp-env-placeholder = NOM=valeur, séparées par des espaces
+cr-mcp-token = Jeton
+cr-mcp-token-placeholder = Facultatif, gardé dans le trousseau
+cr-mcp-token-label = Jeton du serveur MCP { $name }
+cr-mcp-bad-address = Une adresse https, ou http sur cet ordinateur.
+cr-mcp-bad-token = Un jeton, sans espace ni accent.
+cr-mcp-token-not-kept = Jeton non enregistré : aucun trousseau ouvert. Le serveur est ajouté sans lui.
 cr-mcp-save = Ajouter
 cr-mcp-bad-command = Une commande et ses arguments, séparés par des espaces, entre guillemets s'ils en contiennent.
 cr-mcp-bad-env = Des variables NOM=valeur, séparées par des espaces.
@@ -321,6 +353,13 @@ cr-x11-keys-all = Toutes
 cr-x11-keys-never-help = Discord et les autres applications X11 n'entendent tes touches que quand leur fenêtre est devant : l'appui pour parler ne marche pas pendant un jeu.
 cr-x11-keys-safe-help = Derrière une autre fenêtre, Discord et les autres applications X11 entendent les touches qui n'écrivent rien (F1 à F24, flèches…), celles tenues avec Ctrl, Alt ou Super, et les boutons latéraux de la souris. Jamais ce que tu tapes.
 cr-x11-keys-all-help = Derrière une autre fenêtre, Discord et les autres applications X11 entendent toutes tes touches, ce que tu tapes compris : un mot de passe aussi.
+cr-num-lock = Verr. Num au démarrage
+cr-num-lock-auto = Automatique
+cr-num-lock-on = Activé
+cr-num-lock-off = Désactivé
+cr-num-lock-auto-help = Comme tu l'as laissé la dernière fois. La première fois : activé si ton clavier a un pavé numérique et que ce n'est pas un portable. Vaut aussi pour l'écran de connexion.
+cr-num-lock-on-help = Le pavé numérique tape des chiffres dès l'écran de connexion, ton mot de passe compris.
+cr-num-lock-off-help = Le pavé numérique déplace le curseur au démarrage, jusqu'à ce que tu appuies sur Verr. Num.
 cr-output = Sortie
 cr-output-device = Sortie du son
 cr-output-device-help = Le son passe par l'appareil choisi.
@@ -364,6 +403,8 @@ cr-apps-for-media = Médias
 cr-apps-games = Jeux
 cr-games-on-desktop = Afficher les jeux et lanceurs sur le Bureau
 cr-games-on-desktop-help = Steam, Heroic, Lutris et tes jeux apparaissent aussi dans la recherche, la vue Applications et le Dock. Sinon, ils restent dans le mode jeu.
+cr-pause-on-removal = Mettre en pause quand tu retires un écouteur
+cr-pause-on-removal-help = La lecture reprend quand tu le remets dans ton oreille. Seul le lecteur qui joue dans les écouteurs est concerné.
 cr-browser = Navigateur
 cr-browser-help = Ouvre les liens et les pages web.
 cr-mail = Mail
@@ -404,6 +445,7 @@ cr-keyboard-words = clavier azerty qwerty bépo langue touches
 cr-repeat-words = clavier touches répétition maintenir tenir
 cr-shortcut-words = clavier raccourcis touches super combinaisons
 cr-x11-keys-words = discord appuyer pour parler push to talk micro raccourcis globaux jeu arrière-plan touches x11 xwayland
+cr-num-lock-words = verr num verrouillage numérique num lock pavé numérique chiffres démarrage connexion
 cr-gesture-words = gestes doigts trackpad glisser balayer
 cr-clipboard-words = presse-papiers copier coller historique super v vie privée
 cr-motion-words = animations mouvement vertige accessibilité
@@ -412,6 +454,7 @@ cr-contrast-words = contraste lisibilité bordures accessibilité
 cr-effects-words = effets visuels mode léger génie lent performances accessibilité
 cr-apps-words = applications par défaut ouvrir avec programme
 cr-games-on-desktop-words = jeux jeu lanceurs lanceur bureau dock afficher mode jeu
+cr-pause-on-removal-words = écouteurs écouteur oreille pause retirer détection port lecture reprendre
 cr-rotations-0 = Standard
 cr-rotations-1 = 90°
 cr-rotations-2 = 180°

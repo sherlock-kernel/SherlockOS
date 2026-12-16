@@ -356,6 +356,7 @@ test-update:
     distro/packages/sherlockos/hardware/tests/test-charge-limit.sh
     distro/packages/sherlockos/greeter/tests/test-login-screens.sh
     distro/packages/sherlockos/greeter/tests/test-login-keyring.sh
+    distro/packages/sherlockos/greeter/tests/test-login-numlock.sh
     distro/packages/tests/test-installed-set.sh
     distro/packages/sherlockos/containers/tests/test-docker-group.sh
     distro/packages/sherlockos/swap/tests/test-swapfile.sh
@@ -370,6 +371,7 @@ test-update:
     distro/arch/container.sh distro/kernels/tests/test-versions.sh
     distro/update/tests/test-advance.sh
     distro/update/tests/test-check-migrations.sh
+    distro/update/tests/test-migration-numbers.sh
     distro/update/tests/test-migrate.sh
     distro/update/tests/test-migration-containers.sh
     distro/update/tests/test-migration-swap.sh
@@ -400,8 +402,8 @@ check-scripts:
     shellcheck -s bash distro/packages/sherlockos/plymouth/zz-sherlockos-systemd.conf distro/packages/sherlockos/plymouth/zz-sherlockos-kms.conf
     shellcheck -x distro/kernels/build.sh distro/kernels/merge.sh distro/kernels/tests/test-versions.sh distro/packages/sherlockos/hardware/tests/*.sh distro/disk/drivers.sh
     shellcheck -s sh distro/packages/sherlockos/hardware/sherlockos-hardware-packages distro/packages/sherlockos/hardware/sherlockos-hardware-offer distro/packages/sherlockos/hardware/sherlockos-hardware-install distro/packages/sherlockos/hardware/sherlockos-hardware distro/packages/sherlockos/hardware/sherlockos-hardware-notify distro/packages/sherlockos/hardware/sherlockos-charge-limit
-    shellcheck -s sh distro/packages/sherlockos/greeter/sherlockos-login-screens distro/packages/sherlockos/greeter/sherlockos-login-keyring
-    shellcheck -x distro/packages/sherlockos/greeter/tests/test-login-screens.sh distro/packages/sherlockos/greeter/tests/test-login-keyring.sh
+    shellcheck -s sh distro/packages/sherlockos/greeter/sherlockos-login-screens distro/packages/sherlockos/greeter/sherlockos-login-keyring distro/packages/sherlockos/greeter/sherlockos-login-numlock
+    shellcheck -x distro/packages/sherlockos/greeter/tests/test-login-screens.sh distro/packages/sherlockos/greeter/tests/test-login-keyring.sh distro/packages/sherlockos/greeter/tests/test-login-numlock.sh
     shellcheck -x distro/packages/sherlockos/containers/sherlockos-docker-group distro/packages/sherlockos/containers/tests/test-docker-group.sh
     shellcheck -x distro/packages/sherlockos/swap/sherlockos-swapfile distro/packages/sherlockos/swap/tests/test-swapfile.sh
     shellcheck -x distro/packages/sherlockos/gaming/sherlockos-heroic distro/packages/sherlockos/gaming/tests/test-heroic.sh

@@ -14,6 +14,7 @@ use crate::app::{App, Message, Section, WindowAction};
 
 mod containers;
 mod docker;
+mod sandbox_page;
 mod sandboxes;
 mod templates;
 mod tools;
@@ -173,13 +174,23 @@ impl App {
                     self.containers_section(),
                 )
             }
+            (Section::Sandboxes, _) if let Some((page, sandbox)) = self.open_page() => {
+                (self.page_heading(sandbox), self.sandbox_page(page, sandbox))
+            }
             (Section::Sandboxes, _) => {
                 let s = &self.sandboxes;
                 let new = (s.ready() && s.form.is_none() && s.listed().is_some()).then(|| {
-                    ui::primary_button(
-                        t::NEW_SANDBOX.get(),
-                        Some(Message::Sandbox(crate::app::Bac::New)),
-                    )
+                    row![
+                        ui::secondary_button(
+                            t::SBX_IMPORT.get(),
+                            (!s.importing).then_some(Message::Sandbox(crate::app::Bac::Import)),
+                        ),
+                        ui::primary_button(
+                            t::NEW_SANDBOX.get(),
+                            Some(Message::Sandbox(crate::app::Bac::New)),
+                        ),
+                    ]
+                    .spacing(metrics::GAP_ICON)
                     .into()
                 });
                 (

@@ -128,7 +128,9 @@ pub fn run(rescue: bool) -> Result<(), Error> {
         // Other sessions open: an administrator's password before a power off (ADR 0056).
         .with_admin(Arc::new(admin::Logind {
             preferred: Some(rustix::process::getuid().as_raw()),
-        }));
+        }))
+        // « Verr. Maj activé » under the pill (lot D-80d).
+        .with_caps_lock(sherlock_ui::caps_lock::CapsLock::session());
         if rescue { lock.rescue() } else { lock }
     };
     let first = Mutex::new(Some(make(user.clone())));

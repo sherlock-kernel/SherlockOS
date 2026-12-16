@@ -108,21 +108,22 @@ fn escape_closes_what_is_open_one_thing_at_a_time() {
     assert!(matches!(back, Some(Message::Focus(Direction::Previous))));
     assert!(key(pressed(Key::Character("a".into()), none)).is_none());
 
-    // The sandboxes: nothing open, nothing done; a removal asked before the form, the form
-    // before the timeline.
+    // The sandboxes: nothing open, nothing done; a removal asked before the sandbox's page,
+    // the page before the list's form.
     let mut app = with_sandboxes();
     assert!(app.back().is_none());
     let _ = app.update(Message::Back);
     assert_eq!(app.section, Section::Sandboxes);
-    app.sandboxes.timeline = Some("agent-site".into());
     let _ = app.update(bac(Bac::New));
+    let _ = app.update(bac(Bac::Timeline("agent-site".into())));
     let _ = app.update(bac(Bac::AskRemove("agent-site".into())));
     let _ = app.update(Message::Back);
-    assert!(app.sandboxes.confirm.is_none() && app.sandboxes.form.is_some());
+    assert!(app.sandboxes.confirm.is_none() && app.sandboxes.page.is_some());
     let _ = app.update(Message::Back);
-    assert!(app.sandboxes.form.is_none() && app.sandboxes.timeline.is_some());
+    assert!(app.sandboxes.page.is_none() && app.sandboxes.timeline.is_none());
+    assert!(app.sandboxes.form.is_some());
     let _ = app.update(Message::Back);
-    assert!(app.sandboxes.timeline.is_none());
+    assert!(app.sandboxes.form.is_none());
     // What another section holds open is left alone.
     let _ = app.update(bac(Bac::New));
     app.section = Section::Containers;

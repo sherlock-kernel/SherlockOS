@@ -20,6 +20,33 @@ cr-bluetooth-about = Wireless headphones, mice, keyboards and other devices.
 cr-bluetooth-switch = Bluetooth
 cr-bluetooth-switch-help = Paired devices reconnect automatically.
 cr-bluetooth-words = wireless headset headphones earbuds mouse keyboard controller pair
+
+## The « Appareils Apple » page (lot AD-07, ADR 0072, docs/apple-devices.md)
+cr-apple = Apple devices
+cr-apple-about = Receive files from an iPhone, an iPad or a Mac, and send them some.
+cr-apple-none = The Wi-Fi card of this computer cannot exchange files with Apple devices.
+cr-apple-receive-card = Receiving
+cr-apple-this-card = This computer
+cr-apple-receive = Receive files from an Apple device
+cr-apple-receive-now = Receive
+cr-apple-stop = Stop
+cr-apple-closed = Closed. Open it when someone wants to send you a file.
+cr-apple-busy = Open.
+cr-apple-open = { $minutes ->
+    [one] Open for 1 more minute.
+   *[other] Open for { $minutes } more minutes.
+}
+cr-apple-wifi-cut = The Wi-Fi is off while receiving: it lasts 1 minute, then the Wi-Fi comes back.
+cr-apple-wifi-kept = The Wi-Fi stays connected while receiving: it lasts 10 minutes.
+cr-apple-name = Name seen by Apple devices
+cr-apple-name-help = The computer's.
+cr-apple-who = Who can send you files
+cr-apple-who-help = Each sending is asked to you before it is received.
+cr-apple-everyone = Everyone, while receiving
+cr-apple-folder = Folder of the files received
+cr-apple-folder-help = A notification opens them in Evidence.
+cr-apple-downloads = Downloads
+cr-apple-words = airdrop apple iphone ipad mac share send receive files nearby
 cr-my-devices = My devices
 cr-nearby = Nearby devices
 cr-nearby-search = Nearby Bluetooth devices
@@ -135,15 +162,20 @@ cr-mcp-checked = { $count ->
    *[other] { $count } tools, checked in { $seconds } s
 }
 cr-mcp-failed = Does not start: { $error }
-cr-mcp-url = Remote server, not supported yet: { $url }
 cr-mcp-invalid-name = Invalid name: letters, digits, “-” or “_”, 32 characters at most.
 cr-mcp-reserved = This name is one of Sherlock's own servers.
 cr-mcp-invalid = Neither a readable command nor an address.
 cr-mcp-too-many = 32 servers at most.
 cr-mcp-name = Name
-cr-mcp-command = Command
+cr-mcp-command = Command or address
 cr-mcp-env = Variables
 cr-mcp-env-placeholder = NAME=value, separated by spaces
+cr-mcp-token = Token
+cr-mcp-token-placeholder = Optional, kept in the keyring
+cr-mcp-token-label = Token of the MCP server { $name }
+cr-mcp-bad-address = An https address, or http on this computer.
+cr-mcp-bad-token = A token, without spaces or accents.
+cr-mcp-token-not-kept = Token not saved: no keyring is open. The server is added without it.
 cr-mcp-save = Add
 cr-mcp-bad-command = A command and its arguments, separated by spaces, in quotes if they hold some.
 cr-mcp-bad-env = Variables as NAME=value, separated by spaces.
@@ -321,6 +353,13 @@ cr-x11-keys-all = All
 cr-x11-keys-never-help = Discord and other X11 apps hear your keys only while their window is in front: push to talk does not work during a game.
 cr-x11-keys-safe-help = Behind another window, Discord and other X11 apps hear keys that type nothing (F1 to F24, arrows…), keys held with Ctrl, Alt or Super, and the mouse's side buttons. Never what you type.
 cr-x11-keys-all-help = Behind another window, Discord and other X11 apps hear every key, what you type included: passwords too.
+cr-num-lock = Num Lock at startup
+cr-num-lock-auto = Automatic
+cr-num-lock-on = On
+cr-num-lock-off = Off
+cr-num-lock-auto-help = As you left it last time. The first time: on if your keyboard has a numeric keypad and the computer is not a laptop. The login screen too.
+cr-num-lock-on-help = The keypad types digits from the login screen on, your password included.
+cr-num-lock-off-help = The keypad moves the cursor at startup, until you press Num Lock.
 cr-output = Output
 cr-output-device = Sound output
 cr-output-device-help = Sound goes through the chosen device.
@@ -364,6 +403,8 @@ cr-apps-for-media = Media
 cr-apps-games = Games
 cr-games-on-desktop = Show games and launchers on the Desktop
 cr-games-on-desktop-help = Steam, Heroic, Lutris and your games also appear in search, the Applications view and the Dock. Otherwise, they stay in game mode.
+cr-pause-on-removal = Pause when you take an earbud out
+cr-pause-on-removal-help = Playback resumes when you put it back in your ear. Only the player that plays in the earbuds is affected.
 cr-browser = Browser
 cr-browser-help = Opens links and web pages.
 cr-mail = Mail
@@ -404,6 +445,7 @@ cr-keyboard-words = keyboard azerty qwerty bepo language keys
 cr-repeat-words = keyboard keys repeat hold
 cr-shortcut-words = keyboard shortcuts keys super combinations
 cr-x11-keys-words = discord push to talk microphone global shortcuts keybinds game background keys x11 xwayland
+cr-num-lock-words = num lock numeric keypad digits startup login
 cr-gesture-words = gestures fingers trackpad swipe
 cr-clipboard-words = clipboard copy paste history super v privacy
 cr-motion-words = animations motion dizziness accessibility
@@ -412,6 +454,7 @@ cr-contrast-words = contrast readability borders accessibility
 cr-effects-words = visual effects light mode genie slow performance accessibility
 cr-apps-words = default applications open with program
 cr-games-on-desktop-words = games game launchers launcher desktop dock show game mode
+cr-pause-on-removal-words = earbuds earbud ear pause remove take out detection wear playback resume
 cr-rotations-0 = Standard
 cr-rotations-1 = 90°
 cr-rotations-2 = 180°

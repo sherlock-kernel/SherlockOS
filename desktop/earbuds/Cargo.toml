@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[[bin]]
+name = "sherlockos-earbuds"
+path = "src/main.rs"
+
 # The model and the protocols (`model`, `aap`) use the standard library only: the frames are a
 # few bytes each, parsed by hand with bounds. The channel and its driver:
 [dependencies]
@@ -20,6 +24,21 @@ zbus = { version = "=5.19.0", default-features = false, features = ["async-io", 
 serde = { version = "=1.0.229", features = ["derive"] }
 # The stream of the service's signals: the version system-services pins.
 futures = { version = "=0.3.34", default-features = false, features = ["std", "async-await"] }
+
+# AES-128, the `ah` function that resolves the private address of a case opening with the pair's
+# key (Bluetooth Core, Vol 3, Part H, 2.2.2; lot EB-07a): RustCrypto's, no hand-written cipher.
+aes = "=0.8.4"
+
+# BlueZ's changes and the system bus (workspace crate).
+system-services = { path = "../system-services" }
+# The setting of wear detection, `earbuds.conf` (workspace crate).
+desktop-config = { path = "../desktop-config" }
+# The service's timers: the version system-services pins.
+async-io = "=2.6.0"
+tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
+    "env-filter",
+    "fmt",
+] }
 
 [lints]
 workspace = true

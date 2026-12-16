@@ -10,9 +10,11 @@ applications=/usr/local/share/applications
 # The application icons, a hicolor theme that only the session sees (sherlockos-session puts
 # this folder first in XDG_DATA_DIRS).
 data=/usr/local/share/sherlockos
-programs="compositor bar dock launcher sherlockos-apps sherlockos-gpu-run sherlockos-clipboard sherlockos-companion sherlockos-auth notifications evidence sherlockos-lock control-room sherlockos-autostart sherlock-portal sherlockd sherlock-app sherlock-conversations sherlockos-games"
+programs="compositor bar dock launcher sherlockos-apps sherlockos-gpu-run sherlockos-clipboard sherlockos-companion sherlockos-auth sherlockos-share notifications evidence sherlockos-lock control-room sherlockos-autostart sherlock-portal sherlockd sherlock-app sherlock-conversations sherlockos-games"
 # The dynamic lock's service (ADR 0074).
 programs="$programs sherlockos-dynamic-lock"
+# The earbuds' service (ADR 0073).
+programs="$programs sherlockos-earbuds"
 
 icons=/usr/local/share/icons
 themes="sherlockos sherlockos-light"
@@ -80,6 +82,8 @@ sudo install -D -m 644 $q/desktop/compositor/session/sherlockos-portals.conf $da
 # the bus starts it.
 sudo install -D -m 644 $q/desktop/portal/session/sherlockos.portal /usr/share/xdg-desktop-portal/portals/sherlockos.portal
 sed 's|/usr/lib/sherlockos|$dest|' $q/desktop/portal/session/org.freedesktop.impl.portal.desktop.sherlockos.service | sudo install -D -m 644 /dev/stdin /usr/local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.sherlockos.service
+# The sharing agent, files with Apple devices (ADR 0072): how the bus starts it.
+sed 's|/usr/lib/sherlockos|$dest|' $q/desktop/share-agent/session/org.sherlockos.Share1.service | sudo install -D -m 644 /dev/stdin /usr/local/share/dbus-1/services/org.sherlockos.Share1.service
 # The cursor themes, their aliases kept as links:
 sudo install -d $icons
 sudo rm -rf $(for t in $themes; do printf '%s/%s ' "$icons" "$t"; done)
@@ -91,7 +95,7 @@ sudo cp -R $q/target/icons/sherlockos $icons/SherlockOS
 
 # To remove it:
 #   sudo rm -r $dest $data $sessions/sherlockos.desktop $sessions/sherlockos-game.desktop /usr/local/bin/evidence /usr/local/bin/sherlock-app $applications/evidence.desktop $applications/control-room.desktop $applications/sherlock-app.desktop /etc/pam.d/sherlockos-lock /etc/sysctl.d/60-sherlockos-ptrace.conf
-#   sudo rm /usr/share/xdg-desktop-portal/portals/sherlockos.portal /usr/local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.sherlockos.service
+#   sudo rm /usr/share/xdg-desktop-portal/portals/sherlockos.portal /usr/local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.sherlockos.service /usr/local/share/dbus-1/services/org.sherlockos.Share1.service
 #   sudo rm -r $(for t in $themes; do printf '%s/%s ' "$icons" "$t"; done) $icons/SherlockOS
 EOF
 
