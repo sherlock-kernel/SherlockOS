@@ -345,14 +345,45 @@ the portal »). `OpenFile`, `SaveFile` and `SaveFiles` are served, with their op
 | `choices` | A list, or a check box when it has no options; the values chosen come back in `choices` |
 | `current_folder`, `current_name`, `current_file` | Where it opens; the name proposed (`SaveFile`); the file saved again, selected (`SaveFile`) |
 | `files` (`SaveFiles`) | The names to save under in the folder chosen, a free name (`name (2).ext`) for each name taken |
-| `modal` | Not used: the window opens over its parent either way, and the compositor does not hold the parent back |
+| `modal` | True unless the application says otherwise: its window does not take the keyboard while the picker is open, a click on it or on its dock icon brings the picker forward (lot Q-316) |
 
 The parent window (`wayland:<handle>`) is imported with xdg-foreign: the compositor (which
 offers `zxdg_exporter_v2` and `zxdg_importer_v2` since lot D-75) opens the picker centered over
-the application's window, on its workspace. An `x11:` parent is not used: the picker opens in
-the middle of the screen. The answer is `uris` (`file://` paths of the host), `choices`,
-`current_filter` and `writable`: false when « Ouvrir en lecture seule » is checked, the
-check box GTK's backend leaves in English, here in French.
+the application's window, on its workspace. The answer is `uris` (`file://` paths of the host),
+`choices`, `current_filter` and `writable`: false when « Ouvrir en lecture seule » is checked,
+the check box GTK's backend leaves in English, here in French.
+
+**Whose window the picker is (lot Q-316).** The picker is a window of Evidence's process, and
+the dock found it by its process: an Evidence icon of its own came beside Firefox's for its
+file dialog. It now belongs to the application that asked, as a sheet belongs to its window on
+macOS (`beginSheet`, attached to the window's title bar, the window inert under it) and a
+common dialog to its owner on Windows (`hwndOwner` of `GetOpenFileName` or
+`IFileDialog::Show`: no taskbar button of its own, always above its owner, minimized with it,
+the owner disabled while it is open). The compositor gives the picker an owner
+(`compositor::foreign`, `docs/compositor.md`), found from what the portal knows:
+
+| What the application gives | How the owner is found |
+| --- | --- |
+| `wayland:<handle>` (Firefox, Zen, Chromium and Electron under Wayland, GTK 4, Qt 6) | Evidence imports the handle with `zxdg_importer_v2` and sets its window's parent |
+| `x11:<xid>` (Chromium, Electron, a Qt 5 or GTK 3 program under XWayland) | The backend claims the picker's process on the shell socket (`sherlock_dialog_owner_v1`, `portal::owner`); the compositor finds the X11 window of that XID |
+| Nothing (`""`): a Flatpak that gives no parent, a program of Wine or Proton, a script | The same claim: the most recently active window of the calling process (the peer of the D-Bus connection that made the request, read from the request's handle, `/request/1_42/…` for `:1.42`), else of the app id the frontend gave (a Flatpak's, its connection being its D-Bus proxy's), else the window that was active when the dialog was asked for |
+
+The claim lasts as long as the picker runs, and only covers the windows of its process that
+show after it. GTK's backend, when it takes the call, is claimed the same way for the call's
+length: its dialog too belongs to the application when GTK cannot import the parent (an `x11:`
+handle under Wayland). In the dock and App Expose (Ctrl + Down) the picker is a window of its
+owner's application: no icon of its own, its preview with the application's windows, the
+application's dot lit. It opens centered over its owner, stays above it, minimizes and changes
+workspace with it, comes back with it from the dock, and closes when its owner's window closes
+(the frontend's `Close` then ends the call). A modal picker (`modal`, the default) keeps the
+keyboard from its owner.
+
+The other dialogs of the backend never had an icon: the screen-share picker (`--pick`), the
+access sheet and « Ouvrir avec » (`--ask`), who the user is, and the password sheets of polkit
+and of the keyring (`sherlockos-auth`, `docs/auth-agent.md`) are anchored surfaces of the
+overlay layer, not windows: they cover the screen above the application, the dock and the bar,
+and name the application that asked in their text. The `Print` portal is not ours: GTK's
+backend draws its dialog, owned as above.
 
 **Sandboxed applications.** The backend answers with paths of the host; the frontend,
 `xdg-desktop-portal`, puts each one in the document portal for an application of Flatpak or
@@ -407,6 +438,13 @@ left alone when the user set one); `cargo test -p toolkit-theme` (`qt_takes_its_
 picker` (the real `evidence --choose` against the compositor: a file chosen with the keyboard,
 the window closed by the compositor) and `pick` (the scenarios and captures);
 `cargo test -p compositor --test foreign` (a dialog of another program's window opens centered
-over it, on its workspace). Not checked on a screen: GTK's dialog drawn dark in the session,
+over it, on its workspace; lot Q-316: the picker of an application that exported its window is
+told to the shell as that application's window, stays above it, takes the keyboard in its
+place, minimizes, comes back and closes with it; without a parent, the claim with the
+application's app id gives it to the right window, not to the one in front);
+`cargo test -p portal owner` (the caller read from the request's handle);
+`cargo test -p dock --test identity` (the picker under its application's icon, one icon holding
+both windows). Not checked on a screen: the picker of Chromium under XWayland (`x11:`), of a
+Flatpak without parent and of a game of Proton; GTK's dialog drawn dark in the session,
 Qt's dialogs through qt6ct (not installed on the machine), and Evidence's picker from Zen,
 Firefox or a Flatpak through the real `xdg-desktop-portal` and the document portal.
