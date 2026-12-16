@@ -9,6 +9,11 @@ use earbuds::{aap, bus, link, service};
 use tracing_subscriber::EnvFilter;
 
 fn main() -> ExitCode {
+    // Nothing is drawn here, but sherlock-ui (the notification's texts) links iced with wgpu:
+    // the renderer is chosen first, as in every program that links it (ADR 0018).
+    let renderer = sherlock_ui::gpu::Choice::detect();
+    // SAFETY: first statements of `main`, no other thread exists yet.
+    unsafe { renderer.apply() };
     // The session's language, for the case opening's notification (lot EB-07b).
     sherlock_ui::i18n::init();
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
