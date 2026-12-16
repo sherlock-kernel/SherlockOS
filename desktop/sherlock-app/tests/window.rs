@@ -498,6 +498,68 @@ mod tests {
         assert!(!app.explain);
     }
 
+    /// Lot SH-06b: « @ » in the field offers the files and folders of the project's folder; the
+    /// arrows move in the list, « Entrée » picks: a folder is entered, a file attached and
+    /// written in the field; « Échap » closes the list.
+    #[test]
+    fn a_mention_offers_the_projects_files_and_attaches_the_one_picked() {
+        use iced::widget::text_editor::{Action, Edit};
+        use sherlock_app::project::Edit as ProjectEdit;
+        use sherlock_conversations::projects::Project;
+        use std::sync::Arc;
+        let folder = std::env::temp_dir().join(format!("sherlock-app-at-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(folder.join("docs")).unwrap();
+        for file in [
+            "docker-compose.yml",
+            "Dockerfile",
+            "docs/install.md",
+            "README.md",
+        ] {
+            std::fs::write(folder.join(file), "x").unwrap();
+        }
+        let (mut app, _) = App::new(None, None);
+        let id = Id::new().unwrap().as_str().to_owned();
+        let project = Project {
+            id: id.clone(),
+            name: "Site".into(),
+            folder: Some(folder.display().to_string()),
+            instructions: String::new(),
+            created: 0,
+        };
+        let _ = app.update(Message::Project(ProjectEdit::Listed(Ok(vec![project]))));
+        let _ = app.update(Message::Project(ProjectEdit::Pick(Some(id))));
+        let typed = |app: &mut App, words: &str| {
+            let _ = app.update(Message::Edit(Action::Edit(Edit::Paste(Arc::new(
+                words.to_owned(),
+            )))));
+        };
+        typed(&mut app, "Pourquoi @doc");
+        let mention = app.mention.clone().expect("a list under « @doc »");
+        let written: Vec<_> = mention.entries.iter().map(|e| e.written.as_str()).collect();
+        assert_eq!(written, ["docs/", "docker-compose.yml", "Dockerfile"]);
+        assert!(found(&app, "docker-compose.yml"));
+        capture(&mut app, "sherlock-app-mention");
+        let _ = app.update(Message::Key(sherlock_app::app::Shortcut::Escape));
+        assert!(app.mention.is_none());
+        typed(&mut app, "k");
+        let _ = app.update(Message::MentionMove(1));
+        let _ = app.update(Message::MentionPick(None));
+        assert_eq!(app.composer, "Pourquoi @Dockerfile ");
+        assert_eq!(
+            app.attached,
+            [folder.join("Dockerfile").display().to_string()]
+        );
+        assert!(app.mention.is_none());
+        typed(&mut app, "et @do");
+        let _ = app.update(Message::MentionPick(Some(0)));
+        assert_eq!(app.composer, "Pourquoi @Dockerfile et @docs/");
+        let inside = app.mention.clone().expect("the folder's files offered");
+        assert_eq!(inside.entries[0].written, "docs/install.md");
+        typed(&mut app, "../");
+        assert!(app.mention.is_none(), "never above the project's folder");
+    }
+
     /// Lot SH-02: three zones. Ctrl + B folds the list away on a wide window and the header
     /// shows it again; Ctrl + Maj + P shows the context panel beside the conversation, or over
     /// it when both do not fit: the project, the plan as a checklist that follows the broker,

@@ -463,11 +463,12 @@ impl App {
     fn composer_card(&self) -> Element<'_, Message> {
         use sherlock_ui::icon::Icon;
         let waiting = self.thread.running || self.sending;
+        let mentioning = self.mention.is_some();
         let field = iced::widget::text_editor(&self.field)
             .id(FIELD)
             .placeholder(t::FIELD.get())
             .on_action(Message::Edit)
-            .key_binding(enter_sends)
+            .key_binding(move |press| composer_keys(press, mentioning))
             .size(look::TEXT_SIZE)
             .font(typography::UI)
             .height(Length::Shrink)
@@ -530,6 +531,9 @@ impl App {
         if !self.attached.is_empty() {
             inside = inside.push(self.attachments());
         }
+        if let Some(mention) = &self.mention {
+            inside = inside.push(mention_list(mention));
+        }
         let card = container(inside.push(field).push(controls))
             .padding(look::REQUEST_PADDING / 2.0)
             .width(Length::Fill)
@@ -579,17 +583,49 @@ impl std::fmt::Display for ModelChoice {
 }
 
 /// « Entrée » sends the field, « Maj + Entrée » goes to the line; every other key as in any
-/// field.
-fn enter_sends(
+/// field. While a mention's list shows (lot SH-06b), the arrows move in it and « Entrée » or
+/// « Tab » picks.
+fn composer_keys(
     press: iced::widget::text_editor::KeyPress,
+    mentioning: bool,
 ) -> Option<iced::widget::text_editor::Binding<Message>> {
     use iced::keyboard::{Key, key::Named};
     use iced::widget::text_editor::{Binding, Status};
     let focused = matches!(press.status, Status::Focused { .. });
+    if focused && mentioning && !press.modifiers.shift() {
+        match press.key {
+            Key::Named(Named::ArrowUp) => return Some(Binding::Custom(Message::MentionMove(-1))),
+            Key::Named(Named::ArrowDown) => return Some(Binding::Custom(Message::MentionMove(1))),
+            Key::Named(Named::Enter | Named::Tab) => {
+                return Some(Binding::Custom(Message::MentionPick(None)));
+            }
+            _ => {}
+        }
+    }
     if focused && press.key == Key::Named(Named::Enter) && !press.modifiers.shift() {
         return Some(Binding::Custom(Message::Send));
     }
     Binding::from_key_press(press)
+}
+
+/// The files and folders a mention offers (lot SH-06b), each with its icon, as the list's
+/// entries; the highlighted one in the green of the entry chosen; a click picks one.
+fn mention_list(mention: &crate::mention::Mention) -> Element<'_, Message> {
+    let rows = mention.entries.iter().enumerate().map(|(i, entry)| {
+        let glyph = match entry.folder {
+            true => sherlock_ui::icon::Icon::Folder,
+            false => sherlock_ui::icon::Icon::Document,
+        };
+        ui::nav_item(
+            glyph,
+            entry.written.as_str(),
+            None,
+            i == mention.selected,
+            Some(Message::MentionPick(Some(i))),
+        )
+        .into()
+    });
+    Column::with_children(rows).into()
 }
 
 impl App {

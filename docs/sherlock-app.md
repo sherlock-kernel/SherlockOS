@@ -47,6 +47,18 @@ Sherlock in the dock opens the application, whose windows give his icon its dot
 The consent window stays the compositor's: the application only shows what the broker decided,
 it never answers a consent.
 
+## Mentions with « @ » (lot SH-06b)
+
+`docs/design/sherlock-v2.md`, gap 6. A word of the field that starts with « @ » (at the start
+of a line or after a space, so never an address) names a path under the conversation's folder:
+its project's, else the home folder, as « Joindre des fichiers » (`App::base_folder`). A list in
+the composer offers 8 entries at most of the folder named up to the last « / », those whose name
+starts with what follows first, then those that contain it, folders first, hidden ones only
+after a « . » (`src/mention.rs`). Up and Down move in it, « Entrée » or « Tab » or a click
+picks, « Échap » closes it. A folder picked is written with its « / » and its entries offered;
+a file picked is written after « @ » and attached to the request, under the attached files'
+rules (`docs/sherlockd.md`). A path that climbs (« .. ») or starts at the root offers nothing.
+
 ## « Agir » or « Expliquer » (lot SH-06a)
 
 `docs/design/sherlock-v2.md`, gap 6. Two chips in the composer's row, beside the model: « Agir »
