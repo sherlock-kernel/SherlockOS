@@ -496,6 +496,7 @@ mod tests {
         let record = stopped.clone();
         state.set_bar_watchdog(
             Duration::ZERO,
+            Duration::ZERO,
             Box::new(move |pid| {
                 record.borrow_mut().push(pid);
                 true
@@ -539,6 +540,73 @@ mod tests {
         h.state.check_bar();
         assert!(stopped.borrow().is_empty(), "a bar shown is left alone");
         // Its surface destroyed, its process still connected: stopped.
+        bar.destroy();
+        surface.destroy();
+        h.run_until("the surface gone", |_| !bar_on_top(&screen));
+        h.state.check_bar();
+        assert_eq!(*stopped.borrow(), [me()]);
+    }
+
+    /// The bar holds two connections to the shell socket: its surfaces on one, the workspaces
+    /// and windows on the other (lot Q-300b). Shown on the first, it is not stopped for the
+    /// second, which has no surface: in CI's install journey, it was, every 16 s.
+    #[test]
+    fn the_watchdog_judges_the_bar_by_its_process_not_by_one_connection() {
+        let mut h = Harness::start(1);
+        let stopped = watch(&mut h.state);
+        let (surface, _bar) = h.bar();
+        h.run_until("the bar's configure", |h| {
+            !h.shell.client.configures.is_empty()
+        });
+        h.draw_bar(&surface);
+        let screen = h.screen();
+        h.run_until("the bar shown", |h| bar_in_front(&h.state, &screen));
+        // Its second connection, known by the process's name, as the real bar's is.
+        let comm = std::fs::read_to_string("/proc/self/comm").unwrap();
+        h.state.set_bar_process(comm.trim_end());
+        let (server, other) = UnixStream::pair().unwrap();
+        h.state.insert_shell_client(server);
+        let mut other = Side::new(other);
+        for _ in 0..10 {
+            h.turn();
+            other.read();
+        }
+        assert_eq!(h.state.bars_watched(), [me()], "one process, watched once");
+        h.state.check_bar();
+        h.state.check_bar();
+        assert!(
+            stopped.borrow().is_empty(),
+            "stopped for its other connection"
+        );
+    }
+
+    /// Before its first frame, the bar has the patience of a renderer starting (lavapipe on a
+    /// loaded machine took 17 s in CI); once it has drawn, losing its surface is judged at once
+    /// here (a patience of 0).
+    #[test]
+    fn the_watchdog_waits_for_the_first_frame_with_its_own_patience() {
+        let mut h = Harness::start(1);
+        let stopped = Rc::new(RefCell::new(Vec::new()));
+        let record = stopped.clone();
+        h.state.set_bar_watchdog(
+            Duration::ZERO,
+            Duration::from_secs(3600),
+            Box::new(move |pid| {
+                record.borrow_mut().push(pid);
+                true
+            }),
+        );
+        let (surface, bar) = h.bar();
+        h.run_until("the bar's configure", |h| {
+            !h.shell.client.configures.is_empty()
+        });
+        h.state.check_bar();
+        assert!(stopped.borrow().is_empty(), "its first frame still coming");
+        h.draw_bar(&surface);
+        let screen = h.screen();
+        h.run_until("the bar shown", |h| bar_in_front(&h.state, &screen));
+        h.state.check_bar();
+        assert!(stopped.borrow().is_empty());
         bar.destroy();
         surface.destroy();
         h.run_until("the surface gone", |_| !bar_on_top(&screen));

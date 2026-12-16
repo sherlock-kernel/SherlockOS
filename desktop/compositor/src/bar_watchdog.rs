@@ -1,13 +1,19 @@
 //! The bar's watchdog (lot Q-300): a bar whose process runs but that shows nothing on a lit
-//! screen for `PATIENCE` is stopped, and the session starts it again (`keep` in
-//! `sherlockos-session`, ADR 0005).
+//! screen is stopped, and the session starts it again (`keep` in `sherlockos-session`, ADR
+//! 0005).
 //!
-//! The bar is the process of a client of the shell socket named `bar` (`/proc/<pid>/comm`), or
-//! the client that created a layer surface of namespace `bar`. It shows something when one of
-//! its `bar` surfaces has a buffer on a screen of the space. Nothing is judged while no screen
-//! is lit, while the screens are dark, or on the login screen: the bar then has nowhere to show.
-//! Its surface gone (closed, never configured, forgotten) and its process still there: stopped
-//! too, which is the case the watchdog is for. Only a process named `bar` is ever signalled.
+//! The bar is a **process**: the one named `bar` (`/proc/<pid>/comm`) among the clients of the
+//! shell socket, or the one that created a layer surface of namespace `bar`. It holds several
+//! connections to the shell socket (its surfaces on one, the workspaces and windows of
+//! `source::shell` on another): it shows something when one of the `bar` surfaces of any of
+//! them has a buffer on a screen of the space (lot Q-300b; judged per connection, the one
+//! without a surface had the bar stopped every 16 s). Nothing is judged while no screen is lit,
+//! while the screens are dark, or on the login screen: the bar then has nowhere to show.
+//!
+//! The patience starts from the first frame the bar drew: `PATIENCE` once it has drawn one
+//! (its surface lost, closed or forgotten since), `FIRST_FRAME_PATIENCE` before (its renderer
+//! starting, slow on a loaded machine rendering on the processor). Only a process named `bar`
+//! is ever signalled.
 
 use std::time::Duration;
 
@@ -21,9 +27,12 @@ use smithay::reexports::{
 
 use crate::{State, layer::has_content};
 
-/// How long the bar may show nothing on a lit screen. Its first frame takes well under a
-/// second, even with a Vulkan driver that starts slowly.
+/// How long a bar that has drawn may then show nothing on a lit screen.
 pub const PATIENCE: Duration = Duration::from_secs(15);
+
+/// How long a bar may take for its first frame: well under a second on a GPU, several seconds
+/// with lavapipe on a loaded virtual machine (17 s seen in the install journey of CI).
+pub const FIRST_FRAME_PATIENCE: Duration = Duration::from_secs(60);
 
 /// How often the bar is looked at.
 pub const CHECK_EVERY: Duration = Duration::from_secs(2);
@@ -37,6 +46,9 @@ pub type Stopper = Box<dyn FnMut(i32) -> bool>;
 /// The bars watched, and how they are stopped.
 pub struct Watchdog {
     patience: Duration,
+    first_frame: Duration,
+    /// The process name of the bar: `PROCESS`, another in the tests.
+    process: String,
     watched: Vec<Watched>,
     stopper: Stopper,
     timer: Option<RegistrationToken>,
@@ -46,6 +58,8 @@ impl Default for Watchdog {
     fn default() -> Self {
         Self {
             patience: PATIENCE,
+            first_frame: FIRST_FRAME_PATIENCE,
+            process: PROCESS.to_owned(),
             watched: Vec::new(),
             stopper: Box::new(stop_bar),
             timer: None,
@@ -53,11 +67,18 @@ impl Default for Watchdog {
     }
 }
 
-/// A client of the bar: since when it shows nothing on a lit screen.
+/// A process of the bar, with its connections: since when it shows nothing on a lit screen,
+/// and whether it has drawn a frame yet.
 struct Watched {
-    client: Client,
     pid: i32,
+    clients: Vec<Client>,
     since: Option<Duration>,
+    drawn: bool,
+}
+
+/// The patience for a bar that has `drawn` its first frame or not.
+pub fn patience_for(drawn: bool, patience: Duration, first_frame: Duration) -> Duration {
+    if drawn { patience } else { first_frame }
 }
 
 /// What the watchdog does with a bar at `now`.
@@ -120,25 +141,25 @@ fn stop_bar(pid: i32) -> bool {
 }
 
 impl State {
-    /// Watches `client` as a bar (lot Q-300), once.
+    /// Watches `client` as a connection of the bar's process (lot Q-300), once.
     pub(crate) fn watch_bar_client(&mut self, client: &Client) {
-        let id = client.id();
-        if self
-            .bar_watchdog
-            .watched
-            .iter()
-            .any(|w| w.client.id() == id)
-        {
-            return;
-        }
         let Ok(credentials) = client.get_credentials(&self.display_handle) else {
             return;
         };
-        tracing::info!(pid = credentials.pid, "bar watchdog: the bar is watched");
+        let pid = credentials.pid;
+        let id = client.id();
+        if let Some(watched) = self.bar_watchdog.watched.iter_mut().find(|w| w.pid == pid) {
+            if !watched.clients.iter().any(|c| c.id() == id) {
+                watched.clients.push(client.clone());
+            }
+            return;
+        }
+        tracing::info!(pid, "bar watchdog: the bar is watched");
         self.bar_watchdog.watched.push(Watched {
-            client: client.clone(),
-            pid: credentials.pid,
+            pid,
+            clients: vec![client.clone()],
             since: None,
+            drawn: false,
         });
         self.start_bar_watchdog();
     }
@@ -148,7 +169,7 @@ impl State {
         let Ok(credentials) = client.get_credentials(&self.display_handle) else {
             return;
         };
-        if process_name(credentials.pid).as_deref() == Some(PROCESS) {
+        if process_name(credentials.pid).as_deref() == Some(self.bar_watchdog.process.as_str()) {
             self.watch_bar_client(client);
         }
     }
@@ -168,15 +189,15 @@ impl State {
         }
     }
 
-    /// Whether a `bar` surface of `client` has a buffer on a screen of the space.
-    fn bar_shown_by(&self, client: &ClientId) -> bool {
+    /// Whether a `bar` surface of one of `clients` has a buffer on a screen of the space.
+    fn bar_shown_by(&self, clients: &[ClientId]) -> bool {
         self.space.outputs().any(|output| {
             smithay::desktop::layer_map_for_output(output)
                 .layers()
                 .any(|layer| {
                     let surface = layer.wl_surface();
                     layer.namespace() == PROCESS
-                        && surface.client().is_some_and(|c| &c.id() == client)
+                        && surface.client().is_some_and(|c| clients.contains(&c.id()))
                         && has_content(surface)
                 })
         })
@@ -188,22 +209,31 @@ impl State {
         let now = self.now();
         let lit = self.space.outputs().next().is_some() && !self.screens_dark() && !self.greeter;
         let dh = self.display_handle.clone();
-        // A bar that left: the session starts it again, and the new one is watched anew.
-        self.bar_watchdog
-            .watched
-            .retain(|w| w.client.get_credentials(&dh).is_ok());
-        let patience = self.bar_watchdog.patience;
+        // Connections closed; a process without any left is gone: the session starts it
+        // again, and the new one is watched anew.
+        for watched in &mut self.bar_watchdog.watched {
+            watched.clients.retain(|c| c.get_credentials(&dh).is_ok());
+        }
+        self.bar_watchdog.watched.retain(|w| !w.clients.is_empty());
+        let (long, first) = (self.bar_watchdog.patience, self.bar_watchdog.first_frame);
         let mut stopped = Vec::new();
         for i in 0..self.bar_watchdog.watched.len() {
-            let (id, pid, since) = {
+            let (ids, pid, since) = {
                 let w = &self.bar_watchdog.watched[i];
-                (w.client.id(), w.pid, w.since)
+                let ids: Vec<ClientId> = w.clients.iter().map(Client::id).collect();
+                (ids, w.pid, w.since)
             };
-            let shown = self.bar_shown_by(&id);
+            let shown = self.bar_shown_by(&ids);
+            if shown && !self.bar_watchdog.watched[i].drawn {
+                self.bar_watchdog.watched[i].drawn = true;
+                tracing::info!(pid, "bar watchdog: the bar drew its first frame");
+            }
+            let drawn = self.bar_watchdog.watched[i].drawn;
+            let patience = patience_for(drawn, long, first);
             match verdict(shown, lit, since, now, patience) {
                 Verdict::Fine => self.bar_watchdog.watched[i].since = None,
                 Verdict::Waiting { since: from } => {
-                    if since.is_none() {
+                    if since.is_none() && drawn {
                         tracing::info!(
                             pid,
                             "bar watchdog: the bar shows nothing on a lit screen, waiting"
@@ -213,18 +243,19 @@ impl State {
                 }
                 Verdict::Stop { since: from } => {
                     let seconds = now.saturating_sub(from).as_secs();
-                    let surfaces = self.bar_surface_count(&id);
+                    let surfaces = self.bar_surface_count(&ids);
                     tracing::warn!(
                         pid,
                         seconds,
                         surfaces,
+                        drawn,
                         "bar watchdog: the bar has shown nothing on a lit screen: stopped, \
                          the session starts it again"
                     );
                     if !(self.bar_watchdog.stopper)(pid) {
                         tracing::warn!(pid, "bar watchdog: no signal sent");
                     }
-                    stopped.push(id);
+                    stopped.push(pid);
                 }
             }
         }
@@ -232,18 +263,18 @@ impl State {
         // creates a new surface.
         self.bar_watchdog
             .watched
-            .retain(|w| !stopped.contains(&w.client.id()));
+            .retain(|w| !stopped.contains(&w.pid));
     }
 
-    /// The `bar` surfaces of `client` the compositor knows, shown or not: in the log line of a
-    /// bar stopped, to tell a surface lost from one that never drew.
-    fn bar_surface_count(&self, client: &ClientId) -> usize {
+    /// The `bar` surfaces of `clients` the compositor knows, shown or not: in the log line of
+    /// a bar stopped, to tell a surface lost from one that never drew.
+    fn bar_surface_count(&self, clients: &[ClientId]) -> usize {
         let mine = |layer: &smithay::desktop::LayerSurface| {
             layer.namespace() == PROCESS
                 && layer
                     .wl_surface()
                     .client()
-                    .is_some_and(|c| &c.id() == client)
+                    .is_some_and(|c| clients.contains(&c.id()))
         };
         let mapped: usize = self
             .space
@@ -262,9 +293,21 @@ impl State {
 
     /// How the bar is stopped, and after how long: for the tests, which watch a client of
     /// their own process.
-    pub fn set_bar_watchdog(&mut self, patience: Duration, stopper: Stopper) {
+    pub fn set_bar_watchdog(
+        &mut self,
+        patience: Duration,
+        first_frame: Duration,
+        stopper: Stopper,
+    ) {
         self.bar_watchdog.patience = patience;
+        self.bar_watchdog.first_frame = first_frame;
         self.bar_watchdog.stopper = stopper;
+    }
+
+    /// The process name the bar's connections are known by: for the tests, whose connections
+    /// all come from the test's process.
+    pub fn set_bar_process(&mut self, name: &str) {
+        name.clone_into(&mut self.bar_watchdog.process);
     }
 
     /// The pids of the bars watched: for the tests.
@@ -308,6 +351,26 @@ mod tests {
         assert_eq!(
             verdict(false, true, Some(start), end, P),
             Verdict::Stop { since: start }
+        );
+    }
+
+    #[test]
+    fn the_first_frame_has_a_longer_patience() {
+        let (long, first) = (PATIENCE, FIRST_FRAME_PATIENCE);
+        assert_eq!(patience_for(false, long, first), first);
+        assert_eq!(patience_for(true, long, first), long);
+        // 17 s without a first frame, as lavapipe took in CI: still waiting.
+        let start = Duration::from_secs(10);
+        let now = start + Duration::from_secs(17);
+        assert_eq!(
+            verdict(
+                false,
+                true,
+                Some(start),
+                now,
+                patience_for(false, long, first)
+            ),
+            Verdict::Waiting { since: start }
         );
     }
 

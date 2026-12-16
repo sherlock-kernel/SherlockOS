@@ -89,7 +89,10 @@ impl App {
                     Tab::Snapshots => t::SBX_SNAPSHOTS.get(),
                     Tab::Settings => t::SBX_TAB_SETTINGS.get(),
                 };
-                tabs.push(ui::chip(label, page.tab == tab, Some(bac(Bac::Tab(tab)))))
+                tabs.push(
+                    ui::chip(label, page.tab == tab, Some(bac(Bac::Tab(tab))))
+                        .tooltip(t::KEY_TABS.get()),
+                )
             });
         let open = match page.tab {
             Tab::Overview => self.overview(sandbox),

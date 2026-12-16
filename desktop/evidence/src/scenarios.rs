@@ -4709,6 +4709,7 @@ fn saved_and_mounted_servers_show_with_their_state() {
         group: None,
         favourite: false,
         bookmarks: Vec::new(),
+        by_hand: false,
     };
     // An SSH host saved in Inquiry, mounted by its machine's address.
     bench.app.remote.hosts = vec![
@@ -4720,6 +4721,7 @@ fn saved_and_mounted_servers_show_with_their_state() {
             group: None,
             favourite: false,
             bookmarks: Vec::new(),
+            by_hand: false,
         },
         saved(&nas),
         saved(&ftp),
@@ -4812,6 +4814,7 @@ fn the_servers_page_shows_the_vault_as_cards() {
             group: group.map(str::to_owned),
             favourite,
             bookmarks: Vec::new(),
+            by_hand: false,
         }
     };
     bench.app.remote.hosts = vec![
@@ -4995,6 +4998,7 @@ fn a_server_opened_from_the_page_comes_with_the_local_pane() {
         group: None,
         favourite: true,
         bookmarks: Vec::new(),
+        by_hand: false,
     }];
     let gvfs = bench.path("run/gvfs");
     crate::remote::set_test_root(&gvfs);
@@ -5567,4 +5571,211 @@ fn transfers_wait_their_turn_and_a_failed_one_is_tried_again() {
     bench.send(Message::Transfers(TransferMessage::Remove(done)));
     let left: Vec<u64> = bench.app.queue.jobs.iter().map(|j| j.id).collect();
     assert_eq!(left, [under_way]);
+}
+
+/// Lot E-43: a saved server changed, starred and removed from « Serveurs », in the vault and
+/// OpenSSH's file Inquiry reads; Evidence's connections in the vault's history; a long name cut
+/// in the sidebar; a bookmark renamed in place.
+#[test]
+fn a_saved_server_is_changed_starred_and_removed_from_evidence() {
+    use crate::app::{Command, HostField, HostMessage, MenuItem, ServerMessage};
+    use remote_hosts::Bookmark;
+    use remote_hosts::store::{Host, Store};
+    use sherlock_ui::texts::evidence as t;
+    let mut bench = Bench::new("hosts-edit");
+    let places = crate::hosts::Places::new(&bench.path("config"), bench.tmp.path());
+    let mut store = Store::load(&places.store).expect("empty");
+    let mut nas = Host::new("nas.local");
+    nas.alias = "nas".into();
+    nas.name = "Serveur de sauvegarde de la maison de campagne".into();
+    nas.user = Some("ada".into());
+    nas.bookmarks = vec![Bookmark {
+        name: "www".into(),
+        path: "/srv/www".into(),
+    }];
+    let mut freebox = Host::new("freebox.local");
+    freebox.alias = "freebox".into();
+    freebox.name = "Freebox".into();
+    freebox.protocol = remote_hosts::Protocol::Ftp;
+    for host in [nas, freebox] {
+        store.upsert(host, None, &[]).expect("saved");
+    }
+    store.save(&places.store).expect("written");
+    bench.app.remote.places = Some(places.clone());
+    bench.send(Message::Server(ServerMessage::Hosts(crate::hosts::read(
+        &places,
+    ))));
+    let vault = || Store::load(&places.store).expect("the vault");
+    let labels = |bench: &Bench| -> Vec<&'static str> {
+        bench
+            .app
+            .menu_items(false)
+            .into_iter()
+            .filter_map(|item| match item {
+                MenuItem::Action { label, .. } => Some(label),
+                _ => None,
+            })
+            .collect()
+    };
+
+    // The menu of a saved server: its entries.
+    bench.send(Message::Server(ServerMessage::ShowPage));
+    bench.send(Message::Host(HostMessage::Menu("nas".into())));
+    assert_eq!(
+        labels(&bench),
+        [
+            t::OPEN.get(),
+            t::HOST_EDIT.get(),
+            t::ADD_FAVOURITE.get(),
+            t::HOST_REMOVE.get()
+        ]
+    );
+    bench.send(Message::Run(Command::HostEdit));
+    let sheet = bench.app.remote.editing.clone().expect("the sheet");
+    assert_eq!(
+        (sheet.machine.as_str(), sheet.user.as_str(), sheet.ssh),
+        ("nas.local", "ada", true)
+    );
+    let input = |bench: &mut Bench, field, text: &str| {
+        bench.send(Message::Host(HostMessage::Input(field, text.into())));
+    };
+    // A space in the machine: said in words, nothing written.
+    input(&mut bench, HostField::Machine, "nas lan");
+    bench.send(Message::Host(HostMessage::Save));
+    let said = bench
+        .app
+        .remote
+        .editing
+        .as_ref()
+        .and_then(|s| s.error.clone());
+    assert_eq!(said, Some(t::host_invalid(t::CONNECT_HOST.get())));
+    assert_eq!(vault().get("nas").expect("nas").hostname, "nas.local");
+    input(&mut bench, HostField::Machine, "nas.lan");
+    input(&mut bench, HostField::Port, "2200");
+    input(&mut bench, HostField::Group, "Maison");
+    input(&mut bench, HostField::Bookmark(0), "Site web");
+    bench.send(Message::Host(HostMessage::Favourite(true)));
+    for (which, theme, size) in [
+        (Theme::Dark, "dark", (1366.0, 768.0)),
+        (Theme::Light, "light", (720.0, 600.0)),
+    ] {
+        let _theme = crate::testing::in_theme(which);
+        bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+        bench.app.settle();
+        let _ = capture_at(
+            &bench.app,
+            &format!("evidence-host-edit-{theme}-{}", size.0),
+            size,
+        );
+    }
+    bench.send(Message::Host(HostMessage::Save));
+    assert!(bench.app.remote.editing.is_none());
+    let nas = vault().get("nas").cloned().expect("the same alias");
+    assert_eq!(
+        (
+            nas.hostname.as_str(),
+            nas.port,
+            nas.group.as_deref(),
+            nas.favourite,
+            nas.bookmarks[0].name.as_str()
+        ),
+        ("nas.lan", Some(2200), Some("Maison"), true, "Site web")
+    );
+    let ssh = fs::read_to_string(places.ssh_dir.join("sherlockos-hosts")).expect("for OpenSSH");
+    assert!(ssh.contains("HostName nas.lan"));
+
+    // The star of a card: the FTP server a favourite too.
+    bench.send(Message::Host(HostMessage::Star("freebox".into(), true)));
+    assert!(vault().get("freebox").expect("freebox").favourite);
+
+    // A connection by Evidence, in the history Inquiry shows.
+    let root = bench.path("run/nas");
+    fs::create_dir_all(&root).expect("folder");
+    let address = crate::remote::Address::new(crate::remote::Protocol::Sftp, "nas");
+    bench.send(Message::Server(ServerMessage::Mounted(
+        address,
+        Ok(crate::remote::Mounted {
+            root: root.clone(),
+            folder: root,
+        }),
+    )));
+    let visits: Vec<(String, String, bool)> = vault()
+        .recent()
+        .map(|v| (v.alias.clone(), v.by.clone(), v.failed))
+        .collect();
+    assert_eq!(visits, [("nas".into(), "evidence".into(), false)]);
+
+    // A bookmark renamed in the sidebar: its menu, its field, Enter.
+    bench.send(Message::Host(HostMessage::MarkMenu(
+        "nas".into(),
+        "/srv/www".into(),
+    )));
+    assert_eq!(labels(&bench), [t::RENAME.get(), t::REMOVE_BOOKMARK.get()]);
+    bench.send(Message::Run(Command::MarkRename));
+    assert!(bench.app.remote.renaming_mark.is_some());
+    bench.send(Message::Host(HostMessage::MarkInput("Le site".into())));
+    // The sidebar as it looks: the long name cut, the bookmark's field in its row.
+    for (which, theme, size) in [
+        (Theme::Dark, "dark", (1366.0, 768.0)),
+        (Theme::Light, "light", (720.0, 600.0)),
+    ] {
+        let _theme = crate::testing::in_theme(which);
+        bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+        bench.app.settle();
+        let _ = capture_at(
+            &bench.app,
+            &format!("evidence-bookmark-rename-{theme}-{}", size.0),
+            size,
+        );
+    }
+    bench.send(Message::Host(HostMessage::MarkSubmit));
+    assert_eq!(
+        vault().get("nas").expect("nas").bookmarks[0].name,
+        "Le site"
+    );
+    // Escape gives up.
+    bench.send(Message::Host(HostMessage::MarkMenu(
+        "nas".into(),
+        "/srv/www".into(),
+    )));
+    bench.send(Message::Run(Command::MarkRename));
+    bench.send(Message::Host(HostMessage::MarkInput("Autre".into())));
+    bench.send(Message::Escaped);
+    assert!(bench.app.remote.renaming_mark.is_none());
+    assert_eq!(
+        vault().get("nas").expect("nas").bookmarks[0].name,
+        "Le site"
+    );
+
+    // Removed from the page with the keyboard: the question first, then gone everywhere.
+    bench.send(Message::Server(ServerMessage::ShowPage));
+    bench.press(Named::ArrowDown);
+    let chosen = bench.app.remote.page_rows()[0].alias.clone();
+    bench.press(Named::Delete);
+    let asked = bench
+        .app
+        .remote
+        .confirm_remove
+        .as_ref()
+        .map(|h| h.alias.clone());
+    assert_eq!(asked, chosen);
+    bench.send(Message::Host(HostMessage::RemoveCancel));
+    assert_eq!(vault().hosts.len(), 2);
+    bench.send(Message::Host(HostMessage::Menu("nas".into())));
+    bench.send(Message::Run(Command::HostRemove));
+    {
+        let _theme = crate::testing::in_theme(Theme::Dark);
+        bench.send(Message::Resized(iced::Size::new(1366.0, 768.0)));
+        bench.app.settle();
+        let _ = capture_at(
+            &bench.app,
+            "evidence-host-remove-dark-1366",
+            (1366.0, 768.0),
+        );
+    }
+    bench.send(Message::Host(HostMessage::RemoveConfirm));
+    assert!(vault().get("nas").is_none());
+    assert!(bench.app.remote.hosts.iter().all(|h| h.alias != "nas"));
+    let ssh = fs::read_to_string(places.ssh_dir.join("sherlockos-hosts")).unwrap_or_default();
+    assert!(!ssh.contains("nas.lan"));
 }

@@ -1,6 +1,6 @@
 //! The form of a saved host and the card of its key (lot T-05), over the window.
 
-use iced::widget::{Column, button, column, container, mouse_area, pin, row, space, stack, text};
+use iced::widget::{Column, button, column, container, mouse_area, row, space, text};
 use iced::{Alignment, Element, Length};
 use remote_hosts::{Auth, Color, Origin};
 use sherlock_ui::component as ui;
@@ -51,10 +51,7 @@ pub(crate) fn overlay<'a>(app: &App, panel: Element<'a, Message>) -> Element<'a,
             .style(theme::scrim),
     );
     let x = ((app.size.width - WIDTH) / 2.0).max(0.0);
-    stack![veil, pin(panel).x(x).y(look::PALETTE_TOP)]
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+    app.arriving(app.card_open(), veil, panel, (x, look::PALETTE_TOP))
 }
 
 impl App {
