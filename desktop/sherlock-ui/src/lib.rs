@@ -102,6 +102,7 @@ pub mod primary;
 pub mod probe;
 #[cfg(feature = "iced")]
 pub mod raster;
+pub mod rows;
 #[cfg(feature = "iced")]
 pub mod scroll;
 #[cfg(feature = "iced")]

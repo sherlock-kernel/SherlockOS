@@ -81,7 +81,14 @@ pub struct State {
     pub asking: Option<(String, earbuds::Mode)>,
     /// The device whose last mode could not be asked.
     pub mode_failed: Option<String>,
+    /// The paired devices and those around, as rows that arrive and leave (lot UX-12): a
+    /// device found opens its place, one that is gone closes it.
+    pub mine: Rows,
+    pub around: Rows,
 }
+
+/// The devices of a card, by their BlueZ path.
+pub type Rows = sherlock_ui::rows::Rows<String, Device>;
 
 /// What the page asks, and what comes back.
 #[derive(Debug, Clone)]
@@ -258,6 +265,34 @@ impl State {
     }
 
     /// The page opens: it is read, and the scan starts once the adapter is on.
+    /// After a message, at `now`: the two cards list the devices read. Nothing is listed while
+    /// Bluetooth is off or not read, so that the list shown next is there whole.
+    pub fn sync_rows(&mut self, now: Duration) {
+        let Some(read) = self.ready().filter(|read| read.powered) else {
+            self.mine = Rows::new();
+            self.around = Rows::new();
+            return;
+        };
+        let card = |paired: bool| -> Vec<(String, Device)> {
+            let devices = read.devices.iter().filter(|d| d.paired == paired);
+            devices.map(|d| (d.path.clone(), d.clone())).collect()
+        };
+        let (mine, around) = (card(true), card(false));
+        self.mine.sync(mine, now);
+        self.around.sync(around, now);
+    }
+
+    /// A device is on its way in or out: frames are needed.
+    pub fn rows_moving(&self, now: Duration) -> bool {
+        self.mine.moving(now) || self.around.moving(now)
+    }
+
+    /// A frame: the devices in place, or gone, are forgotten.
+    pub fn tick_rows(&mut self, now: Duration) {
+        self.mine.tick(now);
+        self.around.tick(now);
+    }
+
     pub fn open(&mut self) -> Task<Msg> {
         self.failure = None;
         self.mode_failed = None;

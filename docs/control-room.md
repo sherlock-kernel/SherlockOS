@@ -356,6 +356,13 @@ The page follows what BlueZ announces (`bluetooth::changes`): another program co
 device, a battery level, a device found. `control-room --page bluetooth` opens it, as the
 bar's « Réglages Bluetooth… » does.
 
+**The devices arrive and leave (lot UX-12).** A device the scan finds opens its place in
+« À proximité » while it fades in, the devices below moving down with it; a device that is
+gone stays drawn, without its buttons taking a click, while it fades out and its place closes;
+a device that pairs leaves « À proximité » and arrives in « Mes appareils ». The list read
+when the page opens is there whole, and under « Réduire les animations » a device is there or
+not at once (`sherlock_ui::rows`, `docs/sherlock-ui.md`; tests in `scenarios/devices.rs`).
+
 **Why an action failed, and beacons (lot Q-284).** A failure says why, from BlueZ's error
 (`bluetooth::trouble`), with the device's name: no answer (`Page Timeout`,
 `ConnectionAttemptFailed`, `br-connection-page-timeout`, `le-connection-abort-by-local`, or a
