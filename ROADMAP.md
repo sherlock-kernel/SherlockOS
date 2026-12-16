@@ -822,6 +822,22 @@ presence never unlocks.
 | DL-04 | Control Room › Verrouillage: « Verrouiller quand mon téléphone s'éloigne », the phone, « Sensibilité », the state | Done (#1194) |
 | DL-05 | The phone in the desktop: its state and battery beside it, where BlueZ gives one | Done (#1201) |
 
+## Desktop
+
+The files of the desktop folder on the wallpaper, as on macOS and Windows 11 (ADR 0076,
+`docs/desktop.md`): thumbnails and names on a grid, the places kept, selection with the pointer
+and the keyboard, the actions and menus of Evidence, drag and drop, the live folder, a page in
+Control Room and « Afficher le bureau ».
+
+| ID | Item | State |
+| --- | --- | --- |
+| DK-01 | ADR 0076 and the benchmark; `desktop-icons` on the background layer of the main screen, started with the session: `~/Bureau` read and watched, type icons and thumbnails, names on two lines, the grid filled from the top right with the places kept, « Ranger par » and « Aligner » in the code, click, Ctrl, Shift, lasso, keyboard with a focus ring, icons moved by hand, arrivals animated; the compositor gives it the room the bar and the dock leave | In review |
+| DK-02 | Actions and menus: open and « Ouvrir avec », rename in place (F2), the trash with « Annuler », cut, copy and paste with Evidence, « Nouveau dossier », « Nouveau document »; the desktop's menu and the items' menu | To do |
+| DK-03 | Drag and drop out of the desktop and into it, with Evidence, the dock and the applications; onto a folder and the trash | To do |
+| DK-04 | Control Room › Bureau: icons on or off (on by default), icon size, label size, home, trash, disks and servers on the desktop | To do |
+| DK-05 | AirDrop and downloads landing on the desktop, when the user chooses it | To do |
+| DK-06 | « Afficher le bureau »: Super+D and a hot corner | To do |
+
 ## Beyond the first beta
 
 - **Local AI.** Sherlock running on the machine, on the NPU or the GPU: offline and private.
