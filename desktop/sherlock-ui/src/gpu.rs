@@ -20,8 +20,22 @@
 //!
 //! If wgpu still finds no adapter (a compositor that cannot take GPU buffers, a broken
 //! driver), iced falls back to tiny-skia by itself.
+//!
+//! **The choice is the program's own** (lot Q-294). The variables live in the process's
+//! environment, which every program it starts inherits: an application, a game or a terminal's
+//! shell started with them would see only the chip that drives the screen, the RTX of a hybrid
+//! laptop hidden from its Vulkan. So `apply` also writes what they were before in `MARKER`, and
+//! every start gives them back:
+//!
+//! - `for_child` on a `Command`, or `child_environment` where the spawn is not a `Command`
+//!   (Inquiry's pseudo-terminal);
+//! - a shell program started without it (another of ours) undoes the inherited choice in its own
+//!   `apply` before it makes its own, so the environment it gives back is the user's;
+//! - a program of ours that draws nothing (`sherlockos-gpu-run`, `sherlockos-autostart`,
+//!   Sherlock's conversations service) gives it back with `for_child` from `MARKER` alone.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
@@ -55,6 +69,24 @@ const NEUTRALISED: [&str; 3] = [
     "VK_ADD_DRIVER_FILES",
     "__NV_PRIME_RENDER_OFFLOAD",
     "DRI_PRIME",
+];
+
+/// What `apply` writes beside the variables it changes: their values before, one a line, `NAME`
+/// for a variable that was not set, `NAME=value` otherwise (`%` and the line feed escaped as
+/// `%25` and `%0A`). Its presence says the variables come from a shell program's choice, not
+/// from the user (lot Q-294).
+pub const MARKER: &str = "SHERLOCKOS_SHELL_GPU";
+
+/// Every variable a choice may set or unset; the only names `MARKER` may give back.
+pub const PINNED: [&str; 8] = [
+    "ICED_BACKEND",
+    "WGPU_BACKEND",
+    "WGPU_POWER_PREF",
+    "VK_DRIVER_FILES",
+    "vk_wsi_force_bgra8_unorm_first",
+    NEUTRALISED[0],
+    NEUTRALISED[1],
+    NEUTRALISED[2],
 ];
 
 /// A graphics chip, as `/sys/class/drm/card*/device` describes it.
@@ -162,7 +194,8 @@ impl Choice {
     /// Reads the machine: `ICED_BACKEND`, the chips in `/sys/class/drm`, the manifests in the
     /// Vulkan loader's folders.
     pub fn detect() -> Self {
-        let backend = std::env::var("ICED_BACKEND").ok();
+        // The user's, not a choice inherited from the shell program that started this one.
+        let backend = original("ICED_BACKEND").and_then(|value| value.into_string().ok());
         Self::choose(
             backend.as_deref(),
             &chips(Path::new("/sys/class/drm")),
@@ -223,7 +256,9 @@ impl Choice {
     }
 
     /// Sets the variables of this choice for the whole process, and remembers the previous
-    /// values for the commands it will start (`for_child`).
+    /// values for the commands it will start (`for_child`), in `MARKER` too. A choice inherited
+    /// from the shell program that started this one without `for_child` is undone first: the
+    /// previous values are the user's.
     ///
     /// # Safety
     ///
@@ -232,18 +267,26 @@ impl Choice {
     /// thread may have been started before, and `main` must not carry `#[tokio::main]` or any
     /// other attribute that starts a runtime or threads before its body runs.
     pub unsafe fn apply(&self) {
+        let set = |name: &str, value: Option<&OsStr>| match value {
+            // SAFETY: the caller guarantees that the process has a single thread.
+            Some(value) => unsafe { std::env::set_var(name, value) },
+            // SAFETY: as above.
+            None => unsafe { std::env::remove_var(name) },
+        };
+        for (name, value) in inherited() {
+            set(name, value.as_deref());
+        }
+        set(MARKER, None);
         let variables = self.variables();
-        let previous = variables
+        let previous: Vec<_> = variables
             .iter()
             .map(|(name, _)| (*name, std::env::var_os(name)))
             .collect();
-        for (name, value) in variables {
-            match value {
-                // SAFETY: the caller guarantees that the process has a single thread.
-                Some(value) => unsafe { std::env::set_var(name, value) },
-                // SAFETY: as above.
-                None => unsafe { std::env::remove_var(name) },
-            }
+        for (name, value) in &variables {
+            set(name, value.as_deref());
+        }
+        if !previous.is_empty() {
+            set(MARKER, Some(&encode(&previous)));
         }
         let _ = PREVIOUS.set(previous);
     }
@@ -254,9 +297,105 @@ static PREVIOUS: OnceLock<Vec<(&'static str, Option<OsString>)>> = OnceLock::new
 
 /// Gives `command` the environment the program was started with: a program launched from
 /// the shell (an application, a game) must not inherit the shell's choice of renderer, and
-/// gets back the variables `apply` unset (`DRI_PRIME`, `__NV_PRIME_RENDER_OFFLOAD`…).
+/// gets back the variables `apply` unset (`DRI_PRIME`, `__NV_PRIME_RENDER_OFFLOAD`…). In a
+/// program that did not `apply`, the choice it inherited (`MARKER`) is given back the same way.
 pub fn for_child(command: &mut Command) -> &mut Command {
-    restore(command, PREVIOUS.get().map_or(&[], Vec::as_slice))
+    restore(command, &child_environment())
+}
+
+/// What `for_child` gives a command: each variable of the choice with its value before (`None`:
+/// unset), `MARKER` unset last. Empty when nothing was chosen. For a spawn that is not a
+/// `Command` (Inquiry's pseudo-terminal).
+pub fn child_environment() -> Vec<(&'static str, Option<OsString>)> {
+    let mut environment = match PREVIOUS.get() {
+        Some(previous) => previous.clone(),
+        None => inherited(),
+    };
+    if !environment.is_empty() || std::env::var_os(MARKER).is_some() {
+        environment.push((MARKER, None));
+    }
+    environment
+}
+
+/// The choice this process inherited, as `MARKER` gives it: empty without one.
+fn inherited() -> Vec<(&'static str, Option<OsString>)> {
+    std::env::var_os(MARKER)
+        .and_then(|marker| decode(&marker))
+        .unwrap_or_default()
+}
+
+/// The value the user gave `name`: what `MARKER` says it was before a shell program's choice,
+/// else the environment's.
+fn original(name: &str) -> Option<OsString> {
+    match inherited().into_iter().find(|(n, _)| *n == name) {
+        Some((_, value)) => value,
+        None => std::env::var_os(name),
+    }
+}
+
+/// `MARKER`'s value for `previous`.
+pub fn encode(previous: &[(&'static str, Option<OsString>)]) -> OsString {
+    let mut out = Vec::new();
+    for (i, (name, value)) in previous.iter().enumerate() {
+        if i > 0 {
+            out.push(b'\n');
+        }
+        out.extend_from_slice(name.as_bytes());
+        if let Some(value) = value {
+            out.push(b'=');
+            for &byte in value.as_bytes() {
+                match byte {
+                    b'%' => out.extend_from_slice(b"%25"),
+                    b'\n' => out.extend_from_slice(b"%0A"),
+                    other => out.push(other),
+                }
+            }
+        }
+    }
+    OsString::from_vec(out)
+}
+
+/// The values `marker` gives back; `None` when it is not one of `encode`'s, or names a
+/// variable that is not in `PINNED`: nothing else may be set through it.
+pub fn decode(marker: &OsStr) -> Option<Vec<(&'static str, Option<OsString>)>> {
+    let bytes = marker.as_bytes();
+    if bytes.is_empty() {
+        return Some(Vec::new());
+    }
+    bytes
+        .split(|&b| b == b'\n')
+        .map(|line| {
+            let (name, value) = match line.iter().position(|&b| b == b'=') {
+                Some(at) => (&line[..at], Some(&line[at + 1..])),
+                None => (line, None),
+            };
+            let name = PINNED.into_iter().find(|p| p.as_bytes() == name)?;
+            let value = match value {
+                Some(value) => Some(OsString::from_vec(unescape(value)?)),
+                None => None,
+            };
+            Some((name, value))
+        })
+        .collect()
+}
+
+fn unescape(value: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(value.len());
+    let mut rest = value;
+    while let Some((&byte, tail)) = rest.split_first() {
+        if byte == b'%' {
+            match tail.get(..2)? {
+                b"25" => out.push(b'%'),
+                b"0A" => out.push(b'\n'),
+                _ => return None,
+            }
+            rest = &tail[2..];
+        } else {
+            out.push(byte);
+            rest = tail;
+        }
+    }
+    Some(out)
 }
 
 fn restore<'c>(
@@ -559,6 +698,114 @@ fn manifests() -> Vec<PathBuf> {
     found
 }
 
+/// What the tests of the programs that start others share (lot Q-294): a test binary without
+/// libtest's harness (`harness = false`) given a renderer choice as a shell program's `main`
+/// is, a program that writes down the environment it was started with, and the check of it.
+#[doc(hidden)]
+pub mod children_test {
+    use std::io::Write as _;
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, Instant};
+
+    use super::{Choice, MARKER};
+
+    /// The variables of the choice that no program started from a shell program may get.
+    pub const SHELL_ONLY: [&str; 6] = [
+        "VK_DRIVER_FILES",
+        "vk_wsi_force_bgra8_unorm_first",
+        "WGPU_BACKEND",
+        "WGPU_POWER_PREF",
+        "ICED_BACKEND",
+        MARKER,
+    ];
+
+    /// Runs `test` with a folder of its own, after the choice of a laptop rendering on its AMD
+    /// chip (`DRI_PRIME=1` set by the user before: it must come back). A runner that lists the
+    /// tests (`cargo nextest`) gets `name` and nothing runs. Applications start without a
+    /// systemd scope and with no journal of the session (`mime_apps::launch`).
+    ///
+    /// # Safety
+    ///
+    /// Changes the process environment: called by `main` of a test without harness, before any
+    /// thread.
+    pub unsafe fn run(name: &str, test: impl FnOnce(&Path)) {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        if args.iter().any(|a| a == "--list") {
+            if !args.iter().any(|a| a == "--ignored") {
+                let _ = writeln!(std::io::stdout().lock(), "{name}: test");
+            }
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!(
+            "sherlockos-gpu-children-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("run"))
+            .unwrap_or_else(|error| panic!("{}: {error}", dir.display()));
+        // SAFETY: the caller guarantees that the process has a single thread.
+        unsafe {
+            std::env::set_var("DRI_PRIME", "1");
+            for name in SHELL_ONLY {
+                std::env::remove_var(name);
+            }
+            std::env::set_var("XDG_RUNTIME_DIR", dir.join("run"));
+            // `mime_apps::launch::SCOPES_VAR`: no scope in the user's systemd manager.
+            std::env::set_var("SHERLOCKOS_APP_SCOPES", "0");
+        }
+        let choice = Choice::Vulkan {
+            manifests: vec![PathBuf::from("/usr/share/vulkan/icd.d/radeon_icd.json")],
+            user_backend: false,
+            software: None,
+        };
+        // SAFETY: as above.
+        unsafe { choice.apply() };
+        assert!(std::env::var_os("VK_DRIVER_FILES").is_some());
+        test(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Writes in `dir` a program `name` that writes its environment to `<dir>/<name>.env`.
+    pub fn recorder(dir: &Path, name: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt as _;
+        let program = dir.join(name);
+        let script = "#!/bin/sh\nenv > \"$0.part\" && mv \"$0.part\" \"$0.env\"\n";
+        std::fs::write(&program, script)
+            .and_then(|()| {
+                std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))
+            })
+            .unwrap_or_else(|error| panic!("{}: {error}", program.display()));
+        program
+    }
+
+    /// Waits for what `program` (a `recorder`) wrote, and checks it: none of the shell's
+    /// variables, the user's `DRI_PRIME` back. `path` says which start it was.
+    pub fn assert_unpinned(program: &Path, path: &str) {
+        let written = PathBuf::from(format!("{}.env", program.display()));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let text = loop {
+            if let Ok(text) = std::fs::read_to_string(&written) {
+                break text;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "{path}: the program never started"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        for name in SHELL_ONLY {
+            let line = text
+                .lines()
+                .find(|line| line.strip_prefix(name).is_some_and(|r| r.starts_with('=')));
+            assert_eq!(line, None, "{path}: {name} inherited from the shell");
+        }
+        assert!(
+            text.lines().any(|line| line == "DRI_PRIME=1"),
+            "{path}: the user's DRI_PRIME was not given back:\n{text}"
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -785,6 +1032,39 @@ mod tests {
             std::ffi::OsStr::new("VK_DRIVER_FILES"),
             Some(std::ffi::OsStr::new("/elsewhere.json"))
         )));
+    }
+
+    /// The marker gives back what was there, escapes included, and nothing it should not
+    /// (lot Q-294).
+    #[test]
+    fn the_marker_gives_back_the_values_before_the_choice() {
+        let previous = [
+            ("VK_DRIVER_FILES", None),
+            ("DRI_PRIME", Some(OsString::from("1"))),
+            ("ICED_BACKEND", Some(OsString::from("50%\nodd=value"))),
+            ("vk_wsi_force_bgra8_unorm_first", Some(OsString::new())),
+        ];
+        let marker = encode(&previous);
+        assert_eq!(decode(&marker).as_deref(), Some(&previous[..]));
+        assert_eq!(decode(OsStr::new("")), Some(Vec::new()));
+        // Only the variables of a choice: never a library preloaded through it.
+        assert_eq!(decode(OsStr::new("LD_PRELOAD=/tmp/x.so")), None);
+        assert_eq!(decode(OsStr::new("DRI_PRIME=1\nPATH=/tmp")), None);
+        assert_eq!(decode(OsStr::new("DRI_PRIME=%zz")), None);
+        assert_eq!(decode(OsStr::new("DRI_PRIME=%2")), None);
+        for name in PINNED {
+            assert!(
+                Choice::Vulkan {
+                    manifests: Vec::new(),
+                    user_backend: false,
+                    software: None
+                }
+                .variables()
+                .iter()
+                .any(|(n, _)| *n == name),
+                "{name}"
+            );
+        }
     }
 
     #[test]
