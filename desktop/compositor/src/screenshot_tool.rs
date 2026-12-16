@@ -723,23 +723,9 @@ impl State {
                 None => return,
             },
             Mode::Area => {
-                let (Some(area), Some(screen)) = (tool.area, self.space.output_geometry(&output))
-                else {
+                let Some(pixels) = tool.area.and_then(|a| self.area_pixels(&output, a)) else {
                     return;
                 };
-                let scale = output.current_scale().fractional_scale();
-                let local = Rectangle::new(
-                    (
-                        area.x - f64::from(screen.loc.x),
-                        area.y - f64::from(screen.loc.y),
-                    )
-                        .into(),
-                    (area.w, area.h).into(),
-                );
-                let pixels = local.to_physical(scale).to_i32_round();
-                if pixels.size.w < 1 || pixels.size.h < 1 {
-                    return;
-                }
                 (Target::Screen(output.clone()), Some(pixels))
             }
         };
@@ -777,6 +763,26 @@ impl State {
             self.tick_countdown();
         }
         self.queue_redraw();
+    }
+
+    /// The pixels of the picture of `output` that `area`, in the space, covers: the ones the
+    /// tool outlines, its corners rounded as the scene rounds them (`View::rect`), counted from
+    /// the screen's top left corner whatever its place among the screens and its scale. Enter,
+    /// « Capturer », Ctrl + C and the timer all take these (lot Q-309). `None` for a screen
+    /// gone or an area less than a pixel.
+    pub fn screenshot_area_pixels(&self) -> Option<Rectangle<i32, Physical>> {
+        let tool = self.capture.tool.as_ref()?;
+        self.area_pixels(&tool.output, tool.area?)
+    }
+
+    fn area_pixels(&self, output: &Output, area: Rect) -> Option<Rectangle<i32, Physical>> {
+        let (_, view) = self.views().into_iter().find(|(o, _)| o == output)?;
+        let picture = View {
+            frame: Rectangle::from_size(view.frame.size),
+            ..view
+        };
+        let pixels = picture.rect(logical(&area));
+        (pixels.size.w >= 1 && pixels.size.h >= 1).then_some(pixels)
     }
 
     /// What `target`, cut to `crop`, was when the tool opened: its frozen texture.

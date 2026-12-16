@@ -11,6 +11,15 @@ A literal that must stay French (a title or a message of a foreign program to re
 shown in French on purpose) is announced by the line above it: `check-language: allow-next-line`
 (same marker as check-language.py), with the reason in the same comment.
 
+It also reports a percent built by hand with a plain space, `format!("{value} %")` (lot UX-15b):
+the space breaks at the end of a line and English writes none. `sherlock_ui::strings::percent`
+or a text of the catalogue gives each language its form.
+
+And a glyph of the font used as an icon (lot UX-24a): a literal that is only « › », « ⌄ »,
+« ● », « × », « ✓ »… or a word ending with a chevron (`"Détails ›"`). Its size, weight and
+place in the line change from one font to the next; the kit's icons (`sherlock_ui::icon`) and
+`component::dot` are drawn. The arrows stay allowed: they name the keys of a shortcut.
+
 Usage: check-ui-strings.py [--self-test] [FILE]…
 Without FILE, reads every tracked `desktop/**/*.rs`. Exit code 1 when something is reported.
 """
@@ -23,6 +32,10 @@ from pathlib import Path
 ALLOW = "check-language: allow-next-line"
 ACCENTS = re.compile(r"[àâäçéèêëîïôöùûüÿœæÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸŒÆ]")
 LITERAL = re.compile(r'"((?:[^"\\]|\\.)*)"')
+# A value, a plain space, the sign; not Steam's `{ours} %command%`.
+PERCENT = re.compile(r"\} %(?![A-Za-z])")
+# One glyph alone, or a chevron after a word; « › » between two words is a separator, text.
+GLYPH = re.compile(r"^[›‹⌄⌃●○✓✔✕×▾▸▴◂▶◀☰⋯⚙]$|\S\s[›⌄▾▸]$")
 CFG_TEST = re.compile(r"\s*#\[cfg\(test\)\]")
 TEST_MOD = re.compile(r"\s*(?:pub(?:\([a-z]+\))?\s+)?mod\s+(\w+)\s*;")
 
@@ -78,7 +91,8 @@ def findings(source):
             continue
         allowed = ALLOW in line
         for literal in LITERAL.finditer(strip_comment(line)):
-            if ACCENTS.search(literal.group(1)):
+            text = literal.group(1)
+            if ACCENTS.search(text) or PERCENT.search(text) or GLYPH.search(text):
                 found.append((number, line.strip()))
                 break
     return found
@@ -94,6 +108,17 @@ SELF_TEST = [
     ("// check-language: allow-next-line\nlet a = \"Démarrer\";", False),
     ("let a = \"Démarrer\";\n// check-language: allow-next-line\nlet b = \"é\";", True),
     ('let a = "Start";\n#[cfg(test)]\nmod tests { fn t() { "é"; } }', False),
+    ('let a = format!("{value} %");', True),
+    ('let a = format!("{} % left", value);', True),
+    ('let a = format!("{value}\\u{a0}%");', False),
+    ('let a = format!("{ours} %command% -novid");', False),
+    ('text("›")', True),
+    ('const DOT: &str = "●";', True),
+    ('let a = format!("{} ›", label);', True),
+    ('text("Suivant")', False),
+    ('"Left" => String::from("←"),', False),
+    ('let a = "a › b";', False),
+    ('group.replace(\'/\', " › ")', False),
 ]
 
 
@@ -119,9 +144,9 @@ def main(argv):
         if is_test_file(path, modules):
             continue
         for number, line in findings(Path(path).read_text(encoding="utf8")):
-            print(f"{path}:{number}: French in a Rust literal, move it to an .ftl file: {line}")
+            print(f"{path}:{number}: French, a percent built by hand or a glyph as an icon, in a Rust literal: move it to an .ftl file, or draw the icon: {line}")
             bad += 1
-    print(f"{bad} literal(s) with French left", file=sys.stderr)
+    print(f"{bad} literal(s) with French, a hand-built percent or a glyph as an icon left", file=sys.stderr)
     return 1 if bad else 0
 
 

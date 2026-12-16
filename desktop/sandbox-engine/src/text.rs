@@ -3,7 +3,8 @@
 
 use sherlock_ui::t;
 
-use crate::engine::{Fallback, Isolation, Readiness, State};
+use crate::build::BuildError;
+use crate::engine::{Fallback, Isolation, Readiness, State, Step};
 use crate::places::Refusal;
 use crate::podman::Failure;
 use crate::spec::{Invalid, Network};
@@ -22,8 +23,62 @@ pub fn failure(failure: &Failure, user: &str) -> String {
         Failure::Refused(message) => t!("sandbox-podman-refused", message = message.as_str()),
         Failure::TimedOut => t!("sandbox-podman-timeout"),
         Failure::Guest(message) => t!("sandbox-guest-silent", message = message.as_str()),
+        Failure::Exited(message) if message.is_empty() => t!("sandbox-exited-silent"),
+        Failure::Exited(message) => t!("sandbox-exited", message = message.as_str()),
         Failure::Io(message) => t!("sandbox-io", message = message.as_str()),
+        Failure::NotExport => t!("sandbox-not-export"),
+        Failure::Build(error) => build(error),
     }
+}
+
+/// Why a model's build failed (lot L-36), as the user can act on it.
+pub fn build(error: &BuildError) -> String {
+    match error {
+        BuildError::NoDockerfile => t!("sandbox-build-no-file"),
+        BuildError::Parse { line, what } => {
+            t!("sandbox-build-parse", line = *line, what = what.as_str())
+        }
+        BuildError::BaseImage(image) if image.is_empty() => t!("sandbox-build-base-unnamed"),
+        BuildError::BaseImage(image) => t!("sandbox-build-base", image = image.as_str()),
+        BuildError::Network => t!("sandbox-build-network"),
+        BuildError::CopyMissing(file) => t!("sandbox-build-copy", file = file.as_str()),
+        BuildError::Step {
+            step,
+            instruction,
+            code,
+            last,
+        } => {
+            let said = match code {
+                Some(code) => t!(
+                    "sandbox-build-step",
+                    step = *step,
+                    instruction = instruction.as_str(),
+                    code = *code
+                ),
+                None => t!(
+                    "sandbox-build-step-stopped",
+                    step = *step,
+                    instruction = instruction.as_str()
+                ),
+            };
+            match last.is_empty() {
+                true => said,
+                false => format!("{said}\n{}", last.join("\n")),
+            }
+        }
+        BuildError::Disk => t!("sandbox-build-disk"),
+        BuildError::Other(message) => t!("sandbox-build-other", message = message.as_str()),
+    }
+}
+
+/// « Étape 2 sur 5 : RUN apt-get install… »: a build's step as it starts.
+pub fn build_step(step: &crate::build::BuildStep) -> String {
+    t!(
+        "sandbox-build-at",
+        step = step.step,
+        total = step.total,
+        instruction = step.instruction.as_str()
+    )
 }
 
 pub fn invalid(invalid: Invalid) -> String {
@@ -35,6 +90,8 @@ pub fn invalid(invalid: Invalid) -> String {
         Invalid::Disk => t!("sandbox-invalid-disk"),
         Invalid::Ports => t!("sandbox-invalid-ports"),
         Invalid::Domains => t!("sandbox-invalid-domains"),
+        Invalid::Variables => t!("sandbox-invalid-variables"),
+        Invalid::Command => t!("sandbox-invalid-command"),
     }
 }
 
@@ -49,6 +106,21 @@ pub fn folder(refusal: &Refusal) -> String {
             )
         }
         Refusal::System => t!("sandbox-folder-system"),
+        Refusal::Link(path) => t!("sandbox-folder-link", path = path.display().to_string()),
+    }
+}
+
+/// A step of a creation, as the Lab and the command say it while it runs: « Téléchargement de
+/// l'image… 43 % ».
+pub fn step(step: Step) -> String {
+    match (step, step.percent()) {
+        (Step::Pulling { .. }, Some(percent)) => {
+            t!("sandbox-step-pulling-percent", percent = u32::from(percent))
+        }
+        (Step::Pulling { .. }, None) => t!("sandbox-step-pulling"),
+        (Step::Network, _) => t!("sandbox-step-network"),
+        (Step::Creating, _) => t!("sandbox-step-creating"),
+        (Step::Starting, _) => t!("sandbox-step-starting"),
     }
 }
 
@@ -75,6 +147,24 @@ pub fn fallback(fallback: Fallback) -> String {
     match fallback {
         Fallback::NoKvm => t!("sandbox-fallback-nokvm"),
         Fallback::NoKrun => t!("sandbox-fallback-nokrun"),
+    }
+}
+
+/// What to do for a real microVM, after `fallback`: nothing to add without `krun` (its text
+/// says it), the firmware's switch or the group without KVM.
+pub fn fallback_advice(fallback: Fallback) -> Option<String> {
+    match fallback {
+        Fallback::NoKrun => None,
+        Fallback::NoKvm => Some(kvm_advice(crate::engine::kvm_cause_here())),
+    }
+}
+
+pub fn kvm_advice(cause: crate::engine::KvmCause) -> String {
+    use crate::engine::KvmCause;
+    match cause {
+        KvmCause::Closed => t!("sandbox-kvm-closed"),
+        KvmCause::Firmware => t!("sandbox-kvm-firmware"),
+        KvmCause::NoCpu => t!("sandbox-kvm-nocpu"),
     }
 }
 
@@ -106,6 +196,7 @@ pub fn preset(id: &str) -> (String, String) {
         ),
         "node" => (t!("sandbox-preset-node"), t!("sandbox-preset-node-line")),
         "rust" => (t!("sandbox-preset-rust"), t!("sandbox-preset-rust-line")),
+        "go" => (t!("sandbox-preset-go"), t!("sandbox-preset-go-line")),
         "agent" => (t!("sandbox-preset-agent"), t!("sandbox-preset-agent-line")),
         "browser" => (
             t!("sandbox-preset-browser"),
@@ -138,7 +229,10 @@ mod tests {
             Failure::Refused("x".into()),
             Failure::TimedOut,
             Failure::Guest("x".into()),
+            Failure::Exited("x".into()),
+            Failure::Exited(String::new()),
             Failure::Io("x".into()),
+            Failure::NotExport,
         ];
         for language in [Language::French, Language::English] {
             set_thread_language(Some(language));
@@ -146,9 +240,21 @@ mod tests {
                 let said = failure(f, "ana");
                 assert!(!said.starts_with("sandbox-"), "{said}");
                 // Podman's own message and a file's error end as they end.
-                if !matches!(f, Failure::Refused(_) | Failure::Io(_)) {
+                if !matches!(f, Failure::Refused(_) | Failure::Io(_) | Failure::Exited(_)) {
                     assert!(said.ends_with(['.', '»', '"']), "{said}");
                 }
+            }
+            for step in [
+                Step::Pulling { done: 0, total: 0 },
+                Step::Pulling {
+                    done: 43,
+                    total: 100,
+                },
+                Step::Network,
+                Step::Creating,
+                Step::Starting,
+            ] {
+                assert!(!self::step(step).starts_with("sandbox-"));
             }
             for p in &crate::PRESETS {
                 let (name, line) = preset(p.id);
@@ -179,6 +285,13 @@ mod tests {
             "liste autorisée (2 domaines)"
         );
         assert!(failure(&Failure::NoSubuid, "ana").contains("--add-subgids 100000-165535 ana"));
+        assert_eq!(
+            step(Step::Pulling {
+                done: 43,
+                total: 100
+            }),
+            "Téléchargement de l'image… 43\u{202F}%"
+        );
         set_thread_language(None);
     }
 }

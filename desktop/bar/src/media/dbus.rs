@@ -90,6 +90,27 @@ pub async fn read(bus: &Connection, player: &str) -> zbus::Result<Changes> {
     Ok(changes)
 }
 
+/// What `player` plays now, read whole from its player interface (`GetAll`): the track and its
+/// length, the state, the rate and the position. Browsers never put `Position` in
+/// `PropertiesChanged`, and Firefox gives `mpris:length` after the track, without a signal: what
+/// the signals said is completed by this read (lot D-79h). Only the position when the player
+/// will not give them all.
+pub async fn refresh(bus: &Connection, player: &str) -> Option<Changes> {
+    let whole = bus
+        .call_method(Some(player), PATH, Some(PROPERTIES), "GetAll", &(PLAYER,))
+        .await;
+    if let Ok(reply) = whole
+        && let Ok(properties) = reply.body().deserialize::<HashMap<String, OwnedValue>>()
+    {
+        return Some(Changes::read(&properties));
+    }
+    let at = position(bus, player).await?;
+    Some(Changes {
+        position: Some(at),
+        ..Changes::default()
+    })
+}
+
 /// Where `player` is in its track now, asked to it.
 pub async fn position(bus: &Connection, player: &str) -> Option<Duration> {
     let reply = bus
@@ -242,11 +263,7 @@ impl Follow {
                     };
                     let moves = changes.moves();
                     events.push(Event::Changed(name.clone(), changes));
-                    if moves && let Some(at) = position(&self.bus, &name).await {
-                        let read = Changes {
-                            position: Some(at),
-                            ..Changes::default()
-                        };
+                    if moves && let Some(read) = refresh(&self.bus, &name).await {
                         events.push(Event::Changed(name, read));
                     }
                 }
@@ -316,19 +333,21 @@ pub fn watch() -> BoxStream<'static, Event> {
     .boxed()
 }
 
-/// The position of each player of `names`, read again: when the card opens, its count may
-/// have drifted from the player's.
+/// Each player of `names` read again (`refresh`) on the session bus: when the card opens, and
+/// every few seconds while it shows a track that plays.
 pub async fn resync(names: Vec<String>) -> Vec<Event> {
-    let Ok(bus) = crate::bus::session().await else {
-        return Vec::new();
-    };
+    match crate::bus::session().await {
+        Ok(bus) => resync_on(&bus, names).await,
+        Err(_) => Vec::new(),
+    }
+}
+
+/// `resync` on `bus`: the card's count may have drifted from the player's, and a browser may
+/// have learnt the track's length since, without saying so.
+pub async fn resync_on(bus: &Connection, names: Vec<String>) -> Vec<Event> {
     let mut events = Vec::new();
     for name in names {
-        if let Some(at) = position(&bus, &name).await {
-            let changes = Changes {
-                position: Some(at),
-                ..Changes::default()
-            };
+        if let Some(changes) = refresh(bus, &name).await {
             events.push(Event::Changed(name, changes));
         }
     }

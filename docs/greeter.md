@@ -76,6 +76,13 @@ Sherlock's moods, the machine buttons and the pieces of the view from the `lock`
   never writes: places, modes and refresh, the main screen plugged in first, where the pointer and
   the form start ("Saved per screen" in `docs/compositor.md`). Until a session has handed it once
   (the first boot, or the first login after this update), the screens keep the card's order.
+- **Num Lock as the session left it** (lot D-80b): the password can be typed on the keypad. The
+  session hands the state its next start will have (« Verr. Num au démarrage », or Num Lock's
+  last state when it is automatic) to `sherlockos-login-numlock` through `pkexec` (polkit action
+  `org.sherlockos.login-numlock`, the active session only, no password), a few seconds after it
+  changes; the helper keeps `on` or `off` in `/var/lib/sherlockos/numlock`, which this compositor
+  reads at its start. Until a session has handed it, on with a keypad on a computer that is not a
+  laptop, off otherwise (« Num Lock at the start » in `docs/media-keys.md`).
 - **Sizes follow the screen** (`lock::screen::fit`): tried on 1366 × 768 and 1920 × 1080.
 
 
@@ -134,6 +141,18 @@ everything shows from the first frame. `ICED_BACKEND` set by hand is kept.
   desktop" in `docs/compositor.md`).
 - **The last user** is selected at start, with the session they chose last time (SherlockOS by
   default).
+
+## Its memory closed (lots D-25k, Q-293, ADR 0023)
+
+The password is typed into this program. It runs as greetd's user, so no process of the user
+who logs in can reach it anyway; it also closes its memory to the other processes of greetd's
+user: packaged, its file is mode 0711, which makes it not dumpable from its `execve` on, and
+`main` calls `system_services::private_memory::keep` (`PR_SET_DUMPABLE` and `RLIMIT_CORE` at
+0) before the screen opens. If that fails, or a process traced it before, it stops, and greetd
+starts the screen again. The boot test checks that the login screen and its compositor are not
+dumpable (`sherlockos-boot-marker`, on an installed system: `sherlockos-greeter` and
+`compositor` of greetd's user, their `/proc/<pid>/environ` root's, their files mode 711, and
+`ptrace_scope` at 0).
 
 ## Logs (lot D-24i)
 
@@ -289,7 +308,7 @@ has no `auth` or no `session` line (a layout it does not know), or when the modu
 service is missing. The new file is written beside and renamed over the old one, with its
 owner and mode, and only if it has exactly the lines expected more (or less). The install
 recipe runs `apply` in a new system (`distro/disk/sherlockos-install-recipe`); the migration
-`0016-login-keyring` runs it on a system installed before (`docs/updates.md`). pacman keeps
+`0017-login-keyring` runs it on a system installed before (`docs/updates.md`). pacman keeps
 the file as changed: `greetd` lists it in its `backup`, so an update of greetd that changes
 its own file leaves a `.pacnew` beside ours.
 

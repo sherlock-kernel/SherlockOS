@@ -10,7 +10,7 @@ use std::time::Duration;
 use dock::app::{Dock, Message, Pointer, Screen, Sources};
 use dock::entry::Catalog;
 use dock::icons::IconLookup;
-use dock::windows::{Placed, Placeholder, Recorder};
+use dock::windows::{Placed, Placeholder, Recorder, Request};
 use dock_config::{AutoHide, DockConfig, Position};
 use iced::window::Id;
 use iced::{Point, Rectangle};
@@ -429,4 +429,146 @@ fn the_dock_stays_while_the_previews_are_open_and_hides_after_leaving_both() {
         margin(&dock, Position::Bottom) < 0,
         "hidden once both are left"
     );
+}
+
+/// Two windows of the terminal, the most recent minimized; the screen covered or not.
+fn two_terminals(covered: &[&str]) -> Message {
+    use dock::windows::{Window, Windows};
+    let older = Window {
+        recency: 1,
+        title: String::from("Ancienne"),
+        ..Window::new(1, "terminal", false)
+    };
+    let newer = Window {
+        recency: 2,
+        minimized: true,
+        title: String::from("Récente"),
+        ..Window::new(2, "terminal", false)
+    };
+    Message::Windows(Windows {
+        list: vec![older, newer],
+        controllable: true,
+        covered: covered.iter().map(|s| String::from(*s)).collect(),
+        ..Windows::default()
+    })
+}
+
+fn terminal_icon(dock: &Dock) -> usize {
+    use dock::items::Kind;
+    let terminal = (dock.items.iter())
+        .position(|i| matches!(&i.kind, Kind::App(a) if a.id == "org.example.Terminal"));
+    let Some(index) = terminal else {
+        panic!("the terminal's icon");
+    };
+    assert_eq!(dock.windows_of(index).len(), 2, "the terminal owns both");
+    index
+}
+
+fn dragged(point: Point, springs: bool) -> Message {
+    Message::Dnd(dock::dnd::Event::Dragged {
+        x: point.x,
+        y: point.y,
+        springs,
+    })
+}
+
+/// Lot D-81: a drag reaching the band of the hidden dock brings it up as the pointer does, held
+/// still against the edge; it stays while the drag is over it. Held on the terminal's icon, its
+/// most recent window comes forward though minimized, then the other; gone, the dock hides
+/// again.
+#[test]
+fn a_drag_brings_the_hidden_dock_up_and_its_icon_brings_the_windows_forward() {
+    let recorder = Recorder::default();
+    let mut dock = dock(Position::Bottom, AutoHide::Smart, &recorder);
+    let _ = dock.update(two_terminals(&[SCREEN]));
+    settle(&mut dock);
+    assert!(margin(&dock, Position::Bottom) < 0, "hidden");
+    let index = terminal_icon(&dock);
+    // The drag reaches the band, in the column of the terminal's icon, and stays there.
+    let column = dock.layout(dock.now()).icons[index].center().x;
+    let _ = dock.update(dragged(Point::new(column, 1.0), true));
+    assert!(margin(&dock, Position::Bottom) < 0, "not at once");
+    let t = dock.now();
+    let _ = dock.tick(t + tokens::REVEAL_DELAY);
+    let _ = dock.tick(t + tokens::REVEAL_DELAY + Duration::from_secs(1));
+    assert_eq!(margin(&dock, Position::Bottom), 0, "up over the window");
+    // The surface slid under the still drag: it is against the edge, on the terminal's column.
+    assert_eq!(
+        dock.spring.waiting(),
+        Some(&dock.items[index].target()),
+        "the drag held against the edge waits on the icon of its column"
+    );
+    assert!(recorder.targeted().is_empty());
+    let center = dock.layout(dock.now()).icons[index].center();
+    let _ = dock.update(dragged(center, true));
+    let t = dock.now();
+    let _ = dock.tick(t + tokens::SPRING_DELAY / 2);
+    let progress = dock
+        .spring
+        .progress(&dock.items[index].target(), dock.now());
+    assert!(progress.is_some_and(|p| p > 0.4 && p < 0.6), "{progress:?}");
+    // The wait started when the drag came on the column: past it, the most recent window.
+    let _ = dock.tick(t + tokens::SPRING_DELAY);
+    assert_eq!(recorder.targeted(), vec![(Request::Activate, 2)]);
+    // Held there: the other one, then back to the first.
+    let _ = dock.tick(dock.now() + tokens::SPRING_DELAY);
+    let _ = dock.tick(dock.now() + tokens::SPRING_DELAY);
+    assert_eq!(
+        recorder.targeted(),
+        vec![
+            (Request::Activate, 2),
+            (Request::Activate, 1),
+            (Request::Activate, 2)
+        ]
+    );
+    // The dock stays all along.
+    assert_eq!(margin(&dock, Position::Bottom), 0);
+    // The drag goes up into the window: the dock hides after the delay, nothing springs.
+    let _ = dock.update(Message::Dnd(dock::dnd::Event::DragGone));
+    assert!(dock.spring.waiting().is_none());
+    let gone = dock.now();
+    let _ = dock.tick(gone + tokens::HIDE_DELAY - Duration::from_millis(20));
+    assert_eq!(margin(&dock, Position::Bottom), 0);
+    settle(&mut dock);
+    assert!(margin(&dock, Position::Bottom) < 0, "hidden again");
+    assert_eq!(recorder.targeted().len(), 3);
+}
+
+/// Lot D-81: a drag that only crosses an icon, or leaves before the delay (dropped elsewhere,
+/// or Escape), springs nothing; an application dragged from the Applications view brings the
+/// dock up but springs nothing; a placeholder's windows, which the dock cannot bring, neither.
+#[test]
+fn a_drag_that_does_not_rest_springs_nothing() {
+    let recorder = Recorder::default();
+    let mut dock = dock(Position::Bottom, AutoHide::Smart, &recorder);
+    let _ = dock.update(two_terminals(&[]));
+    settle(&mut dock);
+    let index = terminal_icon(&dock);
+    let center = dock.layout(dock.now()).icons[index].center();
+    let _ = dock.update(dragged(center, true));
+    let t = dock.now();
+    let _ = dock.tick(t + tokens::SPRING_DELAY - Duration::from_millis(10));
+    let _ = dock.update(Message::Dnd(dock::dnd::Event::DragGone));
+    let _ = dock.tick(t + Duration::from_secs(5));
+    assert!(recorder.targeted().is_empty(), "left before the delay");
+    // Crossing it to the bar's end: the wait goes with the icon.
+    let _ = dock.update(dragged(center, true));
+    let t = dock.now();
+    let _ = dock.tick(t + Duration::from_millis(300));
+    let _ = dock.update(dragged(Point::new(1.0, center.y), true));
+    let _ = dock.tick(t + Duration::from_secs(5));
+    assert!(recorder.targeted().is_empty(), "crossed");
+    let _ = dock.update(Message::Dnd(dock::dnd::Event::DragGone));
+    // An application from the Applications view.
+    let _ = dock.update(dragged(center, false));
+    let _ = dock.tick(dock.now() + Duration::from_secs(5));
+    assert!(recorder.targeted().is_empty(), "an application to pin");
+    let _ = dock.update(Message::Dnd(dock::dnd::Event::DragGone));
+    // Windows the dock cannot act on.
+    let Placeholder(placeholder) = Placeholder::new("terminal", None);
+    let _ = dock.update(Message::Windows(placeholder));
+    let _ = dock.update(dragged(center, true));
+    assert!(dock.spring.waiting().is_none());
+    let _ = dock.tick(dock.now() + Duration::from_secs(5));
+    assert!(recorder.targeted().is_empty(), "a placeholder");
 }

@@ -4,6 +4,10 @@
 //! page is open and paired with the agent's code. Every call runs on the system bus in a task,
 //! off the interface thread, with a time limit: 5 s for a read, 60 s for an action, for polkit
 //! to ask. The page follows what BlueZ announces (`bluetooth::changes`).
+//!
+//! Earbuds (ADR 0073, lot EB-04b): their batteries and listening mode come from the session
+//! service `sherlockos-earbuds` (`org.sherlockos.Earbuds`), read when the page opens and at each
+//! change it announces; a mode chosen is asked of it with `SetMode`.
 
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -71,7 +75,20 @@ pub struct State {
     pub failure: Option<String>,
     /// The pairing under way, stopped when the page is left.
     pub pairing: Option<iced::task::Handle>,
+    /// The earbuds the session service talks to, by BlueZ path (lot EB-04b).
+    pub earbuds: Vec<(String, earbuds::State)>,
+    /// A listening mode asked and not confirmed yet: its device and the mode.
+    pub asking: Option<(String, earbuds::Mode)>,
+    /// The device whose last mode could not be asked.
+    pub mode_failed: Option<String>,
+    /// The paired devices and those around, as rows that arrive and leave (lot UX-12): a
+    /// device found opens its place, one that is gone closes it.
+    pub mine: Rows,
+    pub around: Rows,
 }
+
+/// The devices of a card, by their BlueZ path.
+pub type Rows = sherlock_ui::rows::Rows<String, Device>;
 
 /// What the page asks, and what comes back.
 #[derive(Debug, Clone)]
@@ -93,6 +110,14 @@ pub enum Msg {
     Name(String),
     /// Enter or « OK » in the name field, or « Annuler » (`false`).
     ConfirmRename(bool),
+    /// The earbuds' service announced a change, started or stopped: read it again.
+    EarbudsChanged,
+    /// What the earbuds' service published; nothing without it.
+    Earbuds(Vec<earbuds::bus::Entry>),
+    /// A listening mode chosen for a device.
+    Mode(String, sherlock_ui::earbuds::Mode),
+    /// The service took the mode asked, or refused it.
+    ModeAsked(String, Result<(), String>),
 }
 
 /// Runs `call` on the system bus for actions; its result comes back as `Msg::Done`.
@@ -120,8 +145,56 @@ pub fn read() -> Task<Msg> {
     )
 }
 
-/// What BlueZ announces, while the page is open; nothing without a bus.
+/// The session bus, for the earbuds' service; opened on first use, following
+/// `DBUS_SESSION_BUS_ADDRESS`.
+pub async fn session() -> zbus::Result<Connection> {
+    static BUS: OnceLock<Connection> = OnceLock::new();
+    if let Some(bus) = BUS.get() {
+        return Ok(bus.clone());
+    }
+    let bus = zbus::connection::Builder::session()?
+        .method_timeout(READ_TIMEOUT)
+        .build()
+        .await?;
+    Ok(BUS.get_or_init(|| bus).clone())
+}
+
+/// Reads what the earbuds' service publishes.
+pub fn read_earbuds() -> Task<Msg> {
+    Task::perform(
+        async {
+            let bus = session().await?;
+            earbuds::bus::devices(&bus).await
+        },
+        |read| match read {
+            Ok(entries) => Msg::Earbuds(entries),
+            Err(error) => {
+                tracing::debug!(%error, "the earbuds not read");
+                Msg::Earbuds(Vec::new())
+            }
+        },
+    )
+}
+
+/// What BlueZ and the earbuds' service announce, while the page is open; nothing without a
+/// bus.
 pub fn changes() -> BoxStream<'static, Msg> {
+    stream::select(bluez_changes(), earbuds_changes()).boxed()
+}
+
+fn earbuds_changes() -> BoxStream<'static, Msg> {
+    stream::once(async {
+        match session().await {
+            Ok(bus) => earbuds::bus::changes(&bus).await.ok(),
+            Err(_) => None,
+        }
+    })
+    .flat_map(|changes| changes.unwrap_or_else(|| stream::empty().boxed()))
+    .map(|()| Msg::EarbudsChanged)
+    .boxed()
+}
+
+fn bluez_changes() -> BoxStream<'static, Msg> {
     stream::once(async {
         match bus().await.map_err(Problem::from) {
             Ok(bus) => match bluetooth::changes(&bus).await {
@@ -183,10 +256,91 @@ impl State {
         self.ready()?.devices.iter().find(|d| d.path == path)
     }
 
+    /// The earbuds at `path`, when the service talks to them.
+    pub fn earbuds(&self, path: &str) -> Option<&earbuds::State> {
+        self.earbuds
+            .iter()
+            .find(|(p, _)| p == path)
+            .map(|(_, state)| state)
+    }
+
     /// The page opens: it is read, and the scan starts once the adapter is on.
+    /// After a message, at `now`: the two cards list the devices read. Nothing is listed while
+    /// Bluetooth is off or not read, so that the list shown next is there whole.
+    pub fn sync_rows(&mut self, now: Duration) {
+        let Some(read) = self.ready().filter(|read| read.powered) else {
+            self.mine = Rows::new();
+            self.around = Rows::new();
+            return;
+        };
+        let card = |paired: bool| -> Vec<(String, Device)> {
+            let devices = read.devices.iter().filter(|d| d.paired == paired);
+            devices.map(|d| (d.path.clone(), d.clone())).collect()
+        };
+        let (mine, around) = (card(true), card(false));
+        self.mine.sync(mine, now);
+        self.around.sync(around, now);
+    }
+
+    /// A device is on its way in or out: frames are needed.
+    pub fn rows_moving(&self, now: Duration) -> bool {
+        self.mine.moving(now) || self.around.moving(now)
+    }
+
+    /// A frame: the devices in place, or gone, are forgotten.
+    pub fn tick_rows(&mut self, now: Duration) {
+        self.mine.tick(now);
+        self.around.tick(now);
+    }
+
     pub fn open(&mut self) -> Task<Msg> {
         self.failure = None;
-        read()
+        self.mode_failed = None;
+        Task::batch([read(), read_earbuds()])
+    }
+
+    /// The earbuds read: a mode asked is forgotten once the earbuds confirm it, report
+    /// another, or go.
+    fn earbuds_read(&mut self, entries: Vec<earbuds::bus::Entry>) {
+        self.earbuds = entries
+            .into_iter()
+            .map(|entry| {
+                let state = entry.state();
+                (entry.device, state)
+            })
+            .collect();
+        let settled = self.asking.as_ref().is_some_and(|(path, mode)| {
+            self.earbuds(path)
+                .is_none_or(|state| state.mode == Some(*mode))
+        });
+        if settled {
+            self.asking = None;
+        }
+    }
+
+    /// A mode chosen: shown at once, asked of the service; one at a time.
+    fn choose_mode(&mut self, path: String, mode: sherlock_ui::earbuds::Mode) -> Task<Msg> {
+        let Some(mode) = earbuds::Mode::from_id(mode.id()) else {
+            return Task::none();
+        };
+        // One change at a time; the current mode is not asked again.
+        let current = self.earbuds(&path).and_then(|state| state.mode);
+        if self.asking.is_some() || current == Some(mode) {
+            return Task::none();
+        }
+        self.mode_failed = None;
+        self.asking = Some((path.clone(), mode));
+        Task::perform(
+            async move {
+                let asked = async {
+                    let bus = session().await?;
+                    earbuds::bus::set_mode(&bus, &path, mode).await
+                };
+                let result = asked.await.map_err(|e| e.to_string());
+                (path, result)
+            },
+            |(path, result)| Msg::ModeAsked(path, result),
+        )
     }
 
     /// The page is left: the scan stops, a pairing is cancelled, what was typed goes.
@@ -289,6 +443,15 @@ impl State {
                 if let Some((_, name)) = &mut self.renaming {
                     *name = typed.chars().take(bluetooth::MAX_ALIAS_CHARS).collect();
                 }
+            }
+            Msg::EarbudsChanged => return read_earbuds(),
+            Msg::Earbuds(entries) => self.earbuds_read(entries),
+            Msg::Mode(path, mode) => return self.choose_mode(path, mode),
+            Msg::ModeAsked(_, Ok(())) => {}
+            Msg::ModeAsked(path, Err(error)) => {
+                tracing::warn!(%error, "the listening mode not asked");
+                self.asking = None;
+                self.mode_failed = Some(path);
             }
             Msg::ConfirmRename(yes) => {
                 if let (true, Some((path, name))) = (yes, self.renaming.take()) {

@@ -1261,3 +1261,44 @@ fn the_dock_speaks_english_when_the_session_does() {
     }
     set_thread_language(None);
 }
+
+/// Lot D-81: a drag resting on the terminal's icon, past half its wait: the ring fills around
+/// it from the top, clockwise, over its faint track, in the green of the icons; in the light
+/// theme; and with nothing moving, the whole ring, its colour half-deepened.
+/// `dock-spring-dark`, `dock-spring-light`, `dock-spring-still`.
+#[test]
+fn a_drag_resting_on_an_icon_fills_its_ring() {
+    use dock::dnd::Event;
+    for (which, still, name) in [
+        (Theme::Dark, false, "dock-spring-dark"),
+        (Theme::Light, false, "dock-spring-light"),
+        (Theme::Dark, true, "dock-spring-still"),
+    ] {
+        let _theme = in_theme(which);
+        sherlock_ui::motion::set_thread_still(Some(still));
+        let mut dock = sample();
+        let Placeholder(mut windows) =
+            Placeholder::new("terminal,ExampleBrowser", Some("ExampleBrowser"));
+        windows.controllable = true;
+        let _ = dock.update(Message::Windows(windows));
+        let _ = dock.tick(Duration::from_secs(5));
+        assert!(dock.springs(1), "the terminal has a window to bring");
+        let terminal = icon_center(&dock, 1);
+        let at = |springs| {
+            Message::Dnd(Event::Dragged {
+                x: terminal.x,
+                y: terminal.y,
+                springs,
+            })
+        };
+        // The icons grow under the drag first, then it rests.
+        let _ = dock.update(at(false));
+        let _ = dock.tick(Duration::from_secs(10));
+        let _ = dock.update(at(true));
+        let _ = dock.tick(Duration::from_secs(10) + sherlock_ui::dock::SPRING_DELAY * 5 / 8);
+        let ui = Simulator::with_size(dock::settings(), size(&dock), on_desktop(dock.view_dock()));
+        assert!(capture(ui, name).expect("screenshot") > 2_000, "{name}");
+        sherlock_ui::motion::set_thread_still(None);
+    }
+    color::set_active(Theme::Dark);
+}

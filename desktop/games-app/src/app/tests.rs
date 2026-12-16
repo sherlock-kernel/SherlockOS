@@ -727,7 +727,7 @@ fn the_controller_used_last_names_the_buttons() {
     // Lot J-52: the card says how it is joined, its charge, and that it was pressed last.
     assert_eq!(
         app.controller_line(&app.controllers[0]),
-        Some("Batterie 80\u{a0}%".into())
+        Some("Batterie 80\u{202F}%".into())
     );
     let details = crate::pad::Details {
         link: Some(crate::pad::Link::Bluetooth),
@@ -743,7 +743,7 @@ fn the_controller_used_last_names_the_buttons() {
     assert_eq!(app.shown_controller(), Some(pad));
     assert_eq!(
         app.controller_line(pad),
-        Some("Bluetooth · Batterie 80\u{a0}%".into())
+        Some("Bluetooth · Batterie 80\u{202F}%".into())
     );
     assert_eq!(app.hints()[0].words, t::RUMBLE_TEST);
     let _ = app.update(Message::Pad(crate::pad::Event::Gone("event7".into())));
@@ -3230,4 +3230,71 @@ fn the_theme_of_the_appearance_file_is_taken_when_it_changes() {
         assert_eq!(color::active(), theme);
     }
     color::set_active(before);
+}
+
+/// Lot UX-11: the uninstall sheet arrives when it opens, and a toast when it says something
+/// new; a message that changes neither starts nothing again.
+#[test]
+fn a_sheet_that_opens_and_a_toast_that_speaks_arrive() {
+    use sherlock_ui::motion::{Appear, Pose, set_thread_still};
+    set_thread_still(Some(false));
+    let mut app = rsi_app(Rsi {
+        game: Some(star_citizen_listed(true)),
+        ..Rsi::default()
+    });
+    let _ = app.update(Message::Activate(Target::Open(star_citizen())));
+    let _ = app.update(Message::Activate(Target::Options(star_citizen())));
+    assert_eq!(app.motion.sheet_pose(), Pose::REST);
+    let _ = app.update(Message::Activate(Target::Setting(Action::Uninstall)));
+    assert_eq!(app.sheet, Some(Sheet::Uninstall));
+    let opened = app.motion.now;
+    let first = app.motion.sheet_pose();
+    assert_eq!((first.opacity, first.scale), (0.0, Appear::SHEET.scale));
+    assert!(app.motion.moving(false), "frames come");
+    // A move in the sheet does not start it again.
+    let _ = app.update(Message::Frame(opened + Appear::SHEET.enter / 2));
+    let _ = app.update(Message::Press(Press::Move(Direction::Up)));
+    let half = app.motion.sheet_pose();
+    assert!(half.opacity > 0.0 && half.opacity < 1.0, "{half:?}");
+    let _ = app.update(Message::Frame(opened + Appear::SHEET.enter));
+    assert_eq!(app.motion.sheet_pose(), Pose::REST);
+
+    // A toast: it rises from below its place, and the same words said again do not move.
+    assert_eq!(app.motion.toast_pose(), Pose::REST);
+    let _ = app.update(Message::Captured(true));
+    assert_eq!(app.notice.as_deref(), Some(t::CAPTURE_SAVED.get()));
+    let said = app.motion.now;
+    let first = app.motion.toast_pose();
+    assert_eq!((first.opacity, first.offset), (0.0, Appear::TOAST.rise));
+    let _ = app.update(Message::Frame(said + Appear::TOAST.enter / 2));
+    let _ = app.update(Message::Captured(true));
+    let half = app.motion.toast_pose();
+    assert!(
+        half.offset > 0.0 && half.offset < Appear::TOAST.rise,
+        "{half:?}"
+    );
+    // Other words: it arrives again.
+    let _ = app.update(Message::Captured(false));
+    assert_eq!(app.motion.toast_pose().opacity, 0.0);
+    set_thread_still(None);
+}
+
+/// Lot UX-32d: what is chosen, by a click or by A, is drawn pressed for `look::PRESS_HELD`,
+/// then is itself again; A or Enter presses what has the focus.
+#[test]
+fn what_is_chosen_is_drawn_pressed_a_moment() {
+    let mut app = rsi_app(Rsi {
+        game: Some(star_citizen_listed(true)),
+        ..Rsi::default()
+    });
+    let open = Target::Open(star_citizen());
+    assert!(!app.shows_press(&open));
+    let _ = app.update(Message::Activate(open.clone()));
+    assert!(app.shows_press(&open), "chosen: pressed");
+    assert!(!app.shows_press(&Target::Search), "only what was chosen");
+    let _ = app.update(Message::Press(Press::Select));
+    assert!(app.just_selected(), "A: what has the focus is pressed");
+    std::thread::sleep(look::PRESS_HELD + std::time::Duration::from_millis(20));
+    assert!(!app.shows_press(&open), "then itself again");
+    assert!(!app.just_selected());
 }

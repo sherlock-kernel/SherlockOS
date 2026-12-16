@@ -376,7 +376,7 @@ pub fn draw(layout: &ConsentLayout, colors: &Colors, look: Look) -> Option<Pixma
         let (x, y) = local(rect_f.loc.x, rect_f.loc.y);
         let (bw, bh) = (rect_f.size.w as f32 * s, rect_f.size.h as f32 * s);
         let bg = if look.hovered == Some(choice) {
-            bg.mix(Color::rgb(255, 255, 255), ui::HOVER_LIGHT)
+            ui::hovered(bg, sherlock_ui::color::palette())
         } else {
             bg
         };
@@ -473,7 +473,7 @@ fn draw_row(
     } else {
         colors.secondary
     };
-    write(
+    let word = write(
         pixmap,
         &fonts.medium,
         meta,
@@ -481,6 +481,17 @@ fn draw_row(
         &row.details_label,
         details,
     );
+    // Its chevron, drawn (lot UX-24a): right while closed, down once open.
+    let chevron = match row.details_open {
+        true => sherlock_ui::icon::Icon::ChevronDown,
+        false => sherlock_ui::icon::Icon::Chevron,
+    };
+    let side = ui::DETAILS_CHEVRON * s;
+    let center = (
+        pen + word + sherlock_ui::metrics::GAP_TIGHT * s + side / 2.0,
+        top + ui::META_LINE * s / 2.0,
+    );
+    icon(pixmap, chevron.path(), center, side, details);
     if let Some(lines) = &row.details {
         let box_top = top + ui::META_LINE * s + ui::DETAILS_GAP * s;
         let box_h = lines.len() as f32 * ui::DETAILS_LINE * s + 2.0 * ui::DETAILS_GAP * s;
@@ -515,7 +526,7 @@ fn draw_row(
             colors.danger
         };
         let bg = if hovered {
-            bg.mix(Color::rgb(255, 255, 255), ui::HOVER_LIGHT)
+            ui::hovered(bg, sherlock_ui::color::palette())
         } else {
             bg
         };

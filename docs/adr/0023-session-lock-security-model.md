@@ -2,8 +2,11 @@
 
 - Status: accepted (the author decided the two open questions on 2026-11-26, after the
   security review of lot D-25a); amended by lot D-24e (the frozen frame under the curtain,
-  accepted: approved by the author on 2026-11-27) and by lot D-25j (Ctrl + Alt + Backspace
-  ignored while locked, accepted: approved by the author on 2026-11-28)
+  accepted: approved by the author on 2026-11-27), by lot D-25j (Ctrl + Alt + Backspace
+  ignored while locked, accepted: approved by the author on 2026-11-28) and by lot Q-293
+  (`ptrace_scope` back to 0, the memory of the programs that see the password closed by the
+  programs themselves, accepted: decided on the author's rule of 2026-12-15, a game starts with
+  no tinkering)
 - Date: 2026-11-26
 - Lot: D-25a
 
@@ -102,7 +105,9 @@ the policy to the compositor, and has two gaps for a strict use:
   stops core dumps, the lock screen setting `RLIMIT_CORE` to 0 too, since it aborts on a panic;
   and `distro/sysctl.d/60-sherlockos-ptrace.conf` sets `ptrace_scope` to 1, which
   `just install-session` prints the command to install. The login screen (D-24) is to get the
-  same call once its lot is merged.
+  same call once its lot is merged. *Superseded by the amendment of lot Q-293 (below):
+  `ptrace_scope` is 0, and the lock screen, the login screen, the password sheet and the
+  compositor are not dumpable from their `execve` on.*
 - The protocol is applied by smithay plus our checks: a new version of smithay that changes
   `session_lock` must be read again against this ADR.
 - The author tries the lock on the reference laptop before the merge (rule 9): killing the
@@ -158,6 +163,124 @@ machine could also close the session and lose the user's work.
 - A process of the user could remove that file, or the compositor: it already runs as the user,
   in the session; this protects the session from someone at the keyboard, not from the user's
   own programs (see the point on `ptrace` above).
+
+## Amendment of lot Q-293 (2026-12-15, accepted): `ptrace_scope` at 0, the memory closed by each program
+
+### Context
+
+On 15 December, on the author's hybrid laptop, HoYoverse's launcher (HoYoPlay, `HYP.exe`, under
+GE-Proton through Heroic and umu) could no longer start its game: its telemetry said
+`hyp_create_process_ret ret:false process_handle 0` for `PetitPlanet.exe`, Wine logged nothing,
+and `sysctl kernel.yama.ptrace_scope=0` fixed it at once.
+
+Scope 1 lets a process trace, open `/proc/<pid>/mem` of, or `process_vm_readv` into, only its
+own descendants, or a process that named it with `PR_SET_PTRACER` (`yama_ptrace_access_check`,
+`security/yama/yama_lsm.c`). Wine names exactly one: each process names wineserver
+(`prctl(PR_SET_PTRACER, server_pid)` in `server_init_process`, `dlls/ntdll/unix/server.c`, « work
+around Ubuntu's ptrace breakage »). Windows software expects any process of the user to open
+another with `PROCESS_VM_READ | PROCESS_VM_WRITE`: launchers that create their game suspended
+and write into it, anti-cheats that watch the launcher or the game, overlays, mod loaders,
+injectors (HoYoPlay, Battle.net, the EA app, Ubisoft Connect, Steam's overlay). Under Wine their
+Linux processes are not each other's ancestors, and inside the Steam Linux Runtime's containers
+even wineserver's exception depends on its pid being seen from there. The exact call that failed
+was not traced; the fix was proven on the machine.
+
+Why it showed only then: `60-sherlockos-ptrace.conf` has been in `sherlockos-compositor` since
+lot S-12 (28 November), and Yama's own default is 1 (`ptrace_scope = YAMA_SCOPE_RELATIONAL`),
+so Arch's kernel was already at 1 without our file; the comment of D-25k, « Arch's kernel leaves
+it at 0 », was wrong. The scope did not change on 15 December: what changed is most likely
+the launcher or its game (a new title, a new version of the launcher or of its protection).
+
+### Options
+
+- **(a) Scope 0, the sensitive programs not dumpable.** What Fedora ships
+  (`elfutils-default-yama-scope`) and the gaming systems built on it (Bazzite, Nobara). A
+  process that is not dumpable cannot be traced, nor its memory opened, by a process of the same
+  user without `CAP_SYS_PTRACE` over it, whatever Yama says: `__ptrace_may_access`
+  (`kernel/ptrace.c`) refuses once the uids match but the target is not dumpable
+  (`get_dumpable(mm) != SUID_DUMP_USER && !ptrace_has_cap(mm->user_ns, mode)` up to Linux 6.x,
+  `task_still_dumpable` since), before the security modules are asked. `PTRACE_ATTACH`,
+  `/proc/<pid>/mem` and `process_vm_readv` (`mm_access`), `pidfd_getfd`, `/proc/<pid>/environ`
+  all go through it. A process of the user that makes a user namespace holds
+  `CAP_SYS_PTRACE` only in that namespace, not over a process of the initial one.
+- **(b) Scope 1, Wine and Proton exempted.** `PR_SET_PTRACER_ANY` must be called by each
+  traced process: a wrapper or an `LD_PRELOAD` in every Wine process, under umu,
+  pressure-vessel, Heroic, Lutris, Steam, Bottles, each with its own way to start Wine, broken
+  by any of them. `CAP_SYS_PTRACE` on wineserver is broad (any process of any user), is lost in
+  the Steam Linux Runtime's containers, and is not where the failing call is made.
+- **(c) Scope 1 on the desktop, 0 in the game mode.** The desktop's games (Heroic, Lutris,
+  Steam on the desktop) would still break; a sysctl is system-wide and would follow the last
+  session opened.
+
+### Decision
+
+**(a).** `60-sherlockos-ptrace.conf` sets `kernel.yama.ptrace_scope = 0`. The programs that see
+the password close their memory themselves, at two levels:
+
+1. **From the `execve` on.** Their files are installed mode 0711 (`_install_private_programs`,
+   `distro/packages/sherlockos/PKGBUILD`): the user runs them, cannot read them. The kernel
+   then makes the new image not dumpable before its first instruction (`would_dump` marks
+   `BINPRM_FLAGS_ENFORCE_NONDUMP`, and `begin_new_exec` sets the dumpable state to
+   `suid_dumpable`, 0 or 2, never the owner's), so no race at the start lets a process attach
+   or open `/proc/<pid>/mem` before the program closes it.
+2. **In the program.** `system_services::private_memory::keep` (`PR_SET_DUMPABLE` and
+   `RLIMIT_CORE` at 0, then `TracerPid` read): for a build by hand, whose file is readable. A
+   program traced before that, or that cannot close its memory, stops before any password.
+
+The programs: the compositor (every key, `compositor::keep_memory_private`, which also holds
+Sherlock's consent broker, `consent.rs`), the lock screen (`sherlockos-lock`, rescue mode
+included), the password sheet (`sherlockos-auth`: polkit's passwords, NetworkManager's
+secrets, lot UX-05, and the keyring's and GnuPG's passwords as gcr's prompter, lot UX-04), the
+login screen (`sherlockos-greeter`, which runs as greetd's user and was already out of the
+user's reach). `gcr-prompter`, GNOME's dialog that the bus starts where the sheet does not run
+(the game mode), is not ours.
+
+Not made non-dumpable, on purpose:
+
+- **The programs that call the portals or are recognised by their executable.**
+  xdg-desktop-portal opens `/proc/<pid>/root` of its caller to tell a Flatpak, and fails for a
+  process it may not read; the compositor reads `/proc/<pid>/exe` to recognise `sherlockd` and
+  the portal backend. So `sherlockd`, the portal backend, the Games interface, Lab, Control Room
+  and Evidence stay dumpable.
+- **The Games interface in the game mode** is the polkit agent of that session (lot J-60): its
+  password passes through a dumpable process. Its file chooser goes through the portal; moving
+  the game mode's agent into `sherlockos-auth` is a lot of its own (to plan).
+- **The other secrets of applications** (a Wi-Fi password typed in the bar, a server's password
+  in Evidence, an SSH key's passphrase in Inquiry): as on every desktop where the user's
+  processes trust each other (Fedora, GNOME, KDE), a process of the user can already read the
+  user's files, change `~/.bashrc` or the session's environment; scope 1 did not close those
+  ways either. ssh-agent closes its own memory, as ours do.
+- **`swaylock`**, the lock's last fallback (point 6): not ours, dumpable, and not shipped by
+  SherlockOS; used only where the user installed it, after six failures in a row of
+  `sherlockos-lock`. A process of the user that kills the lock screen six times reaches it (it
+  could under scope 1 too) and could now read it: dropping `swaylock` from the chain, or
+  starting it only when its file is not readable, is to plan.
+
+### Consequences
+
+- Games and Windows launchers under Wine and Proton work as on Fedora; debuggers attach to a
+  running program of the user again (`gdb -p`, `strace -p`, `py-spy`), except to the four above.
+- An update fixes installed systems with no step from the user: the package's new file is
+  applied by pacman's hook of systemd (`25-systemd-sysctl.hook`) during the update, and the
+  migration `0018-ptrace-scope` applies it again and removes the copy of a development install
+  in `/etc/sysctl.d` (`docs/updates.md`).
+- The four programs cannot be read by the user (`ldd`, `strings`, copying them): their sources
+  are public, the package can be read by root.
+- Their `/proc/<pid>/*` files belong to root: tools of the user (`ps -o`, system monitors) see
+  less of them, as of `sudo`.
+- Tested: `system_services::private_memory`'s tests (a child made private, its memory refused to
+  its own parent); the boot test of an installed system (`ptrace_scope` 0, the login screen and
+  its compositor not dumpable, their files mode 711); the user's journey (while locked, the lock
+  screen, the compositor and the password sheet not dumpable and their memory refused to a
+  process of the user, which reads the memory of another of its processes, as Wine does); the
+  migration's test.
+
+### What would change our mind
+
+- A way to run the Windows launchers without one process of the user reading another's memory:
+  none is known.
+- A portal that recognises a caller without reading its `/proc/<pid>/root` (by `SO_PEERPIDFD` and
+  the cgroup alone): the Games interface could then close its memory too.
 
 ## What would change our mind
 

@@ -20,6 +20,8 @@ use crate::places;
 use crate::testing::TempDir;
 use crate::trash::Trash;
 
+mod dialogs;
+
 /// A temporary home folder: `projet/` with `src/`, `a.txt` and `.cache`.
 struct Bench {
     tmp: TempDir,
@@ -28,11 +30,22 @@ struct Bench {
 
 impl Bench {
     fn new(name: &str) -> Self {
-        let tmp = TempDir::new(name);
+        Self::in_folder(TempDir::new(name))
+    }
+
+    /// The bench in a folder whose path is the same at every run: for the captures that show
+    /// the path (the preview pane's « Emplacement »).
+    fn at_fixed_path(name: &str) -> Self {
+        Self::in_folder(TempDir::at_fixed_path(name))
+    }
+
+    fn in_folder(tmp: TempDir) -> Self {
         let project = tmp.path().join("projet");
         fs::create_dir_all(project.join("src")).expect("folders");
         fs::write(project.join("a.txt"), "contenu de a").expect("write");
         fs::write(project.join(".cache"), "").expect("write");
+        // No date of the run in a listing: a capture would not hold still.
+        crate::testing::still(tmp.path());
         let config = Config {
             home: tmp.path().to_path_buf(),
             start: project,
@@ -49,6 +62,7 @@ impl Bench {
             locales: Vec::new(),
             thumbnails: None,
             open: None,
+            server: None,
         };
         let (mut app, task) = App::new(config);
         drain(&mut app, task);
@@ -57,6 +71,13 @@ impl Bench {
 
     fn path(&self, relative: &str) -> PathBuf {
         self.tmp.path().join(relative)
+    }
+
+    /// Dates what the scenario wrote since of the fixed day, and reads the folder again: what
+    /// is captured next holds still.
+    fn still(&mut self) {
+        crate::testing::still(self.tmp.path());
+        self.press(Named::F5);
     }
 
     fn key(&mut self, key: Key, modifiers: Modifiers) {
@@ -230,6 +251,12 @@ fn copy_paste_then_cut_paste_with_the_keyboard() {
     let mut bench = Bench::new("clipboard");
     bench.select("a.txt");
     bench.ctrl("c");
+    // Nothing on screen changes when a file is copied: the status bar says it (lot UX-33).
+    let said = bench.app.notice.clone().expect("the copy is said");
+    assert_eq!(
+        (said.text.as_str(), said.error),
+        ("1 élément copié.", false)
+    );
     bench.select("src");
     bench.press(Named::Enter);
     bench.ctrl("v");
@@ -416,6 +443,8 @@ fn mockup_folder() -> (TempDir, PathBuf) {
     fs::write(dir.join("target/sortie"), "").expect("write");
     let docker = "FROM rust:1 AS build\nWORKDIR /src\nCOPY . .\nRUN cargo build --release\n";
     fs::write(dir.join("Dockerfile"), docker).expect("write");
+    // After git: what it reads of the folder is the same, whatever the items' dates.
+    crate::testing::still(&dir);
     (tmp, dir)
 }
 
@@ -442,6 +471,7 @@ fn window_renders_headless() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     };
     let (mut app, task) = App::new(config);
     drain(&mut app, task);
@@ -468,6 +498,7 @@ fn window_renders_headless() {
         default_text_size: Pixels(typography::UI_SIZE),
         ..Settings::default()
     };
+    still_or_stop(&app, "evidence");
     let mut ui = simulator::Simulator::with_size(settings.clone(), (width, height), app.view());
     let snapshot = ui.snapshot(&theme::window_theme()).expect("capture");
     // Like `CARGO_TARGET_TMPDIR`, which Cargo only gives to integration tests.
@@ -658,6 +689,7 @@ fn frame_cost() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     };
     let (mut app, task) = App::new(config);
     drain(&mut app, task);
@@ -747,6 +779,7 @@ fn devices_mount_open_unmount_and_eject_through_their_source() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     };
     let (app, task) = App::new(config);
     let mut bench = Bench { tmp, app };
@@ -858,6 +891,7 @@ fn open_with_lists_installed_applications_and_remembers_a_default() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     };
     let (app, task) = App::new(config);
     let mut bench = Bench { tmp, app };
@@ -945,6 +979,7 @@ fn bench_with_files(name: &str, n: usize) -> Bench {
     for i in 0..n {
         fs::write(bench.path(&format!("projet/f{i:02}.txt")), "x").expect("write");
     }
+    crate::testing::still(bench.tmp.path());
     bench.press(Named::F5);
     bench
 }
@@ -1607,6 +1642,21 @@ fn capture(app: &App, name: &str) -> (::image::RgbImage, f32) {
     capture_at(app, name, metrics::REFERENCE_WINDOW)
 }
 
+/// Refuses a capture whose listing holds an item dated of the run: its row would read
+/// « aujourd'hui, 14:07 », and no two runs would draw the same picture. The scenario dates
+/// what it writes with `testing::still` before the application reads it.
+fn still_or_stop(app: &App, name: &str) {
+    let side = app.side.as_ref().map_or(&[][..], |side| &side.entries);
+    for entries in [&app.entries[..], side] {
+        if let Some(item) = crate::testing::dated_of_the_run(entries) {
+            panic!(
+                "the capture {name} lists « {item} », dated of the run: date the items with \
+                 testing::still before the application reads them"
+            );
+        }
+    }
+}
+
 /// `capture` in a window of `size`.
 pub(crate) fn capture_at(app: &App, name: &str, size: (f32, f32)) -> (::image::RgbImage, f32) {
     let settings = Settings {
@@ -1615,6 +1665,7 @@ pub(crate) fn capture_at(app: &App, name: &str, size: (f32, f32)) -> (::image::R
         default_text_size: Pixels(typography::UI_SIZE),
         ..Settings::default()
     };
+    still_or_stop(app, name);
     let (width, height) = size;
     let mut ui = simulator::Simulator::with_size(settings, (width, height), app.view());
     let snapshot = ui.snapshot(&theme::window_theme()).expect("capture");
@@ -1785,6 +1836,7 @@ fn a_silent_bus_never_delays_the_first_view() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     };
     let start = Instant::now();
     let (mut app, task) = App::new(config);
@@ -1834,6 +1886,7 @@ fn bench_with_apps(name: &str, names: &[String]) -> Bench {
     let project = tmp.path().join("projet");
     fs::create_dir_all(&project).expect("folder");
     fs::write(project.join("notes.txt"), "notes").expect("write");
+    crate::testing::still(tmp.path());
     let config = Config {
         home: tmp.path().to_path_buf(),
         start: project,
@@ -1855,6 +1908,7 @@ fn bench_with_apps(name: &str, names: &[String]) -> Bench {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     };
     let (app, task) = App::new(config);
     let mut bench = Bench { tmp, app };
@@ -2881,7 +2935,8 @@ fn properties_show_an_item_and_change_its_permissions() {
 fn archives_are_extracted_compressed_and_ask_their_password() {
     use crate::app::Command;
     use sherlock_ui::texts::evidence as t;
-    let mut bench = Bench::new("archives");
+    // The captures show the folder's path beside the sheet: the same at every run.
+    let mut bench = Bench::at_fixed_path("archives");
     bench.select("a.txt");
     bench.send(Message::Run(Command::Compress));
     let zip = bench.path("projet/a.txt.zip");
@@ -2911,7 +2966,7 @@ fn archives_are_extracted_compressed_and_ask_their_password() {
         .expect("bsdtar");
     assert!(status.success());
     fs::remove_file(bench.path("projet/secret.txt")).expect("remove");
-    bench.press(Named::F5);
+    bench.still();
     bench.select("coffre.zip");
     bench.send(Message::Run(Command::ExtractHere));
     assert!(bench.app.ask_password.as_ref().is_some_and(|a| !a.wrong));
@@ -2976,7 +3031,7 @@ fn the_names_stay_at_every_width() {
         "x",
     )
     .expect("write");
-    bench.press(Named::F5);
+    bench.still();
     bench.select("a.txt");
     for (width, height) in [
         (720.0, 460.0),
@@ -3236,6 +3291,7 @@ fn views_bench(name: &str, count: usize) -> Bench {
     for i in 0..count {
         fs::write(project.join(format!("fichier-{i:02}.txt")), "x").expect("write");
     }
+    crate::testing::still(tmp.path());
     let config = Config {
         home: tmp.path().to_path_buf(),
         start: project,
@@ -3257,6 +3313,7 @@ fn views_bench(name: &str, count: usize) -> Bench {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     };
     let (app, task) = App::new(config);
     let mut bench = Bench { tmp, app };
@@ -3356,6 +3413,7 @@ fn the_grid_renders_headless() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     });
     let mut bench = Bench { tmp, app };
     drain(&mut bench.app, task);
@@ -3475,6 +3533,7 @@ fn the_columns_render_headless() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     });
     let mut bench = Bench { tmp, app };
     drain(&mut bench.app, task);
@@ -3574,6 +3633,7 @@ fn the_gallery_renders_headless() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     });
     let mut bench = Bench { tmp, app };
     drain(&mut bench.app, task);
@@ -3687,6 +3747,7 @@ fn the_unfolded_list_renders_headless() {
         locales: Vec::new(),
         thumbnails: None,
         open: None,
+        server: None,
     });
     let mut bench = Bench { tmp, app };
     drain(&mut bench.app, task);
@@ -3711,6 +3772,98 @@ fn the_unfolded_list_renders_headless() {
         let _ = fs::remove_file(out.join(format!("unfolded-{width}-{renderer}.png")));
         assert!(snapshot.matches_image(&path).expect("writing the capture"));
     }
+}
+
+/// The pixels of an image handle, as the preview and the thumbnails hold them.
+fn pixels_of(handle: &iced::widget::image::Handle) -> image::RgbaImage {
+    let iced::widget::image::Handle::Rgba {
+        width,
+        height,
+        pixels,
+        ..
+    } = handle
+    else {
+        panic!("a picture in pixels");
+    };
+    image::RgbaImage::from_raw(*width, *height, pixels.to_vec()).expect("pixels")
+}
+
+/// Lot Q-304: a photo taken upright on a phone and received by AirDrop, stored on its side with
+/// its EXIF tag 6, shows the right way up in the grid, in the preview and in Quick Look, as in
+/// the Finder and in GNOME's Files; the capture `evidence-photo-upright-dark` shows it.
+#[test]
+fn a_photo_of_a_phone_is_shown_the_right_way_up() {
+    let _theme = crate::testing::in_theme(Theme::Dark);
+    let tmp = TempDir::new("photo-upright");
+    let photos = tmp.path().join("Photos");
+    fs::create_dir_all(&photos).expect("folder");
+    crate::thumbs::tests::photo_on_its_side(&photos.join("IMG_0001.jpg"));
+    // A landscape beside it, without a tag: it stays as it is.
+    image::RgbImage::from_fn(600, 300, |x, _| {
+        image::Rgb([30, if x < 300 { 160 } else { 90 }, 60])
+    })
+    .save(photos.join("paysage.png"))
+    .expect("write");
+    crate::testing::still(&photos);
+    let (app, task) = App::new(Config {
+        home: tmp.path().to_path_buf(),
+        start: photos.clone(),
+        start_trash: false,
+        favorites: places::favorites(tmp.path(), None),
+        faces: places::faces(tmp.path(), None),
+        trash: None,
+        measure: None,
+        maximized: false,
+        devices: None,
+        watch_devices: false,
+        xdg: None,
+        desktops: Vec::new(),
+        locales: Vec::new(),
+        thumbnails: Some(tmp.path().join("cache/thumbnails")),
+        open: None,
+        server: None,
+    });
+    let mut bench = Bench { tmp, app };
+    drain(&mut bench.app, task);
+    bench.send(Message::Resized(iced::Size::new(1366.0, 768.0)));
+    bench.ctrl("1");
+    bench.select("IMG_0001.jpg");
+    bench.app.settle();
+    let entry = |name: &str| {
+        bench
+            .app
+            .entries
+            .iter()
+            .find(|e| e.name == name)
+            .expect("listed")
+    };
+    let thumbnail = bench
+        .app
+        .thumbnails
+        .get(entry("IMG_0001.jpg"))
+        .expect("the photo's thumbnail");
+    assert!(
+        crate::thumbs::tests::upright(&pixels_of(thumbnail)),
+        "the thumbnail is upright"
+    );
+    let landscape = bench
+        .app
+        .thumbnails
+        .get(entry("paysage.png"))
+        .expect("the landscape's thumbnail");
+    let landscape = pixels_of(landscape);
+    assert!(
+        landscape.width() > landscape.height(),
+        "the landscape stays"
+    );
+    let crate::preview::Preview::Image(preview) = &bench.app.preview else {
+        panic!("the photo is previewed");
+    };
+    assert!(
+        crate::thumbs::tests::upright(&pixels_of(preview)),
+        "the preview, which Quick Look shows large, is upright"
+    );
+    capture_at(&bench.app, "evidence-photo-upright-dark", (1366.0, 768.0));
 }
 
 /// Lot E-14: the grid shows the thumbnails of the pictures in sight, made off the interface
@@ -3744,6 +3897,7 @@ fn the_grid_shows_the_thumbnails_of_what_is_in_sight() {
         locales: Vec::new(),
         thumbnails: Some(cache.clone()),
         open: None,
+        server: None,
     });
     let mut bench = Bench { tmp, app };
     drain(&mut bench.app, task);
@@ -4129,6 +4283,7 @@ fn the_folders_are_filled_with_their_face() {
         fs::create_dir_all(bench.path(name.get())).expect("folder");
     }
     fs::write(bench.path("note.txt"), "x").expect("write");
+    crate::testing::still(bench.tmp.path());
     let faces = &bench.app.config.faces;
     assert_eq!(places::face(faces, &bench.path("Musique")), Folder::Music);
     assert_eq!(places::face(faces, &bench.path("projet")), Folder::Plain);
@@ -4243,6 +4398,7 @@ fn the_files_show_the_icon_of_their_type() {
     ] {
         fs::write(bench.path(&format!("projet/{name}")), content).expect("write");
     }
+    crate::testing::still(bench.tmp.path());
     // The catalog read again with the data in place, then the folder.
     bench.send(Message::DefaultSet(true));
     bench.send(Message::Go(Location::Folder(
@@ -4391,6 +4547,7 @@ fn the_tags_are_searched_filtered_and_renamed() {
     let mut bench = views_bench("tags-search", 3);
     fs::create_dir_all(bench.path("projet/dossier/loin")).expect("folder");
     fs::write(bench.path("projet/dossier/loin/note.md"), "x").expect("write");
+    crate::testing::still(bench.tmp.path());
     let red = bench.app.tag_names.0[0].clone();
     crate::tags::write(
         &bench.path("projet/dossier/loin/note.md"),
@@ -4642,13 +4799,31 @@ fn saved_and_mounted_servers_show_with_their_state() {
         parse("sftp://ada@nas.local/srv"),
         parse("ftp://ftp.example.org/"),
     );
-    bench.app.remote.saved = vec![nas.clone(), ftp.clone()];
+    let saved = |address: &Address| crate::hosts::SavedHost {
+        address: address.clone(),
+        target: address.clone(),
+        name: address.display(),
+        alias: address.host.clone(),
+        group: None,
+        favourite: false,
+        bookmarks: Vec::new(),
+        by_hand: false,
+    };
     // An SSH host saved in Inquiry, mounted by its machine's address.
-    bench.app.remote.ssh = vec![crate::ssh_hosts::SshHost {
-        address: parse("sftp://pi/"),
-        target: parse("sftp://pi@pi.local:2222/"),
-        name: "Raspberry".into(),
-    }];
+    bench.app.remote.hosts = vec![
+        crate::hosts::SavedHost {
+            address: parse("sftp://pi/"),
+            target: parse("sftp://pi@pi.local:2222/"),
+            name: "Raspberry".into(),
+            alias: "pi".into(),
+            group: None,
+            favourite: false,
+            bookmarks: Vec::new(),
+            by_hand: false,
+        },
+        saved(&nas),
+        saved(&ftp),
+    ];
     let gvfs = bench.path("run/gvfs");
     crate::remote::set_test_root(&gvfs);
     let root = gvfs.join("sftp:host=nas.local,user=ada");
@@ -4685,7 +4860,535 @@ fn saved_and_mounted_servers_show_with_their_state() {
         ..crate::app::ConnectSheet::from_address(&ftp)
     });
     bench.send(Message::Server(ServerMessage::Forget));
-    assert_eq!(bench.app.remote.saved, [nas]);
+    let names: Vec<String> = bench
+        .app
+        .remote
+        .hosts
+        .iter()
+        .map(|h| h.name.clone())
+        .collect();
+    assert_eq!(names, ["Raspberry", "ada@nas.local"]);
+}
+
+/// Lot E-38: « Serveurs » as a page in place of the files. Empty, it says what it is for; with
+/// the vault, the cards come by section (the favourites, each group, the others), searched; the
+/// arrows choose a card, Enter opens it, Escape and any place leave the page. Captures, dark and
+/// light, at 1366 × 768 and 720 × 460: `target/tmp/evidence-servers-page-{dark,light}-{1366,720}`
+/// and `evidence-servers-empty-{dark-1366,light-720}`.
+#[test]
+fn the_servers_page_shows_the_vault_as_cards() {
+    use crate::app::{Section, ServerMessage};
+    use crate::hosts::SavedHost;
+    use crate::remote::Address;
+    let mut bench = Bench::new("servers-page");
+    let parse = |text: &str| Address::parse(text).expect("an address").0;
+    // Nothing saved: the sidebar's entry opens the page all the same, with its empty state.
+    bench.send(Message::Server(ServerMessage::ShowPage));
+    assert!(bench.app.remote.page.is_some());
+    assert!(bench.app.remote.page_rows().is_empty());
+    for (which, theme, size) in [
+        (Theme::Dark, "dark", (1366.0, 768.0)),
+        (Theme::Light, "light", (720.0, 460.0)),
+    ] {
+        let _theme = crate::testing::in_theme(which);
+        bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+        bench.app.settle();
+        let _ = capture_at(
+            &bench.app,
+            &format!("evidence-servers-empty-{theme}-{}", size.0),
+            size,
+        );
+    }
+    bench.press(Named::Escape);
+    assert!(bench.app.remote.page.is_none(), "Escape leaves the page");
+
+    let host = |name: &str, address: &str, group: Option<&str>, favourite: bool| {
+        let address = parse(address);
+        SavedHost {
+            target: address.clone(),
+            address,
+            name: name.into(),
+            alias: name.to_lowercase().replace(' ', "-"),
+            group: group.map(str::to_owned),
+            favourite,
+            bookmarks: Vec::new(),
+            by_hand: false,
+        }
+    };
+    bench.app.remote.hosts = vec![
+        host("Raspberry", "sftp://pi@pi.local/", Some("Maison"), false),
+        host(
+            "Imprimante",
+            "smb://scanner.local/scans",
+            Some("Maison"),
+            false,
+        ),
+        host(
+            "Freebox",
+            "ftp://freebox.local/Disque",
+            Some("Maison"),
+            false,
+        ),
+        host(
+            "NAS du salon",
+            "sftp://ada@nas.local:2222/",
+            Some("Maison"),
+            true,
+        ),
+        host(
+            "Site vitrine",
+            "ftps://lea@ftp.vitrine.example/www",
+            Some("Travail/Clients"),
+            false,
+        ),
+        host(
+            "Nextcloud",
+            "davs://cloud.example.org/",
+            Some("Travail"),
+            false,
+        ),
+        host("Photos", "smb://nas.local/photos", None, false),
+        host("Archives", "ftp://ftp.example.org/pub", None, false),
+    ];
+    let gvfs = bench.path("run/gvfs");
+    crate::remote::set_test_root(&gvfs);
+    let root = gvfs.join("sftp:host=nas.local,port=2222,user=ada");
+    fs::create_dir_all(&root).expect("folders");
+    bench.send(Message::Server(ServerMessage::Mounts(vec![(
+        parse("sftp://ada@nas.local:2222/"),
+        root.clone(),
+    )])));
+    // Ctrl+Maj+K, as « Aller › Serveurs ».
+    bench.key(
+        Key::Character("k".into()),
+        Modifiers::CTRL | Modifiers::SHIFT,
+    );
+    assert!(bench.app.remote.page.is_some());
+    let rows = bench.app.remote.page_rows();
+    let order: Vec<(&str, Section)> = rows
+        .iter()
+        .map(|r| (r.name.as_str(), r.section()))
+        .collect();
+    let group = |name: &str| Section::Group(name.into());
+    assert_eq!(
+        order,
+        [
+            ("NAS du salon", Section::Favourites),
+            ("Raspberry", group("Maison")),
+            ("Imprimante", group("Maison")),
+            ("Freebox", group("Maison")),
+            ("Nextcloud", group("Travail")),
+            ("Site vitrine", group("Travail/Clients")),
+            ("Photos", Section::Others),
+            ("Archives", Section::Others),
+        ]
+    );
+    // Each section starts a line of its own.
+    assert_eq!(
+        crate::app::card_places(&rows, 3),
+        [
+            (0, 0),
+            (1, 0),
+            (1, 1),
+            (1, 2),
+            (2, 0),
+            (3, 0),
+            (4, 0),
+            (4, 1)
+        ]
+    );
+    assert!(rows[0].connected.is_some() && rows[1].connected.is_none());
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        for size in [(1366.0, 768.0), (720.0, 460.0)] {
+            bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+            bench.app.settle();
+            let _ = capture_at(
+                &bench.app,
+                &format!("evidence-servers-page-{theme}-{}", size.0),
+                size,
+            );
+        }
+    }
+    // The search: by name, machine, protocol or group, each word.
+    bench.send(Message::Server(ServerMessage::Query("ftps".into())));
+    let found: Vec<String> = bench
+        .app
+        .remote
+        .page_rows()
+        .into_iter()
+        .map(|r| r.name)
+        .collect();
+    assert_eq!(found, ["Site vitrine"], "FTPS only, not SFTP");
+    bench.send(Message::Server(ServerMessage::Query("maison pi".into())));
+    let found: Vec<String> = bench
+        .app
+        .remote
+        .page_rows()
+        .into_iter()
+        .map(|r| r.name)
+        .collect();
+    assert_eq!(found, ["Raspberry"]);
+    bench.send(Message::Server(ServerMessage::Query("rien de tel".into())));
+    assert!(bench.app.remote.page_rows().is_empty());
+    bench.send(Message::Server(ServerMessage::Query(String::new())));
+    // The keyboard: down chooses the first card, then goes a line down, right the next card,
+    // left back; up from the first line goes back to the search; Enter opens the card chosen,
+    // connected already.
+    bench.send(Message::Resized(iced::Size::new(1366.0, 768.0)));
+    assert_eq!(bench.app.servers_columns(), 3);
+    let chosen = |bench: &Bench| bench.app.remote.page.as_ref().and_then(|p| p.chosen);
+    bench.press(Named::ArrowDown);
+    assert_eq!(chosen(&bench), Some(0));
+    bench.press(Named::ArrowRight);
+    bench.press(Named::ArrowDown);
+    bench.press(Named::ArrowDown);
+    bench.press(Named::ArrowDown);
+    assert_eq!(chosen(&bench), Some(6));
+    bench.press(Named::ArrowRight);
+    bench.press(Named::ArrowRight);
+    bench.press(Named::ArrowDown);
+    assert_eq!(chosen(&bench), Some(7), "the last card stays chosen");
+    bench.press(Named::ArrowUp);
+    assert_eq!(chosen(&bench), Some(5), "the shorter line's last card");
+    bench.press(Named::ArrowLeft);
+    bench.press(Named::ArrowUp);
+    bench.press(Named::ArrowUp);
+    assert_eq!(chosen(&bench), Some(0));
+    bench.press(Named::ArrowUp);
+    assert_eq!(chosen(&bench), None);
+    bench.press(Named::ArrowDown);
+    bench.press(Named::Enter);
+    assert!(
+        bench.app.remote.page.is_none(),
+        "the folder in place of the page"
+    );
+    assert_eq!(bench.app.location, Location::Folder(root.clone()));
+    // A card's click does the same; a place of the sidebar leaves the page, even the folder
+    // already shown under it.
+    bench.send(Message::Server(ServerMessage::ShowPage));
+    bench.send(Message::Server(ServerMessage::Go(rows[0].address.clone())));
+    assert!(bench.app.remote.page.is_none());
+    bench.send(Message::Server(ServerMessage::ShowPage));
+    bench.send(Message::Go(Location::Folder(root)));
+    assert!(bench.app.remote.page.is_none());
+}
+
+/// Lot E-39: a server opened from the « Serveurs » page comes with the local folder beside it,
+/// as in Transmit. Tab goes from one pane to the other, F6 copies what the active one chose
+/// into the other's folder, files dragged from one pane to the other are copied, and
+/// Ctrl+Maj+D (« Deux volets ») puts the local pane away or brings it back.
+#[test]
+fn a_server_opened_from_the_page_comes_with_the_local_pane() {
+    use crate::app::{DropPlace, ServerMessage};
+    use crate::dnd::{Action, Event as Dnd};
+    use crate::hosts::SavedHost;
+    use crate::remote::Address;
+    let mut bench = Bench::new("two-panes");
+    let address = Address::parse("sftp://ada@nas.local:2222/")
+        .expect("an address")
+        .0;
+    bench.app.remote.hosts = vec![SavedHost {
+        target: address.clone(),
+        address: address.clone(),
+        name: "NAS du salon".into(),
+        alias: "nas".into(),
+        group: None,
+        favourite: true,
+        bookmarks: Vec::new(),
+        by_hand: false,
+    }];
+    let gvfs = bench.path("run/gvfs");
+    crate::remote::set_test_root(&gvfs);
+    let root = gvfs.join("sftp:host=nas.local,port=2222,user=ada");
+    fs::create_dir_all(root.join("site")).expect("folders");
+    fs::write(root.join("index.html"), "<h1>Salon</h1>").expect("write");
+    fs::write(bench.path("projet/notes.md"), "# Notes").expect("write");
+    // The captures hold still: a fixed day of another year, never « aujourd'hui ».
+    let fixed = std::time::UNIX_EPOCH + Duration::from_secs(1_741_000_000);
+    for item in [
+        "projet/a.txt",
+        "projet/src",
+        "projet/notes.md",
+        "run/gvfs/sftp:host=nas.local,port=2222,user=ada/site",
+        "run/gvfs/sftp:host=nas.local,port=2222,user=ada/index.html",
+    ] {
+        fs::File::open(bench.path(item))
+            .and_then(|f| f.set_times(fs::FileTimes::new().set_modified(fixed)))
+            .expect("dates");
+    }
+    bench.press(Named::F5);
+    bench.send(Message::Server(ServerMessage::Mounts(vec![(
+        address.clone(),
+        root.clone(),
+    )])));
+    let project = bench.path("projet");
+    // From the sidebar, the server alone; from the page, with the local folder beside.
+    bench.send(Message::Server(ServerMessage::Go(address.clone())));
+    assert_eq!(bench.app.location, Location::Folder(root.clone()));
+    assert!(bench.app.side.is_none() && !bench.app.dual());
+    bench.send(Message::Go(Location::Folder(project.clone())));
+    bench.key(
+        Key::Character("k".into()),
+        Modifiers::CTRL | Modifiers::SHIFT,
+    );
+    bench.press(Named::Enter);
+    assert_eq!(bench.app.location, Location::Folder(root.clone()));
+    assert!(bench.app.dual(), "the two panes");
+    let side = |bench: &Bench| bench.app.side.clone().expect("the local pane");
+    let names = |bench: &Bench| -> Vec<String> {
+        side(bench).entries.iter().map(|e| e.name.clone()).collect()
+    };
+    assert_eq!(side(&bench).dir, project, "the folder shown before");
+    assert_eq!(names(&bench), ["src", "a.txt", "notes.md"], "folders first");
+    let panes = bench.app.panes();
+    assert!(panes.local > 0.0 && !panes.preview);
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        for size in [(1366.0, 768.0), (720.0, 460.0)] {
+            bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+            bench.app.settle();
+            let _ = capture_at(
+                &bench.app,
+                &format!("evidence-two-panes-{theme}-{}", size.0),
+                size,
+            );
+        }
+    }
+    bench.send(Message::Resized(iced::Size::new(1366.0, 768.0)));
+
+    // Tab: the local pane has the keyboard; the arrows choose, F6 copies to the server.
+    bench.press(Named::Tab);
+    assert!(side(&bench).active);
+    bench.press(Named::ArrowDown);
+    bench.press(Named::ArrowDown);
+    assert_eq!(side(&bench).chosen, Some(1));
+    bench.press(Named::F6);
+    assert_eq!(read(&root.join("a.txt")), "contenu de a");
+    assert!(bench.path("projet/a.txt").exists(), "copied, not moved");
+    // Enter opens a folder in the pane, Backspace comes back with it chosen.
+    bench.press(Named::Home);
+    bench.press(Named::Enter);
+    assert_eq!(side(&bench).dir, project.join("src"));
+    assert!(side(&bench).entries.is_empty());
+    bench.press(Named::Backspace);
+    assert_eq!(side(&bench).dir, project);
+    assert_eq!(side(&bench).chosen, Some(0));
+    // Tab again: the listing has it back; F6 copies its selection into the local folder.
+    bench.press(Named::Tab);
+    assert!(!side(&bench).active);
+    bench.select("index.html");
+    bench.press(Named::F6);
+    assert_eq!(read(&bench.path("projet/index.html")), "<h1>Salon</h1>");
+    assert!(
+        names(&bench).contains(&"index.html".to_owned()),
+        "read again"
+    );
+
+    // A row of the local pane dragged onto the listing: copied, even without Ctrl.
+    let sent = bench.app.dnd_for_tests();
+    let x = panes.sidebar_width() + metrics::LIST_PADDING + 40.0;
+    let notes = names(&bench)
+        .iter()
+        .position(|n| n == "notes.md")
+        .expect("notes");
+    let y = row_point(notes).1;
+    let down = || Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left));
+    through_widgets(&mut bench, (x, y), vec![down()]);
+    assert_eq!(side(&bench).chosen, Some(notes));
+    through_widgets(&mut bench, (x, y + 40.0), vec![]);
+    assert_eq!(dragged(&sent), Some(vec!["notes.md".to_owned()]));
+    let into_list = (panes.left_width() + 200.0, 600.0);
+    let notes_path = project.join("notes.md");
+    bench.send(Message::Dnd(Dnd::Dropped(
+        into_list.0,
+        into_list.1,
+        Action::Move,
+        vec![notes_path.clone()],
+    )));
+    assert!(notes_path.exists() && root.join("notes.md").exists());
+    let_go(&mut bench);
+    // And the server's folder dragged onto the local pane: copied into its folder.
+    let site = bench
+        .names()
+        .iter()
+        .position(|n| *n == "site")
+        .expect("site");
+    let at = (
+        panes.left_width() + metrics::LIST_PADDING + 40.0,
+        row_point(site).1,
+    );
+    through_widgets(&mut bench, at, vec![down()]);
+    through_widgets(&mut bench, (at.0, at.1 + 40.0), vec![]);
+    assert_eq!(dragged(&sent), Some(vec!["site".to_owned()]));
+    let pane = iced::Rectangle::new(
+        iced::Point::new(panes.sidebar_width(), 120.0),
+        iced::Size::new(panes.local, 600.0),
+    );
+    bench.send(Message::PlaceBounds(vec![(
+        DropPlace::Folder(project.clone()),
+        pane,
+    )]));
+    bench.send(Message::Dnd(Dnd::Dropped(
+        pane.x + 40.0,
+        pane.y + 40.0,
+        Action::Move,
+        vec![root.join("site")],
+    )));
+    assert!(root.join("site").is_dir() && project.join("site").is_dir());
+    let_go(&mut bench);
+
+    // « Deux volets »: away, then back at the last local folder.
+    bench.key(
+        Key::Character("d".into()),
+        Modifiers::CTRL | Modifiers::SHIFT,
+    );
+    assert!(bench.app.side.is_none());
+    assert_eq!(bench.app.panes().local, 0.0);
+    bench.key(
+        Key::Character("d".into()),
+        Modifiers::CTRL | Modifiers::SHIFT,
+    );
+    assert_eq!(side(&bench).dir, project);
+    assert_eq!(bench.app.location, Location::Folder(root));
+}
+
+/// Lot E-41: a saved server's folder is kept among its bookmarks (« Ajouter aux signets »,
+/// Ctrl+Maj+B), in the vault Inquiry reads; the page's card and the sidebar show them, a click
+/// connects and goes there, and the same entry takes one away. On an SSH server, the menu
+/// offers « Ouvrir un terminal ici ».
+#[test]
+fn a_saved_servers_folders_are_kept_as_bookmarks() {
+    use crate::app::{MenuItem, ServerMessage};
+    use remote_hosts::store::{Host, Store};
+    use sherlock_ui::texts::evidence as t;
+    let mut bench = Bench::new("bookmarks");
+    let places = crate::hosts::Places::new(&bench.path("config"), bench.tmp.path());
+    let mut store = Store::load(&places.store).expect("empty");
+    let mut nas = Host::new("nas.local");
+    nas.alias = "nas".into();
+    nas.name = "NAS du salon".into();
+    nas.port = Some(2222);
+    nas.user = Some("ada".into());
+    nas.favourite = true;
+    let mut freebox = Host::new("freebox.local");
+    freebox.alias = "freebox".into();
+    freebox.name = "Freebox".into();
+    freebox.protocol = remote_hosts::Protocol::Ftp;
+    for host in [nas, freebox] {
+        store.upsert(host, None, &[]).expect("saved");
+    }
+    store.save(&places.store).expect("written");
+    bench.app.remote.places = Some(places.clone());
+    bench.send(Message::Server(ServerMessage::Hosts(crate::hosts::read(
+        &places,
+    ))));
+    let gvfs = bench.path("run/gvfs");
+    crate::remote::set_test_root(&gvfs);
+    let root = gvfs.join("sftp:host=nas.local,port=2222,user=ada");
+    fs::create_dir_all(root.join("srv/www")).expect("folders");
+    fs::create_dir_all(root.join("sauvegardes")).expect("folders");
+    crate::testing::still(bench.tmp.path());
+    let address = crate::remote::Address::parse("sftp://ada@nas.local:2222/")
+        .expect("an address")
+        .0;
+    bench.send(Message::Server(ServerMessage::Mounts(vec![(
+        address,
+        root.clone(),
+    )])));
+    let labels = |bench: &Bench, on: bool| -> Vec<&'static str> {
+        bench
+            .app
+            .menu_items(on)
+            .into_iter()
+            .filter_map(|item| match item {
+                MenuItem::Action { label, .. } => Some(label),
+                _ => None,
+            })
+            .collect()
+    };
+    // Off a server: neither.
+    assert!(!labels(&bench, false).contains(&t::ADD_BOOKMARK.get()));
+    assert!(!labels(&bench, false).contains(&t::OPEN_TERMINAL_HERE.get()));
+    bench.send(Message::Go(Location::Folder(root.join("srv/www"))));
+    let shown = labels(&bench, false);
+    assert!(shown.contains(&t::ADD_BOOKMARK.get()) && shown.contains(&t::OPEN_TERMINAL_HERE.get()));
+    let (host, mark, kept) = bench.app.bookmark_here().expect("a saved server's folder");
+    assert_eq!(
+        (
+            host.alias.as_str(),
+            mark.path.as_str(),
+            mark.name.as_str(),
+            kept
+        ),
+        ("nas", "/srv/www", "www", false)
+    );
+    bench.key(
+        Key::Character("b".into()),
+        Modifiers::CTRL | Modifiers::SHIFT,
+    );
+    // A folder selected alone is the one kept.
+    bench.send(Message::Go(Location::Folder(root.clone())));
+    bench.select("sauvegardes");
+    assert!(labels(&bench, true).contains(&t::ADD_BOOKMARK.get()));
+    bench.key(
+        Key::Character("b".into()),
+        Modifiers::CTRL | Modifiers::SHIFT,
+    );
+    // In the vault, for Inquiry too.
+    let kept = Store::load(&places.store).expect("the vault");
+    let nas = kept
+        .hosts
+        .iter()
+        .find(|h| h.alias == "nas")
+        .expect("the host");
+    let paths: Vec<&str> = nas.bookmarks.iter().map(|b| b.path.as_str()).collect();
+    assert_eq!(paths, ["/srv/www", "/sauvegardes"]);
+    let rows = bench.app.remote.rows();
+    let marks: Vec<(String, String)> = rows[0]
+        .bookmarks
+        .iter()
+        .map(|(name, address)| (name.clone(), address.uri()))
+        .collect();
+    assert_eq!(
+        marks,
+        [
+            ("www".to_owned(), "sftp://nas/srv/www".to_owned()),
+            (
+                "sauvegardes".to_owned(),
+                "sftp://nas/sauvegardes".to_owned()
+            )
+        ]
+    );
+    bench.send(Message::Server(ServerMessage::ShowPage));
+    for (which, theme, size) in [
+        (Theme::Dark, "dark", (1366.0, 768.0)),
+        (Theme::Light, "light", (720.0, 460.0)),
+    ] {
+        let _theme = crate::testing::in_theme(which);
+        bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+        bench.app.settle();
+        let _ = capture_at(
+            &bench.app,
+            &format!("evidence-servers-bookmarks-{theme}-{}", size.0),
+            size,
+        );
+    }
+    // A bookmark's click: connected already, its folder shown.
+    bench.send(Message::Server(ServerMessage::Go(
+        rows[0].bookmarks[0].1.clone(),
+    )));
+    assert_eq!(bench.app.location, Location::Folder(root.join("srv/www")));
+    // The same entry takes it away.
+    let shown = labels(&bench, false);
+    assert!(shown.contains(&t::REMOVE_BOOKMARK.get()));
+    bench.key(
+        Key::Character("b".into()),
+        Modifiers::CTRL | Modifiers::SHIFT,
+    );
+    assert_eq!(bench.app.remote.rows()[0].bookmarks.len(), 1);
+    // The other server has none of them.
+    assert!(rows[1].bookmarks.is_empty());
 }
 
 /// Lot E-35: a network machine that announces SFTP. Only SFTP: a click opens the sheet filled
@@ -4832,4 +5535,498 @@ fn no_desktop_shows_between_the_sidebar_and_the_listing() {
             );
         }
     }
+}
+
+/// Lot E-40: transfers wait their turn, one at a time; the list shows them with their state;
+/// one that failed says why in words and is tried again; one under way is paused and resumed;
+/// Ctrl+J opens the list, Escape closes it.
+#[test]
+fn transfers_wait_their_turn_and_a_failed_one_is_tried_again() {
+    use crate::app::TransferMessage;
+    use crate::transfer_job::Taken;
+    use crate::transfer_queue::State;
+    use sherlock_ui::texts::evidence as t;
+
+    let mut bench = Bench::new("transfers");
+    let (a, src) = (bench.path("projet/a.txt"), bench.path("projet/src"));
+    // Two copies asked in a row: the second waits for the first.
+    let first = bench.app.update(Message::Taken(
+        vec![a.clone()],
+        src.clone(),
+        false,
+        Vec::new(),
+    ));
+    let second = bench.app.update(Message::Taken(
+        vec![a.clone()],
+        src.clone(),
+        false,
+        Vec::new(),
+    ));
+    let states = |bench: &Bench| -> Vec<State> {
+        bench
+            .app
+            .queue
+            .jobs
+            .iter()
+            .map(|j| j.state.clone())
+            .collect()
+    };
+    assert_eq!(states(&bench), [State::Running, State::Waiting]);
+    drain(&mut bench.app, second);
+    drain(&mut bench.app, first);
+    assert_eq!(states(&bench), [State::Done, State::Done]);
+    assert_eq!(read(&src.join("a.txt")), "contenu de a");
+    assert_eq!(read(&src.join("a (copie).txt")), "contenu de a");
+    assert!(bench.app.progress.is_none());
+
+    // A file gone before its turn: the failure in words, in the list and the status bar.
+    let gone = bench.path("projet/b.txt");
+    bench.send(Message::Taken(
+        vec![gone.clone()],
+        src.clone(),
+        false,
+        Vec::new(),
+    ));
+    let failed = bench.app.queue.jobs.last().expect("the third").id;
+    let said = State::Failed(t::NOT_FOUND.get().to_owned());
+    assert_eq!(
+        bench.app.queue.get(failed).map(|j| j.state.clone()),
+        Some(said)
+    );
+    assert!(bench.app.notice.as_ref().is_some_and(|n| n.error));
+    // There again: tried again, it is done.
+    fs::write(&gone, "b").expect("write");
+    bench.send(Message::Transfers(TransferMessage::Retry(failed)));
+    assert_eq!(
+        bench.app.queue.get(failed).map(|j| j.state.clone()),
+        Some(State::Done)
+    );
+    assert_eq!(read(&src.join("b.txt")), "b");
+    bench.send(Message::Transfers(TransferMessage::ClearFinished));
+    assert!(bench.app.queue.jobs.is_empty());
+
+    // The list: Ctrl+J, Escape.
+    bench.ctrl("j");
+    assert!(bench.app.transfers_open);
+    bench.press(Named::Escape);
+    assert!(!bench.app.transfers_open);
+
+    // As it looks: one under way at 42 %, one waiting, one failed, one done. Put in the queue
+    // directly: the copies here end before a capture could see them.
+    let queue = &mut bench.app.queue;
+    let photos: Vec<PathBuf> = ["vacances.jpg", "plage.jpg", "port.jpg"]
+        .iter()
+        .map(|n| PathBuf::from("/home/moi/Images").join(n))
+        .collect();
+    let nas = PathBuf::from("/run/user/1000/gvfs/sftp:host=nas/srv/photos");
+    let under_way = queue.push(photos.clone(), nas.clone(), false, Taken::KeepBoth);
+    queue.push(
+        vec![PathBuf::from("/home/moi/Documents/rapport annuel.pdf")],
+        nas.clone(),
+        true,
+        Taken::KeepBoth,
+    );
+    let lost = queue.push(photos[..1].to_vec(), nas.clone(), false, Taken::KeepBoth);
+    let done = queue.push(photos[1..].to_vec(), nas, false, Taken::KeepBoth);
+    let running = queue.start_next().expect("the first");
+    assert_eq!(running.id, under_way);
+    running
+        .progress
+        .total
+        .store(48_000_000, std::sync::atomic::Ordering::Relaxed);
+    running
+        .progress
+        .done
+        .store(20_160_000, std::sync::atomic::Ordering::Relaxed);
+    queue.jobs[2].state = State::Failed(t::SERVER_LOST.get().to_owned());
+    queue.jobs[3].state = State::Done;
+    bench.app.progress = Some(running.progress.clone());
+    // Paused and resumed, from the list.
+    bench.send(Message::Transfers(TransferMessage::Pause(under_way, true)));
+    assert!(running.progress.paused());
+    bench.send(Message::Transfers(TransferMessage::Pause(under_way, false)));
+    assert!(!running.progress.paused());
+    // The copies above wrote in « src » and beside it: their dates are the run's.
+    bench.still();
+    bench.send(Message::Transfers(TransferMessage::Toggle));
+    for (which, theme, size) in [
+        (Theme::Dark, "dark", (1366.0, 768.0)),
+        (Theme::Light, "light", (720.0, 460.0)),
+    ] {
+        let _theme = crate::testing::in_theme(which);
+        bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+        bench.app.settle();
+        let _ = capture_at(
+            &bench.app,
+            &format!("evidence-transfers-{theme}-{}", size.0),
+            size,
+        );
+    }
+    // Called off: the waiting one leaves; the failed and done ones are taken out.
+    let waiting = bench.app.queue.jobs[1].id;
+    bench.send(Message::Transfers(TransferMessage::Cancel(waiting)));
+    bench.send(Message::Transfers(TransferMessage::Remove(lost)));
+    bench.send(Message::Transfers(TransferMessage::Remove(done)));
+    let left: Vec<u64> = bench.app.queue.jobs.iter().map(|j| j.id).collect();
+    assert_eq!(left, [under_way]);
+}
+
+/// Lot E-44: a move called off partway goes on without the items it moved, where it failed
+/// on them with « Ce fichier n'existe plus. »; a move on one disk says it is instant, without
+/// « Pause »; the transfers left when Evidence closes are kept in their file and offered again
+/// at the next start, resumed (the half-written item to the trash) or given up.
+#[test]
+fn transfers_go_on_after_what_they_did_and_outlive_the_window() {
+    use crate::app::TransferMessage;
+    use crate::transfer_job::Taken;
+    use crate::transfer_queue::State;
+
+    let mut bench = Bench::new("transfers-resume");
+    let (project, src) = (bench.path("projet"), bench.path("projet/src"));
+    let names = ["un.txt", "deux.txt", "trois.txt"];
+    for name in names {
+        fs::write(project.join(name), name).expect("write");
+    }
+    let sources: Vec<PathBuf> = names.iter().map(|n| project.join(n)).collect();
+    // Called off after its first item. In the queue directly: the move here ends before it
+    // could be called off.
+    let id = bench
+        .app
+        .queue
+        .push(sources.clone(), src.clone(), true, Taken::KeepBoth);
+    let job = bench.app.queue.start_next().expect("started");
+    fs::rename(&sources[0], src.join("un.txt")).expect("moved");
+    job.progress.stop();
+    bench.send(Message::Transfers(TransferMessage::Over(
+        id,
+        Err("Interrompu".into()),
+        None,
+    )));
+    assert_eq!(
+        bench.app.queue.get(id).map(|j| j.state.clone()),
+        Some(State::Stopped)
+    );
+    bench.send(Message::Transfers(TransferMessage::Retry(id)));
+    assert_eq!(
+        bench.app.queue.get(id).map(|j| j.state.clone()),
+        Some(State::Done)
+    );
+    for name in names {
+        assert_eq!(read(&src.join(name)), name);
+    }
+    assert!(!src.join("un (copie).txt").exists());
+
+    // Back on the same disk: a rename, said instant.
+    bench.send(Message::Taken(
+        vec![src.join("un.txt")],
+        project.clone(),
+        true,
+        Vec::new(),
+    ));
+    let back = bench.app.queue.jobs.last().expect("the move");
+    assert!(back.instant && back.state == State::Done);
+    bench.send(Message::Transfers(TransferMessage::ClearFinished));
+
+    // Evidence closes while a copy writes a.txt, another copy waiting: both kept.
+    let file = bench.path("state/sherlockos/evidence-transfers");
+    bench.app.transfers_file = Some(file.clone());
+    let a = project.join("a.txt");
+    let local = bench
+        .app
+        .queue
+        .push(vec![a.clone()], src.clone(), false, Taken::KeepBoth);
+    let photos: Vec<PathBuf> = ["vacances.jpg", "plage.jpg", "port.jpg"]
+        .iter()
+        .map(|n| PathBuf::from("/home/moi/Images").join(n))
+        .collect();
+    let nas = PathBuf::from("/run/user/1000/gvfs/sftp:host=nas/srv/photos");
+    bench
+        .app
+        .queue
+        .push(photos.clone(), nas.clone(), false, Taken::KeepBoth);
+    let running = bench.app.queue.start_next().expect("the copy");
+    assert_eq!(running.id, local);
+    fs::write(src.join("a.txt"), "cont").expect("half-written");
+    running.progress.writing_for_tests(Some(&src.join("a.txt")));
+    // Kept when the queue changes, and while a transfer runs.
+    bench.send(Message::Frame(std::time::Instant::now()));
+    let kept = crate::transfer_saved::read(&file);
+    assert_eq!(kept.len(), 2);
+    assert_eq!(
+        kept[0].partial.as_deref(),
+        Some(src.join("a.txt").as_path())
+    );
+    assert_eq!(kept[1].sources, photos);
+
+    // The next start: both offered, the list open; a move on one disk under way beside.
+    let mut next = Bench::new("transfers-next");
+    next.app.restore_transfers(file.clone());
+    assert!(next.app.transfers_open);
+    let left: Vec<State> = next
+        .app
+        .queue
+        .jobs
+        .iter()
+        .map(|j| j.state.clone())
+        .collect();
+    assert_eq!(left, [State::Interrupted, State::Interrupted]);
+    let (resumed, dropped) = (next.app.queue.jobs[0].id, next.app.queue.jobs[1].id);
+    let report = PathBuf::from("/home/moi/Documents/rapport annuel.pdf");
+    let renaming = next.app.queue.push(
+        vec![report],
+        PathBuf::from("/home/moi/Archives"),
+        true,
+        Taken::KeepBoth,
+    );
+    next.app.queue.get_mut(renaming).expect("there").instant = true;
+    let moving = next.app.queue.start_next().expect("the move");
+    next.app.progress = Some(moving.progress.clone());
+    for (which, theme, size) in [
+        (Theme::Dark, "dark", (1366.0, 768.0)),
+        (Theme::Light, "light", (720.0, 460.0)),
+    ] {
+        let _theme = crate::testing::in_theme(which);
+        next.send(Message::Resized(iced::Size::new(size.0, size.1)));
+        next.app.settle();
+        let _ = capture_at(
+            &next.app,
+            &format!("evidence-transfers-resume-{theme}-{}", size.0),
+            size,
+        );
+    }
+    // The move on one disk: no « Pause » to press.
+    let settings = Settings {
+        fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
+        default_font: typography::UI,
+        default_text_size: Pixels(typography::UI_SIZE),
+        ..Settings::default()
+    };
+    let view = next.app.transfers_layer().expect("open");
+    let mut ui = simulator::Simulator::with_size(settings, (720.0, 460.0), view);
+    use sherlock_ui::texts::evidence as t;
+    assert!(ui.find(t::TRANSFER_INSTANT.get()).is_ok());
+    assert!(ui.find(t::ABANDON.get()).is_ok());
+    assert!(ui.find(t::PAUSE.get()).is_err(), "nothing to pause");
+    drop(ui);
+    next.app.queue.finish(renaming, Ok(()));
+    next.app.progress = None;
+    // « Reprendre »: the half-written a.txt to the trash, the copy whole, under its name.
+    next.send(Message::Transfers(TransferMessage::Retry(resumed)));
+    assert_eq!(
+        next.app.queue.get(resumed).map(|j| j.state.clone()),
+        Some(State::Done)
+    );
+    assert_eq!(read(&src.join("a.txt")), "contenu de a");
+    assert!(!src.join("a (copie).txt").exists());
+    // « Abandonner »: nothing left, the file goes.
+    next.send(Message::Transfers(TransferMessage::Remove(dropped)));
+    assert!(next.app.queue.get(dropped).is_none());
+    assert!(!file.exists());
+}
+
+/// Lot E-43: a saved server changed, starred and removed from « Serveurs », in the vault and
+/// OpenSSH's file Inquiry reads; Evidence's connections in the vault's history; a long name cut
+/// in the sidebar; a bookmark renamed in place.
+#[test]
+fn a_saved_server_is_changed_starred_and_removed_from_evidence() {
+    use crate::app::{Command, HostField, HostMessage, MenuItem, ServerMessage};
+    use remote_hosts::Bookmark;
+    use remote_hosts::store::{Host, Store};
+    use sherlock_ui::texts::evidence as t;
+    let mut bench = Bench::new("hosts-edit");
+    let places = crate::hosts::Places::new(&bench.path("config"), bench.tmp.path());
+    let mut store = Store::load(&places.store).expect("empty");
+    let mut nas = Host::new("nas.local");
+    nas.alias = "nas".into();
+    nas.name = "Serveur de sauvegarde de la maison de campagne".into();
+    nas.user = Some("ada".into());
+    nas.bookmarks = vec![Bookmark {
+        name: "www".into(),
+        path: "/srv/www".into(),
+    }];
+    let mut freebox = Host::new("freebox.local");
+    freebox.alias = "freebox".into();
+    freebox.name = "Freebox".into();
+    freebox.protocol = remote_hosts::Protocol::Ftp;
+    for host in [nas, freebox] {
+        store.upsert(host, None, &[]).expect("saved");
+    }
+    store.save(&places.store).expect("written");
+    bench.app.remote.places = Some(places.clone());
+    bench.send(Message::Server(ServerMessage::Hosts(crate::hosts::read(
+        &places,
+    ))));
+    let vault = || Store::load(&places.store).expect("the vault");
+    let labels = |bench: &Bench| -> Vec<&'static str> {
+        bench
+            .app
+            .menu_items(false)
+            .into_iter()
+            .filter_map(|item| match item {
+                MenuItem::Action { label, .. } => Some(label),
+                _ => None,
+            })
+            .collect()
+    };
+
+    // The menu of a saved server: its entries.
+    bench.send(Message::Server(ServerMessage::ShowPage));
+    bench.send(Message::Host(HostMessage::Menu("nas".into())));
+    assert_eq!(
+        labels(&bench),
+        [
+            t::OPEN.get(),
+            t::HOST_EDIT.get(),
+            t::ADD_FAVOURITE.get(),
+            t::HOST_REMOVE.get()
+        ]
+    );
+    bench.send(Message::Run(Command::HostEdit));
+    let sheet = bench.app.remote.editing.clone().expect("the sheet");
+    assert_eq!(
+        (sheet.machine.as_str(), sheet.user.as_str(), sheet.ssh),
+        ("nas.local", "ada", true)
+    );
+    let input = |bench: &mut Bench, field, text: &str| {
+        bench.send(Message::Host(HostMessage::Input(field, text.into())));
+    };
+    // A space in the machine: said in words, nothing written.
+    input(&mut bench, HostField::Machine, "nas lan");
+    bench.send(Message::Host(HostMessage::Save));
+    let said = bench
+        .app
+        .remote
+        .editing
+        .as_ref()
+        .and_then(|s| s.error.clone());
+    assert_eq!(said, Some(t::host_invalid(t::CONNECT_HOST.get())));
+    assert_eq!(vault().get("nas").expect("nas").hostname, "nas.local");
+    input(&mut bench, HostField::Machine, "nas.lan");
+    input(&mut bench, HostField::Port, "2200");
+    input(&mut bench, HostField::Group, "Maison");
+    input(&mut bench, HostField::Bookmark(0), "Site web");
+    bench.send(Message::Host(HostMessage::Favourite(true)));
+    for (which, theme, size) in [
+        (Theme::Dark, "dark", (1366.0, 768.0)),
+        (Theme::Light, "light", (720.0, 600.0)),
+    ] {
+        let _theme = crate::testing::in_theme(which);
+        bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+        bench.app.settle();
+        let _ = capture_at(
+            &bench.app,
+            &format!("evidence-host-edit-{theme}-{}", size.0),
+            size,
+        );
+    }
+    bench.send(Message::Host(HostMessage::Save));
+    assert!(bench.app.remote.editing.is_none());
+    let nas = vault().get("nas").cloned().expect("the same alias");
+    assert_eq!(
+        (
+            nas.hostname.as_str(),
+            nas.port,
+            nas.group.as_deref(),
+            nas.favourite,
+            nas.bookmarks[0].name.as_str()
+        ),
+        ("nas.lan", Some(2200), Some("Maison"), true, "Site web")
+    );
+    let ssh = fs::read_to_string(places.ssh_dir.join("sherlockos-hosts")).expect("for OpenSSH");
+    assert!(ssh.contains("HostName nas.lan"));
+
+    // The star of a card: the FTP server a favourite too.
+    bench.send(Message::Host(HostMessage::Star("freebox".into(), true)));
+    assert!(vault().get("freebox").expect("freebox").favourite);
+
+    // A connection by Evidence, in the history Inquiry shows.
+    let root = bench.path("run/nas");
+    fs::create_dir_all(&root).expect("folder");
+    let address = crate::remote::Address::new(crate::remote::Protocol::Sftp, "nas");
+    bench.send(Message::Server(ServerMessage::Mounted(
+        address,
+        Ok(crate::remote::Mounted {
+            root: root.clone(),
+            folder: root,
+        }),
+    )));
+    let visits: Vec<(String, String, bool)> = vault()
+        .recent()
+        .map(|v| (v.alias.clone(), v.by.clone(), v.failed))
+        .collect();
+    assert_eq!(visits, [("nas".into(), "evidence".into(), false)]);
+
+    // A bookmark renamed in the sidebar: its menu, its field, Enter.
+    bench.send(Message::Host(HostMessage::MarkMenu(
+        "nas".into(),
+        "/srv/www".into(),
+    )));
+    assert_eq!(labels(&bench), [t::RENAME.get(), t::REMOVE_BOOKMARK.get()]);
+    bench.send(Message::Run(Command::MarkRename));
+    assert!(bench.app.remote.renaming_mark.is_some());
+    bench.send(Message::Host(HostMessage::MarkInput("Le site".into())));
+    // The sidebar as it looks: the long name cut, the bookmark's field in its row.
+    for (which, theme, size) in [
+        (Theme::Dark, "dark", (1366.0, 768.0)),
+        (Theme::Light, "light", (720.0, 600.0)),
+    ] {
+        let _theme = crate::testing::in_theme(which);
+        bench.send(Message::Resized(iced::Size::new(size.0, size.1)));
+        bench.app.settle();
+        let _ = capture_at(
+            &bench.app,
+            &format!("evidence-bookmark-rename-{theme}-{}", size.0),
+            size,
+        );
+    }
+    bench.send(Message::Host(HostMessage::MarkSubmit));
+    assert_eq!(
+        vault().get("nas").expect("nas").bookmarks[0].name,
+        "Le site"
+    );
+    // Escape gives up.
+    bench.send(Message::Host(HostMessage::MarkMenu(
+        "nas".into(),
+        "/srv/www".into(),
+    )));
+    bench.send(Message::Run(Command::MarkRename));
+    bench.send(Message::Host(HostMessage::MarkInput("Autre".into())));
+    bench.send(Message::Escaped);
+    assert!(bench.app.remote.renaming_mark.is_none());
+    assert_eq!(
+        vault().get("nas").expect("nas").bookmarks[0].name,
+        "Le site"
+    );
+
+    // Removed from the page with the keyboard: the question first, then gone everywhere.
+    bench.send(Message::Server(ServerMessage::ShowPage));
+    bench.press(Named::ArrowDown);
+    let chosen = bench.app.remote.page_rows()[0].alias.clone();
+    bench.press(Named::Delete);
+    let asked = bench
+        .app
+        .remote
+        .confirm_remove
+        .as_ref()
+        .map(|h| h.alias.clone());
+    assert_eq!(asked, chosen);
+    bench.send(Message::Host(HostMessage::RemoveCancel));
+    assert_eq!(vault().hosts.len(), 2);
+    bench.send(Message::Host(HostMessage::Menu("nas".into())));
+    bench.send(Message::Run(Command::HostRemove));
+    {
+        let _theme = crate::testing::in_theme(Theme::Dark);
+        bench.send(Message::Resized(iced::Size::new(1366.0, 768.0)));
+        bench.app.settle();
+        let _ = capture_at(
+            &bench.app,
+            "evidence-host-remove-dark-1366",
+            (1366.0, 768.0),
+        );
+    }
+    bench.send(Message::Host(HostMessage::RemoveConfirm));
+    assert!(vault().get("nas").is_none());
+    assert!(bench.app.remote.hosts.iter().all(|h| h.alias != "nas"));
+    let ssh = fs::read_to_string(places.ssh_dir.join("sherlockos-hosts")).unwrap_or_default();
+    assert!(!ssh.contains("nas.lan"));
 }

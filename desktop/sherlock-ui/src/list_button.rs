@@ -64,7 +64,10 @@ where
     .width(width)
     .height(metrics::BUTTON_HEIGHT)
     .style(theme::list_field);
-    let field = hoverable(field, color::palette().hover, metrics::BUTTON_RADIUS);
+    // Pressed, the press veil and the sink of every control (lot UX-32).
+    let field = hoverable(field, color::palette().hover, metrics::BUTTON_RADIUS)
+        .pressed(color::palette().pressed)
+        .press_scale(metrics::PRESS_SCALE);
     let steps = picks.clone();
     let count = steps.len();
     let bounded = Element::new(Bounded {

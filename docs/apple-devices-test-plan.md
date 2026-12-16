@@ -101,8 +101,8 @@ Built so that a machine whose card cannot, or whose user never asks, is left as 
    then `owly doctor`: `owlyd` starts again and gives the Wi-Fi back (its journal in
    `/run/owly`).
 4. **Sleep.** `owly radio up --for 300 &`, close the lid, wait 10 s, open it: the Wi-Fi
-   reconnects. (Owly alone does not watch the sleep; the sharing agent will stop the radio
-   before it, lot AD-04.)
+   reconnects. (Owly alone does not watch the sleep; the sharing agent stops the radio before
+   it: step 8.11.)
 
 ## 6. Who may turn the radio on
 
@@ -116,7 +116,70 @@ On any other computer of the house (or the same laptop booted on the install key
 after the update, `owly doctor --json` says why in `missing`, `owlyd` was never started before
 that call, and the Wi-Fi was never touched.
 
+## 8. On the desktop
+
+After the steps above, logged in to the session as usual. `journalctl --user -b -t
+sherlockos-share` (or `journalctl --user -b | grep sherlockos-share`) shows the agent.
+
+1. **Nothing before the first look.** Just after logging in: `busctl --user status
+   org.sherlockos.Share1` fails (the agent is not running), `systemctl is-active owlyd` says
+   `inactive` if the laptop was restarted since step 2.
+2. **The tile.** Open the quick settings (the bar's right side). The agent starts
+   (`busctl --user status org.sherlockos.Share1` answers), `owlyd` is started for one report,
+   and within a few seconds a half tile « Appareils Apple » shows next to « Ne pas déranger ».
+   `ls $XDG_RUNTIME_DIR/sherlockos-share/available` finds the file.
+3. **Receiving, the Wi-Fi cut.** Click the tile: a sheet says the Wi-Fi will be cut for
+   1 minute; « Activer ». The Wi-Fi drops, the bar shows an indicator with the time left, the
+   Wi-Fi menu says « Wi-Fi coupé pendant la réception ».
+4. **A request.** Share a photo from the iPhone to the computer's name: a sheet shows the
+   iPhone's name, the file's name and its preview (write down whether the preview shows; it is
+   the JPEG 2000 of step 3.3). « Accepter » is greyed out for an instant, then works. Accept:
+   the file is in « Téléchargements », the dock's downloads stack shows it, a notification says
+   so; clicking it opens the file in Evidence.
+5. **Refuse, and the end.** Share again, « Refuser » (or Escape): the iPhone says it was
+   declined. Wait for the minute to end: the indicator leaves, the Wi-Fi comes back, a
+   notification says so.
+6. **Stopped by hand.** Open receiving again, then click the bar's indicator: it stops at once
+   (a sheet asks first only while a file is coming), the Wi-Fi comes back.
+7. **A link.** Open receiving, share a link from Safari: the notification shows the address as
+   text; nothing opens it.
+8. **Sending from Evidence.** Right-click a file in Evidence: « Envoyer à un appareil
+   Apple… ». A sheet lists the devices as they answer (the iPhone unlocked, its share sheet
+   open); click the iPhone; the sheet shows « En attente de l'accord de … », then a bar once
+   accepted; a notification says it was sent. The Wi-Fi comes back. The entry is absent on a
+   folder, in the trash and on a server.
+9. **Sending from the launcher.** Search a file in the launcher, open its actions: the same
+   entry, the same sheet.
+10. **Control Room.** « Appareils Apple » shows in « Connexions » after Bluetooth: « Recevoir »
+    opens a window (the same sheet as the tile first), the time left counts down,
+    « Arrêter » stops it. The name shown is the one the iPhone listed.
+11. **Sleep.** Open receiving, close the lid, wait 10 s, open it: the window was closed before
+    the sleep, the Wi-Fi reconnects.
+12. **The session ends.** Open receiving, log out: at the next login the Wi-Fi is connected and
+    `systemctl status owlyd` shows the radio given back (`State` `"idle"`).
+
+## 9. Speed
+
+Use the same photo every time (a few MB, from the iPhone's library). Write its size down.
+
+1. **Defaults.** Receive it from the tile. Keep the `kb_per_s` of the line
+   `receiving: files whole in the folder` (`journalctl --user -b | grep receiving:`).
+2. **A capture of the slots.** In one terminal, run `owly radio up`. In a second, run
+   `owly receive --dir /tmp/owly-test`. Find the phone's address with `owly radio peers`. In a
+   third terminal, run
+   `sudo owly capture receive --ios <version> --peer <address> --out ~/owly-capture --seconds 60`.
+   Then send the photo. The capture is anonymised by Owly. Send back the `.pcap` and its
+   `.toml`: they show how many of its 16 slots the phone gives channel 44 during the transfer.
+3. **One setting at a time.** For each line below, write it alone into `/etc/owly/radio.toml`
+   (with `sudo`), receive the photo from the tile as in 1, and keep `kb_per_s`:
+   - `tx_amsdu = true` (our TCP acknowledgments grouped by up to 8);
+   - `aggregation = true` (the phone's Block Ack request accepted);
+   - `channels = [149]`.
+   Remove the file afterwards: the defaults are back.
+
 ## What to send back
 
-The times of steps 3.3 and 4.2, the format of the preview, every step that differed, and
-`journalctl -b -u owlyd` from the run.
+The times of steps 3.3 and 4.2, the format of the preview, whether it showed in step 8.4, the
+`kb_per_s` of each run of step 9 and its capture, every step that differed, and
+`journalctl -b -u owlyd` and `journalctl --user -b` from the run. The agent's lines start with
+`receiving:` or `owly`; each has its duration (`docs/apple-devices.md`, « Where the time goes »).
