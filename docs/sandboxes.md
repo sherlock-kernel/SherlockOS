@@ -166,6 +166,14 @@ first free `<name>-2`…, tags the image `…/<name>:origin` as its base, keeps 
 it is one of this account's (`places::check`), and makes it as `create` does: started. Its key is
 a new one; its snapshots are not in the file.
 
+## An image of one's own (lot L-31)
+
+`spec::full_image` completes an image named as Docker names it, since Podman asks which
+registry a short name comes from, or fails without a terminal: `postgres:16` becomes
+`docker.io/library/postgres:16` and `bitnami/redis` `docker.io/bitnami/redis`; a name whose
+first part is a host (a dot, a port, `localhost`) is kept. A sandbox of such an image runs the
+image's command (`run_image_command`), its output in « Journal ».
+
 ## Models of one's own (lot L-30)
 
 `Engine::save_model` commits a sandbox's disk (paused while copied when it runs) to

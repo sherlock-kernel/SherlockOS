@@ -50,6 +50,8 @@ pub enum Bac {
     AddVariable,
     RemoveVariable(usize),
     Command(String),
+    /// An image of one's own in place of the preset's, in the new sandbox's form (lot L-31).
+    Image(String),
     Persistent(bool),
     ChooseFolder,
     FolderChosen(Result<Option<PathBuf>, String>),
@@ -274,6 +276,9 @@ pub struct Form {
     pub command: String,
     /// The model of one's own it starts from, in place of the preset (lot L-30).
     pub model: Option<Model>,
+    /// An image of one's own in place of the preset's, as Docker names it (lot L-31); empty,
+    /// the preset's.
+    pub image: String,
     /// The engine is making it (pulling its image, starting its VM), and its step.
     pub creating: bool,
     pub step: Option<Step>,
@@ -312,6 +317,7 @@ impl Form {
             variables: Vec::new(),
             command: String::new(),
             model: None,
+            image: String::new(),
             creating: false,
             step: None,
             failed: None,
@@ -370,13 +376,20 @@ impl Form {
 
     /// The spec it makes, or what is wrong with it, said.
     pub fn spec(&self) -> Result<spec::Spec, String> {
-        let base = match &self.model {
+        let mut base = match &self.model {
             Some(model) => spec::Spec {
                 name: self.name.trim().to_owned(),
                 ..model.spec.clone()
             },
             None => self.preset.spec(self.name.trim()),
         };
+        // An image of one's own: its program is what the sandbox is for (a database, a
+        // server), started beside the terminal unless a start command replaces it.
+        if self.model.is_none() && !self.image.trim().is_empty() {
+            base.image = spec::full_image(&self.image);
+            base.base = None;
+            base.run_image_command = true;
+        }
         let made = self.apply(base)?;
         if self.preset.takes_file && self.file.is_none() {
             return Err(sherlock_ui::lab::text::SBX_FILE_NEEDED.get().to_owned());
@@ -756,6 +769,7 @@ impl App {
                 }
             }),
             Bac::Command(command) => edit(s, |f| f.command = command),
+            Bac::Image(image) => edit(s, |f| f.image = image),
             Bac::Persistent(persistent) => edit(s, |f| f.persistent = persistent),
             Bac::Writable(writable) => edit(s, |f| f.writable = writable),
             Bac::NoFolder => edit(s, |f| f.folder = None),

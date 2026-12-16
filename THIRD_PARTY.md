@@ -128,7 +128,7 @@ Documents read to write SherlockOS's own code; nothing of them is copied into th
 | --- | --- | --- |
 | LibrePods, by Kavish Devar and contributors (<https://github.com/kavishdevar/librepods>): `docs/AAP Definitions.md`, `docs/control_commands.md`, `docs/opcodes.md`, the parser of the case's advertisement in `linux/ble/` | AirPods' protocol (AAP) and their « Proximity Pairing » advertisement, in `desktop/earbuds` (ADR 0073) | GPL-3.0 |
 | AAP-Protocol-Definition, by tyalie (<https://github.com/tyalie/AAP-Protocol-Defintion>) | The same protocol, read for comparison | No license given: read only |
-| Google Fast Pair specification (<https://developers.google.com/nearby/fast-pair/specifications/introduction>) | What a computer can do with Fast Pair earbuds (ADR 0073, lot EB-08) | Google Developers' terms (text under CC BY 4.0) |
+| Google Fast Pair specification (<https://developers.google.com/nearby/fast-pair/specifications/introduction>) | The Message Stream's format, its RFCOMM service, « Device information event » (model id, « Battery updated ») and the battery byte (`extensions/messagestream`, `extensions/deviceinformation`, `extensions/batterynotification`), in `desktop/earbuds/src/fastpair.rs` (ADR 0073, lot EB-08) | Google Developers' terms (text under CC BY 4.0) |
 
 ## Prototypes
 

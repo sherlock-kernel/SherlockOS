@@ -170,6 +170,7 @@ lab-sbx-variable = NAME=value
 lab-sbx-variable-add = Add a variable
 lab-sbx-variable-remove = Remove the variable
 lab-sbx-command = Start command
+lab-sbx-image-line = An image from a registry (Docker Hub, ghcr.io, quay.io…) in place of the preset's, postgres:16 for instance: it is downloaded, then its program starts. Empty, the preset's.
 lab-sbx-command-hint = For instance npm run dev
 lab-sbx-command-line = Run at each start, beside the terminal, in place of the image's; what it writes is in « Journal ».
 lab-sbx-settings-same = Nothing changed.

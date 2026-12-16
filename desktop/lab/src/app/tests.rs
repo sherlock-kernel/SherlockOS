@@ -1318,6 +1318,20 @@ fn a_new_sandbox_takes_its_preset_then_what_is_changed() {
         sandbox_engine::spec::Network::Allow { .. }
     ));
 
+    // An image of one's own (lot L-31), named as Docker names it; its program started.
+    assert!(
+        shows(&app, "docker.io/library/node:22"),
+        "the preset's image"
+    );
+    let _ = app.update(bac(Bac::Image("postgres:16".into())));
+    let made = app.sandboxes.form.as_ref().unwrap().spec().unwrap();
+    assert_eq!(made.image, "docker.io/library/postgres:16");
+    assert!(made.run_image_command && made.base.is_none());
+    assert_eq!(made.cpus, 4, "the rest of the form kept");
+    let _ = app.update(bac(Bac::Image(String::new())));
+    let made = app.sandboxes.form.as_ref().unwrap().spec().unwrap();
+    assert_eq!(made.image, "docker.io/library/node:22");
+
     let _ = app.update(bac(Bac::Name("agent-site".into())));
     let _ = app.update(bac(Bac::Create));
     let failed = app.sandboxes.form.as_ref().unwrap().failed.clone().unwrap();

@@ -18,6 +18,8 @@
 //!   resolves its address with the pair's key; `keys` keeps those keys, for the user alone.
 //! - The case opening, what is done (lot EB-07b): `monitor` makes BlueZ hear it, `case`
 //!   decides the offer, `notice` shows it, `opening` runs them.
+//! - Google Fast Pair (lot EB-08): `fastpair` reads the Message Stream's messages, `stream`
+//!   is BlueZ's profile that opens it and the thread that reads it.
 //! - Wear detection (lot EB-05a): `wear` decides when the playback pauses and resumes,
 //!   `playback` finds the players whose sound goes to the earbuds and acts through MPRIS.
 //! - `microphone`, the microphone in calls (lot EB-06): WirePlumber's switch to the call
@@ -30,6 +32,7 @@ pub mod bluez;
 pub mod bus;
 pub mod case;
 pub mod driver;
+pub mod fastpair;
 pub mod keys;
 pub mod link;
 pub mod microphone;
@@ -40,6 +43,7 @@ pub mod opening;
 pub mod playback;
 pub mod proximity;
 pub mod service;
+pub mod stream;
 pub mod wear;
 
 pub use model::{Batteries, Battery, Mode, Placement, State, Wear};

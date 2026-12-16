@@ -144,6 +144,7 @@ mod tests {
                 candidates.boxed(),
                 open,
                 wear,
+                futures::stream::pending().boxed(),
             ));
         });
         let mut signals = zbus::block_on(bus::changes(&client)).unwrap();
@@ -208,6 +209,7 @@ mod tests {
                 candidates.boxed(),
                 open,
                 wear,
+                futures::stream::pending().boxed(),
             ));
         });
         found.unbounded_send(vec![candidate()]).unwrap();
@@ -258,6 +260,7 @@ mod tests {
                 candidates.boxed(),
                 open,
                 wear,
+                futures::stream::pending().boxed(),
             ));
         });
         found.unbounded_send(vec![candidate()]).unwrap();
@@ -314,5 +317,41 @@ mod tests {
         let bus = Bus::start("absent");
         let client = bus.connect();
         assert!(zbus::block_on(bus::devices(&client)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn another_familys_reports_are_published_then_removed() {
+        let bus = Bus::start("others");
+        let server = bus.connect();
+        let client = bus.connect();
+        let open: service::Opener = Arc::new(|_: &Candidate| Err(std::io::Error::other("no AAP")));
+        // Kept for the whole test: the candidates' end would end the service.
+        let (_found, candidates) = mpsc::unbounded::<Vec<Candidate>>();
+        let (reports, others) = mpsc::unbounded();
+        thread::spawn(move || {
+            let wear = wearing(Arc::default(), None);
+            let _ = zbus::block_on(service::serve(
+                &server,
+                bus::Shared::default(),
+                candidates.boxed(),
+                open,
+                wear,
+                others.boxed(),
+            ));
+        });
+        let mut state = earbuds::model::State::default();
+        state.batteries.left = Battery::new(87, false);
+        state.batteries.right = Battery::new(65, true);
+        let device = String::from("/org/bluez/hci0/dev_11_22_33_44_55_66");
+        reports
+            .unbounded_send((device.clone(), Some(state)))
+            .unwrap();
+        let entries = wait_for(&client, |e| !e.is_empty());
+        assert_eq!(entries.len(), 1, "{entries:?}");
+        assert_eq!(entries[0].family, bus::GOOGLE);
+        assert_eq!(entries[0].state().batteries.right, Battery::new(65, true));
+        assert!(entries[0].modes.is_empty());
+        reports.unbounded_send((device, None)).unwrap();
+        assert!(wait_for(&client, |e| e.is_empty()).is_empty());
     }
 }

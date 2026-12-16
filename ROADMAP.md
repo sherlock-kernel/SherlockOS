@@ -565,6 +565,7 @@ to 7.3 bring and what SherlockOS does with each: `docs/kernel-features.md`.
 | L-28 | A sandbox's environment variables and start command, in its spec (`env`, `command`, checked) and in its « Réglages » | Done |
 | L-29 | A sandbox exported to a file (its disk and spec, `podman save`) and imported back on any machine (`podman load`, a free name, its folder kept only when it is the account's): `export` and `import` in the CLI, « Exporter » and « Importer… » in the Lab | Done |
 | L-30 | Models of one's own: « Enregistrer comme modèle » keeps a sandbox's disk and settings under a name; the models among the presets of « Nouveau bac à sable », « Retirer ce modèle » | Done |
+| L-31 | An image of one's own: « Image » in « Options avancées » of « Nouveau bac à sable », any registry's image named as Docker names it, its program started | Done |
 | Q-281 | Inquiry: `ls` drawn as a terminal draws it. A TAB is room up to the next stop, not a missing glyph (HT, HTS, TBC, CHT, CBT through the engine); the blocks, the running command and the prompt draw every column the shell is told at every window width; finished blocks reflow on a resize; a copy keeps one TAB | Done (#1026) |
 | T-03 | Inquiry takes drops: files from Evidence, a file manager or the screenshot's thumbnail type their paths quoted for the shell, text its text, in the pane under the pointer, bracketed as a paste; its own `wl_data_device` on the runtime's connection, which serves the text clipboard too | Done |
 | Q-282 | Wi-Fi: Enhanced Open (OWE) and its transition mode are open networks, no longer « Entreprise ou WEP » (school hotspots), joined plain open when OWE fails; a captive portal opens its login page in the browser with a notification, and NetworkManager is asked to check again while it holds | Done (#1044) |
@@ -672,7 +673,7 @@ calls that keep the earbuds in listening quality when the computer has a microph
 | EB-07 | The case opening: « Connecter » for one's own earbuds, « Appairer » for earbuds in pairing mode | Done (#1193, #1208) |
 | EB-07a | The case opening, what is read: the pair's key asked over AAP and kept 0600, the advertisement of an open case, its private address resolved | Done (#1193) |
 | EB-07b | The case opening, what is done: BlueZ's advertisement monitor, « Connecter » and « Appairer » as notifications | Done (#1208) |
-| EB-08 | Other families: Fast Pair's battery over its Message Stream; the common base for the rest | Planned |
+| EB-08 | Other families: Fast Pair's battery over its Message Stream; the common base for the rest | Done (#1214) |
 
 ## Files with Apple devices
 
