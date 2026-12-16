@@ -206,10 +206,15 @@ lab-sbx-files-more = And { $count } more, not shown.
 lab-sbx-up = Parent folder
 lab-sbx-send = Send a file…
 lab-sbx-send-title = File to send into the sandbox
+lab-sbx-drop-hint = Or drag files here from Evidence: they are copied into this folder.
 lab-sbx-download = Download
 lab-sbx-sending = Sending…
 lab-sbx-downloading = Copying…
 lab-sbx-sent = Sent to { $path }.
+lab-sbx-sent-many = { $count ->
+    [one] 1 file sent to this folder.
+   *[other] { $count } files sent to this folder.
+}
 lab-sbx-downloaded = Copied to { $path }.
 lab-sbx-folder-entry = Folder
 
