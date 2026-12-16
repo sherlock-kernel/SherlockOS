@@ -134,7 +134,10 @@ mod tests {
         while woken.load(std::sync::atomic::Ordering::SeqCst) == 0 && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert!(woken.load(std::sync::atomic::Ordering::SeqCst) >= 1, "« ready » woke it");
+        assert!(
+            woken.load(std::sync::atomic::Ordering::SeqCst) >= 1,
+            "« ready » woke it"
+        );
         assert_eq!(radio.stop(SOON), Stopped::Exited);
     }
 
