@@ -774,6 +774,7 @@ the lots: `docs/design/ux-plan.md` (lot UX-00).
 | UX-17 | Colors: the theme fades in every program, hovers from the palette, `panels::Colors::of` | Planned |
 | UX-17a | Colors that follow the palette shown: the panels' veils are picked by the window's luminance, so light glass keeps its light veils under « Augmenter le contraste », « Réduire la transparence » and a theme's fade; the consent window's and the screen-share picker's hover deepen towards the text on the light theme, where white did not show (`docs/sherlock-ui.md`). Left of UX-17: the theme's fade in every program, the sub-palettes' veils from the palette | Done |
 | UX-18 | Notifications: keyboard, progress, inline reply, the application's icon; the share picker remembers | Planned |
+| UX-18a | A notification says a task under way: the `value` hint (0 to 100, as KDE's and Dunst's servers read it) shows the kit's progress bar and its share under the body, updated in place when the application replaces it (`docs/notifications.md`). Left of UX-18: a toast reached with the keyboard, inline reply, a fade with the slide, the share picker remembered, and our own downloads sending the hint | Done |
 | UX-19 | Accessibility's base: the ADR of the screen reader, a text size setting, a minimum target | Planned |
 | UX-20 | GTK and Qt applications: our font, icons, accent, contrast and animation settings | Planned |
 | UX-21 to UX-24 | Polish: the sound set, micro-interactions, materials and hairlines, icons | Planned |

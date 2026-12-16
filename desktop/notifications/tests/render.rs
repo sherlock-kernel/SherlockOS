@@ -196,6 +196,47 @@ mod tests {
         assert!(ui.find("Supprimer").is_ok());
     }
 
+    /// Lot UX-18a: a notification with the `value` hint shows the kit's bar and its share
+    /// under its body; replaced with a new value, the same bubble shows it.
+    /// `notifications-progress`.
+    #[test]
+    fn a_task_under_way_shows_its_progress() {
+        let progress = |id: u32, value: i32| {
+            let value = OwnedValue::try_from(Value::I32(value)).expect("an integer");
+            Arc::new(Notification::new(
+                id,
+                Request {
+                    app_name: String::from("Ravitaillement"),
+                    summary: String::from("Téléchargement de Blender"),
+                    body: String::from("312 Mo sur 780 Mo"),
+                    hints: [("value".to_owned(), value)].into(),
+                    ..Request::default()
+                },
+            ))
+        };
+        let (sink, inbox) = Inbox::new();
+        let mut app = Notifications::new(Core::new(sink, None), inbox);
+        let _ = app.update(Message::Core(CoreEvent::Show(progress(7, 40))));
+        settle(&mut app);
+        capture(&app, "notifications-progress");
+        let mut ui = Simulator::with_size(
+            notifications::settings(),
+            (SURFACE_WIDTH, HEIGHT),
+            view_on_desktop(&app),
+        );
+        assert!(ui.find("40\u{202F}%").is_ok(), "its share");
+        drop(ui);
+        let _ = app.update(Message::Core(CoreEvent::Show(progress(7, 85))));
+        settle(&mut app);
+        let mut ui = Simulator::with_size(
+            notifications::settings(),
+            (SURFACE_WIDTH, HEIGHT),
+            view_on_desktop(&app),
+        );
+        assert!(ui.find("85\u{202F}%").is_ok(), "updated in place");
+        assert!(ui.find("40\u{202F}%").is_err());
+    }
+
     fn from(id: u32, app: &str, summary: &str) -> Arc<Notification> {
         Arc::new(Notification::new(
             id,
