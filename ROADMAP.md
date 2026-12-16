@@ -281,6 +281,7 @@ on the desktop, is still to be checked on the reference laptop.
 | E-37 | Tabs found and complete, as the Finder's: their entries in the bar's menus, « Afficher la barre d'onglets », a « + », a tab's right-click menu (close, close the others, duplicate, move to a new window), « Ouvrir dans un nouvel onglet » on folders and places, the tabs reopened at launch | Done (#1106) |
 | E-38 | « Serveurs » as a page of Evidence, Transmit's favourites: every server saved (SFTP, FTP, FTPS, WebDAV, SMB) in the desktop's vault shared with Inquiry, with its protocol; Evidence's old file folded into it once; cards by group, favourites first, searched, with their protocol and state, « Ouvrir », « Déconnecter »; the arrows, Enter and Escape; « Tous les serveurs », « Aller › Serveurs », Ctrl+Maj+K | Done (#1254) |
 | E-39 | Two panes, as Transmit's: a server opened from « Serveurs » comes with a local folder on its left, its own path and items; Tab between them, F6 copies to the other pane, a drag from one to the other copies; « Deux volets » (toolbar, « Présentation », Ctrl+Maj+D) | Done (#1257) |
+| E-41 | A server's folder in Evidence: « Ajouter aux signets » into the vault's bookmarks, shown on the card and in the sidebar, a click goes there; « Ouvrir un terminal ici » opens Inquiry with ssh by the host's alias; `evidence sftp://…` connects at start | Done |
 | UI-12a, UI-12b | Blur behind Evidence's popups, sidebar and sheets | Done |
 
 ### Control Room

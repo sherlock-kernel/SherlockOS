@@ -103,6 +103,8 @@ impl App {
         let columns = self.servers_columns();
         let chosen = self.remote.page.as_ref().and_then(|p| p.chosen);
         let named = shown.iter().any(|r| r.section() != Section::Others);
+        // A server with bookmarks: every card has room for their line, the lines stay even.
+        let marked = shown.iter().any(|r| !r.bookmarks.is_empty());
         let mut list = Column::new().spacing(look::SERVER_CARD_GAP);
         let mut line: Vec<Element<'_, Message>> = Vec::new();
         let flush = |list: Column<'static, Message>, line: &mut Vec<Element<'static, Message>>| {
@@ -129,7 +131,7 @@ impl App {
                 }
                 current = Some(section);
             }
-            line.push(server_card(server, chosen == Some(index)));
+            line.push(server_card(server, chosen == Some(index), marked));
             if line.len() == columns {
                 list = flush(list, &mut line);
             }
@@ -160,10 +162,40 @@ impl App {
     }
 }
 
+/// A server's bookmarks on its card (lot E-41): the first ones, each connecting and going to
+/// its folder, then how many more.
+fn bookmark_chips(server: &ServerRow) -> Element<'static, Message> {
+    let mut line = Row::new()
+        .spacing(metrics::GAP_TIGHT * 3.0)
+        .align_y(Alignment::Center);
+    for (name, address) in server.bookmarks.iter().take(look::CARD_BOOKMARKS) {
+        line = line.push(ui::chip(
+            name.clone(),
+            false,
+            Some(send(ServerMessage::Go(address.clone()))),
+        ));
+    }
+    let more = server.bookmarks.len().saturating_sub(look::CARD_BOOKMARKS);
+    if more > 0 {
+        line = line.push(
+            ui::body(t::bookmarks_more(more))
+                .size(typography::SMALL_SIZE)
+                .color(color::palette().text_tertiary),
+        );
+    }
+    container(line)
+        .width(Length::Fill)
+        .height(look::CARD_BOOKMARKS_HEIGHT)
+        .align_y(Alignment::Center)
+        .clip(true)
+        .into()
+}
+
 /// A server's card: its protocol's square, its name and machine, its protocol's badge; under
-/// them whether it is connected, with « Ouvrir » and « Déconnecter » when it is. A click
-/// connects it if needed and shows its folder.
-fn server_card(server: ServerRow, chosen: bool) -> Element<'static, Message> {
+/// them its bookmarks (`marked`: one card of the page has some), then whether it is connected,
+/// with « Ouvrir » and « Déconnecter » when it is. A click connects it if needed and shows its
+/// folder.
+fn server_card(server: ServerRow, chosen: bool, marked: bool) -> Element<'static, Message> {
     let p = color::palette();
     let protocol = server.target.protocol;
     let (glyph, tint) = mark(protocol);
@@ -213,10 +245,16 @@ fn server_card(server: ServerRow, chosen: bool) -> Element<'static, Message> {
             .color(p.text_tertiary)
             .into(),
     };
-    let content = column![top, space::vertical(), state].spacing(metrics::GAP_ICON);
+    let mut content = column![top].spacing(metrics::GAP_ICON);
+    let mut height = look::SERVER_CARD_HEIGHT;
+    if marked {
+        content = content.push(bookmark_chips(&server));
+        height += look::CARD_BOOKMARKS_HEIGHT + metrics::GAP_ICON;
+    }
+    let content = content.push(space::vertical()).push(state);
     button(content)
         .width(look::SERVER_CARD_WIDTH)
-        .height(look::SERVER_CARD_HEIGHT)
+        .height(height)
         .padding(look::SERVER_CARD_PADDING)
         .on_press(send(ServerMessage::Go(server.address)))
         .style(look::server_card(chosen))

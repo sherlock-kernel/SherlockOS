@@ -50,9 +50,12 @@ pub use properties::Properties;
 mod network;
 pub(crate) use network::shown_servers;
 pub use network::{Field, Login};
+/// A server's folder: its bookmarks, a terminal there (lot E-41).
+mod here;
 mod servers;
 /// The two panes, a local folder beside a server's (lot E-39).
 mod side;
+pub use here::ssh_terminal;
 pub use servers::{
     ADDRESS_FIELD as CONNECT_ADDRESS_FIELD, ConnectSheet, PAGE_CARDS as SERVERS_CARDS,
     PAGE_SEARCH as SERVERS_SEARCH, PASSWORD_FIELD as CONNECT_PASSWORD_FIELD, Section, ServerField,
@@ -147,6 +150,25 @@ pub struct Config {
     /// A file given as the argument (`evidence %U`, from another application's « Ouvrir »):
     /// shown selected in its folder, and an archive extracted beside itself (lot E-28).
     pub open: Option<PathBuf>,
+    /// A server's address given as the argument (`evidence sftp://nas/srv`, lot E-41):
+    /// connected at start, its folder shown.
+    pub server: Option<crate::remote::Address>,
+}
+
+/// A server's address as the argument: one of Evidence's protocols, said with its scheme;
+/// never `http`, which a browser opens.
+pub fn server_argument(arg: &str) -> Option<crate::remote::Address> {
+    let (scheme, _) = arg.split_once("://")?;
+    if matches!(
+        scheme.to_ascii_lowercase().as_str(),
+        "http" | "https" | "file"
+    ) {
+        return None;
+    }
+    crate::remote::Protocol::from_scheme(scheme)?;
+    crate::remote::Address::parse(arg)
+        .ok()
+        .map(|(address, _)| address)
 }
 
 impl Config {
@@ -164,9 +186,16 @@ impl Config {
         let maximized = measure.is_some() && args.iter().any(|a| a == "--maximized");
         // `trash:///`, as the dock's trash asks (lot D-21j): Evidence opens on the trash.
         let start_trash = measure.is_none() && args.first().is_some_and(|a| a == "trash:///");
+        // A server's address: connected once the window is there, home meanwhile (lot E-41).
+        let server = match measure {
+            Some(_) => None,
+            None => args
+                .first()
+                .and_then(|a| server_argument(&a.to_string_lossy())),
+        };
         let start = match measure {
             Some(_) => home.clone(),
-            None if start_trash => home.clone(),
+            None if start_trash || server.is_some() => home.clone(),
             None => args
                 .first()
                 .and_then(|p| {
@@ -210,6 +239,7 @@ impl Config {
                 .collect(),
             locales: locales(),
             open,
+            server,
             thumbnails: Some(
                 std::env::var_os("XDG_CACHE_HOME")
                     .map(PathBuf::from)
@@ -298,6 +328,8 @@ pub enum Command {
     /// « Deux volets », and F6 « Copier dans l'autre volet » (lot E-39).
     ToggleDual,
     CopyAcross,
+    /// « Ajouter aux signets » or « Retirer des signets » on a saved server's folder (E-41).
+    ToggleBookmark,
     /// The tag of this colour given to the selection, or taken from it when every item has
     /// it (lot E-18).
     ToggleTag(usize),
@@ -1065,9 +1097,14 @@ impl App {
             }
             None => Task::none(),
         };
+        // A server's address given: connected, its folder shown (lot E-41).
+        let server = match app.config.server.take() {
+            Some(address) => app.connect_address(address),
+            None => Task::none(),
+        };
         (
             app,
-            Task::batch([task, devices, catalog, dnd, opened, hosts]),
+            Task::batch([task, devices, catalog, dnd, opened, hosts, server]),
         )
     }
 
@@ -1469,6 +1506,8 @@ impl App {
             show_hidden: self.show_hidden,
             show_preview: self.show_preview,
             dual: self.dual(),
+            ssh_here: self.ssh_here(),
+            bookmark: self.bookmark_here().map(|(_, _, kept)| kept),
             can_undo: !self.steps.undo.is_empty(),
             can_redo: !self.steps.redo.is_empty(),
             can_back: self.can_go_back(),
@@ -2705,27 +2744,64 @@ impl App {
                 if !self.selected_folders().is_empty() {
                     items.insert(1, Self::open_in_tab_item());
                 }
+                // A server's folder alone: its bookmark, a terminal there (lot E-41).
+                if self.selected_folders().len() == 1 {
+                    let here = self.here_items();
+                    let at = items
+                        .iter()
+                        .position(|i| matches!(i, Separator))
+                        .unwrap_or(items.len());
+                    items.splice(at..at, here);
+                }
                 items
             }
-            (Location::Folder(_), false) => vec![
-                MenuItem::action(
-                    texts::NEW_FOLDER.get(),
-                    Some(texts::KEY_NEW_FOLDER.get()),
-                    Command::NewFolder,
-                ),
-                paste,
-                Separator,
-                Action {
-                    label: texts::SHOW_HIDDEN.get(),
-                    keys: Some(texts::KEY_HIDDEN.get()),
-                    command: Command::ToggleHidden,
-                    danger: false,
-                    checked: self.show_hidden,
-                },
-                Submenu(Sub::SortBy),
-                Submenu(Sub::View),
-            ],
+            (Location::Folder(_), false) => [
+                vec![
+                    MenuItem::action(
+                        texts::NEW_FOLDER.get(),
+                        Some(texts::KEY_NEW_FOLDER.get()),
+                        Command::NewFolder,
+                    ),
+                    paste,
+                ],
+                // The folder shown, on a server: its bookmark, a terminal there (lot E-41).
+                self.here_items(),
+                vec![
+                    Separator,
+                    Action {
+                        label: texts::SHOW_HIDDEN.get(),
+                        keys: Some(texts::KEY_HIDDEN.get()),
+                        command: Command::ToggleHidden,
+                        danger: false,
+                        checked: self.show_hidden,
+                    },
+                    Submenu(Sub::SortBy),
+                    Submenu(Sub::View),
+                ],
+            ]
+            .concat(),
         }
+    }
+
+    /// The entries of a server's folder (lot E-41): « Ouvrir un terminal ici » on an SSH
+    /// server, « Ajouter aux signets » or « Retirer des signets » on a saved one.
+    fn here_items(&self) -> Vec<MenuItem> {
+        let mut items = Vec::new();
+        if self.ssh_here() {
+            items.push(MenuItem::action(
+                texts::OPEN_TERMINAL_HERE.get(),
+                None,
+                Command::OpenTerminal,
+            ));
+        }
+        if let Some((_, _, kept)) = self.bookmark_here() {
+            let label = match kept {
+                true => texts::REMOVE_BOOKMARK,
+                false => texts::ADD_BOOKMARK,
+            };
+            items.push(MenuItem::action(label.get(), None, Command::ToggleBookmark));
+        }
+        items
     }
 
     /// « Ouvrir dans un nouvel onglet » (lot E-37).
@@ -3338,6 +3414,7 @@ impl App {
                 // As in Files and the Finder (Cmd+I).
                 ("i", _) => self.run(Command::Properties),
                 ("n", true) => self.run(Command::NewFolder),
+                ("b", true) => self.run(Command::ToggleBookmark),
                 ("h", _) => self.run(Command::ToggleHidden),
                 ("a", _) => self.run(Command::SelectAll),
                 ("t", _) => self.run(Command::NewTab),
@@ -3396,26 +3473,9 @@ impl App {
                     return self.go(place);
                 }
             }
-            Command::OpenTerminal => {
-                if let Some(dir) = self.current_dir() {
-                    let terminal = "x-terminal-emulator";
-                    let mut terminal = mime_apps::launch::command(terminal, terminal);
-                    // On an SSH server, the shell opens on the server, in the same folder
-                    // (lot E-34); elsewhere, here.
-                    match crate::remote::mount_of(&dir) {
-                        Some((address, mount)) if address.protocol.is_ssh() => {
-                            let folder = crate::remote::server_path(&address, &mount, &dir);
-                            terminal
-                                .arg("-e")
-                                .args(crate::remote::ssh_command(&address, &folder));
-                        }
-                        _ => {
-                            terminal.current_dir(dir);
-                        }
-                    }
-                    return self.launch(terminal);
-                }
-            }
+            // On an SSH server, Inquiry opens a shell there (lots E-34, E-41).
+            Command::OpenTerminal => return self.terminal_here(),
+            Command::ToggleBookmark => return self.toggle_bookmark(),
             Command::OpenInSandbox if !in_trash && selected.len() == 1 => {
                 // In Inquiry, its tab named after the file: the sandbox made, the file copied
                 // to /suspect, a shell there; thrown away when the shell ends (`docs/sandboxes.md`).
