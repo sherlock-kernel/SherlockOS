@@ -4,7 +4,9 @@
 //! In its header, the application's icon and name, and a dot per player when there are several;
 //! then the track's picture (the application's icon without one), its title and the line under
 //! it, and the buttons the player allows; then the progress, which seeks where the player
-//! allows it. A click on the picture or the title brings the player's window forward.
+//! allows it. A click on the picture or the title brings the player's window forward: through
+//! the compositor, the window of the player's process or of its desktop entry, else the
+//! player's own `Raise`.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -24,6 +26,7 @@ use super::art::{self, Art};
 use super::dbus::{self, Action};
 use super::{Event, Player, Players, Status};
 use crate::app;
+use crate::source::shell::{can_raise, raise};
 use crate::tray::Icon;
 
 /// How the card arrives in an open panel and leaves it: as a row of a list.
@@ -295,7 +298,15 @@ impl Card {
                 self.players.pick(&bus);
                 return self.wants();
             }
-            Message::Raise => return self.act(Action::Raise),
+            Message::Raise => {
+                // Through the compositor first: a player's own `Raise` comes without an
+                // activation token, which the compositor takes as a request for attention.
+                let shown = self.players.shown();
+                if shown.is_some_and(|p| raise(p.pid, p.desktop_entry.as_deref())) {
+                    return Task::none();
+                }
+                return self.act(Action::Raise);
+            }
             Message::Art(url, picture) => self.art.done(url, picture),
             Message::Look(key, found) => {
                 self.looks.insert(key, found);
@@ -494,7 +505,8 @@ impl Card {
             .spacing(panels::HEADER_GAP + 4.0)
             .align_y(Alignment::Center)
             .width(Length::Fill);
-        let open: Element<'a, app::Message> = if player.can.raise {
+        let raisable = player.can.raise || can_raise(player.pid, player.desktop_entry.as_deref());
+        let open: Element<'a, app::Message> = if raisable {
             mouse_area(open)
                 .on_press(app::Message::Media(Message::Raise))
                 .interaction(iced::mouse::Interaction::Pointer)
