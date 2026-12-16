@@ -2175,6 +2175,29 @@ window that had it last stays active, as the front application's window under Sp
 with nobody holding the keyboard, none is (`State::active_window`). The pointer on an inactive
 window's pill lights its buttons as an active one's. Test: `an_inactive_bar_is_a_step_quieter`.
 
+**A window that does not answer (lot UX-16b).** Applications that stopped answering used to
+show nothing at all; the only way out was « Forcer à quitter » in the dock. Now, after a key or
+a click reaches a Wayland application, the compositor pings it (`xdg_wm_base.ping`, answered by
+its event loop), at most once a second (`unresponsive.rs`). If no answer comes within 5 s
+(GNOME's `check-alive-timeout`), its windows are dimmed (`shadow_base` at 45 %, faded in over
+200 ms, at once under « Réduire les animations »). The window of that application in front
+carries a card in its middle: « « Titre » ne répond pas », a sentence on what can be
+done, and two buttons, « Attendre » and « Forcer à quitter » (destructive, in `salmon_text`),
+in the projection bubble's glass. The card takes the press on itself and its release; the
+rest of the window still gets the pointer. « Attendre » hides the card, and it comes back if
+the application stays silent for 10 s more. « Forcer à quitter » is the dock's (lot D-21i):
+SIGKILL to the process of the connection. When the answer comes, at whatever time, the veil
+and the card go away. The state lives in the data of the client's `xdg_wm_base`, so it goes
+when the client does. X11 windows are not pinged (`_NET_WM_PING` is left for a later lot), nor
+is the lock program, which has its own watch (lot D-25f). The measures and texts are in
+`sherlock_ui::unresponsive`. Tests: `a_window_that_does_not_answer_is_dimmed_and_asks_what_to_do`
+(`tests/unresponsive.rs`, a client whose loop stops answering), the card's layout and drawing
+in both themes.
+
+The bubble of a screen plugged in (lot D-39c) draws its « Changer » under the pointer in
+`chip_hover`. The opaque mix it used before turned the translucent chip into a white pill in
+the dark theme, and a navy one in the light theme.
+
 **Buttons (lot C-01).** The author found them too small and too still. They are now 32 by 28
 (radius 8, 2 apart; the boards draw 28 by 24), the pill 104 by 32, and their icons 16 px with
 the stroke of 2 of the boards' window buttons (1.3 px), in `text_secondary`. The pointer on the

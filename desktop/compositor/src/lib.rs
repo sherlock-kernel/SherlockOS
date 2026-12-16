@@ -86,6 +86,7 @@ pub mod touchpad;
 pub mod trace;
 pub mod triggers;
 pub mod udev;
+pub mod unresponsive;
 pub mod waiting_clock;
 pub mod wallpaper;
 pub mod window_anim;
@@ -375,6 +376,8 @@ pub struct State {
     consent: consent::Consents,
     /// Super + P, the projection chooser (lot D-39).
     projection: projection::Chooser,
+    /// Windows that do not answer (lot UX-16b).
+    unresponsive: unresponsive::Unresponsive,
     /// The light mode chosen by itself on a slow machine (lot D-26q).
     light: light::Probe,
     /// Super + G's question while windows are open on the desktop (lot J-48).
@@ -600,6 +603,7 @@ impl State {
             triggers: triggers::Triggers::default(),
             consent: consent::Consents::default(),
             projection: projection::Chooser::default(),
+            unresponsive: unresponsive::Unresponsive::default(),
             light: light::Probe::default(),
             game_mode_ask: launcher::GameModeAsk::default(),
             selection_ask: selection_ask::SelectionAsk::default(),

@@ -569,6 +569,7 @@ impl XdgShellHandler for State {
 
     fn client_pong(&mut self, client: smithay::wayland::shell::xdg::ShellClient) {
         self.shell_client_pong(&client);
+        self.unresponsive_pong(&client);
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {

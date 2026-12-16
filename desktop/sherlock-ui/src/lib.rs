@@ -73,6 +73,7 @@ pub mod terminal;
 pub mod texts;
 pub mod tray;
 pub mod typography;
+pub mod unresponsive;
 pub mod wallpapers;
 pub mod window;
 pub mod window_previews;
