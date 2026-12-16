@@ -119,6 +119,44 @@ machine, which has no NVIDIA card. The job `publish` publishes the repository on
 the installation and the upgrade test passed (`docs/publishing.md`). The real start of the module
 on a card is not tried by the CI.
 
+## The next kernel
+
+Since lot K-05 the workflow `Kernel mainline` (`.github/workflows/kernel-mainline.yml`) builds our
+out-of-tree modules against Linus's latest kernel every Monday at 07:13 UTC, and by hand: weeks
+before Arch's `linux` takes a new major version, it shows whether NVIDIA's and Broadcom's sources
+still build for it. It is never a required check and publishes nothing.
+
+1. It reads kernel.org's `releases.json`: the `mainline` entry is the latest release candidate
+   (`7.4-rc7` on 13 December 2026), or the latest release during a merge window.
+2. `.github/watch/kernel-mainline.sh`, in the Arch container, downloads from the archive and
+   checks against Arch's keyring `linux-headers`, `nvidia-utils`, `nvidia-open-dkms` and
+   `broadcom-wl-dkms` at the versions of `distro/kernels/set`; it takes the configuration of the
+   set's `linux` from its headers (`build/.config`), unpacks the release candidate's tarball
+   (git.kernel.org's archive of the tag, which kernel.org does not sign: nothing built from it
+   leaves the container), runs `make olddefconfig` (the new options at their defaults) and
+   `make modules_prepare`.
+3. It runs `dkms build` for `nvidia/<version>` and `broadcom-wl/<version>` against that tree, as
+   `build.sh` does for the set's kernels, and fails when either does not build or gives no module.
+
+What it catches: a change of the kernel's interfaces that NVIDIA's or Broadcom's sources (Arch's
+patches included) do not follow yet, the usual breakage of a new kernel. What it does not: the
+kernel itself is not built, so it has no `Module.symvers`. The script writes one from the
+sources (every `EXPORT_SYMBOL*` of the tree, without CRCs): NVIDIA's `conftest.sh` chooses by it
+which functions to call (`timer_delete_sync` rather than the removed `del_timer_sync`), and
+without it the module failed on functions the release candidate still has. That list also holds
+symbols of code the configuration leaves out, so modpost only warns (`KBUILD_MODPOST_WARN=1`)
+about a symbol the module uses and the kernel no longer exports. Nothing is loaded or booted; that is the set's
+own pull request's job (« Moving the set », below).
+
+A scheduled or manual run that fails opens one issue, « Noyau mainline : nos modules ne se
+construisent plus », or updates the open one; a later run that passes comments on it. A pull
+request that changes the workflow or its script runs the job, without touching the issue.
+
+When it fails: the module's log is in the job (`::group::dkms build …`). The fix is a newer
+NVIDIA driver, or a patch in Arch's `nvidia-open-dkms` or `broadcom-wl-dkms`; until Arch has it,
+the set's pull request opened by `Kernel watch` for the new kernel stays red (its job `kernels`)
+and the set keeps the kernel it has. A patch of ours to the recipes is a lot of its own.
+
 ## Moving the set
 
 Since lot K-04 the set follows Arch by itself, up to the merge:
