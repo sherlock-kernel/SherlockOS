@@ -222,6 +222,7 @@ pub(crate) fn press(app: &mut App, press: Press) {
 
 /// Renders the window at `size` and writes `target/tmp/games-<name>-tiny-skia.png`.
 fn capture(app: &App, name: &str, size: (f32, f32)) -> PathBuf {
+    let _rest = crate::app::AtRest::hold();
     write(app.view(), &format!("games-{name}"), size)
 }
 
@@ -310,6 +311,7 @@ fn quick_status() -> crate::quick::Status {
 
 /// The Quick Access menu's surface over a game in full screen (a picture drawn here).
 fn capture_over_game(app: &App, name: &str, size: (f32, f32)) {
+    let _rest = crate::app::AtRest::hold();
     use iced::widget::{image, stack};
     let game = art(4, 1440, 900);
     let view: iced::Element<'_, Message> = stack![
@@ -330,6 +332,7 @@ fn capture_over_game(app: &App, name: &str, size: (f32, f32)) {
 /// `app`'s view under a stand-in for Discord's window, where the compositor puts it (lot
 /// Q-220): the simulator has no other program's window.
 fn capture_under_discord(app: &App, name: &str) {
+    let _rest = crate::app::AtRest::hold();
     use iced::widget::{Space, container, stack};
     let size = app.logical();
     let (w, h) = sherlock_ui::games::DISCORD_PANEL;
@@ -785,6 +788,44 @@ fn captures_of_the_install_sheet() {
     color::set_active(Theme::Dark);
     sherlock_ui::i18n::set_thread_language(None);
     assert!(cut.is_empty(), "texts cut:\n{}", cut.join("\n"));
+}
+
+/// Lot UX-11: the install sheet and a toast a third of the way in, for the eye: the veil and
+/// the sheet half there, the sheet smaller than in place, the toast below its place. The
+/// pictures have no reference: `a_sheet_that_opens_and_a_toast_that_speaks_arrive` checks.
+#[test]
+fn captures_of_a_sheet_and_a_toast_on_their_way_in() {
+    use sherlock_ui::motion::{Appear, set_thread_still};
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    set_thread_still(Some(false));
+    color::set_active(Theme::Dark);
+    let screen = (1920.0, 1080.0);
+    let mut app = library();
+    app.screen_size = iced::Size::new(screen.0, screen.1);
+    app.notice = None;
+    let _ = app.update(Message::Activate(Target::Open(id(9))));
+    settle(&mut app);
+    let _ = app.update(Message::Activate(Target::Install(id(9))));
+    assert_eq!(app.sheet, Some(Sheet::Install));
+    app.motion.now += Appear::SHEET.enter / 3;
+    let pose = app.motion.sheet_pose();
+    assert!(pose.opacity > 0.0 && pose.opacity < 1.0 && pose.scale < 1.0);
+    let scale = app.scale_factor();
+    let drawn = (screen.0 / scale, screen.1 / scale);
+    capture(&app, "sheet-arriving", drawn);
+
+    settle(&mut app);
+    let _ = app.update(Message::Activate(Target::Back));
+    assert_eq!(app.sheet, None);
+    let _ = app.update(Message::Captured(true));
+    app.motion.now += Appear::TOAST.enter / 3;
+    let pose = app.motion.toast_pose();
+    assert!(pose.opacity > 0.0 && pose.opacity < 1.0 && pose.offset > 0.0);
+    capture(&app, "toast-arriving", drawn);
+    settle(&mut app);
+    capture(&app, "toast-arrived", drawn);
+    set_thread_still(None);
+    sherlock_ui::i18n::set_thread_language(None);
 }
 
 /// Issue #863: Steam crashed twice in a row, Steam hung, and a download stuck because of it, in
@@ -1523,7 +1564,7 @@ fn captures_of_the_menu() {
             crate::quick::show_progress(Some(40));
             let shown = [
                 "Compte Steam · non connecté",
-                "Installation de Discord… 40\u{a0}%",
+                "Installation de Discord… 40\u{202F}%",
             ];
             check(&mut app, "signed-out-", theme_name, size_name, laid, &shown);
             // « Revenir au bureau ? » over the menu (lot J-48): the download stops, pressed.
@@ -1657,7 +1698,9 @@ fn captures_of_quick_access() {
         } else {
             let view =
                 || -> iced::Element<'_, Message> { stack![app.view(), app.quick_view()].into() };
+            let rest = crate::app::AtRest::hold();
             write(view(), &format!("games-{name}"), laid);
+            drop(rest);
             Simulator::with_size(settings(), laid, view())
         };
         for words in shown {
@@ -1717,13 +1760,13 @@ fn captures_of_quick_access() {
             let mut shown = vec![
                 "3 conteneurs sont en pause pendant le jeu.",
                 t::QUICK_TITLE.get(),
-                "80 %",
+                "80\u{202F}%",
                 "Nébuleuse",
                 "En cours depuis 42 min",
                 t::BACK_TO_GAME.get(),
                 t::QUIT_GAME.get(),
                 t::VOLUME.get(),
-                "65 %",
+                "65\u{202F}%",
                 t::BRIGHTNESS.get(),
                 t::BACK_TO_DESKTOP.get(),
             ];
@@ -1828,7 +1871,7 @@ fn captures_of_quick_access() {
             app.discord = crate::quick::DiscordState::Absent;
             app.discord_install = Some(std::time::Instant::now());
             crate::quick::show_progress(Some(40));
-            let shown = ["Installation de Discord… 40\u{a0}%"];
+            let shown = ["Installation de Discord… 40\u{202F}%"];
             check(
                 &mut app,
                 "discord-installing-",
@@ -2472,7 +2515,7 @@ fn captures_of_the_controllers() {
             capture(&app, &name, laid);
             for words in [
                 "Utilisée",
-                "Bluetooth · Batterie 80\u{a0}%",
+                "Bluetooth · Batterie 80\u{202F}%",
                 "USB · Sur secteur",
                 "Boutons",
                 "Accès rapide, même pendant un jeu",
@@ -2870,6 +2913,7 @@ fn captures_of_the_settings() {
             address: Some("192.168.1.20/24".into()),
             gateway: Some("192.168.1.1".into()),
             frequency: Some(5180),
+            hardware: None,
         }),
         portal: Some(Portal {
             connection: "/active/1".into(),
@@ -3054,7 +3098,7 @@ fn captures_of_the_settings() {
                 laid,
                 &[
                     "Volume",
-                    "60\u{a0}%",
+                    "60\u{202F}%",
                     "Sortie audio",
                     "Téléviseur (HDMI)",
                     "Volume du microphone",

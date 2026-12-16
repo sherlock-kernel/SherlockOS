@@ -140,6 +140,11 @@ pub const ATTENTION_HOPS: u32 = 3;
 pub const DRAG_THRESHOLD: f32 = 4.0;
 /// Opacity of an icon dragged out of the dock, where letting it go removes it.
 pub const DRAG_OUT_OPACITY: f32 = 0.5;
+/// An icon under a press (lot UX-32c): dimmed, as the Dock of macOS darkens it while the
+/// button is down, and sunk to `decorations::PRESS_SCALE` unless nothing may move. A quick
+/// click shows it for `PRESS_HELD` at least, so that a tap is seen.
+pub const PRESS_OPACITY: f32 = 0.65;
+pub const PRESS_HELD: std::time::Duration = std::time::Duration::from_millis(180);
 
 /// A pinned application let go out of the dock goes up in a puff of smoke, as on macOS (lot
 /// D-21d): its duration, its puffs set around the icon, how far they drift and how big they

@@ -26,6 +26,17 @@ fn main() -> ExitCode {
                     return ExitCode::from(1);
                 }
             };
+            if std::env::var_os(wire::FIXED_MOUNTS_VAR).is_some_and(|v| v == "1") {
+                match agent::fix_mounts() {
+                    Ok(()) => agent::log("mounts fixed: CAP_SYS_ADMIN dropped"),
+                    Err(e) if agent::holds_sys_admin() => {
+                        // Better no sandbox than a `.git` a command could unmount.
+                        agent::log(&format!("mounts not fixed: {e}"));
+                        return ExitCode::from(1);
+                    }
+                    Err(_) => agent::log("mounts fixed: CAP_SYS_ADMIN was not held"),
+                }
+            }
             let waits = agent::Waits::reaper();
             let service: Vec<String> = match args.iter().position(|a| a == "--") {
                 Some(at) => args[at + 1..].to_vec(),

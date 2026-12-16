@@ -624,6 +624,23 @@ fn the_users_page_lists_the_accounts_and_changes_them() {
         },
     );
     assert!(app.users.account(&lucas).is_none());
+    // His row folds where it was and takes no click, unless nothing may move (lot UX-12b).
+    let now = app.now();
+    let others: Vec<&crate::users::Account> = app.users.accounts().iter().skip(1).collect();
+    let drawn = app
+        .users
+        .others
+        .drawn(others.into_iter().map(|a| (&a.path, a)), now);
+    let rows: Vec<(&str, bool)> = drawn
+        .iter()
+        .map(|r| (r.value.login.as_str(), r.leaving))
+        .collect();
+    if sherlock_ui::motion::still() {
+        assert_eq!(rows, [("zoe", false)]);
+    } else {
+        assert_eq!(rows, [("lucas", true), ("zoe", false)]);
+    }
+    app.settle();
 
     // A picture chosen in the portal: square, 256 pixels, copied by AccountsService; then
     // taken away.

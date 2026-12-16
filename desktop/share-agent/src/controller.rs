@@ -3,7 +3,7 @@
 //! the notifications and the system what to do. Nothing here draws or speaks D-Bus itself: the
 //! `Sinks` do, so that the tests drive it with a fake `owly` and a recorder.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -13,6 +13,7 @@ use owly_session::event::{Event, Request};
 use owly_session::process::{Item, Owly, Running};
 use owly_session::window::{Input, Notice, Output, Phase, Window};
 
+use crate::outgoing::{self, Ended, Outgoing};
 use crate::preview::Picture;
 
 /// How often the window's clock moves and the processes are read.
@@ -49,6 +50,16 @@ pub enum Command {
     Refresh,
     /// What `owly doctor` said.
     Doctor(Report),
+    /// Send these files: the radio held, the devices looked for, the picker shown (AD-06).
+    Send(Vec<PathBuf>),
+    /// The device picked in the picker, by its id.
+    Pick(String),
+    /// Look for devices again.
+    SearchAgain,
+    /// « Annuler » on the picker or the progress.
+    CancelSend,
+    /// An `owly` process said something: read it now rather than at the next tick.
+    Wake,
     /// The session ends.
     Quit,
 }
@@ -68,6 +79,9 @@ pub enum Show {
     /// The preview of request `id`, decoded or not.
     Preview(u64, Option<Picture>),
     CloseRequest(u64),
+    /// The picker or the progress of a sending; its end.
+    Send(outgoing::Shown),
+    CloseSend,
 }
 
 /// What the agent says of itself on the bus.
@@ -80,8 +94,10 @@ pub struct Status {
     pub until: u64,
     /// A file accepted is under way.
     pub receiving: bool,
-    /// The Wi-Fi is cut because of the window.
+    /// The Wi-Fi is cut because of the window or a sending.
     pub wifi_cut: bool,
+    /// A sending is under way.
+    pub sending: bool,
 }
 
 impl Status {
@@ -92,6 +108,7 @@ impl Status {
             until: 0,
             receiving: false,
             wifi_cut: false,
+            sending: false,
         }
     }
 
@@ -104,6 +121,9 @@ impl Status {
 
     /// The state, one word, as the bus gives it.
     pub fn state(&self) -> &'static str {
+        if self.sending {
+            return "sending";
+        }
         if !self.available() && self.phase == Phase::Closed {
             return match self.report {
                 None => "checking",
@@ -125,7 +145,8 @@ impl Status {
     pub fn card(&self) -> &'static str {
         match self.report.as_ref().map(|report| report.availability) {
             None => "checking",
-            Some(Availability::Ready(_)) => "ready",
+            Some(Availability::Ready(mode)) if mode.keeps_wifi() => "ready",
+            Some(Availability::Ready(_)) => "ready-wifi-cut",
             Some(Availability::Unable(why)) => match why {
                 Unable::NoCard => "no-card",
                 Unable::WifiOff => "wifi-off",
@@ -161,6 +182,8 @@ pub trait Sinks: Send {
     fn doctor(&mut self, owly: &Owly, commands: Sender<Command>);
     /// Decode a preview, off this thread, then `show` it.
     fn decode(&mut self, id: u64, bytes: Vec<u8>);
+    /// How a sending ended, as a notification.
+    fn sent(&mut self, ended: Ended);
 }
 
 /// A process and when it started.
@@ -188,6 +211,73 @@ pub struct Controller<S: Sinks> {
     until: u64,
     pending: VecDeque<Input>,
     published: Option<Status>,
+    /// A sending under way, and what its sheet shows.
+    outgoing: Option<Outgoing>,
+    outgoing_shown: Option<outgoing::Shown>,
+    /// A sending cut the Wi-Fi: its return is told.
+    wifi_after_send: bool,
+    /// When things happened, for the timing lines of the journal.
+    times: Times,
+}
+
+/// The moments of a window, logged with their durations (lot AD-09): where the time goes
+/// from the tile to the file in « Téléchargements ».
+#[derive(Default)]
+struct Times {
+    opened: Option<Instant>,
+    receiver_ready: Option<Instant>,
+    shown: HashMap<u64, Instant>,
+    answered: HashMap<u64, Instant>,
+}
+
+/// Milliseconds from `from` to `to`.
+fn ms(from: Instant, to: Instant) -> u64 {
+    u64::try_from(to.saturating_duration_since(from).as_millis()).unwrap_or(u64::MAX)
+}
+
+/// The bytes of the files received, read from the folder.
+fn bytes_of(paths: &[PathBuf]) -> u64 {
+    paths
+        .iter()
+        .filter_map(|path| std::fs::symlink_metadata(path).ok())
+        .map(|meta| meta.len())
+        .sum()
+}
+
+/// The timing line of an event of the receiver: the transfer's bytes, seconds and speed once a
+/// request's files are whole.
+fn log_event(times: &Times, event: &Event, now: Instant) {
+    match event {
+        Event::Received { id, paths } => {
+            let bytes = bytes_of(paths);
+            let since = times.answered.get(id).copied();
+            let seconds = since.map(|at| now.saturating_duration_since(at).as_secs_f64());
+            let kb_per_s = seconds
+                .filter(|s| *s > 0.0)
+                .map(|s| (bytes as f64 / 1024.0 / s).round() as u64);
+            tracing::info!(
+                id,
+                files = paths.len(),
+                bytes,
+                seconds = seconds.map(|s| (s * 10.0).round() / 10.0),
+                kb_per_s,
+                since_shown_ms = times.shown.get(id).map(|at| ms(*at, now)),
+                "receiving: files whole in the folder (from the answer to the last byte)"
+            );
+        }
+        Event::Request(request) => {
+            tracing::info!(id = request.id, "receiving: owly has a request");
+        }
+        Event::Withdrawn { id } | Event::Urls { id, .. } | Event::Failed { id, .. } => {
+            tracing::info!(
+                id,
+                event = event.name(),
+                since_answer_ms = times.answered.get(id).map(|at| ms(*at, now)),
+                "receiving: request over"
+            );
+        }
+        Event::Ready | Event::Receiver(_) => {}
+    }
 }
 
 impl<S: Sinks> Controller<S> {
@@ -199,6 +289,12 @@ impl<S: Sinks> Controller<S> {
         name: String,
         wireless: bool,
     ) -> Controller<S> {
+        // Each line of an `owly` process wakes the loop: a request, a file, the radio ready are
+        // handled at once, not up to a tick later.
+        let waker = commands.clone();
+        let owly = owly.with_wake(move || {
+            let _ = waker.send(Command::Wake);
+        });
         Controller {
             owly,
             sinks,
@@ -214,6 +310,10 @@ impl<S: Sinks> Controller<S> {
             until: 0,
             pending: VecDeque::new(),
             published: None,
+            outgoing: None,
+            outgoing_shown: None,
+            wifi_after_send: false,
+            times: Times::default(),
         }
     }
 
@@ -242,6 +342,7 @@ impl<S: Sinks> Controller<S> {
     /// Asks the card again, unless it was asked a moment ago or a window is under way.
     pub fn refresh(&mut self, now: Instant) {
         if self.phase() != Phase::Closed
+            || self.outgoing.is_some()
             || self
                 .doctored
                 .is_some_and(|at| now.saturating_duration_since(at) < DOCTOR_AGAIN)
@@ -262,19 +363,66 @@ impl<S: Sinks> Controller<S> {
             Command::Receive => {
                 let mode = self.report.as_ref().and_then(Report::mode);
                 match (mode, self.phase()) {
-                    (Some(mode), Phase::Closed) => {
+                    (Some(mode), Phase::Closed) if self.outgoing.is_none() => {
+                        tracing::info!(?mode, "receiving: opened");
+                        self.times = Times {
+                            opened: Some(now),
+                            ..Times::default()
+                        };
                         self.window = Some(Window::new(mode, now));
                         Input::Open
                     }
                     _ => return,
                 }
             }
+            Command::Stop if self.outgoing.is_some() => {
+                self.end_send(Ended::Cancelled, now);
+                return;
+            }
             Command::Stop => Input::Stop { confirmed: false },
             Command::StopConfirmed => Input::Stop { confirmed: true },
             Command::Confirm(yes) => Input::Confirm(yes),
             Command::Answer { id, accept } => Input::Answer { id, accept },
-            Command::Sleep => Input::Sleep,
+            Command::Sleep => {
+                if self.outgoing.is_some() {
+                    self.end_send(Ended::Cancelled, now);
+                }
+                Input::Sleep
+            }
+            Command::WifiBack(back) if self.wifi_after_send && self.phase() == Phase::Closed => {
+                self.wifi_after_send = false;
+                self.sinks.notify(Notice::WifiBack(back), &self.folder);
+                return;
+            }
             Command::WifiBack(back) => Input::WifiBack(back),
+            Command::Send(files) => {
+                self.send(files, now);
+                return;
+            }
+            Command::Pick(id) => {
+                let ended = match &mut self.outgoing {
+                    Some(outgoing) => outgoing.pick(&self.owly, &id),
+                    None => None,
+                };
+                if let Some(ended) = ended {
+                    self.end_send(ended, now);
+                }
+                self.show_send();
+                return;
+            }
+            Command::SearchAgain => {
+                if let Some(outgoing) = &mut self.outgoing {
+                    outgoing.search_again(&self.owly, now);
+                }
+                self.show_send();
+                return;
+            }
+            Command::CancelSend => {
+                if self.outgoing.is_some() {
+                    self.end_send(Ended::Cancelled, now);
+                }
+                return;
+            }
             Command::Refresh => {
                 self.refresh(now);
                 return;
@@ -284,14 +432,76 @@ impl<S: Sinks> Controller<S> {
                 self.publish(now);
                 return;
             }
+            Command::Wake => return,
             Command::Quit => return,
         };
         self.pending.push_back(input);
         self.drain(now);
     }
 
+    /// Starts a sending, when the card can and nothing else holds the radio.
+    fn send(&mut self, files: Vec<PathBuf>, now: Instant) {
+        let mode = self.report.as_ref().and_then(Report::mode);
+        let (Some(mode), Phase::Closed, None) = (mode, self.phase(), &self.outgoing) else {
+            tracing::info!("a sending asked while the radio is busy or the card cannot");
+            return;
+        };
+        let Some(files) = outgoing::files(&files) else {
+            return;
+        };
+        self.sinks.hold_sleep(&self.commands);
+        match Outgoing::start(&self.owly, files, !mode.keeps_wifi(), now) {
+            Ok(outgoing) => {
+                self.outgoing = Some(outgoing);
+                self.show_send();
+            }
+            Err(error) => {
+                tracing::warn!(%error, "owly radio did not start for a sending");
+                self.sinks.release_sleep();
+                self.sinks.sent(Ended::Failed);
+            }
+        }
+        self.publish(now);
+    }
+
+    /// Shows the sending's sheet when it changed.
+    fn show_send(&mut self) {
+        let shown = self.outgoing.as_ref().map(Outgoing::shown);
+        if shown != self.outgoing_shown {
+            if let Some(shown) = &shown {
+                self.sinks.show(Show::Send(shown.clone()));
+            }
+            self.outgoing_shown = shown;
+        }
+    }
+
+    /// The sending is over: everything stops, the radio is given back, the end is told.
+    fn end_send(&mut self, ended: Ended, now: Instant) {
+        let Some(outgoing) = self.outgoing.take() else {
+            return;
+        };
+        let cut = outgoing.wifi_cut;
+        outgoing.stop();
+        self.outgoing_shown = None;
+        self.sinks.show(Show::CloseSend);
+        self.sinks.release_sleep();
+        self.sinks.sent(ended);
+        if cut {
+            self.wifi_after_send = true;
+            self.sinks.watch_wifi(self.commands.clone());
+        }
+        self.publish(now);
+    }
+
     /// Reads the processes, checks their time limits, moves the window's clock.
     pub fn step(&mut self, now: Instant) {
+        if let Some(outgoing) = &mut self.outgoing {
+            let ended = outgoing.step(&self.owly, now);
+            match ended {
+                Some(ended) => self.end_send(ended, now),
+                None => self.show_send(),
+            }
+        }
         self.read_processes(now);
         if self.phase() != Phase::Closed {
             self.pending.push_back(Input::Tick);
@@ -305,6 +515,10 @@ impl<S: Sinks> Controller<S> {
                 match item {
                     Item::Event(Event::Ready) if !radio.ready => {
                         radio.ready = true;
+                        tracing::info!(
+                            took_ms = ms(radio.since, now),
+                            "receiving: the radio is up"
+                        );
                         self.pending.push_back(Input::RadioReady);
                     }
                     Item::Ended => {
@@ -326,10 +540,19 @@ impl<S: Sinks> Controller<S> {
                     Item::Event(Event::Ready) => {
                         if !receiver.ready {
                             receiver.ready = true;
+                            self.times.receiver_ready = Some(now);
+                            tracing::info!(
+                                took_ms = ms(receiver.since, now),
+                                since_opened_ms = self.times.opened.map(|at| ms(at, now)),
+                                "receiving: listening, devices can see this computer"
+                            );
                             self.pending.push_back(Input::ReceiverReady);
                         }
                     }
-                    Item::Event(event) => self.pending.push_back(Input::Event(event)),
+                    Item::Event(event) => {
+                        log_event(&self.times, &event, now);
+                        self.pending.push_back(Input::Event(event));
+                    }
                     Item::Malformed => {}
                     Item::Ended => {
                         tracing::warn!("the receiver ended by itself");
@@ -421,6 +644,14 @@ impl<S: Sinks> Controller<S> {
             Output::ShowRequest(mut request) => {
                 let id = request.id;
                 let icon = request.icon.take();
+                self.times.shown.insert(id, now);
+                tracing::info!(
+                    id,
+                    items = request.items.len() + request.more,
+                    preview_bytes = icon.as_ref().map(Vec::len),
+                    since_listening_ms = self.times.receiver_ready.map(|at| ms(at, now)),
+                    "receiving: a request, its sheet shown"
+                );
                 self.sinks.show(Show::Request(request));
                 match icon {
                     Some(bytes) => self.sinks.decode(id, bytes),
@@ -429,6 +660,13 @@ impl<S: Sinks> Controller<S> {
             }
             Output::CloseRequest(id) => self.sinks.show(Show::CloseRequest(id)),
             Output::Answer { id, accept } => {
+                self.times.answered.insert(id, now);
+                tracing::info!(
+                    id,
+                    accept,
+                    after_ms = self.times.shown.get(&id).map(|at| ms(*at, now)),
+                    "receiving: answered"
+                );
                 let answered = self
                     .receiver
                     .as_mut()
@@ -441,6 +679,10 @@ impl<S: Sinks> Controller<S> {
             Output::StopAll => {
                 self.stop_processes();
                 self.sinks.release_sleep();
+                tracing::info!(
+                    open_ms = self.times.opened.map(|at| ms(at, Instant::now())),
+                    "receiving: closed, the radio given back"
+                );
             }
             Output::WatchWifi => self.sinks.watch_wifi(self.commands.clone()),
             Output::Notify(notice) => self.sinks.notify(notice, &self.folder),
@@ -448,6 +690,8 @@ impl<S: Sinks> Controller<S> {
     }
 
     /// The receiver, then the radio, each within its bound: the Wi-Fi comes back.
+    ///
+    /// (Each stop is timed by `Running::stop`.)
     fn stop_processes(&mut self) {
         if let Some(receiver) = self.receiver.take() {
             let stopped = receiver.running.stop(RECEIVER_STOP);
@@ -470,7 +714,9 @@ impl<S: Sinks> Controller<S> {
                 0
             },
             receiving: window.is_some_and(Window::receiving),
-            wifi_cut: window.is_some_and(Window::wifi_cut),
+            wifi_cut: window.is_some_and(Window::wifi_cut)
+                || self.outgoing.as_ref().is_some_and(|o| o.wifi_cut),
+            sending: self.outgoing.is_some(),
         }
     }
 
@@ -484,6 +730,9 @@ impl<S: Sinks> Controller<S> {
 
     /// The session ends: everything is given back.
     pub fn shutdown(&mut self) {
+        if let Some(outgoing) = self.outgoing.take() {
+            outgoing.stop();
+        }
         self.stop_processes();
         self.sinks.release_sleep();
         self.window = None;
@@ -507,6 +756,7 @@ mod tests {
         ReleaseSleep,
         Doctor,
         Decode(u64),
+        Sent(Ended),
     }
 
     #[derive(Default)]
@@ -539,6 +789,9 @@ mod tests {
         }
         fn decode(&mut self, id: u64, _: Vec<u8>) {
             self.did.push(Did::Decode(id));
+        }
+        fn sent(&mut self, ended: Ended) {
+            self.did.push(Did::Sent(ended));
         }
     }
 
@@ -774,6 +1027,86 @@ mod tests {
         controller.shutdown();
         assert!(controller.radio.is_none());
         assert!(fake.log().contains("restored"));
+    }
+
+    #[test]
+    fn files_are_sent_to_the_device_picked_and_the_radio_given_back() {
+        let fake = Fake::new();
+        fake.write(
+            "browse.jsonl",
+            r#"{"event":"receiver","id":"abc","name":"Jane's iPhone","address":"fe80::1"}"#,
+        );
+        fake.write(
+            "send.err",
+            "accepted\\r100 / 200 bytes\\r200 / 200 bytes\\n",
+        );
+        fake.write("send.out", "delivered");
+        let file = fake.dir.join("photo.jpg");
+        fs::write(&file, b"x").expect("written");
+        let mut controller = fake.controller("exclusive");
+        // Relative paths and missing files are left out; nothing left, nothing starts.
+        controller.command(
+            Command::Send(vec![PathBuf::from("photo.jpg"), fake.dir.join("missing")]),
+            Instant::now(),
+        );
+        assert!(controller.outgoing.is_none());
+        controller.command(Command::Send(vec![file.clone()]), Instant::now());
+        assert_eq!(controller.status().state(), "sending");
+        assert!(controller.status().wifi_cut);
+        // Nothing else takes the radio meanwhile.
+        controller.command(Command::Receive, Instant::now());
+        assert_eq!(controller.phase(), Phase::Closed);
+        let found = |c: &Controller<Recorder>| {
+            c.sinks.did.iter().any(|did| {
+                matches!(did, Did::Show(Show::Send(outgoing::Shown::Picker { devices, .. }))
+                    if devices.iter().any(|d| d.id == "abc"))
+            })
+        };
+        until(&mut controller, found);
+        controller.command(Command::Pick(String::from("abc")), Instant::now());
+        until(&mut controller, |c| c.outgoing.is_none());
+        assert!(
+            controller
+                .sinks
+                .did
+                .contains(&Did::Sent(Ended::Delivered(String::from("Jane's iPhone"))))
+        );
+        assert!(controller.sinks.did.contains(&Did::Show(Show::CloseSend)));
+        assert!(controller.sinks.did.contains(&Did::WatchWifi));
+        assert!(
+            fake.log().contains("send --seconds 30 --to=abc --"),
+            "{}",
+            fake.log()
+        );
+        assert!(fake.log().contains("restored"));
+        // The Wi-Fi's return is told after a sending too.
+        controller.command(Command::WifiBack(true), Instant::now());
+        assert!(
+            controller
+                .sinks
+                .did
+                .contains(&Did::Notify(Notice::WifiBack(true)))
+        );
+    }
+
+    #[test]
+    fn a_sending_cancelled_gives_the_radio_back() {
+        let fake = Fake::new();
+        fake.write("browse.jsonl", "");
+        let file = fake.dir.join("a.txt");
+        fs::write(&file, b"x").expect("written");
+        let mut controller = fake.controller("shared");
+        controller.command(Command::Send(vec![file]), Instant::now());
+        until(&mut controller, |c| c.sinks.did.contains(&Did::HoldSleep));
+        controller.command(Command::CancelSend, Instant::now());
+        assert!(controller.outgoing.is_none());
+        assert!(controller.sinks.did.contains(&Did::Sent(Ended::Cancelled)));
+        assert!(controller.sinks.did.contains(&Did::ReleaseSleep));
+        assert!(
+            !controller.sinks.did.contains(&Did::WatchWifi),
+            "the Wi-Fi was kept"
+        );
+        assert_eq!(controller.status().state(), "closed");
     }
 
     #[test]

@@ -60,6 +60,43 @@ pub enum Fallback {
     NoKrun,
 }
 
+/// Why `/dev/kvm` cannot be opened, for what to do (lot L-25).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KvmCause {
+    /// It is there, but closed to the account.
+    Closed,
+    /// The processor offers virtualisation (`vmx`, `svm`), but no `/dev/kvm`: turned off in
+    /// the firmware, or its module not loaded.
+    Firmware,
+    /// The processor says no virtualisation: turned off in the firmware, an old processor, or
+    /// SherlockOS in a virtual machine without nested virtualisation.
+    NoCpu,
+}
+
+/// The cause, from `/proc/cpuinfo`'s text and whether `/dev/kvm` exists.
+pub fn kvm_cause(cpuinfo: &str, device: bool) -> KvmCause {
+    if device {
+        return KvmCause::Closed;
+    }
+    let virt = cpuinfo
+        .lines()
+        .filter(|line| line.starts_with("flags"))
+        .any(|line| line.split_whitespace().any(|f| f == "vmx" || f == "svm"));
+    match virt {
+        true => KvmCause::Firmware,
+        false => KvmCause::NoCpu,
+    }
+}
+
+/// This machine's cause, read once.
+pub fn kvm_cause_here() -> KvmCause {
+    static CAUSE: std::sync::OnceLock<KvmCause> = std::sync::OnceLock::new();
+    *CAUSE.get_or_init(|| {
+        let cpuinfo = std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
+        kvm_cause(&cpuinfo, Path::new("/dev/kvm").exists())
+    })
+}
+
 impl Isolation {
     pub fn label(self) -> &'static str {
         match self {
@@ -77,7 +114,7 @@ impl Isolation {
         }
     }
 
-    fn runtime(self) -> &'static str {
+    pub(crate) fn runtime(self) -> &'static str {
         match self {
             Self::MicroVm => "krun",
             Self::Container(_) => "crun",
@@ -288,7 +325,7 @@ impl Engine {
         Readiness::Ready(self.isolation())
     }
 
-    fn ready(&self) -> Result<Isolation, Failure> {
+    pub(crate) fn ready(&self) -> Result<Isolation, Failure> {
         match self.readiness() {
             Readiness::Ready(isolation) => Ok(isolation),
             Readiness::NoPodman => Err(Failure::PodmanMissing),
@@ -326,6 +363,7 @@ impl Engine {
         if let Some(folder) = &mut spec.folder {
             folder.host = places::check(&folder.host, &self.home).map_err(Failure::Folder)?;
         }
+        mountable(&spec)?;
         if self.exists(&container(&spec.name))? {
             return Err(Failure::Exists(spec.name.clone()));
         }
@@ -334,9 +372,10 @@ impl Engine {
                 step(Step::Pulling { done, total })
             })?;
         }
-        let service = match spec.run_image_command {
-            true => self.image_command(spec.runs())?,
-            false => Vec::new(),
+        let service = match (&spec.command, spec.run_image_command) {
+            (Some(line), _) => start_command(line),
+            (None, true) => self.image_command(spec.runs())?,
+            (None, false) => Vec::new(),
         };
         step(Step::Network);
         let proxy = self.make_network(&spec)?;
@@ -356,6 +395,7 @@ impl Engine {
             return Err(e);
         }
         step(Step::Starting);
+        mountable(&spec)?;
         self.podman.run(&starts(&spec), QUICK)?;
         self.wait_guest(&spec.name)
     }
@@ -468,6 +508,7 @@ impl Engine {
     /// Starts a stopped sandbox, its proxy in the same command, and waits for its guest.
     pub fn start(&self, name: &str) -> Result<(), Failure> {
         let sandbox = self.get(name)?;
+        mountable(&sandbox.spec)?;
         self.podman.run(&starts(&sandbox.spec), QUICK)?;
         self.wait_guest(name).map(|_| ())
     }
@@ -704,11 +745,13 @@ impl Engine {
     /// The container made again with `spec`: its network and proxy too, when they change.
     fn rebuild(&self, sandbox: &Sandbox, spec: Spec) -> Result<(), Failure> {
         let isolation = self.ready()?;
+        mountable(&spec)?;
         let name = sandbox.spec.name.clone();
         let was_running = matches!(sandbox.state, State::Running | State::Frozen);
-        let service = match spec.run_image_command {
-            true => self.image_command(&spec.image)?,
-            false => Vec::new(),
+        let service = match (&spec.command, spec.run_image_command) {
+            (Some(line), _) => start_command(line),
+            (None, true) => self.image_command(&spec.image)?,
+            (None, false) => Vec::new(),
         };
         self.podman
             .run(&["rm", "-f", "-t", "0", &container(&name)], QUICK)?;
@@ -1003,6 +1046,20 @@ impl Engine {
     }
 }
 
+/// The checks of its folder right before the VM mounts it, at each start (lot L-34, ADR
+/// 0061's guarantees): no part of its path turned into a link since it was given (the mount
+/// would follow it), its `.git` not a link when kept read only.
+fn mountable(spec: &Spec) -> Result<(), Failure> {
+    let Some(folder) = &spec.folder else {
+        return Ok(());
+    };
+    places::unlinked(&folder.host).map_err(Failure::Folder)?;
+    if folder.git_read_only {
+        places::git(&folder.host).map_err(Failure::Folder)?;
+    }
+    Ok(())
+}
+
 /// `podman start` of a sandbox: its proxy first when it has an allow-list, in one command.
 fn starts(spec: &Spec) -> Vec<String> {
     let mut args = vec!["start".to_owned()];
@@ -1024,6 +1081,11 @@ pub fn network(name: &str) -> String {
 
 pub fn proxy(name: &str) -> String {
     format!("sbx-{name}-proxy")
+}
+
+/// A start command of one's own (lot L-28), run by the image's shell.
+pub fn start_command(line: &str) -> Vec<String> {
+    ["/bin/sh", "-c", line].map(str::to_owned).to_vec()
 }
 
 /// `podman create`'s arguments for a sandbox: the guest as its entrypoint, its key, its
@@ -1124,6 +1186,9 @@ pub fn create_args(
             }
         }
     }
+    for pair in &spec.env {
+        push(&["--env", pair]);
+    }
     if let Some(folder) = &spec.folder {
         let mode = match folder.writable {
             true => "rw",
@@ -1135,6 +1200,16 @@ pub fn create_args(
             "--workdir",
             FOLDER_INSIDE,
         ]);
+        // Its `.git` read only over the writable folder (lot L-34), and the VM's mounts kept
+        // as they are: no command may take that mount away to write beneath it.
+        if folder.git_read_only {
+            if folder.writable
+                && let Ok(Some(git)) = places::git(&folder.host)
+            {
+                push(&["-v", &format!("{}:{FOLDER_INSIDE}/.git:ro", git.display())]);
+            }
+            push(&["--env", &format!("{}=1", wire::FIXED_MOUNTS_VAR)]);
+        }
     }
     if spec.throwaway {
         push(&["--rm"]);
@@ -1302,7 +1377,7 @@ pub fn new_key() -> Result<String, Failure> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)

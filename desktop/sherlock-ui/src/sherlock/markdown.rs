@@ -106,15 +106,23 @@ impl<'a, M: Actions + Clone + 'a> markdown::Viewer<'a, M> for Viewer<M> {
             .map(str::trim)
             .filter(|l| !l.is_empty())
             .map_or_else(|| t::CODE.get().to_owned(), str::to_owned);
+        // « Copier » says « Copié » for a moment once pressed (lot UX-33).
         let copy = M::copy(code.to_owned()).map(|copy| {
-            button(
-                text(t::COPY.get())
-                    .size(look::ACTION_SIZE)
-                    .color(color::palette().text_secondary),
-            )
-            .padding([2.0, look::ACTION_PADDING])
-            .on_press(copy)
-            .style(theme::toolbar_button)
+            let words = crate::confirm::swap(
+                crate::confirm::words(
+                    t::COPY.get(),
+                    look::ACTION_SIZE,
+                    color::palette().text_secondary,
+                ),
+                crate::confirm::done_label(crate::confirm::COPIED.get(), look::ACTION_SIZE),
+            );
+            crate::confirm::said(crate::component::pressable(
+                button(words)
+                    .padding([2.0, look::ACTION_PADDING])
+                    .on_press(copy)
+                    .style(theme::toolbar_button),
+                true,
+            ))
         });
         let header = container(
             row![

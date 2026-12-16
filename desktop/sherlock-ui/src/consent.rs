@@ -44,6 +44,9 @@ pub const CHIP_TEXT: f32 = 0.94;
 pub const CHIP_GAP: f32 = 4.0;
 /// Between the level of a step and its « Détails ».
 pub const META_GAP: f32 = 12.0;
+/// The chevron after « Détails » (lot UX-24a): the kit's `Chevron`, `ChevronDown` once open,
+/// drawn in a square of this side, `metrics::GAP_TIGHT` after the word.
+pub const DETAILS_CHEVRON: f32 = 13.0;
 /// The icon in its disc, as a share of the disc.
 pub const ICON_SHARE: f32 = 0.6;
 
@@ -89,6 +92,17 @@ pub const SCROLLBAR_OPACITY: f32 = 0.5;
 pub const MIN_VIEWPORT: f32 = 80.0;
 /// A button under the pointer is lit by this much white.
 pub const HOVER_LIGHT: f32 = 0.1;
+
+/// `fill` under the pointer (lot UX-17a): lit by `HOVER_LIGHT` towards the text of the
+/// palette shown, white on the dark theme as before, night blue on the light one, where white
+/// on a light fill did not show.
+pub fn hovered(fill: Color, palette: &Palette) -> Color {
+    let toward = match palette.window.luminance() > 0.5 {
+        true => palette.text_primary,
+        false => Color::rgb(255, 255, 255),
+    };
+    fill.mix(toward, HOVER_LIGHT)
+}
 
 /// A plan (lot A-21): its steps at most.
 pub const MAX_PLAN_STEPS: usize = 12;
@@ -184,6 +198,22 @@ mod tests {
             assert!(
                 c.panel.a >= 0.95,
                 "nearly opaque glass: nothing behind it reads through"
+            );
+        }
+    }
+
+    /// Lot UX-17a: a hovered fill moves away from its rest in both themes, towards the text:
+    /// lit on the dark theme, deepened on the light one.
+    #[test]
+    fn a_hover_shows_in_both_themes() {
+        for p in [&Palette::DARK, &Palette::LIGHT] {
+            let c = Colors::of(p);
+            let fill = c.panel.mix(c.deny, c.deny.a);
+            let lit = hovered(fill, p);
+            assert!(lit.contrast(fill) >= 1.1, "{p:?}: {}", lit.contrast(fill));
+            assert!(
+                lit.contrast(c.text) < fill.contrast(c.text),
+                "{p:?}: towards the text"
             );
         }
     }

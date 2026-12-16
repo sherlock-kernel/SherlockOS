@@ -69,3 +69,10 @@ compositor-game-mode-body = { $count ->
    *[other] Tes { $count } fenêtres ouvertes vont se fermer.
 } Ce qui n'est pas enregistré sera perdu. Appuie de nouveau sur Super + G pour confirmer.
 compositor-game-mode-go = Passer en mode jeu
+
+## A window that stopped answering (lot UX-16b)
+compositor-unresponsive-title = « { $name } » ne répond pas
+compositor-unresponsive-title-unnamed = Cette fenêtre ne répond pas
+compositor-unresponsive-body = Tu peux attendre qu'elle réponde, ou la forcer à quitter : ce qui n'est pas enregistré sera perdu.
+compositor-unresponsive-wait = Attendre
+compositor-unresponsive-force-quit = Forcer à quitter

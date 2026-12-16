@@ -71,6 +71,14 @@ the screen at the shortcut, not what came after.
   included, where it was at the shortcut (the outline and the click follow the frozen places,
   not the live ones). The loupe reads back the 15 × 15 pixels around the pointer, at most once
   each 8 ms.
+- **The pixels outlined, and only them (lot Q-309).** An area is taken in the pixels of its
+  screen's picture, counted from that screen's top left corner, whatever its place among the
+  screens and its scale: both corners are rounded as the scene rounds the outline it draws
+  (`View::rect`, `State::screenshot_area_pixels`). Enter, « Capturer », Ctrl + C and the timer
+  take this same rectangle. The frozen texture is drawn with `Transform::Normal`, so its top
+  row is GL's row 0 and a region is read at its own rows. Read from the other end before Q-309,
+  an area came back mirrored top to bottom: a card low on the screen copied the subtitle line
+  above it. The loupe read its pixels the same wrong way.
 - **The timer is live.** With « 3 s » or « 10 s », the tool goes, its frozen frames with it, the
   screen is live during the countdown (to open a menu or bring the dock first), and the image is
   drawn at its end, as before.
@@ -171,6 +179,12 @@ measures of `sherlock_ui::screenshot_tool` are choices of the lot, to review wit
   was; the textures go with the tool. While the tool is open, the dock's surface hears nothing
   of the pointer (no leave, motion or button), nor of the press that takes the screen and its
   release; once the tool has gone, it hears the pointer leave.
+- `cargo test -p compositor --test screenshots the_area_taken`, lot Q-309: a window drawn in a
+  pattern of its own (no two places alike) under an area high on a screen; the screen to the
+  right of the first and lower, at 1, 1.25, 1.5 and 2, then the first screen. Ctrl + C's image
+  and Enter's file are both the screen as drawn just before, cut where the area's corners fall,
+  pixel for pixel. `cargo test -p compositor --lib an_area_takes` checks the same rectangle
+  without a renderer.
 - `cargo test -p compositor --test headless the_bar_brought`: the bar brought over a fullscreen
   window stays out while the tool is open, and goes back once it has gone.
 - `cargo test --release -p compositor --test screenshots -- --ignored --nocapture bench_freeze`:

@@ -12,10 +12,11 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -45,6 +46,23 @@ pub fn serve(listener: TcpListener, key: Vec<u8>, waits: Waits) {
     }
 }
 
+/// The most of a refused request read before closing.
+const REFUSED_READ: u64 = 1 << 20;
+/// The most of the host's input read after the command's end, before closing: past it, the
+/// connection is reset, and the host reads the end it was sent.
+const ENDED_READ: u64 = 1 << 20;
+
+/// Says why the host is refused (its key, its command), then reads what it sent after, to its
+/// end or `REFUSED_READ`, before closing: unread, it would make the close a reset, and the host
+/// writing its request or its input would see a broken pipe rather than the refusal.
+fn refuse(mut stream: &TcpStream, why: &[u8]) -> io::Result<()> {
+    wire::write_frame(&mut stream, Kind::Error, why)?;
+    let _ = stream.shutdown(Shutdown::Write);
+    let _ = stream.set_read_timeout(Some(HELLO_TIMEOUT));
+    let _ = io::copy(&mut stream.take(REFUSED_READ), &mut io::sink());
+    Ok(())
+}
+
 /// Writes a line on the guest's standard error: the sandbox's log, `podman logs`.
 pub fn log(line: &str) {
     let mut err = io::stderr().lock();
@@ -64,10 +82,7 @@ fn handle(mut stream: TcpStream, key: &[u8], waits: &Waits) -> io::Result<()> {
     }
     match wire::read_frame(&mut stream)? {
         Some((Kind::Hello, given)) if wire::same_key(&given, key) => {}
-        _ => {
-            wire::write_frame(&mut stream, Kind::Error, b"key refused")?;
-            return Ok(());
-        }
+        _ => return refuse(&stream, b"key refused"),
     }
     let request = match wire::read_frame(&mut stream)? {
         Some((Kind::Spawn, bytes)) => Request::decode(&bytes)?,
@@ -79,8 +94,7 @@ fn handle(mut stream: TcpStream, key: &[u8], waits: &Waits) -> io::Result<()> {
         Ok(running) => running,
         Err(e) => {
             let program = request.argv.first().map_or("the shell", String::as_str);
-            send(&out, Kind::Error, format!("{program}: {e}").as_bytes());
-            return Ok(());
+            return refuse(&stream, format!("{program}: {e}").as_bytes());
         }
     };
     let Running {
@@ -117,6 +131,8 @@ fn handle(mut stream: TcpStream, key: &[u8], waits: &Waits) -> io::Result<()> {
         });
     }
     drop(dry);
+    // Rings once the end is sent, for the loop below that waits on the connection.
+    let (ring, bell) = UnixStream::pair()?;
     {
         let out = Arc::clone(&out);
         let finished = Arc::clone(&finished);
@@ -129,16 +145,29 @@ fn handle(mut stream: TcpStream, key: &[u8], waits: &Waits) -> io::Result<()> {
                 }
             }
             send(&out, Kind::Exit, &status.encode());
+            // Only the writing side: shut for reading, the connection would stop telling the
+            // host it has room, and a host still sending its input would wait on a closed
+            // window until the kernel dropped the connection, a minute or two later.
             if let Ok(stream) = out.lock() {
-                let _ = stream.shutdown(Shutdown::Both);
+                let _ = stream.shutdown(Shutdown::Write);
             }
+            let _ = (&ring).write_all(&[1]);
         });
     }
 
-    // What the host sends, until it leaves or the command's end closes the connection.
+    // What the host sends, until it leaves; after the end, until it leaves, `ENDED_READ` or
+    // `HELLO_TIMEOUT` without a byte.
     let mut input = Some(input);
-    let mut polled = Polled(&stream);
+    let mut polled = Polled {
+        stream: &stream,
+        bell: &bell,
+        left: None,
+    };
     loop {
+        if polled.left.is_some() {
+            // Ended: nothing reads the input any more.
+            input = None;
+        }
         match wire::read_frame(&mut polled) {
             Ok(Some((Kind::Stdin, data))) => {
                 if let Some(writer) = input.as_mut()
@@ -198,28 +227,66 @@ fn handle(mut stream: TcpStream, key: &[u8], waits: &Waits) -> io::Result<()> {
 /// Reads the host's connection once it has bytes. Under krun (TSI, the VM's sockets carried by
 /// the VMM) a thread blocked in `recv` holds the socket, and the output the other threads send
 /// waits for it: the command's output stayed unsent until the host typed. `poll` holds nothing.
-struct Polled<'a>(&'a TcpStream);
+struct Polled<'a> {
+    stream: &'a TcpStream,
+    /// Rings once the command's end is sent.
+    bell: &'a UnixStream,
+    /// Once it rang: how much more is read.
+    left: Option<u64>,
+}
 
 impl Read for Polled<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        let mut fd = libc::pollfd {
-            fd: self.0.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
+        let mut fds = [
+            libc::pollfd {
+                fd: self.stream.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: self.bell.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+        ];
         loop {
-            // SAFETY: one valid `pollfd`, for the connection's descriptor, alive for the call.
-            let ready = unsafe { libc::poll(&raw mut fd, 1, -1) };
-            if ready >= 0 {
-                break;
-            }
-            let error = io::Error::last_os_error();
-            if error.kind() != io::ErrorKind::Interrupted {
+            let (count, timeout) = match self.left {
+                None => (2, -1),
+                Some(0) => return Ok(0),
+                Some(_) => (1, HELLO_TIMEOUT.as_millis() as i32),
+            };
+            // SAFETY: `count` valid `pollfd`s, for descriptors alive for the call.
+            let ready = unsafe { libc::poll(fds.as_mut_ptr(), count, timeout) };
+            if ready < 0 {
+                let error = io::Error::last_os_error();
+                if error.kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
                 return Err(error);
             }
+            if ready == 0 {
+                // A host that neither sends nor leaves after the end.
+                return Ok(0);
+            }
+            if self.left.is_none() && fds[1].revents != 0 {
+                self.left = Some(ENDED_READ);
+            }
+            if fds[0].revents != 0 {
+                break;
+            }
         }
-        let mut stream = self.0;
-        stream.read(buffer)
+        let mut stream = self.stream;
+        let room = match self.left {
+            Some(left) => buffer
+                .len()
+                .min(usize::try_from(left).unwrap_or(usize::MAX)),
+            None => buffer.len(),
+        };
+        let read = stream.read(&mut buffer[..room])?;
+        if let Some(left) = self.left.as_mut() {
+            *left = left.saturating_sub(read as u64);
+        }
+        Ok(read)
     }
 }
 
@@ -246,7 +313,10 @@ fn command(request: &Request) -> Command {
         false => request.argv.clone(),
     };
     let mut command = Command::new(&argv[0]);
-    command.args(&argv[1..]).env_remove(wire::KEY_VAR);
+    command
+        .args(&argv[1..])
+        .env_remove(wire::KEY_VAR)
+        .env_remove(wire::FIXED_MOUNTS_VAR);
     if request.tty.is_some() {
         command.env("TERM", "xterm-256color");
     }
@@ -411,9 +481,54 @@ fn kill_group(pid: i32, signal: i32) {
 #[derive(Clone)]
 pub struct Waits(Arc<WaitsMode>);
 
+/// The reaper's book: who waits for which process, and how many were started, so the reaper
+/// with no child sleeps until the next one instead of polling (each command answered up to
+/// 100 ms late before lot L-22).
+#[derive(Default)]
+struct Reaped {
+    waiting: HashMap<i32, mpsc::Sender<Status>>,
+    started: u64,
+}
+
+/// `CAP_SYS_ADMIN` (`linux/capability.h`): mount, unmount, and much else.
+const CAP_SYS_ADMIN: libc::c_ulong = 21;
+
+/// Keeps the sandbox's mounts as they were made (lot L-34): `CAP_SYS_ADMIN` dropped from the
+/// bounding set, so that neither the agent nor any command it starts, root in the VM, may
+/// unmount the read-only `.git` to write beneath it, nor mount anything. A user namespace
+/// made by a command gets the capability back only over mounts it cannot take away (the
+/// kernel locks those it inherits). Said in the journal: done, or why not.
+pub fn fix_mounts() -> io::Result<()> {
+    // SAFETY: prctl with integer arguments.
+    let dropped = unsafe { libc::prctl(libc::PR_CAPBSET_DROP, CAP_SYS_ADMIN, 0, 0, 0) };
+    if dropped != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: as above; a later execve gives no capability back.
+    unsafe {
+        libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
+    }
+    Ok(())
+}
+
+/// Whether this process holds `CAP_SYS_ADMIN` now (`CapEff` of `/proc/self/status`): a user
+/// of the image without it cannot unmount anything, the drop refused or not.
+pub fn holds_sys_admin() -> bool {
+    std::fs::read_to_string("/proc/self/status").is_ok_and(|status| effective(&status, 21))
+}
+
+/// Whether capability `bit` is in the `CapEff` line of `status`.
+pub fn effective(status: &str, bit: u32) -> bool {
+    status
+        .lines()
+        .find_map(|l| l.strip_prefix("CapEff:"))
+        .and_then(|hex| u64::from_str_radix(hex.trim(), 16).ok())
+        .is_some_and(|caps| caps >> bit & 1 == 1)
+}
+
 enum WaitsMode {
     PerCommand,
-    Reaper(Mutex<HashMap<i32, mpsc::Sender<Status>>>),
+    Reaper(Mutex<Reaped>, Condvar),
 }
 
 impl Waits {
@@ -429,7 +544,10 @@ impl Waits {
         unsafe {
             libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0);
         }
-        let waits = Self(Arc::new(WaitsMode::Reaper(Mutex::new(HashMap::new()))));
+        let waits = Self(Arc::new(WaitsMode::Reaper(
+            Mutex::new(Reaped::default()),
+            Condvar::new(),
+        )));
         let reaper = waits.clone();
         thread::spawn(move || reaper.reap());
         waits
@@ -460,35 +578,43 @@ impl Waits {
                 });
                 Ok((pid, ended))
             }
-            WaitsMode::Reaper(waiting) => {
+            WaitsMode::Reaper(book, started) => {
                 // Held while spawning: the reaper cannot hand out this command's status before
                 // it is registered.
-                let mut waiting = waiting.lock().map_err(|_| io::Error::other("poisoned"))?;
+                let mut book = book.lock().map_err(|_| io::Error::other("poisoned"))?;
                 let spawned = command.spawn()?;
                 let pid = spawned.id() as i32;
                 *child = Some(spawned);
-                waiting.insert(pid, tell);
+                book.waiting.insert(pid, tell);
+                book.started += 1;
+                started.notify_all();
                 Ok((pid, ended))
             }
         }
     }
 
     fn reap(&self) {
-        let WaitsMode::Reaper(waiting) = &*self.0 else {
+        let WaitsMode::Reaper(book, started) = &*self.0 else {
             return;
         };
         loop {
+            let seen = book.lock().map_or(0, |book| book.started);
             let mut raw = 0;
             // SAFETY: waitpid writes the status into the integer given.
             let pid = unsafe { libc::waitpid(-1, &mut raw, 0) };
             if pid < 0 {
-                // No child at all for now.
-                thread::sleep(Duration::from_millis(100));
+                // No child at all for now: asleep until one is started (or an orphan comes,
+                // seen within the second).
+                if let Ok(book) = book.lock() {
+                    let _ = started.wait_timeout_while(book, Duration::from_secs(1), |book| {
+                        book.started == seen
+                    });
+                }
                 continue;
             }
             let status = decode_status(raw);
-            if let Ok(mut waiting) = waiting.lock()
-                && let Some(tell) = waiting.remove(&pid)
+            if let Ok(mut book) = book.lock()
+                && let Some(tell) = book.waiting.remove(&pid)
             {
                 let _ = tell.send(status);
             }
@@ -524,7 +650,10 @@ pub fn run_service(argv: &[String], waits: &Waits) -> io::Result<()> {
         return Ok(());
     };
     let mut command = Command::new(program);
-    command.args(args).env_remove(wire::KEY_VAR);
+    command
+        .args(args)
+        .env_remove(wire::KEY_VAR)
+        .env_remove(wire::FIXED_MOUNTS_VAR);
     let (_, ended) = waits.spawn(&mut command)?;
     let program = program.clone();
     thread::spawn(move || {

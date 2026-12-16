@@ -36,6 +36,10 @@ pub enum Failure {
     Exited(String),
     /// A file of the machine could not be read or written.
     Io(String),
+    /// The file imported is no sandbox's export (lot L-29).
+    NotExport,
+    /// A model's build from a Dockerfile failed (lot L-36): why, as the user can act on it.
+    Build(crate::build::BuildError),
 }
 
 /// Podman's program, and what its children are given (a test's fake reads its folder there).
@@ -60,6 +64,15 @@ impl Podman {
 
     /// Runs `podman <args>` and gives its standard output.
     pub fn run<S: AsRef<str>>(&self, args: &[S], timeout: Duration) -> Result<String, Failure> {
+        self.output(args, timeout).map(|(text, _)| text)
+    }
+
+    /// `run`, its standard error given too (`podman logs` writes a container's there).
+    pub fn output<S: AsRef<str>>(
+        &self,
+        args: &[S],
+        timeout: Duration,
+    ) -> Result<(String, String), Failure> {
         let mut command = Command::new(&self.program);
         command
             .args(args.iter().map(AsRef::as_ref))
@@ -104,7 +117,7 @@ impl Podman {
         let error = err.join().unwrap_or_default();
         trace(args, begun.elapsed());
         match status.success() {
-            true => Ok(text),
+            true => Ok((text, error)),
             false => Err(Failure::Refused(first_line(&error))),
         }
     }
@@ -192,6 +205,72 @@ impl Podman {
             true => Ok(()),
             false => Err(Failure::Refused(first_line(&last_words))),
         }
+    }
+}
+
+impl Podman {
+    /// Runs `podman <args>`, each line it writes (output and errors, in their order) given to
+    /// `line` as it comes; `timeout` at most. Its lines are its answer: a failure is said by
+    /// the caller, from them.
+    pub fn stream<S: AsRef<str>>(
+        &self,
+        args: &[S],
+        timeout: Duration,
+        line: &mut dyn FnMut(&str),
+    ) -> Result<bool, Failure> {
+        let io = |e: std::io::Error| Failure::Io(e.to_string());
+        let (reader, writer) = std::io::pipe().map_err(io)?;
+        let mut command = Command::new(&self.program);
+        command
+            .args(args.iter().map(AsRef::as_ref))
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(writer.try_clone().map_err(io)?))
+            .stderr(Stdio::from(writer));
+        for (key, value) in &self.env {
+            command.env(key, value);
+        }
+        let begun = Instant::now();
+        let mut child = spawn(&mut command)?;
+        // The pipe's writing ends, closed here: the reader ends once Podman is gone.
+        drop(command);
+        let (lines, read) = mpsc::channel();
+        let reading = thread::spawn(move || {
+            let mut reader = std::io::BufReader::new(reader);
+            let mut bytes = Vec::new();
+            loop {
+                bytes.clear();
+                match std::io::BufRead::read_until(&mut reader, b'\n', &mut bytes) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        let _ = lines.send(plain(&String::from_utf8_lossy(&bytes)));
+                    }
+                }
+            }
+        });
+        let deadline = begun + timeout;
+        let status = loop {
+            match read.recv_timeout(Duration::from_millis(50)) {
+                Ok(text) => line(&text),
+                Err(mpsc::RecvTimeoutError::Disconnected) => thread::sleep(pause(begun)),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+            }
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) if Instant::now() >= deadline => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(Failure::TimedOut);
+                }
+                Ok(None) => {}
+                Err(e) => return Err(io(e)),
+            }
+        };
+        let _ = reading.join();
+        for text in read.try_iter() {
+            line(&text);
+        }
+        trace(args, begun.elapsed());
+        Ok(status.success())
     }
 }
 

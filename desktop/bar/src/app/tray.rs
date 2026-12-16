@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use iced::futures::channel::oneshot;
 use iced::mouse::ScrollDelta;
-use iced::widget::{Column, Row, Stack, column, container, image, mouse_area, opaque, row};
+use iced::widget::{Column, Row, Stack, column, container, mouse_area, opaque, row};
 use iced::window::Id;
 use iced::{Alignment, Element, Length, Padding, Rectangle, Task, window};
 use iced_exwlshell::actions::{IcedNewPopupSettings, RegionActionCB};
@@ -712,7 +712,6 @@ impl Bar {
 /// symbolic one in the color of the text, or the application's pixels. Without one, the first
 /// letter of `name`.
 pub fn icon_view<'a>(icon: Option<&Icon>, side: f32, name: &str) -> Element<'a, Message> {
-    let opacity = color::opacity();
     let drawn = match icon {
         Some(Icon::Drawing {
             handle,
@@ -731,12 +730,8 @@ pub fn icon_view<'a>(icon: Option<&Icon>, side: f32, name: &str) -> Element<'a, 
             return container(letter).center(side).into();
         }
     };
-    image(drawn)
-        .width(side)
-        .height(side)
-        .filter_method(image::FilterMethod::Linear)
-        .opacity(opacity)
-        .into()
+    // It fades with its panel as the panel folds, not only as its view is built (lot D-79h).
+    sherlock_ui::picture::picture(drawn, side).into()
 }
 
 /// Asks the compositor for an activation token on behalf of the surface `id`, where the click

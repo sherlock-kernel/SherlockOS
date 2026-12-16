@@ -13,6 +13,8 @@ data=/usr/local/share/sherlockos
 programs="compositor bar dock launcher sherlockos-apps sherlockos-gpu-run sherlockos-clipboard sherlockos-companion sherlockos-auth sherlockos-share notifications evidence sherlockos-lock control-room sherlockos-autostart sherlock-portal sherlockd sherlock-app sherlock-conversations sherlockos-games"
 # The dynamic lock's service (ADR 0074).
 programs="$programs sherlockos-dynamic-lock"
+# The earbuds' service (ADR 0073).
+programs="$programs sherlockos-earbuds"
 
 icons=/usr/local/share/icons
 themes="sherlockos sherlockos-light"
@@ -68,9 +70,12 @@ sudo cp -r $q/desktop/sherlock-ui/icons/hicolor $data/icons/
 # The pictures of the lock screen, dark and light (lot D-25b):
 sudo install -D -m 644 $q/assets/lock/lock-dark.jpg $data/lock/lock-dark.jpg
 sudo install -D -m 644 $q/assets/lock/lock-light.jpg $data/lock/lock-light.jpg
+# The microphone's guard, which the session copies into the user's pipewire-pulse.conf.d (lot Q-296):
+sudo install -D -m 644 $q/desktop/system-services/pipewire/50-sherlockos-microphone.conf $data/pipewire/50-sherlockos-microphone.conf
 # The PAM service of the lock screen (lot D-25a):
 sudo install -m 644 $q/desktop/lock/pam/sherlockos-lock /etc/pam.d/sherlockos-lock
-# No program of the user may trace the lock screen or the compositor (lot D-25k):
+# ptrace_scope at 0, for Wine and Proton (lot Q-293); the lock screen, the login screen, the
+# password sheet and the compositor close their memory themselves (ADR 0023):
 sudo install -m 644 $q/distro/sysctl.d/60-sherlockos-ptrace.conf /etc/sysctl.d/
 sudo sysctl -p /etc/sysctl.d/60-sherlockos-ptrace.conf
 # Which portal backend serves the session (xdg-desktop-portal reads it from XDG_DATA_DIRS):

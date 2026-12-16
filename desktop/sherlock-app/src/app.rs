@@ -163,6 +163,8 @@ pub struct App {
     pub sending: bool,
     /// What went wrong last, under the field.
     pub notice: Option<Tr>,
+    /// What a shortcut just did, said for a moment at the bottom of the window (lot UX-33).
+    pub said: sherlock_ui::confirm::Notice,
     /// The search of the list, and what it found (`None` while it is empty).
     pub query: String,
     pub hits: Option<Vec<(Summary, Option<String>)>>,
@@ -241,6 +243,7 @@ impl App {
             field: iced::widget::text_editor::Content::new(),
             sending: false,
             notice: None,
+            said: sherlock_ui::confirm::Notice::new(),
             query: String::new(),
             hits: None,
             renaming: None,
@@ -744,6 +747,7 @@ impl App {
                     let answer = self.thread.answer_after(from);
                     if !answer.is_empty() {
                         crate::outside::copy(&answer);
+                        self.said.say(sherlock_ui::confirm::COPIED.get());
                     }
                 }
                 Task::none()

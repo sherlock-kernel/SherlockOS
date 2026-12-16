@@ -17,6 +17,21 @@ pub const MAX_MEMORY: u32 = 64 * 1024;
 pub const MAX_DISK: u32 = 1024;
 pub const MAX_PORTS: usize = 16;
 pub const MAX_DOMAINS: usize = 64;
+/// At most so many variables of one's own, each value so long, and a start command so long
+/// (lot L-28).
+pub const MAX_VARIABLES: usize = 64;
+pub const MAX_VALUE: usize = 4096;
+pub const MAX_COMMAND: usize = 4096;
+/// Variables the engine sets itself: a sandbox's own would undo its key or its proxy.
+const RESERVED: [&str; 7] = [
+    wire::KEY_VAR,
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "NO_PROXY",
+    "no_proxy",
+];
 
 /// Who made a sandbox: the others see it too, with this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -46,6 +61,11 @@ pub enum Network {
 pub struct Folder {
     pub host: PathBuf,
     pub writable: bool,
+    /// Its `.git` read only even when the folder is writable (Sherlock's sandboxes, ADR 0061,
+    /// lot L-34): no hook nor configuration planted for a later `git` of the user's. The VM
+    /// then keeps its mounts as they are made (`wire::FIXED_MOUNTS_VAR`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub git_read_only: bool,
 }
 
 /// Where a shared folder is, in the sandbox.
@@ -78,6 +98,14 @@ pub struct Spec {
     pub run_image_command: bool,
     #[serde(default)]
     pub owner: Owner,
+    /// Its environment variables of one's own, `NAME=value` (lot L-28): every command run in
+    /// it has them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<String>,
+    /// Its start command, a shell line run beside the guest once it starts (lot L-28): a
+    /// server of one's own. In place of the image's command.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
 }
 
 impl Spec {
@@ -98,6 +126,8 @@ impl Spec {
             throwaway: true,
             run_image_command: false,
             owner: Owner::Cli,
+            env: Vec::new(),
+            command: None,
         }
     }
 
@@ -133,6 +163,14 @@ impl Spec {
         {
             return Err(Invalid::Ports);
         }
+        if self.env.len() > MAX_VARIABLES || self.env.iter().any(|pair| !valid_variable(pair)) {
+            return Err(Invalid::Variables);
+        }
+        if self.command.as_deref().is_some_and(|c| {
+            c.trim().is_empty() || c.len() > MAX_COMMAND || c.contains(['\0', '\n', '\r'])
+        }) {
+            return Err(Invalid::Command);
+        }
         if let Network::Allow { domains } = &self.network
             && (domains.is_empty()
                 || domains.len() > MAX_DOMAINS
@@ -156,6 +194,23 @@ pub enum Invalid {
     Disk,
     Ports,
     Domains,
+    Variables,
+    Command,
+}
+
+/// `NAME=value`: a name of letters, digits and `_`, not a digit first, not one the engine
+/// sets; a value of `MAX_VALUE` bytes at most, without a NUL or a line break.
+pub fn valid_variable(pair: &str) -> bool {
+    let Some((name, value)) = pair.split_once('=') else {
+        return false;
+    };
+    name.as_bytes()
+        .first()
+        .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        && !RESERVED.contains(&name)
+        && value.len() <= MAX_VALUE
+        && !value.contains(['\0', '\n', '\r'])
 }
 
 /// 1 to `MAX_NAME` lowercase letters, digits and `-`, a letter first, no `-` last: a host name
@@ -177,6 +232,22 @@ pub fn valid_image(image: &str) -> bool {
         && image
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"._-/:@".contains(&b))
+}
+
+/// An image named as Docker names it, completed for Podman, which is told no registry to guess
+/// (lot L-31): `postgres:16` is `docker.io/library/postgres:16`, `bitnami/redis` is
+/// `docker.io/bitnami/redis`; a name whose first part is a host (a dot, a port, `localhost`)
+/// is kept.
+pub fn full_image(image: &str) -> String {
+    let image = image.trim();
+    let Some((first, _)) = image.split_once('/') else {
+        return format!("docker.io/library/{image}");
+    };
+    if first.contains(['.', ':']) || first == "localhost" {
+        image.to_owned()
+    } else {
+        format!("docker.io/{image}")
+    }
 }
 
 /// A ready-made sandbox: what « Nouveau bac à sable » offers in one click.
@@ -219,6 +290,14 @@ const RUST: &[&str] = &[
     "github.com",
     "githubusercontent.com",
 ];
+const GO: &[&str] = &[
+    "proxy.golang.org",
+    "sum.golang.org",
+    "storage.googleapis.com",
+    "go.dev",
+    "github.com",
+    "githubusercontent.com",
+];
 const AGENT: &[&str] = &[
     "anthropic.com",
     "claude.ai",
@@ -235,7 +314,7 @@ const AGENT: &[&str] = &[
 /// The image the disposable browser runs: Firefox drawn in a web page (noVNC), port 5800.
 pub const BROWSER_IMAGE: &str = "docker.io/jlesage/firefox:latest";
 
-pub const PRESETS: [Preset; 7] = [
+pub const PRESETS: [Preset; 8] = [
     Preset {
         id: "linux",
         image: "docker.io/library/debian:stable-slim",
@@ -290,6 +369,22 @@ pub const PRESETS: [Preset; 7] = [
         throwaway: false,
         folder: Some(true),
         ports: &[],
+        run_image_command: false,
+        takes_file: false,
+        installs: &[],
+        light: false,
+        version: 1,
+    },
+    // Go (lot L-26): its module proxy and checksums, GitHub for the modules not proxied.
+    Preset {
+        id: "go",
+        image: "docker.io/library/golang:1",
+        network: PresetNetwork::Allow(GO),
+        cpus: 4,
+        memory_mib: 4096,
+        throwaway: false,
+        folder: Some(true),
+        ports: &[8080],
         run_image_command: false,
         takes_file: false,
         installs: &[],
@@ -377,6 +472,20 @@ impl Preset {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_image_named_as_docker_does_is_completed_for_podman() {
+        use super::full_image;
+        assert_eq!(full_image(" postgres:16 "), "docker.io/library/postgres:16");
+        assert_eq!(full_image("bitnami/redis"), "docker.io/bitnami/redis");
+        assert_eq!(full_image("ghcr.io/owner/tool:1"), "ghcr.io/owner/tool:1");
+        assert_eq!(full_image("localhost:5000/tool"), "localhost:5000/tool");
+        assert_eq!(
+            full_image("localhost/sherlockos-model/api:1"),
+            "localhost/sherlockos-model/api:1"
+        );
+        assert!(super::valid_image(&full_image("nginx@sha256:0a1b")));
+    }
+
     use super::*;
 
     #[test]
@@ -421,6 +530,41 @@ mod tests {
         assert_eq!(with(&|s| s.ports = vec![wire::PORT]), Err(Invalid::Ports));
         assert_eq!(with(&|s| s.ports = vec![0]), Err(Invalid::Ports));
         assert_eq!(with(&|s| s.ports = vec![3000, 8080]), Ok(()));
+        for pair in [
+            "NAME",
+            "=x",
+            "1A=x",
+            "A-B=x",
+            "A B=x",
+            "HTTP_PROXY=http://x",
+            "SHERLOCKOS_SANDBOX_KEY=k",
+            "A=x\ny",
+        ] {
+            assert_eq!(
+                with(&|s| s.env = vec![pair.into()]),
+                Err(Invalid::Variables),
+                "{pair}"
+            );
+        }
+        assert_eq!(
+            with(&|s| s.env = vec!["DATABASE_URL=postgres://db/app?x=1".into(), "_A=".into()]),
+            Ok(())
+        );
+        assert_eq!(
+            with(&|s| s.env = vec!["A=1".into(); MAX_VARIABLES + 1]),
+            Err(Invalid::Variables)
+        );
+        for command in ["", "  ", "a\nb"] {
+            assert_eq!(
+                with(&|s| s.command = Some(command.into())),
+                Err(Invalid::Command),
+                "{command:?}"
+            );
+        }
+        assert_eq!(
+            with(&|s| s.command = Some("python3 -m http.server 8000".into())),
+            Ok(())
+        );
         let allow = |d: &[&str]| Network::Allow {
             domains: d.iter().map(|d| (*d).to_owned()).collect(),
         };
@@ -441,6 +585,7 @@ mod tests {
         spec.folder = Some(Folder {
             host: "/home/ana/Projets/site".into(),
             writable: true,
+            git_read_only: false,
         });
         spec.owner = Owner::Lab;
         let label = serde_json::to_string(&spec).unwrap();

@@ -11,7 +11,9 @@ pseudo-terminal and the thread that reads it. We do not write a VT engine.
 ## Command blocks (lot T-02)
 
 As on the Terminal board, each command and its output is a block: a header with the folder, the
-git branch, the command, its status (« réussi en 12 s », « code 1, après 2 s ») and « Copier » /
+git branch, the command, its status (« réussi en 12 s », « code 1, après 2 s ») and « Copier »
+(which says « Copié » for a moment once pressed, lot UX-33; a copy by a shortcut or a menu is
+said by a pill at the bottom of the window) /
 « Relancer »; its output under it, folded when long (« Afficher les 38 lignes repliées »: past 12
 rows a success keeps its last row, a failure its last 8). The prompt is a card at the bottom: the
 folder, the branch and what differs (« main, 2 modifiés, 1 à pousser »), the toolchain found in
@@ -203,14 +205,143 @@ offers.
   typed. Without the portal, or when it gives none, the list is typed as before. A source that
   offers only the key is accepted.
 
+## « Serveurs » (lot T-17)
+
+The home of remote machines, a tab of its own as Termius's vault
+(`docs/design/remote-workspace.md`). Found without knowing a shortcut: the « Serveurs » button
+of the title bar, the menu of the chevron beside « + » (« Nouvel onglet », « Serveurs », the five
+hosts offered first), « Serveurs » in the palette and in the bar's « Fichier » menu, and
+Ctrl+Shift+H. Its tab comes first, a server's glyph and a cross; closing the last terminal's tab
+leaves the window on it.
+
+- **Hosts.** A card each: the square of its system (its letters, `De` for Debian, `Ub` for
+  Ubuntu…, else the name's first letter) in the host's colour, else the system's; its name and
+  `user@host:port`; « Modifier »; its first three tags; whether it answers and its last
+  connection (« Joignable · il y a 2 h », « Injoignable », « Par bastion » behind a jump host).
+  Favourites first under « Favoris », then each group (`Travail › Production`), those without
+  one under « Sans groupe ». A click connects, as the quick connect does (the key checked
+  first). The search takes a name, an address, a tag or a group.
+- **Whether a host answers** (`remote_hosts::probe`): a TCP connection to its port within 3 s
+  when the home shows, not again within 30 s; the SSH banner often names the system, kept as
+  the host's when it had none. Nothing else is sent, no login is tried; a host behind a jump
+  host is not tried from here.
+- **History.** The connections of Inquiry and Evidence, the latest first, a failed one marked
+  « Échec »; a click connects again.
+- **Empty.** « Aucun serveur pour l'instant », what the home is for, « Nouvel hôte… » and
+  « Importer depuis ~/.ssh » (the file is read, never rewritten).
+- **Keyboard.** The search field has the keyboard when the home shows; the arrows choose a
+  card (up and down by rows), Enter connects, Escape goes back to the terminal. The hint bar
+  says so.
+
+![« Serveurs »](terminal/terminal-servers-dark.png)
+
+### Keys, identities and known hosts (lot T-18)
+
+Two more pages of « Serveurs », as Termius's keychain:
+
+- **« Clés et identités ».** An identity joins a name, a user and a key that several hosts
+  share; a host chooses it in its form (« Identité »), and takes its user and key where its own
+  fields are empty, in Inquiry and for OpenSSH alike. Its form offers the keys of `~/.ssh`, or
+  « Générer une clé ed25519 » (`~/.ssh/id_ed25519_<identity>`, made with the passphrase typed,
+  on a pseudo-terminal). The passphrase goes to the keyring under the identity (`@<id>`), never
+  in a file: ssh asks it of Inquiry for every host that uses the identity. Below, the keys of
+  `~/.ssh` with their kind, their `SHA256:` fingerprint and comment: « Copier la clé publique »,
+  « Installer sur un serveur… », which shows the hosts to choose from under the key; the one
+  chosen gets a tab running `ssh-copy-id`, where its password is asked once.
+- **« Hôtes connus ».** The lines of `~/.ssh/known_hosts`: the machines they name (« Nom
+  chiffré » when hashed), the key's kind and fingerprint, `cert-authority` or `revoked` marked.
+  « Oublier » asks first (« Oublier la clé de … ? »), then takes that line out, only if it is
+  still the same, the file as it was kept in `known_hosts.old`: the next connection asks again.
+  A file that cannot be read says so.
+
+`~/.ssh` is read again, off the window's thread, each time one of these pages shows.
+
+![Keys and identities](terminal/terminal-servers-keys.png)
+
+### Port forwards, groups and startup commands (lot T-19)
+
+- **In a host's form.** « Groupe » (`Travail/Production`, the heading « Serveurs » files it
+  under); « Commande au démarrage », run by the server's shell at each connection of Inquiry
+  (`ssh -t <alias> '<command>; exec "${SHELL:-/bin/sh}" -l'`: the shell stays after it, a
+  `tmux new -A -s main` finds its session again); « Redirections », each a kind (« Locale »
+  `-L`, « Distante » `-R`, « SOCKS » `-D`), a name, a port and where it goes, « Au démarrage » or
+  not. A rule ssh could not read as one option is refused, said under the form.
+- **With the connection.** The rules « Au démarrage » go on the tab's `ssh` command line; the
+  file written for OpenSSH holds none, so Evidence's SFTP and `ssh-copy-id` do not take them.
+- **« Redirections ».** A page of « Serveurs » listing every host's rules, by host: kind, name,
+  `5432 → db:5432`, `SOCKS 1080`. « Ouvrir le tunnel » opens the rule alone in a tab of its own
+  (`ssh -N -o ExitOnForwardFailure=yes`, after the host's key is checked, its secret asked of
+  the keyring as for a shell), named `Postgres · VPS de production`; closing the tab closes it.
+- **The tab.** A tab connected to a saved host carries the host's square (its system's letters
+  in its colour) instead of the dot, and its line in its colour.
+
+![Port forwards](terminal/terminal-servers-forwards.png)
+
+### Snippets (lot T-20)
+
+Commands kept with a name and tags, in the file shared with Evidence (`remote_hosts`'s
+`snippets`). « Extraits », a page of « Serveurs », lists them; « Nouvel extrait… » and a row's
+« Modifier » open their form (name, command, tags), Escape closes it. Ctrl + Shift + I
+(« Insérer un extrait » in the palette and in the bar's « Fichier » menu) offers them in the
+palette, searched by name, command or tag, those already used on the focused tab's host first;
+with none yet, it opens « Extraits ». The one chosen replaces the line and waits on it, pasted
+as the shell asks (bracketed): nothing is run, the user presses Enter. A snippet of several lines
+is refused in a shell that would run each line as it gets it. Each insertion in a connected tab
+notes the host (the last eight).
+
+![Snippets](terminal/terminal-servers-snippets.png)
+
+### A host's files beside its terminal (lot T-22)
+
+Ctrl + Shift + O, the folder button of the title bar, « Fichiers du serveur » in the palette
+and in the bar's « Fichier » menu show the files of the focused tab's host on the right of the
+panes, as Termius's SFTP panel. (Ctrl + Shift + F is the search's already.) They go through the
+connection the tab holds (`remote_hosts::sftp`, lot T-21): a shell tab of a host is an OpenSSH
+master, so no password is asked a second time. The panel follows the tab with the keyboard:
+another host's tab shows that host; a tab of this machine says where a server's files come
+from, with « Serveurs ».
+
+- **Moving.** A click on a folder enters it; « Dossier parent » leaves it; « Relire le
+  dossier » reads it again. Shown with the keyboard, the panel takes the arrows, Enter (a folder
+  entered, a file fetched) and Backspace (up); Escape, or a click in the terminal, gives the
+  keyboard back. Ctrl + Shift + O again then hides it.
+- **Fetching and sending.** A file clicked goes to the downloads folder (`XDG_DOWNLOAD_DIR`,
+  else `~/Downloads`). Files and folders dropped on the panel go to the folder
+  shown (`put -pR`). « Nouveau dossier » asks for its name in the panel. The foot of the panel
+  says what is running, then what was done or why it failed.
+- **In Evidence.** « Ouvrir dans Evidence », at the foot of the panel (E once it has the
+  keyboard), starts Evidence on the folder shown: `evidence sftp://<alias>/<folder>`, the path
+  percent-encoded (lot T-24). Evidence takes the same saved host from the shared store (lot
+  E-38) and connects through OpenSSH's alias, so its two panes and its queue of transfers
+  (lots E-39, E-40) take over for big moves. When Evidence does not start, the foot says so.
+- **The terminal there.** « Aller ici dans le terminal » writes `cd -- '<folder>'` on the tab's
+  line (whatever was typed is replaced); the user presses Enter.
+- **Errors.** Said in words, with « Réessayer »: the server does not answer, the tab's
+  connection is not open yet (its password not typed: `BatchMode`, nothing is asked), the
+  folder no longer exists, access refused.
+
+![A host's files](terminal/terminal-files-dark.png)
+
+### Typing in every pane of a tab (lot T-23)
+
+As Termius's and iTerm2's broadcast input: the same command on three servers side by side.
+Ctrl + Shift + M, « Diffuser la saisie » in the palette and in the bar's « Fichier » menu turn
+it on for the active tab. What is typed or pasted in the pane with the keyboard also goes
+to the others; a band over the panes says to how many, with « Arrêter », and
+their borders turn amber. Only keys and pastes are sent: what Inquiry writes itself (a snippet,
+a recipe, `cd` from the files' panel, a drop) stays in its pane. A tab of one pane says to split
+it first; a tab left with one pane stops.
+
+![Broadcast input](terminal/terminal-broadcast-dark.png)
+
 ## Saved hosts (lot T-05)
 
-![The saved hosts, Ctrl+Shift+H](terminal/terminal-hosts.png)
+![The saved hosts' quick connect](terminal/terminal-hosts.png)
 
 A connection manager in the manner of Termius, on OpenSSH. The hosts are those of
 `desktop/remote-hosts` (`docs/remote-hosts.md`), which Evidence's SFTP reads too.
 
-- **Quick connect.** Ctrl+Shift+H (or « Se connecter à un hôte » in the palette) lists the
+- **Quick connect.** « Se connecter à un hôte » in the palette lists the
   hosts: favourites first, then the most recent, then by name; each with its color and its
   address, filtered by name, address or tag as typed. Enter opens a new tab running
   `ssh <alias>`, named after the host, its dot and line in the host's color. « Modifier » on a
@@ -356,7 +487,10 @@ Before lot Q-199 (issue #835) the keypad sent Home, arrows and Insert with Num L
 | Ctrl+K / Ctrl+R (at the prompt) | Command palette / history |
 | Ctrl+Shift+S | Ask Sherlock |
 | Ctrl+Shift+B | Project sidebar |
-| Ctrl+Shift+H | Saved SSH hosts |
+| Ctrl+Shift+H | « Serveurs », the saved hosts |
+| Ctrl+Shift+I | Insert a snippet |
+| Ctrl+Shift+O | The files of the tab's host |
+| Ctrl+Shift+M | Type in every pane of the tab |
 | Ctrl+Shift+Up / Down | The block of the command before / after, down to the prompt |
 | Right arrow (at the end of the line) | Accept the history's suggestion |
 | Ctrl+Tab, Ctrl+PageDown / Ctrl+Shift+Tab, Ctrl+PageUp | Next / previous tab |
@@ -445,12 +579,25 @@ change the system carries the same warning as « Corriger ». Nothing is ever ru
 ## Command line
 
 ```
-sherlockos-terminal [--working-directory <folder>] [--sandbox <name>] [-e <program> [arguments…]]
+sherlockos-terminal [--working-directory <folder>] [--sandbox <name>]
+                    [--host <alias> [--cwd <folder>] | ssh://[user@]alias[:port]/folder]
+                    [-e <program> [arguments…]]
 ```
 
 `--sandbox <name>` names the tab after a Lab sandbox (« bac à sable : <name> »).
 
 `-x`, `--` and `--command` are taken as `-e`; `-d` and `--dir` as `--working-directory`.
+
+`--host <alias>` opens a host's tab instead of this machine's (lot T-25), `--cwd <folder>` the
+folder its shell starts in; `ssh://alias/folder` (or `sftp://`, as Evidence names its servers,
+the path percent-encoded) says both. A saved host connects as « Serveurs » connects it: its
+key checked against `known_hosts` first (a new or changed key asks), its secret from the
+keyring, its colour and square on the tab, its files beside it (Ctrl + Shift + O, the tab
+holding its connection), its startup command run in the folder. A host the store does not know
+is what ssh knows by that name (`~/.ssh/config`, `ada@nas.local`, the port of the address
+given with `-p`); ssh asks in the terminal, and its files go through the same connection. The
+folder is reached with `cd -- '<folder>' && exec "${SHELL:-/bin/sh}" -l` on the server (`~/…`
+read there). Evidence's « Ouvrir un terminal ici » on a server's folder runs it this way.
 
 ## Drawing
 
@@ -496,6 +643,17 @@ blocks, copies of the grid, reflow with it when the window is resized.
 The reading thread (`reader.rs`, after alacritty's own loop) changes the grid under a lock and tells the window through a channel, one
 wake-up waiting at most: a flood of output costs a frame, not a message per read. The answers the
 programs ask for (cursor position, colors, size) are written back on the reading thread.
+
+### What opens over the window arrives (lot UX-11)
+
+The palette (in any of its modes) and the cards (a host's form, an identity's, a snippet's,
+the key of a host met for the first time) grow from 0.96 into place while they fade in with
+their veil, in 250 ms, as every sheet of the desktop does (`motion::Appear::SHEET`). The
+context menu of a pane and the menu of the tab bar's « + » unfold from their corner in 150 ms
+(`motion::Appear::MENU`). Only the overlay on top, the one that just opened, moves: typing in
+the palette or changing its mode does not start it again. They close at once. Frames are asked
+only while one arrives; under « Réduire les animations » they are there at once and none is
+asked (`src/arrive.rs`, `tests/arrive.rs`).
 
 ## Pictures (lot T-11)
 
@@ -646,6 +804,15 @@ ordinary terminal, by lots:
 | T-13 | The kitty keyboard protocol (progressive enhancement), for Neovim, Helix, Kakoune and fish 4 | Done |
 | T-14 | Drops from Flatpak applications through the document portal's key | Done |
 | T-15 | Assumed, not hidden: ligatures and the commands asked in words on by default (an explicit « off » kept), the hint in the empty prompt, the first card that says what is sent where, « Désactiver » | Done |
+| T-17 | « Serveurs », the home of remote machines: hosts by group with their system, state and last connection, history, found from the title bar, the new tab's menu, the palette and the bar's menu | Done |
+| T-18 | « Serveurs »'s keys, identities and known hosts: identities shared by hosts, their passphrase in the keyring; the keys of `~/.ssh` with their fingerprints, copied, installed on a host, a new ed25519 one; `known_hosts` listed and a line forgotten | Done |
+| T-19 | Port forwards set in a host's form, started with its connection or alone from « Redirections »; its group and startup command in the form; the host's square on its tab | Done |
+| T-20 | Snippets: « Extraits » in « Serveurs », their form; Ctrl+Shift+I offers them in the palette, those used on the tab's host first, the one chosen waiting on the line | Done |
+| T-21 | A shell tab of a host holds its connection (OpenSSH master, a minute after the last tab), for its files | Done |
+| T-22 | A host's files beside its terminal: Ctrl+Shift+O or the title bar's button, the folder entered and left (keyboard too), a file fetched to the downloads, files dropped sent, a folder made, `cd` there on the line; errors said with « Réessayer » | Done |
+| T-23 | Broadcast input: Ctrl+Shift+M, keys and pastes go to every pane of the tab, a band with « Arrêter », amber borders | Done |
+| T-24 | « Ouvrir dans Evidence » (E) at the foot of a host's files: Evidence on the same folder of the same saved host | Done |
+| T-25 | `--host <alias> --cwd <folder>` or `ssh://alias/folder`: a host's tab from the command line, as « Serveurs » opens it, in that folder | Done |
 
 ## Not yet
 

@@ -937,6 +937,8 @@ impl Sheet {
         .style(sherlock_ui::theme::icon_button);
         let details =
             focus::Focusable::new(details, Some(Message::Details), metrics::ICON_BUTTON_RADIUS);
+        // It sinks under a press, as the kit's controls do (lot UX-32c).
+        let details = ui::pressable(details, true);
         let mut buttons = row![
             details,
             Space::new().width(Length::Fill),

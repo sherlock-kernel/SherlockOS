@@ -33,6 +33,13 @@ pub struct LockKeys {
     written: Option<Locks>,
 }
 
+impl LockKeys {
+    /// The keyboards libinput has.
+    pub(crate) fn keyboards(&self) -> &[input::Device] {
+        &self.keyboards
+    }
+}
+
 /// The lock a key changed, from the LEDs before it and after it: Caps Lock first, then Num Lock,
 /// then Scroll Lock, if a key changed several at once. A LED the keymap does not have (`None`)
 /// never changes.
@@ -161,6 +168,9 @@ impl State {
             tracing::debug!(?kind, on, "lock key");
             if !self.nested {
                 self.show_osd(level(kind, on), None);
+            }
+            if kind == Kind::NumLock {
+                self.num_lock_moved();
             }
         }
     }

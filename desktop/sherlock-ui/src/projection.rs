@@ -33,6 +33,17 @@ pub const GAP: f32 = 16.0;
 /// A card under the pointer, the selected one: how much they are lit.
 pub const HOVER_LIGHT: f32 = 0.06;
 
+/// `fill` under the pointer (lot UX-17a): lit by `HOVER_LIGHT` towards the text of the
+/// palette shown, white on the dark theme as before, night blue on the light one, where white
+/// on a light fill did not show.
+pub fn hovered(fill: Color, palette: &Palette) -> Color {
+    let toward = match palette.window.luminance() > 0.5 {
+        true => palette.text_primary,
+        false => Color::rgb(255, 255, 255),
+    };
+    fill.mix(toward, HOVER_LIGHT)
+}
+
 /// The panel comes in and goes on this spring, from a little smaller and transparent; the
 /// highlight slides from card to card this long. Nothing moves with reduced motion.
 pub const SPRING: crate::motion::Spring = crate::motion::OPEN_SPRING;

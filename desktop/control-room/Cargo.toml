@@ -20,7 +20,8 @@ iced = { version = "=0.14.0", default-features = false, features = [
 image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png"] }
 # `layer-shell`: the glass asks the compositor for the blur behind it (lot CR-01c): the list
 # popups over their shadow, the sidebar.
-sherlock-ui = { path = "../sherlock-ui", features = ["layer-shell"] }
+# `photo`: the wallpapers' thumbnails and the account's picture the right way up (lot Q-304).
+sherlock-ui = { path = "../sherlock-ui", features = ["layer-shell", "photo"] }
 # Sherlock's memory, read and written by the same functions as sherlockd's (lot A-23b).
 sherlock-memory = { path = "../../sherlock/sherlock-memory" }
 # The user's MCP servers (lot A-44, ADR 0070): their file, as sherlockd reads it.
@@ -44,6 +45,9 @@ mime-apps = { path = "../mime-apps" }
 # Outputs, microphones and their volumes through `pactl`, as the bar and the media keys
 # (workspace crate).
 system-services = { path = "../system-services" }
+# The earbuds' batteries and listening mode, from their session service (ADR 0073, workspace
+# crate).
+earbuds = { path = "../earbuds" }
 # BlueZ on the system bus for the Bluetooth page (lot D-26o): the version and features the bar
 # pins (its own small executor, no tokio).
 zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }

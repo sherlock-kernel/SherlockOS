@@ -60,6 +60,8 @@ impl App {
         if place == PanelPlace::Over {
             layers = layers.push(row![veil(Message::Panel), self.context_panel()]);
         }
+        // What a shortcut just did (lot UX-33): « Copié », for a moment.
+        layers = layers.push(sherlock_ui::confirm::layer(&self.said));
         container(layers)
             .width(Length::Fill)
             .height(Length::Fill)
@@ -279,17 +281,19 @@ impl App {
             .into(),
             // A click on the title renames it (lot A-37).
             // Bare at rest, as a title; veiled under the pointer, as a button.
-            _ if open => button(self.heading())
-                .padding([4.0, 6.0])
-                .style(|theme, status| match status {
-                    button::Status::Active => button::Style {
-                        background: None,
-                        ..theme::toolbar_button(theme, status)
-                    },
-                    _ => theme::toolbar_button(theme, status),
-                })
-                .on_press(Message::Rename)
-                .into(),
+            _ if open => sherlock_ui::component::pressable(
+                button(self.heading())
+                    .padding([4.0, 6.0])
+                    .style(|theme, status| match status {
+                        button::Status::Active => button::Style {
+                            background: None,
+                            ..theme::toolbar_button(theme, status)
+                        },
+                        _ => theme::toolbar_button(theme, status),
+                    })
+                    .on_press(Message::Rename),
+                true,
+            ),
             _ => Space::new().into(),
         };
         line = line.push(container(title).width(Length::Fill).clip(true));
@@ -911,10 +915,13 @@ fn folded_steps(steps: &stream::Steps, open: bool, place: usize) -> Element<'sta
         false => t::UNFOLD.get(),
     };
     iced::widget::tooltip(
-        button(line)
-            .padding([2.0, stream::LINE_PADDING])
-            .on_press(Message::Fold(place))
-            .style(theme::icon_button),
+        sherlock_ui::component::pressable(
+            button(line)
+                .padding([2.0, stream::LINE_PADDING])
+                .on_press(Message::Fold(place))
+                .style(theme::icon_button),
+            true,
+        ),
         container(text(label).size(typography::SMALL_SIZE))
             .padding(metrics::GAP_TIGHT)
             .style(theme::tooltip),
@@ -929,6 +936,10 @@ fn action(
     label: &'static str,
     message: Message,
 ) -> Element<'static, Message> {
+    // The one that copies turns into a check for a moment (lot UX-33).
+    if glyph == sherlock_ui::icon::Icon::Copy {
+        return sherlock_ui::confirm::copy_icon_button(label, Some(message)).into();
+    }
     ui::icon_button(glyph, label, Some(message)).into()
 }
 

@@ -94,12 +94,35 @@ pub fn said(notice: &Notice, folder: &Path) -> Option<Said> {
     })
 }
 
+/// What the end of a sending says; nothing when the user cancelled it.
+pub fn sent(ended: &crate::outgoing::Ended) -> Option<Said> {
+    use crate::outgoing::Ended;
+    let (summary, body) = match ended {
+        Ended::Delivered(name) => (text::sent(&clean::markup(name)), text::SENT_BODY.get()),
+        Ended::Declined(name) => (
+            text::declined(&clean::markup(name)),
+            text::DECLINED_BODY.get(),
+        ),
+        Ended::Failed => (
+            text::SEND_FAILED.get().to_owned(),
+            text::SEND_FAILED_BODY.get(),
+        ),
+        Ended::Cancelled => return None,
+    };
+    Some(Said {
+        summary,
+        body: body.to_owned(),
+        opens: None,
+    })
+}
+
 /// Sends `said`, off the agent's thread. A click on files received shows the first in Evidence.
 pub fn send(said: Said) {
     let _ = std::thread::Builder::new()
         .name(String::from("share-notice"))
         .spawn(move || {
             let app = text::APP.get();
+            tracing::info!(opens = said.opens.is_some(), "notification: sent");
             let sent = zbus::block_on(async {
                 let bus = zbus::Connection::session().await?;
                 match &said.opens {
@@ -123,10 +146,11 @@ pub fn send(said: Said) {
             match sent {
                 Ok(true) => {
                     if let Some(file) = &said.opens {
-                        let started = std::process::Command::new(EVIDENCE)
-                            .arg(file)
-                            .stdin(std::process::Stdio::null())
-                            .spawn();
+                        let mut evidence = std::process::Command::new(EVIDENCE);
+                        evidence.arg(file).stdin(std::process::Stdio::null());
+                        // Evidence chooses its own renderer: the agent's choice is not passed on.
+                        sherlock_ui::gpu::for_child(&mut evidence);
+                        let started = evidence.spawn();
                         match started {
                             // Reaped from a thread of its own: Evidence lives on.
                             Ok(mut child) => {
@@ -196,6 +220,16 @@ mod tests {
         .expect("said");
         assert_eq!(said.opens, None);
         assert!(said.body.starts_with("https://example.org/&lt;b&gt;"));
+    }
+
+    #[test]
+    fn the_end_of_a_sending_is_told_unless_cancelled() {
+        use crate::outgoing::Ended;
+        assert_eq!(sent(&Ended::Cancelled), None);
+        let said = sent(&Ended::Declined(String::from("<b>"))).expect("said");
+        assert!(said.summary.contains("&lt;b&gt;"));
+        assert!(sent(&Ended::Delivered(String::new())).is_some());
+        assert!(sent(&Ended::Failed).is_some());
     }
 
     #[test]

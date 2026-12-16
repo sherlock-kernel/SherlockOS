@@ -459,6 +459,22 @@ mod tests {
         assert_eq!(s.out("conversations").trim(), "--serve", "{log}");
     }
 
+    /// Lot EB-03: the earbuds' service starts with the desktop session, when it is installed.
+    #[test]
+    fn the_earbuds_service_starts_with_the_session() {
+        let s = Session::new("earbuds");
+        let o = s.dir.join("out");
+        write(
+            &s.dir.join("bin/sherlockos-earbuds"),
+            &format!(
+                "#!/bin/sh\necho started > '{}/earbuds'\nsleep 3\n",
+                o.display()
+            ),
+        );
+        let log = s.run(&[]);
+        assert_eq!(s.out("earbuds").trim(), "started", "{log}");
+    }
+
     /// Lot UX-01: the password is asked by SherlockOS's own sheet. `sherlockos-auth`, next to
     /// the script, comes before any other agent installed on the system.
     #[test]
@@ -801,5 +817,41 @@ mod tests {
         );
         let log = s.run(&vars);
         assert!(!o.join("loginctl").exists(), "{log}");
+    }
+
+    /// The microphone's guard (lot Q-296): copied from the session's data into the user's
+    /// drop-ins of pipewire-pulse while missing or on, refreshed when it says on, never over a
+    /// file that says off nor over the user's own.
+    #[test]
+    fn the_session_writes_the_microphones_guard_unless_turned_off() {
+        const GUARD: &str = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../system-services/pipewire/50-sherlockos-microphone.conf"
+        );
+        let rule = std::fs::read_to_string(GUARD).unwrap();
+        let s = Session::new("guard");
+        let data = s.dir.join("data/pipewire");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("50-sherlockos-microphone.conf"), &rule).unwrap();
+        let file = s
+            .dir
+            .join("home/.config/pipewire/pipewire-pulse.conf.d/50-sherlockos-microphone.conf");
+        let vars = [("SHERLOCKOS_XWAYLAND", String::from("0"))];
+        let read = || std::fs::read_to_string(&file).unwrap_or_default();
+        let log = s.run(&vars);
+        assert_eq!(read(), rule, "{log}");
+        // An older rule that says on: brought up to date.
+        std::fs::write(&file, "# sherlockos-microphone-guard: on\nold\n").unwrap();
+        s.run(&vars);
+        assert_eq!(read(), rule);
+        // Turned off in Control Room, or the user's own: left alone.
+        for kept in [
+            "# sherlockos-microphone-guard: off\n",
+            "pulse.rules = [ ]\n",
+        ] {
+            std::fs::write(&file, kept).unwrap();
+            s.run(&vars);
+            assert_eq!(read(), kept);
+        }
     }
 }

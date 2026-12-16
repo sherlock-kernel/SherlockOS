@@ -7,6 +7,7 @@ mod activation;
 pub mod anim;
 pub mod arrival;
 pub mod background_effect;
+pub mod bar_watchdog;
 pub mod blur;
 pub mod capture;
 pub mod card;
@@ -53,6 +54,7 @@ pub mod media_keys;
 pub mod mesa;
 pub mod mission_control;
 pub mod mode_switch;
+pub mod num_lock;
 pub mod options;
 pub mod osd;
 pub mod output;
@@ -84,6 +86,7 @@ pub mod touchpad;
 pub mod trace;
 pub mod triggers;
 pub mod udev;
+pub mod unresponsive;
 pub mod waiting_clock;
 pub mod wallpaper;
 pub mod window_anim;
@@ -239,6 +242,11 @@ pub struct State {
     /// Anchored surfaces unmapped by a null buffer, with their screen: their next commit maps
     /// them again.
     unmapped_layers: Vec<(smithay::desktop::LayerSurface, smithay::output::Output)>,
+    /// The bar, the dock and the notifications while no screen is lit (lot Q-300): kept, not
+    /// closed, and placed on the main screen once one comes (`State::unpark_layers`).
+    parked_layers: Vec<smithay::desktop::LayerSurface>,
+    /// Starts the bar again when it shows nothing on a lit screen (lot Q-300).
+    bar_watchdog: bar_watchdog::Watchdog,
     /// Screens and where they draw in the host frame.
     screens: Vec<output::Screen>,
     /// The screen the pointer was centred on, while nothing has moved it since (lot Q-162).
@@ -256,6 +264,8 @@ pub struct State {
     touchpad: touchpad::Touchpad,
     /// The keyboards whose LEDs follow the lock keys (lot D-80a).
     lock_keys: lock_keys::LockKeys,
+    /// Num Lock at the start, remembered, handed to the login screen (lot D-80b).
+    num_lock: num_lock::NumLockStart,
     /// Keyboard layout and repeat of `keyboard.conf` (lot D-26c).
     keyboard_setting: keyboard::KeyboardSetting,
     /// While the keyboard goes to an X11 window that takes it by `SetInputFocus`: the window
@@ -366,6 +376,8 @@ pub struct State {
     consent: consent::Consents,
     /// Super + P, the projection chooser (lot D-39).
     projection: projection::Chooser,
+    /// Windows that do not answer (lot UX-16b).
+    unresponsive: unresponsive::Unresponsive,
     /// The light mode chosen by itself on a slow machine (lot D-26q).
     light: light::Probe,
     /// Super + G's question while windows are open on the desktop (lot J-48).
@@ -521,6 +533,8 @@ impl State {
 
             reveals: fullscreen::Reveals::default(),
             unmapped_layers: Vec::new(),
+            parked_layers: Vec::new(),
+            bar_watchdog: bar_watchdog::Watchdog::default(),
             screens: Vec::new(),
             pointer_home: None,
             displays: displays::Displays::default(),
@@ -533,6 +547,7 @@ impl State {
             _pointer_lock: pointer_lock::PointerLock::new(&dh),
             touchpad: touchpad::Touchpad::default(),
             lock_keys: lock_keys::LockKeys::default(),
+            num_lock: num_lock::NumLockStart::default(),
             keyboard_setting: keyboard::KeyboardSetting::default(),
             x11_handover: false,
             clicks: clicks::Clicks::default(),
@@ -588,6 +603,7 @@ impl State {
             triggers: triggers::Triggers::default(),
             consent: consent::Consents::default(),
             projection: projection::Chooser::default(),
+            unresponsive: unresponsive::Unresponsive::default(),
             light: light::Probe::default(),
             game_mode_ask: launcher::GameModeAsk::default(),
             selection_ask: selection_ask::SelectionAsk::default(),
@@ -965,6 +981,7 @@ impl State {
         self.refresh_pointer_constraint();
         self.refresh_reveals();
         self.unmapped_layers.retain(|(layer, _)| layer.alive());
+        self.parked_layers.retain(IsAlive::alive);
         if self.popup_grab.as_ref().is_some_and(|g| !g.popup.alive()) {
             self.popup_grab = None;
         }

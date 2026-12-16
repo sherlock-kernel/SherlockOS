@@ -19,6 +19,8 @@ use sherlock_ui::texts::evidence as texts;
 const TIMEOUT: Duration = Duration::from_secs(30);
 /// Longest wait for `gio info` and `gio mount --unmount`.
 const SHORT: Duration = Duration::from_secs(15);
+/// Longest wait for gio to stop echoing before a password is written (lot Q-302).
+const ECHO_OFF: Duration = Duration::from_secs(2);
 /// Most of gio's output kept.
 const MAX_OUTPUT: usize = 64 * 1024;
 /// Longest host name (RFC 1035) and user name kept.
@@ -436,9 +438,12 @@ fn decode(text: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
+        // Two hexadecimal digits, the last two of the text included; never a sign, which
+        // `from_str_radix` would take (`%+5`), lot E-45.
         if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let Some(byte) = std::str::from_utf8(&bytes[i + 1..i + 3])
+            && let Some(hex) = bytes.get(i + 1..i + 3)
+            && hex.iter().all(u8::is_ascii_hexdigit)
+            && let Some(byte) = std::str::from_utf8(hex)
                 .ok()
                 .and_then(|h| u8::from_str_radix(h, 16).ok())
         {
@@ -676,6 +681,27 @@ fn readable(fd: &impl AsRawFd, wait: Duration) -> bool {
     ready > 0 && poll.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0
 }
 
+/// Whether the terminal of `fd` still echoes what is typed.
+fn echoes(fd: &impl AsRawFd) -> bool {
+    // SAFETY: termios is plain integers and arrays, for which all zeroes is a valid value.
+    let mut attributes: libc::termios = unsafe { std::mem::zeroed() };
+    // SAFETY: tcgetattr on a descriptor we own writes into `attributes` and nothing else.
+    let read = unsafe { libc::tcgetattr(fd.as_raw_fd(), &mut attributes) };
+    read == 0 && attributes.c_lflag & libc::ECHO != 0
+}
+
+/// Waits until gio has turned the terminal's echo off for its `Password: `, at most
+/// [`ECHO_OFF`]. gio prints the prompt first and only then turns echo off with `TCSAFLUSH`,
+/// which throws away what was typed in between: a password written as soon as the prompt shows
+/// could be lost, and gio would wait for it until the connection's time ran out (lot Q-302,
+/// the flaky `servers_are_reached_browsed_and_left`).
+fn wait_echo_off(fd: &impl AsRawFd) {
+    let start = Instant::now();
+    while echoes(fd) && start.elapsed() < ECHO_OFF {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// The `gio` command, in C so that its prompts and gvfs's messages are read in one language.
 fn gio() -> Command {
     let mut command = Command::new("gio");
@@ -695,14 +721,25 @@ fn run_gio(
     answers: &Answers,
     limit: Duration,
 ) -> Result<(bool, String), Error> {
+    let mut command = gio();
+    command.args(args);
+    run_on_pty(command, address, answers, limit)
+}
+
+/// Runs `command` on a pseudo-terminal as [`run_gio`] runs gio: its prompts answered.
+fn run_on_pty(
+    mut command: Command,
+    address: &Address,
+    answers: &Answers,
+    limit: Duration,
+) -> Result<(bool, String), Error> {
     let (controller, child_side) = open_pty().map_err(|e| Error::Failed(e.to_string()))?;
     let side = |fd: &OwnedFd| -> Result<Stdio, Error> {
         fd.try_clone()
             .map(Stdio::from)
             .map_err(|e| Error::Failed(e.to_string()))
     };
-    let mut child = gio()
-        .args(args)
+    let mut child = command
         .stdin(side(&child_side)?)
         .stdout(side(&child_side)?)
         .stderr(side(&child_side)?)
@@ -748,6 +785,8 @@ fn run_gio(
             Prompt::Password => match (&answers.password, password_sent) {
                 (Some(password), false) => {
                     password_sent = true;
+                    // Not before gio stops echoing: it would throw the password away.
+                    wait_echo_off(&file);
                     password.clone()
                 }
                 // None given, or refused: the user is asked.
@@ -846,17 +885,7 @@ pub fn mount(address: &Address, answers: &Answers) -> Result<Mounted, Error> {
     }
     let root = local_path(&uri)?;
     // The folder asked, under the mount: gvfs's FUSE folder keeps the server's names.
-    let below = address
-        .path
-        .strip_prefix(address.mount_path().as_str())
-        .unwrap_or_default()
-        .trim_start_matches('/');
-    let folder = root.join(below);
-    let folder = if below.is_empty() || folder.is_dir() {
-        folder
-    } else {
-        root.clone()
-    };
+    let folder = folder_below(address, &root);
     Ok(Mounted { root, folder })
 }
 
@@ -1039,20 +1068,43 @@ pub fn server_path(address: &Address, mount: &Path, path: &Path) -> String {
 }
 
 /// The command that opens a shell on the SSH server of `address`, in `folder`, for a terminal:
-/// `ssh -t -p 2222 -l ada -- nas 'cd -- '\''/srv'\'' && exec "$SHELL" -l'`.
-pub fn ssh_command(address: &Address, folder: &str) -> Vec<String> {
+/// `ssh -t -p 2222 -l ada -- nas 'cd -- '\''/srv'\'' && exec "${SHELL:-/bin/sh}" -l'`. With
+/// the server's `alias` in the vault, ssh is given the alias alone (lot E-41): OpenSSH's file
+/// says the rest, its jump hosts and keys included.
+pub fn ssh_command(address: &Address, alias: Option<&str>, folder: &str) -> Vec<String> {
     let mut command = vec!["ssh".to_owned(), "-t".to_owned()];
-    if let Some(port) = address.port.filter(|&p| p != 22) {
-        command.extend(["-p".to_owned(), port.to_string()]);
+    match alias {
+        Some(alias) => command.extend(["--".to_owned(), alias.to_owned()]),
+        None => {
+            if let Some(port) = address.port.filter(|&p| p != 22) {
+                command.extend(["-p".to_owned(), port.to_string()]);
+            }
+            if !address.user.is_empty() {
+                command.extend(["-l".to_owned(), address.user.clone()]);
+            }
+            command.push("--".to_owned());
+            command.push(address.host.clone());
+        }
     }
-    if !address.user.is_empty() {
-        command.extend(["-l".to_owned(), address.user.clone()]);
-    }
-    command.push("--".to_owned());
-    command.push(address.host.clone());
     let quoted = format!("'{}'", folder.replace('\'', "'\\''"));
-    command.push(format!("cd -- {quoted} && exec \"$SHELL\" -l"));
+    command.push(format!("cd -- {quoted} && exec \"${{SHELL:-/bin/sh}}\" -l"));
     command
+}
+
+/// The folder of `address`'s path under the FUSE folder `root` gvfs mounted it at: the path
+/// past the mount's own (an SMB share), the root itself when that folder is not there.
+pub fn folder_below(address: &Address, root: &Path) -> PathBuf {
+    let below = address
+        .path
+        .strip_prefix(address.mount_path().as_str())
+        .unwrap_or_default()
+        .trim_start_matches('/');
+    let folder = root.join(below);
+    if below.is_empty() || folder.is_dir() {
+        folder
+    } else {
+        root.to_path_buf()
+    }
 }
 
 #[cfg(test)]
@@ -1106,6 +1158,59 @@ mod tests {
         let a = parse("dav://h/Mes%20documents");
         assert_eq!(a.path, "/Mes documents");
         assert_eq!(a.uri(), "dav://h/Mes%20documents");
+    }
+
+    /// Lot E-45: `%XX` read back wherever it is, the end of the text included; what is not
+    /// two hexadecimal digits after `%` kept as it was typed.
+    #[test]
+    fn percent_escapes_are_read_to_the_last_one() {
+        assert_eq!(decode("/a%41"), "/aA");
+        assert_eq!(decode("%41"), "A");
+        assert_eq!(decode("/notes%20"), "/notes ");
+        assert_eq!(decode("/l%C3%A9a"), "/léa");
+        assert_eq!(decode("/100%"), "/100%");
+        assert_eq!(decode("/a%4"), "/a%4");
+        assert_eq!(decode("/a%zz"), "/a%zz");
+        assert_eq!(decode("/a%+5b"), "/a%+5b");
+        assert_eq!(decode("/a%%41"), "/a%A");
+        assert_eq!(
+            Address::parse("sftp://nas/srv/a%41").expect("ok").0.path,
+            "/srv/aA"
+        );
+    }
+
+    /// Lot Q-302: gio prints `Password: ` and only then turns echo off with `TCSAFLUSH`, which
+    /// throws away what was typed in between. A stand-in does the same with a pause between
+    /// the two: the password must reach it, not be lost while it waits until the time runs out
+    /// (what made `servers_are_reached_browsed_and_left` fail now and then on the CI).
+    #[test]
+    fn a_password_is_written_once_gio_stops_echoing() {
+        const LIKE_GIO: &str = "import sys, termios, time\n\
+            sys.stdout.write('Password: '); sys.stdout.flush()\n\
+            time.sleep(0.5)\n\
+            a = termios.tcgetattr(0); a[3] &= ~termios.ECHO\n\
+            termios.tcsetattr(0, termios.TCSAFLUSH, a)\n\
+            print('\\ngot:' + sys.stdin.readline().strip())\n";
+        let python = Command::new("python3")
+            .arg("--version")
+            .stdout(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !python {
+            eprintln!("skipped: python3 is not installed");
+            return;
+        }
+        let mut like_gio = Command::new("python3");
+        like_gio.args(["-I", "-c", LIKE_GIO]);
+        let address = Address::parse("sftp://ada@nas/").expect("an address").0;
+        let answers = Answers {
+            password: Some("s3cret".into()),
+            accepted: None,
+        };
+        let (ok, output) = run_on_pty(like_gio, &address, &answers, Duration::from_secs(10))
+            .expect("answered before the time runs out");
+        assert!(ok, "{output}");
+        assert!(output.contains("got:s3cret"), "{output}");
     }
 
     #[test]
@@ -1193,7 +1298,7 @@ mod tests {
     fn a_terminal_opens_ssh_in_the_folder() {
         let a = parse("sftp://ada@nas:2222/");
         assert_eq!(
-            ssh_command(&a, "/srv/l'été"),
+            ssh_command(&a, None, "/srv/l'été"),
             [
                 "ssh",
                 "-t",
@@ -1203,9 +1308,32 @@ mod tests {
                 "ada",
                 "--",
                 "nas",
-                "cd -- '/srv/l'\\''été' && exec \"$SHELL\" -l"
+                "cd -- '/srv/l'\\''été' && exec \"${SHELL:-/bin/sh}\" -l"
             ]
         );
+        // A host of the vault: its alias, OpenSSH's file says the rest (lot E-41).
+        assert_eq!(
+            ssh_command(&a, Some("nas"), "/"),
+            [
+                "ssh",
+                "-t",
+                "--",
+                "nas",
+                "cd -- '/' && exec \"${SHELL:-/bin/sh}\" -l"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_server_path_is_found_under_its_mount() {
+        let root = std::env::temp_dir().join(format!("evidence-below-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("2024")).expect("folders");
+        let smb = parse("smb://nas/photos/2024");
+        assert_eq!(folder_below(&smb, &root), root.join("2024"));
+        let gone = parse("sftp://nas/srv/gone");
+        assert_eq!(folder_below(&gone, &root), root);
+        assert_eq!(folder_below(&parse("sftp://nas/"), &root), root);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

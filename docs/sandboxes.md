@@ -29,6 +29,8 @@ sherlockos-sandbox snapshot trial "before the upgrade"
 sherlockos-sandbox snapshots trial
 sherlockos-sandbox restore trial s1765790000
 sherlockos-sandbox clone trial trial-2
+sherlockos-sandbox export trial ~/trial.sandbox.tar
+sherlockos-sandbox import ~/trial.sandbox.tar   # trial, or trial-2 when trial exists
 sherlockos-sandbox freeze trial               # « Figer »: paused, memory kept
 sherlockos-sandbox thaw trial
 sherlockos-sandbox ports trial                # 3000 → http://127.0.0.1:41234
@@ -95,6 +97,47 @@ engine refuses the home folder and its ancestors, a folder of secrets (`.ssh`, `
 `.config`, `.local/share`, `.mozilla`, `.var/app`, `.aws`, `.kube`, `.claude`, `.codex`, …) or
 anything inside one, and the system's folders.
 
+ADR 0061's guarantees for Sherlock's sandboxes, in the engine (lot L-34):
+
+- **No link followed.** The folder is canonical when given (`places::check`); right before each
+  mount (`create`, `start`, a rebuild by `change` or `restore`), `places::unlinked` checks that
+  no part of its path became a link since, and refuses the start (« … est devenu un lien
+  depuis que le dossier a été donné ») instead of letting Podman follow it. A link inside the
+  folder leads nowhere out of it: virtiofs gives it to the VM as a link, which the VM's kernel
+  resolves among its own files, never the machine's. What is left: the instant between that
+  check and Podman's mount, where bubblewrap mounts a descriptor (`--bind-fd`).
+- **`.git` read only.** `Folder::git_read_only` (set by Sherlock, not by the Lab, whose user may
+  commit inside): its `.git` (a folder, or a worktree's file; a link refused) is mounted read
+  only over the writable folder, and `SHERLOCKOS_SANDBOX_FIXED_MOUNTS=1` tells the guest to
+  drop `CAP_SYS_ADMIN` from its bounding set (with `no_new_privs`) before anything runs:
+  root in the VM can no longer unmount it, and a user namespace made by a command inherits it
+  locked. A guest that holds the capability and cannot drop it stops: no sandbox rather than a
+  `.git` that could be unmounted. As with bubblewrap, a folder without `.git` gets none
+  protected: a command could make one.
+
+Tests: `places` (a folder or a parent swapped for a link, `.git` a folder, a file or a link),
+`tests.rs` (the arguments; a start refused, never asked of Podman, when the folder or its
+`.git` became a link), the guest's reading of `CapEff`, and `tests/microvm.rs` in a real VM
+(a hook and `HEAD` not written through `umount`, `umount -l`, a remount nor `unshare -m`; an
+absolute and a relative link of the folder do not reach a file of the machine).
+
+## Models from a Dockerfile (lot L-36)
+
+`Engine::build_model(dockerfile, name, step)` runs `podman build --pull=missing --layers
+--runtime=<krun|crun> -f <file> -t localhost/sherlockos-model/<id>:1 -- <its folder>`: the
+folder is the build's context, checked as a shared folder (never the home folder nor a place of
+secrets); the `RUN` steps run with the sandboxes' runtime, in microVMs where the engine makes
+them. `Podman::stream` hands each line as it comes: `STEP 2/5: RUN …` is told to `step`
+(`build::step_of`). The model is kept as those saved from a sandbox (`models.json`), its
+settings the « Linux » preset's, its image's own command run, its name the folder's.
+
+A failure is said as the user can act on it (`build::build_error`, `text::build`): the line of
+the file Podman cannot read; the image of `FROM` not found or asking a login; no network; a
+file to `COPY` missing from the folder; a step that failed, with its instruction, its code and
+its last lines; the disk full; otherwise Podman's own words. Tests: the reading of steps and of
+each failure (`build.rs`), a build against the fake Podman (`tests.rs`), a real one in a VM
+(`tests/microvm.rs`: its `RUN` written, a sandbox of it, a step failing with its code).
+
 ## The guest
 
 krun refuses `podman exec`: an exec would run beside the VM, on the host. The guest is the way
@@ -109,6 +152,20 @@ namespace) asked for, both found by the CI's test:
 - the guest speaks first, so the host sends nothing before the path to the VM is open;
 - the guest waits for input with `poll` before reading: a thread blocked in `recv` held the
   socket, and the command's output waited behind it.
+
+A refusal (a wrong key, a program that does not start) is an `Error` frame; the guest then reads
+what the host still sends, up to 1 MiB, before closing. Closed with bytes unread, the
+connection would be reset, and the host's next write would fail with a broken pipe rather than
+the refusal. The host does not count on it (Q-301): a write cut by the guest's close (`EPIPE`,
+`ECONNRESET`) is followed by a read of what the guest said before it, the refusal, or the
+output and code of a command that stopped reading its input.
+
+After a command's end the guest shuts only its writing side, then reads the host's input left,
+up to 1 MiB or 10 s without a byte. Shut for reading as well, the connection no longer told the
+host it had room: a host still sending input to a command that had stopped reading waited on a
+closed window until the kernel dropped the connection, some 100 s later (Q-301). `run` counts
+its time from the start, input included, and sends the input in frames of 64 KiB, under the
+guest's 1 MiB per frame.
 
 The guest is PID 1's child (krun's `init.krun` is PID 1). It runs the image's command when
 asked, reaps orphans as a subreaper, and on the host's departure sends `SIGHUP` to the command's
@@ -125,6 +182,62 @@ group, then `SIGKILL` after three seconds.
 - **The disk**: `ls` reads each container's size; a sandbox over its `disk_gib` is stopped and
   said (a soft limit: krun's disk is the image's layers, with no quota of its own).
 - **Throwaway**: `--rm`; stopping it deletes it, its network and its proxy.
+
+## A sandbox's files (lot L-24)
+
+`Engine::files(name, dir)` lists a folder of a running sandbox: the guest runs the image's
+`/bin/sh` with `stat -c '%F\t%s\t%Y\t%n'` on each entry (GNU and BusyBox both have it;
+`LC_ALL=C` keeps the kinds in English), 2000 entries at most, folders first. `Engine::put`
+copies a file or folder of the machine into a folder of the sandbox, `Engine::take` one out
+into a folder of the machine under a free name: both by `podman cp`, which reads and writes the
+container's root on the host (krun shares it with the VM), so a sandbox's files are reached even
+while it runs, never through the guest's network.
+
+## Variables and the start command (lot L-28)
+
+A spec has `env`, a list of `NAME=value`, and `command`, a shell line. Podman gets each variable
+as `--env` after the engine's own (its key, its proxy's or their `--unsetenv`), and the guest's
+commands, the terminal included, inherit them. A name is letters, digits and `_`, not a digit
+first, never `SHERLOCKOS_SANDBOX_KEY` nor a proxy variable; 64 at most, each value 4 KiB at most
+on one line (`Invalid::Variables`). They live in the sandbox's label as the rest of its spec:
+on this computer, readable by its user, never sent anywhere.
+
+The start command runs beside the guest at each start as `/bin/sh -c <command>`, in place of the
+image's own command (`run_image_command`): a server of one's own, its output in the journal
+(lot L-25). One line of 4 KiB at most (`Invalid::Command`). Both are changed by
+`Engine::change` with the disk kept, as the other settings.
+
+## Export and import (lot L-29)
+
+`Engine::export` commits the sandbox's disk (paused while it is copied when it runs) to
+`localhost/sherlockos-sandbox/<name>:export` with its spec in the label
+`org.sherlockos.sandbox.export`, in hexadecimal (a label goes through `--change`, where JSON's
+quotes would need escaping), `podman save`s it to the file and removes that image. The file holds
+every layer, the base image's too: it makes the sandbox again on a machine that never pulled it.
+
+`Engine::import` `podman load`s the file, reads the spec from the label (else « Ce fichier n'est
+pas un bac à sable exporté. » and the image loaded is removed), names it after the export or the
+first free `<name>-2`…, tags the image `…/<name>:origin` as its base, keeps its folder only when
+it is one of this account's (`places::check`), and makes it as `create` does: started. Its key is
+a new one; its snapshots are not in the file.
+
+## An image of one's own (lot L-31)
+
+`spec::full_image` completes an image named as Docker names it, since Podman asks which
+registry a short name comes from, or fails without a terminal: `postgres:16` becomes
+`docker.io/library/postgres:16` and `bitnami/redis` `docker.io/bitnami/redis`; a name whose
+first part is a host (a dot, a port, `localhost`) is kept. A sandbox of such an image runs the
+image's command (`run_image_command`), its output in « Journal ».
+
+## Models of one's own (lot L-30)
+
+`Engine::save_model` commits a sandbox's disk (paused while copied when it runs) to
+`localhost/sherlockos-model/<id>:1`, a repository apart from the snapshots', and keeps the model
+in `models.json` of the engine's folder: its id (its name in lowercase letters and digits, `-`
+between, `-2`… when taken), its name, and the sandbox's spec with that image, kept (not
+throwaway). 32 models at most. `model_spec` gives a new sandbox's spec from one;
+`remove_model` forgets it and removes its image, which Podman keeps while a sandbox still runs
+from it. A model is this account's, on this machine: `export` carries a sandbox elsewhere.
 
 ## How long it takes (lot L-21)
 
@@ -186,6 +299,11 @@ What changed:
   and its files read directly after (`Engine::cgroup`), instead of a `podman inspect` per
   sandbox per read; the disk's sizes (`podman ps --size`) wait for a pull to end.
 
+**Each command answered at once** (lot L-22). The CI's timings showed every first command at
+100 ms: the guest, the VM's first process, reaps every process, and with no child left it slept
+100 ms before asking again; a command that ended meanwhile was answered late, and so was each
+try of the guest while a sandbox starts. The reaper now sleeps until a command is started.
+
 **No pool of VMs started ahead.** A microVM is ready 0.3 s after `podman start` and a sandbox
 from a local image in under a second: a pool would hold memory (2 to 4 Gio a VM) to save less
 than a second, and its VMs would not have the user's folder, network or name. The time was in
@@ -207,6 +325,13 @@ cp "$(cargo test -p sandbox-engine --test boot_time --no-run --message-format=js
 
 ## Without KVM, without krun
 
+Without KVM, what to do is said under the notice (lot L-25, `text::fallback_advice`), from
+`/proc/cpuinfo` and `/dev/kvm` (`engine::kvm_cause`): `/dev/kvm` there but closed to the account,
+the group `kvm`; the processor's `vmx` or `svm` flag without `/dev/kvm`, Intel VT-x or AMD SVM
+to turn on in the UEFI settings, then restart; no flag at all, the same if the computer allows
+it, or nested virtualisation when SherlockOS itself runs in a virtual machine. The Lab and
+`sherlockos-sandbox create` say it.
+
 `status` says what is offered. Without `/dev/kvm`, or without `krun`, a sandbox is an ordinary
 rootless container (`crun`), and every surface says so: « Isolation réduite. Cet ordinateur
 n'offre pas KVM, le bac à sable partage donc le noyau du système. » Without Podman,
@@ -220,7 +345,7 @@ reason is given.
 | `sandbox-guest` | The wire, the agent in-process (output, codes, stdin, terminal and resize, signals, the key refused, timeouts), the proxy's allow-list, parsing and a real forward and tunnel on loopback, the DNS parser | `verify` |
 | `sandbox-engine` `src/tests.rs` | Against a fake `podman` script that writes its calls, with a real guest agent in-process: the order of the calls to make, start, stop, snapshot, restore, clone and copy; the arguments (VM size, proxy, folder, ports, labels); every refusal; usage from cgroup files. Podman itself is **mocked** here | `verify` |
 | `sandbox-engine` `tests/boot_time.rs` | A **real microVM** timed: each preset of `SHERLOCKOS_SANDBOX_BENCH` made (each step's time), stopped, started again; its image removed first with `SHERLOCKOS_SANDBOX_BENCH_COLD=1`; the budgets above | `CI sandbox` |
-| `sandbox-engine` `tests/microvm.rs` | A **real microVM**: its kernel is not the host's, the folder read only, the network cut, the allow-list (one domain through, another refused, nothing around the proxy), a snapshot restored, a throwaway gone, a port answering on the host. Skipped unless `SHERLOCKOS_SANDBOX_VM=1` | `CI sandbox` (below) |
+| `sandbox-engine` `tests/microvm.rs` | A **real microVM**: its kernel is not the host's, the folder read only, the network cut, the allow-list (one domain through, another refused, nothing around the proxy), a snapshot restored, a throwaway gone, a port answering on the host, a writable folder's `.git` kept read only and its links not followed out of it. Skipped unless `SHERLOCKOS_SANDBOX_VM=1` | `CI sandbox` (below) |
 
 The workflow `.github/workflows/ci-sandbox.yml`, job `sandbox-vm`, runs when the sandboxes
 change: it builds the static guest and the test on the runner, opens `/dev/kvm`, then runs

@@ -4,17 +4,20 @@
 //! and their views.
 
 use iced::widget::{Column, column, container, mouse_area, opaque, row, space, svg, text};
+use std::time::Duration;
+
 use iced::{Alignment, Element, Length, Padding};
 use sherlock_ui::component::{self as ui};
 use sherlock_ui::icon::Icon;
 use sherlock_ui::panels::{self, text as words};
+use sherlock_ui::rows::{self, Rows};
 use sherlock_ui::scroll::scroll;
 use sherlock_ui::surface::{self, Elevation};
 use sherlock_ui::{metrics, strings, typography};
 
 use crate::app::Message;
 use crate::calendar::{Date, Month};
-use crate::history::{Entry, Group};
+use crate::history::{self, Entry, Group};
 
 /// Which panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -231,10 +234,27 @@ pub enum History {
 /// application, newest first.
 pub fn center<'a>(
     history: &'a History,
+    shown: &'a history::Shown,
     options: Option<u32>,
     expanded: &std::collections::HashSet<String>,
 ) -> Element<'a, Message> {
     let empty = !matches!(history, History::Ready(groups) if !groups.is_empty());
+    // A card cleared folds, one that comes opens its place (lot UX-12b).
+    let now = sherlock_ui::animated::clock();
+    let cards: Vec<Element<'a, Message>> = match history {
+        History::Ready(groups) => shown
+            .cards
+            .drawn(groups.iter().map(|g| (&g.app, g)), now)
+            .iter()
+            .map(|row| {
+                let group = row.value;
+                let open = expanded.contains(&group.app);
+                let lines = shown.entries.get(&group.app);
+                rows::slot(row, card(group, lines, now, options, open))
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
     let title = text(words::NOTIFICATIONS.get())
         .font(typography::TITLE)
         .size(panels::TITLE_SIZE);
@@ -251,10 +271,7 @@ pub fn center<'a>(
             top: 0.0,
         });
     let body: Element<'_, Message> = match history {
-        History::Ready(groups) if !groups.is_empty() => {
-            let cards = groups
-                .iter()
-                .map(|group| card(group, options, expanded.contains(&group.app)));
+        History::Ready(_) if !cards.is_empty() => {
             scroll(Column::with_children(cards).spacing(panels::CENTER_GAP))
                 .height(Length::Fill)
                 .into()
@@ -280,7 +297,13 @@ fn notice(line: &str) -> Element<'_, Message> {
 
 /// The card of an application: its icon (or initial) and name and « × » that clears them all, then its newest
 /// notifications, all of them once `open` (« N autres notifications », D-23d).
-fn card(group: &Group, options: Option<u32>, open: bool) -> Element<'_, Message> {
+fn card<'a>(
+    group: &'a Group,
+    lines: Option<&'a Rows<u32, Entry>>,
+    now: Duration,
+    options: Option<u32>,
+    open: bool,
+) -> Element<'a, Message> {
     let initial: String = group
         .app
         .chars()
@@ -302,7 +325,7 @@ fn card(group: &Group, options: Option<u32>, open: bool) -> Element<'_, Message>
         .style(panels::tile)
         .into(),
     };
-    let small = |s: &str| -> Element<'_, Message> {
+    let small = |s: &str| -> Element<'a, Message> {
         text(s.to_owned())
             .font(typography::UI)
             .size(typography::SMALL_SIZE)
@@ -324,14 +347,24 @@ fn card(group: &Group, options: Option<u32>, open: bool) -> Element<'_, Message>
     header = header.push(sherlock_ui::notifications::close_button(
         Message::RemoveNotifications(ids),
     ));
-    let mut rows = vec![header.into()];
+    let mut items = vec![header.into()];
     let shown = if open {
         group.entries.len()
     } else {
         panels::GROUP_MAX
     };
-    for entry in group.entries.iter().take(shown) {
-        rows.push(notification(entry, !single, options == Some(entry.id)));
+    let list = group.entries.iter().take(shown).map(|e| (&e.id, e));
+    let line = |entry: &'a Entry| notification(entry, !single, options == Some(entry.id));
+    match lines {
+        // A notification cleared folds where it was (lot UX-12b).
+        Some(lines) => items.extend(
+            lines
+                .drawn(list, now)
+                .iter()
+                .map(|row| rows::slot(row, line(row.value))),
+        ),
+        // A card that leaves, as it was.
+        None => items.extend(list.map(|(_, entry)| line(entry))),
     }
     let hidden = group.entries.len().saturating_sub(panels::GROUP_MAX);
     if hidden > 0 {
@@ -340,9 +373,9 @@ fn card(group: &Group, options: Option<u32>, open: bool) -> Element<'_, Message>
         } else {
             words::more(hidden)
         };
-        rows.push(link(label, Message::ExpandGroup(group.app.clone(), !open)));
+        items.push(link(label, Message::ExpandGroup(group.app.clone(), !open)));
     }
-    container(Column::with_children(rows).spacing(panels::CARD_GAP))
+    container(Column::with_children(items).spacing(panels::CARD_GAP))
         .width(Length::Fill)
         .padding(panels::CARD_PADDING)
         .style(panels::card)
@@ -353,13 +386,8 @@ fn card(group: &Group, options: Option<u32>, open: bool) -> Element<'_, Message>
 fn link<'a>(label: String, message: Message) -> Element<'a, Message> {
     let label = text(label)
         .font(typography::UI)
-        .size(typography::SMALL_SIZE)
-        .style(panels::secondary_text);
-    iced::widget::button(label)
-        .padding(0)
-        .style(|_, _| iced::widget::button::Style::default())
-        .on_press(message)
-        .into()
+        .size(typography::SMALL_SIZE);
+    ui::text_link(label, message)
 }
 
 /// One notification of a card: title, body, and its buttons while it is open. `timed`: its
@@ -414,10 +442,11 @@ fn notification(entry: &Entry, timed: bool, options: bool) -> Element<'_, Messag
     // A click on it runs its default action, as on a bubble, and clears it (D-23d); « × » on
     // the right of its title clears it alone.
     let body = Column::with_children(lines).spacing(panels::CARD_GAP);
-    mouse_area(body)
+    let area = mouse_area(body)
         .on_press(Message::OpenNotification(entry.id))
-        .interaction(iced::mouse::Interaction::Pointer)
-        .into()
+        .interaction(iced::mouse::Interaction::Pointer);
+    // It sinks under a press, its veil with it (lot UX-32c).
+    ui::pressable_area(area, sherlock_ui::metrics::MENU_ITEM_RADIUS)
 }
 
 /// The calendar: the month shown and its arrows, the weekday heads, six weeks with today

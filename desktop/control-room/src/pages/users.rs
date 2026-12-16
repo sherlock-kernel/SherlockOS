@@ -8,7 +8,7 @@ use iced::{Alignment, Element, Length};
 use sherlock_ui::component as ui;
 use sherlock_ui::control_room::{self as cr, texts as t};
 use sherlock_ui::icon::Icon;
-use sherlock_ui::{color, ellipsis::ellipsis, metrics, theme, typography};
+use sherlock_ui::{color, ellipsis::ellipsis, metrics, rows, theme, typography};
 
 use crate::app::{App, Message};
 use crate::search::Setting;
@@ -322,8 +322,13 @@ impl App {
                 container(ui::description(t::NO_OTHER_ACCOUNT)).padding([metrics::GAP_ICON, 0.0]);
             lines.push(none.into());
         }
-        for account in others {
-            lines.push(self.other_account(read, account));
+        // An account made opens its place, one removed folds (lot UX-12b).
+        let drawn = self
+            .users
+            .others
+            .drawn(others.into_iter().map(|a| (&a.path, a)), self.now());
+        for row in &drawn {
+            lines.push(rows::slot(row, self.other_account(read, row.value)));
         }
         lines.push(self.new_account(width));
         self.card(None, lines)

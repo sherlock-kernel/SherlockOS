@@ -28,6 +28,7 @@ use sherlock_ui::surface::{Elevation, shadowed};
 use sherlock_ui::{color, metrics, typography};
 
 use crate::controller::{Command, Show};
+use crate::outgoing::Shown;
 
 #[to_layer_message(multi)]
 #[derive(Debug, Clone)]
@@ -40,6 +41,8 @@ pub enum Message {
     Primary,
     /// « Annuler », « Refuser », « Continuer », and Escape.
     Secondary,
+    /// A device of the picker.
+    Pick(String),
     Focus(focus::Direction),
     Frame(Instant),
     Theme(color::Theme),
@@ -58,9 +61,16 @@ pub enum Preview {
 /// A sheet.
 #[derive(Debug, Clone)]
 pub enum Card {
-    Confirm { minutes: u64 },
-    Request { request: Request, preview: Preview },
+    Confirm {
+        minutes: u64,
+    },
+    Request {
+        request: Request,
+        preview: Preview,
+    },
     AskStop,
+    /// The picker or the progress of a sending.
+    Send(Shown),
 }
 
 impl Card {
@@ -80,13 +90,21 @@ impl Card {
             ),
             // « Continuer »: nothing to say.
             Card::AskStop => (Some(Command::StopConfirmed), None),
+            // « Chercher de nouveau » once the looking ended; « Annuler ».
+            Card::Send(Shown::Picker { searching, .. }) => (
+                (!searching).then_some(Command::SearchAgain),
+                Some(Command::CancelSend),
+            ),
+            Card::Send(Shown::Progress { .. }) => (None, Some(Command::CancelSend)),
         }
     }
 
     fn same(&self, other: &Card) -> bool {
         match (self, other) {
             (Card::Request { request: a, .. }, Card::Request { request: b, .. }) => a.id == b.id,
-            (Card::Confirm { .. }, Card::Confirm { .. }) | (Card::AskStop, Card::AskStop) => true,
+            (Card::Confirm { .. }, Card::Confirm { .. })
+            | (Card::AskStop, Card::AskStop)
+            | (Card::Send(_), Card::Send(_)) => true,
             _ => false,
         }
     }
@@ -194,6 +212,16 @@ impl Sheet {
             }
             Message::Primary => {
                 self.clock();
+                // « Chercher de nouveau »: the picker stays.
+                if let Some(Card::Send(_)) = self.cards.last() {
+                    if self.armed()
+                        && let Some(Command::SearchAgain) =
+                            self.cards.last().and_then(|c| c.answers().0)
+                    {
+                        let _ = self.commands.send(Command::SearchAgain);
+                    }
+                    return Task::none();
+                }
                 if self.armed()
                     && let Some(card) = self.cards.pop()
                 {
@@ -201,6 +229,12 @@ impl Sheet {
                         let _ = self.commands.send(command);
                     }
                     return self.changed();
+                }
+            }
+            Message::Pick(id) => {
+                self.clock();
+                if self.armed() && matches!(self.cards.last(), Some(Card::Send(_))) {
+                    let _ = self.commands.send(Command::Pick(id));
                 }
             }
             Message::Secondary => {
@@ -246,6 +280,26 @@ impl Sheet {
                 Task::none()
             }
             Show::CloseConfirm => self.remove(|card| matches!(card, Card::Confirm { .. })),
+            Show::Send(shown) => {
+                // The same sheet changing (a device found, the progress) does not arm again.
+                if let Some(Card::Send(kept)) = self
+                    .cards
+                    .iter_mut()
+                    .find(|card| matches!(card, Card::Send(_)))
+                {
+                    let picker_to_progress = matches!(
+                        (&*kept, &shown),
+                        (Shown::Picker { .. }, Shown::Progress { .. })
+                    );
+                    *kept = shown;
+                    if picker_to_progress {
+                        self.shown_at = self.clock();
+                    }
+                    return Task::none();
+                }
+                self.push(Card::Send(shown))
+            }
+            Show::CloseSend => self.remove(|card| matches!(card, Card::Send(_))),
             Show::CloseRequest(id) => self
                 .remove(|card| matches!(card, Card::Request { request, .. } if request.id == id)),
         }
@@ -353,6 +407,9 @@ impl Sheet {
 
     pub fn view_card<'a>(&'a self, card: &'a Card) -> Element<'a, Message> {
         let armed = self.armed();
+        if let Card::Send(shown) = card {
+            return self.view_send(shown);
+        }
         let (glyph, title, mut body, main, other) = match card {
             Card::Confirm { minutes } => (
                 Icon::Network,
@@ -375,6 +432,7 @@ impl Sheet {
                 texts::STOP.get(),
                 texts::CONTINUE.get(),
             ),
+            Card::Send(_) => return Space::new().into(),
         };
         if let Card::Request { .. } = card {
             body.push(ui::description(texts::WHERE.get()).into());
@@ -415,14 +473,133 @@ impl Sheet {
     }
 }
 
+impl Sheet {
+    /// The picker of a sending, or its progress.
+    fn view_send<'a>(&'a self, shown: &'a Shown) -> Element<'a, Message> {
+        let armed = self.armed();
+        let p = color::palette();
+        let mut content = column![]
+            .spacing(look::TITLE_GAP)
+            .align_x(Alignment::Center);
+        let title = |words: String| {
+            text(words)
+                .font(typography::TITLE)
+                .size(typography::TITLE_SMALL_SIZE)
+                .align_x(Alignment::Center)
+                .width(Length::Fill)
+        };
+        let main: Option<(&str, Option<Message>)>;
+        match shown {
+            Shown::Picker {
+                count,
+                wifi_cut,
+                devices,
+                searching,
+            } => {
+                content = content.push(title(texts::send_title(*count)));
+                if *wifi_cut {
+                    content = content.push(
+                        ui::description(texts::SEND_WIFI.get())
+                            .align_x(Alignment::Center)
+                            .width(Length::Fill),
+                    );
+                }
+                let mut list = column![].spacing(metrics::GAP_TIGHT).width(Length::Fill);
+                for device in devices {
+                    let name = if device.name.is_empty() {
+                        texts::SOMEONE.get().to_owned()
+                    } else {
+                        device.name.clone()
+                    };
+                    let row = row![
+                        ui::icon(Icon::Person, metrics::ICON_SIZE_SMALL, p.accent_text),
+                        ui::body(name).wrapping(text::Wrapping::None),
+                    ]
+                    .spacing(metrics::GAP_ICON)
+                    .align_y(Alignment::Center);
+                    let pick = armed.then(|| Message::Pick(device.id.clone()));
+                    // It sinks under a press, as the kit's controls do (lot UX-32c).
+                    list = list.push(ui::pressable(
+                        iced::widget::button(row)
+                            .on_press_maybe(pick)
+                            .width(Length::Fill)
+                            .padding(metrics::GAP_INLINE / 2.0)
+                            .style(sherlock_ui::theme::icon_button),
+                        armed,
+                    ));
+                }
+                if *searching {
+                    list = list.push(
+                        row![
+                            ui::spinner(metrics::ICON_SIZE_SMALL),
+                            ui::description(texts::SEND_SEARCHING.get()),
+                        ]
+                        .spacing(metrics::GAP_ICON)
+                        .align_y(Alignment::Center),
+                    );
+                } else if devices.is_empty() {
+                    list = list.push(ui::description(texts::SEND_NONE.get()));
+                }
+                content = content.push(list);
+                main = (!searching)
+                    .then(|| (texts::SEARCH_AGAIN.get(), armed.then_some(Message::Primary)));
+            }
+            Shown::Progress {
+                name,
+                accepted,
+                sent,
+                total,
+            } => {
+                content = content.push(title(texts::progress_title(name)));
+                let line = if *accepted {
+                    texts::PROGRESS_SENDING.get().to_owned()
+                } else {
+                    texts::progress_waiting(name)
+                };
+                content = content.push(ui::description(line));
+                let done = if *total > 0 {
+                    (*sent as f32 / *total as f32).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                content = content.push(ui::progress_bar(done));
+                main = None;
+            }
+        }
+        let disc = container(ui::icon(Icon::Globe, look::GLYPH, p.accent_text))
+            .center(look::ICON)
+            .style(move |_: &iced::Theme| container::Style {
+                background: Some(iced::Background::Color(p.field.into())),
+                border: iced::border::rounded(look::ICON / 2.0),
+                ..container::Style::default()
+            });
+        let mut buttons = row![
+            Space::new().width(Length::Fill),
+            ui::secondary_button(texts::CANCEL.get(), Some(Message::Secondary)),
+        ]
+        .spacing(metrics::BUTTON_STACK_GAP)
+        .align_y(Alignment::Center);
+        if let Some((label, press)) = main {
+            buttons = buttons.push(ui::primary_button(label, press));
+        }
+        let content =
+            column![container(disc).center_x(Length::Fill), content, buttons].spacing(look::GAP);
+        let card = container(content)
+            .width(look::WIDTH)
+            .padding(look::PADDING)
+            .style(sherlock_ui::theme::glass);
+        let glass = sherlock_ui::glass::glass(card, metrics::PANEL_RADIUS);
+        shadowed(glass, metrics::PANEL_RADIUS, Elevation::Panel).into()
+    }
+}
+
 /// The preview, or the room it takes with what stands for it.
 fn view_preview<'a>(preview: &Preview) -> Element<'a, Message> {
     let p = color::palette();
     let inside: Element<'a, Message> = match preview {
-        Preview::Shown(handle) => image(handle.clone())
-            .width(shown::PREVIEW)
-            .height(shown::PREVIEW)
-            .content_fit(iced::ContentFit::Contain)
+        // It fades with the card, drawn under its `Reveal` (lot D-79h).
+        Preview::Shown(handle) => sherlock_ui::picture::picture(handle.clone(), shown::PREVIEW)
+            .fit(iced::ContentFit::Contain)
             .into(),
         Preview::Coming => ui::spinner(metrics::ICON_SIZE_SMALL),
         Preview::Unavailable => ui::description(texts::NO_PREVIEW.get())
@@ -551,6 +728,40 @@ mod tests {
         let _ = sheet.show(Show::AskStop);
         let _ = sheet.update(Message::Secondary);
         assert!(answers.try_recv().is_err());
+    }
+
+    #[test]
+    fn the_picker_picks_once_armed_and_cancels_at_once() {
+        let (mut sheet, answers) = sheet();
+        let device = owly_session::event::Device {
+            id: String::from("abc"),
+            name: String::from("iPhone"),
+        };
+        let picker = |devices: Vec<owly_session::event::Device>, searching| {
+            Show::Send(Shown::Picker {
+                count: 1,
+                wifi_cut: true,
+                devices,
+                searching,
+            })
+        };
+        sheet.origin = Instant::now();
+        let _ = sheet.show(picker(Vec::new(), true));
+        let _ = sheet.show(picker(vec![device.clone()], true));
+        assert_eq!(sheet.cards.len(), 1, "the same sheet, changed");
+        let _ = sheet.update(Message::Pick(String::from("abc")));
+        assert!(answers.try_recv().is_err(), "not armed yet");
+        sheet.origin = Instant::now() - ARMED;
+        let _ = sheet.update(Message::Pick(String::from("abc")));
+        assert_eq!(answers.try_recv(), Ok(Command::Pick(String::from("abc"))));
+        // « Chercher de nouveau » keeps the picker.
+        let _ = sheet.show(picker(Vec::new(), false));
+        let _ = sheet.update(Message::Primary);
+        assert_eq!(answers.try_recv(), Ok(Command::SearchAgain));
+        assert_eq!(sheet.cards.len(), 1);
+        let _ = sheet.update(Message::Secondary);
+        assert_eq!(answers.try_recv(), Ok(Command::CancelSend));
+        assert!(sheet.cards.is_empty());
     }
 
     #[test]

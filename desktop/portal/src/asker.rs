@@ -372,6 +372,8 @@ impl Sheet {
                 .width(Length::Fill)
                 .on_press_maybe(self.answer.is_none().then_some(Message::Choose(index)))
                 .style(theme::menu_item);
+            // It sinks under a press, as the kit's controls do (lot UX-32c).
+            let entry = ui::pressable(entry, self.answer.is_none());
             rows = rows.push(container(entry).style(theme::list_row(chosen)));
         }
         let count = self.request.choices.len();

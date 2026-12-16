@@ -264,13 +264,13 @@ fn picture(mime: &str, bytes: Vec<u8>) -> Option<Content> {
         "image/png" => image::ImageFormat::Png,
         _ => image::ImageFormat::Jpeg,
     };
-    let mut reader = image::ImageReader::with_format(io::Cursor::new(&bytes[..]), format);
+    let reader = image::ImageReader::with_format(io::Cursor::new(&bytes[..]), format);
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(MAX_DECODED);
     limits.max_image_width = Some(16384);
     limits.max_image_height = Some(16384);
-    reader.limits(limits);
-    let decoded = match reader.decode() {
+    // A photo the right way up, as its EXIF tag asks (lot Q-304): its size too.
+    let decoded = match sherlock_ui::photo::decode(reader, limits) {
         Ok(decoded) => decoded,
         Err(err) => {
             tracing::debug!("clipboard history: picture not kept: {err}");

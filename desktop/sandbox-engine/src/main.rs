@@ -128,6 +128,19 @@ fn command(engine: &Engine, args: &[String]) -> Result<ExitCode, Said> {
             let made = engine.clone_to(name()?, new_name, rest.get(2).map(String::as_str))?;
             made_said(&made);
         }
+        "export" => {
+            let file = rest.get(1).ok_or(Said::Usage)?;
+            engine.export(name()?, &PathBuf::from(file))?;
+            out(&t!(
+                "sandbox-exported",
+                name = name()?,
+                file = file.as_str()
+            ));
+        }
+        "import" => {
+            let made = engine.import(&PathBuf::from(name()?))?;
+            made_said(&made);
+        }
         "copy" => {
             let file = rest.get(1).ok_or(Said::Usage)?;
             let inside = engine.copy_in(name()?, &PathBuf::from(file))?;
@@ -210,6 +223,7 @@ fn create(engine: &Engine, rest: &[String]) -> Result<(), Said> {
                 spec.folder = Some(Folder {
                     host: PathBuf::from(path),
                     writable,
+                    git_read_only: false,
                 });
             }
             "--port" => spec.ports.push(number(&value(&mut options)?)?),
@@ -348,6 +362,9 @@ fn made_said(made: &sandbox_engine::Sandbox) {
     ));
     if let sandbox_engine::Isolation::Container(fallback) = made.isolation {
         err(&text::fallback(fallback));
+        if let Some(advice) = text::fallback_advice(fallback) {
+            err(&advice);
+        }
     }
     for (inside, host) in &made.ports {
         if *inside != engine::GUEST_PORT {
