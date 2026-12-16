@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use iced::futures::stream::BoxStream;
 use iced::futures::{SinkExt, StreamExt};
-use iced::widget::{Row, column, container, image, mouse_area, row, space, text};
+use iced::widget::{Row, column, container, mouse_area, row, space, text};
 use iced::{Alignment, Element, Length, Task};
 use sherlock_ui::color;
 use sherlock_ui::component::{self as ui};
@@ -82,7 +82,13 @@ pub struct Card {
     motion: Option<(Duration, Option<Player>)>,
     /// The card was there at the last change.
     was_there: bool,
+    /// The seconds ticked since the players were last read.
+    ticks: u32,
 }
+
+/// Every how many seconds the player shown is read again while it plays under the open panel:
+/// its position, and a length a browser gave after the track (lot D-79h).
+pub const READ_AGAIN: u32 = 3;
 
 impl Default for Card {
     fn default() -> Self {
@@ -95,6 +101,7 @@ impl Default for Card {
             dragging: None,
             motion: None,
             was_there: false,
+            ticks: 0,
         }
     }
 }
@@ -208,6 +215,7 @@ impl Card {
             return Task::none();
         }
         self.now = Instant::now();
+        self.ticks = 0;
         let names = self.players.visible().map(|p| p.bus.clone()).collect();
         let resync = Task::perform(dbus::resync(names), Message::Events);
         Task::batch([resync, self.wants()])
@@ -294,9 +302,24 @@ impl Card {
             }
             Message::Sent(Err(error)) => tracing::warn!(%error, "a media player did not answer"),
             Message::Sent(Ok(())) => {}
-            Message::Tick => self.now = Instant::now(),
+            Message::Tick => {
+                self.now = Instant::now();
+                if let Some(bus) = self.tick() {
+                    return Task::perform(dbus::resync(vec![bus]), Message::Events);
+                }
+            }
         }
         Task::none()
+    }
+
+    /// A second passed: the player shown, when it is due to be read again (`READ_AGAIN`).
+    fn tick(&mut self) -> Option<String> {
+        self.ticks += 1;
+        if self.ticks < READ_AGAIN || !self.ticking() {
+            return None;
+        }
+        self.ticks = 0;
+        self.players.shown().map(|p| p.bus.clone())
     }
 
     /// The card came or went with the last change: it arrives, or leaves showing `before`,
@@ -432,10 +455,10 @@ impl Card {
             .as_deref()
             .and_then(|url| self.art.get(url))
         {
-            Some(Art::Ready(picture)) => image(picture.handle.clone())
-                .width(side)
-                .height(side)
-                .into(),
+            // It fades with the card and with the panel as it folds (lot D-79h).
+            Some(Art::Ready(picture)) => {
+                sherlock_ui::picture::picture(picture.handle.clone(), side).into()
+            }
             _ => {
                 let icon = crate::app::tray::icon_view(icon, panels::MEDIA_ICON_LARGE, name);
                 container(icon)
@@ -618,6 +641,32 @@ mod tests {
         let event = Event::Appeared(String::from("org.mpris.MediaPlayer2.b"), playing("Deux"));
         let _ = card.update(Message::Event(event), after);
         assert!(!card.running(after) && !card.ticking());
+    }
+
+    #[test]
+    fn the_player_shown_is_read_again_every_few_seconds_while_it_plays() {
+        let mut card = Card::default();
+        let _ = card.set_open(true);
+        let bus = String::from("org.mpris.MediaPlayer2.firefox.instance_1_2");
+        card.players
+            .apply(Event::Appeared(bus.clone(), playing("Un")), Instant::now());
+        let mut read = Vec::new();
+        for _ in 0..(3 * READ_AGAIN) {
+            read.push(card.tick());
+        }
+        let due: Vec<usize> = (1..=3).map(|n| n * READ_AGAIN as usize - 1).collect();
+        for (second, bus_read) in read.iter().enumerate() {
+            assert_eq!(bus_read.is_some(), due.contains(&second), "second {second}");
+        }
+        assert_eq!(read[due[0]].as_deref(), Some(bus.as_str()));
+        // Paused: nothing to count, nothing read.
+        let paused = Changes {
+            status: Some(Status::Paused),
+            ..Changes::default()
+        };
+        card.players
+            .apply(Event::Changed(bus, paused), Instant::now());
+        assert!((0..2 * READ_AGAIN).all(|_| card.tick().is_none()));
     }
 
     #[test]
