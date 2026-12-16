@@ -556,6 +556,13 @@ package_sherlockos-base() {
     "$pkgdir/usr/lib/systemd/system/sherlockos-zswap-off.service"
   install -D -m 644 distro/packages/sherlockos/swap/dev-zram0.swap.d/50-sherlockos-zswap-off.conf \
     "$pkgdir/usr/lib/systemd/system/dev-zram0.swap.d/50-sherlockos-zswap-off.conf"
+  # The swap file fstab names checked at each start, before it is turned on, and made again if a
+  # rollback of @ left its line without it (lot Q-310). Tied to the swap unit of /swap/swapfile,
+  # which exists only when fstab names it.
+  install -D -m 644 distro/packages/sherlockos/swap/sherlockos-swapfile.service \
+    "$pkgdir/usr/lib/systemd/system/sherlockos-swapfile.service"
+  install -D -m 644 distro/packages/sherlockos/swap/swap-swapfile.swap.d/50-sherlockos-swapfile.conf \
+    "$pkgdir/usr/lib/systemd/system/swap-swapfile.swap.d/50-sherlockos-swapfile.conf"
 }
 
 package_sherlockos-module-office() {
