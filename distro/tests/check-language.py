@@ -20,6 +20,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 # Kept in French on purpose, see ADR 0017: the author's design reference, the historical ADRs
@@ -313,13 +314,43 @@ SELF_TEST = [
 ]
 
 
+def points_outside(path, root):
+    """A symbolic link to a file out of the repository (the image's `/etc/resolv.conf` to
+    `/run/systemd/…`): what it points to is the machine's that runs the check, present or not,
+    readable or not, its text changing from one run to the next. Only its name is checked."""
+    if not path.is_symlink():
+        return False
+    target = Path(os.path.normpath(path.parent / os.readlink(path)))
+    if not target.is_absolute():
+        target = Path(os.path.normpath(root / target))
+    return not target.is_relative_to(root)
+
+
 def self_test():
     failures = 0
     for path, line, expected in SELF_TEST:
         if bool(check_text(path, line)) != expected:
             failures += 1
             print(f"self-test: {path}: {'missed' if expected else 'wrongly reported'}: {line}")
-    print(f"self-test: {len(SELF_TEST) - failures}/{len(SELF_TEST)} cases pass", file=sys.stderr)
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder) / "repo"
+        (root / "etc").mkdir(parents=True)
+        (root / "notes.md").write_text("notes\n")
+        links = {
+            "etc/resolv.conf": ("/run/systemd/resolve/stub-resolv.conf", True),
+            "etc/outside": ("../../elsewhere", True),
+            "etc/inside": ("../notes.md", False),
+        }
+        for name, (target, _) in links.items():
+            (root / name).symlink_to(target)
+        cases = [(name, expected) for name, (_, expected) in links.items()]
+        cases.append(("notes.md", False))
+        for name, expected in cases:
+            if points_outside(root / name, root) != expected:
+                failures += 1
+                print(f"self-test: {name}: {'not ' if expected else ''}taken as outside")
+    total = len(SELF_TEST) + 4
+    print(f"self-test: {total - failures}/{total} cases pass", file=sys.stderr)
     return 1 if failures else 0
 
 
@@ -354,11 +385,14 @@ def main():
             continue
         if args.paths and not path.startswith(tuple(args.paths)):
             continue
-        if not Path(path).exists():
+        outside = points_outside(Path(path), Path(root))
+        if not outside and not Path(path).exists():
             continue
         words = french_words(path.replace("-", "_"))
         if ACCENTS.search(path) or words:
             report(path, 0, "file name " + ", ".join(words), path)
+        if outside:
+            continue
         if path.endswith(DATA_SUFFIXES) or any(f in "/" + path for f in DATA_FOLDERS):
             continue
         if path.endswith(BINARY_SUFFIXES):

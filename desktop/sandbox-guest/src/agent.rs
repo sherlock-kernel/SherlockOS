@@ -12,6 +12,7 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -45,6 +46,23 @@ pub fn serve(listener: TcpListener, key: Vec<u8>, waits: Waits) {
     }
 }
 
+/// The most of a refused request read before closing.
+const REFUSED_READ: u64 = 1 << 20;
+/// The most of the host's input read after the command's end, before closing: past it, the
+/// connection is reset, and the host reads the end it was sent.
+const ENDED_READ: u64 = 1 << 20;
+
+/// Says why the host is refused (its key, its command), then reads what it sent after, to its
+/// end or `REFUSED_READ`, before closing: unread, it would make the close a reset, and the host
+/// writing its request or its input would see a broken pipe rather than the refusal.
+fn refuse(mut stream: &TcpStream, why: &[u8]) -> io::Result<()> {
+    wire::write_frame(&mut stream, Kind::Error, why)?;
+    let _ = stream.shutdown(Shutdown::Write);
+    let _ = stream.set_read_timeout(Some(HELLO_TIMEOUT));
+    let _ = io::copy(&mut stream.take(REFUSED_READ), &mut io::sink());
+    Ok(())
+}
+
 /// Writes a line on the guest's standard error: the sandbox's log, `podman logs`.
 pub fn log(line: &str) {
     let mut err = io::stderr().lock();
@@ -64,14 +82,7 @@ fn handle(mut stream: TcpStream, key: &[u8], waits: &Waits) -> io::Result<()> {
     }
     match wire::read_frame(&mut stream)? {
         Some((Kind::Hello, given)) if wire::same_key(&given, key) => {}
-        _ => {
-            wire::write_frame(&mut stream, Kind::Error, b"key refused")?;
-            // What the host sent after its key is read before closing: unread, it would make
-            // the close a reset, and the host would see a broken pipe, not the refusal.
-            let _ = stream.shutdown(Shutdown::Write);
-            let _ = io::copy(&mut (&stream).take(1 << 20), &mut io::sink());
-            return Ok(());
-        }
+        _ => return refuse(&stream, b"key refused"),
     }
     let request = match wire::read_frame(&mut stream)? {
         Some((Kind::Spawn, bytes)) => Request::decode(&bytes)?,
@@ -83,8 +94,7 @@ fn handle(mut stream: TcpStream, key: &[u8], waits: &Waits) -> io::Result<()> {
         Ok(running) => running,
         Err(e) => {
             let program = request.argv.first().map_or("the shell", String::as_str);
-            send(&out, Kind::Error, format!("{program}: {e}").as_bytes());
-            return Ok(());
+            return refuse(&stream, format!("{program}: {e}").as_bytes());
         }
     };
     let Running {
@@ -121,6 +131,8 @@ fn handle(mut stream: TcpStream, key: &[u8], waits: &Waits) -> io::Result<()> {
         });
     }
     drop(dry);
+    // Rings once the end is sent, for the loop below that waits on the connection.
+    let (ring, bell) = UnixStream::pair()?;
     {
         let out = Arc::clone(&out);
         let finished = Arc::clone(&finished);
@@ -133,16 +145,29 @@ fn handle(mut stream: TcpStream, key: &[u8], waits: &Waits) -> io::Result<()> {
                 }
             }
             send(&out, Kind::Exit, &status.encode());
+            // Only the writing side: shut for reading, the connection would stop telling the
+            // host it has room, and a host still sending its input would wait on a closed
+            // window until the kernel dropped the connection, a minute or two later.
             if let Ok(stream) = out.lock() {
-                let _ = stream.shutdown(Shutdown::Both);
+                let _ = stream.shutdown(Shutdown::Write);
             }
+            let _ = (&ring).write_all(&[1]);
         });
     }
 
-    // What the host sends, until it leaves or the command's end closes the connection.
+    // What the host sends, until it leaves; after the end, until it leaves, `ENDED_READ` or
+    // `HELLO_TIMEOUT` without a byte.
     let mut input = Some(input);
-    let mut polled = Polled(&stream);
+    let mut polled = Polled {
+        stream: &stream,
+        bell: &bell,
+        left: None,
+    };
     loop {
+        if polled.left.is_some() {
+            // Ended: nothing reads the input any more.
+            input = None;
+        }
         match wire::read_frame(&mut polled) {
             Ok(Some((Kind::Stdin, data))) => {
                 if let Some(writer) = input.as_mut()
@@ -202,28 +227,66 @@ fn handle(mut stream: TcpStream, key: &[u8], waits: &Waits) -> io::Result<()> {
 /// Reads the host's connection once it has bytes. Under krun (TSI, the VM's sockets carried by
 /// the VMM) a thread blocked in `recv` holds the socket, and the output the other threads send
 /// waits for it: the command's output stayed unsent until the host typed. `poll` holds nothing.
-struct Polled<'a>(&'a TcpStream);
+struct Polled<'a> {
+    stream: &'a TcpStream,
+    /// Rings once the command's end is sent.
+    bell: &'a UnixStream,
+    /// Once it rang: how much more is read.
+    left: Option<u64>,
+}
 
 impl Read for Polled<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        let mut fd = libc::pollfd {
-            fd: self.0.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
+        let mut fds = [
+            libc::pollfd {
+                fd: self.stream.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: self.bell.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+        ];
         loop {
-            // SAFETY: one valid `pollfd`, for the connection's descriptor, alive for the call.
-            let ready = unsafe { libc::poll(&raw mut fd, 1, -1) };
-            if ready >= 0 {
-                break;
-            }
-            let error = io::Error::last_os_error();
-            if error.kind() != io::ErrorKind::Interrupted {
+            let (count, timeout) = match self.left {
+                None => (2, -1),
+                Some(0) => return Ok(0),
+                Some(_) => (1, HELLO_TIMEOUT.as_millis() as i32),
+            };
+            // SAFETY: `count` valid `pollfd`s, for descriptors alive for the call.
+            let ready = unsafe { libc::poll(fds.as_mut_ptr(), count, timeout) };
+            if ready < 0 {
+                let error = io::Error::last_os_error();
+                if error.kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
                 return Err(error);
             }
+            if ready == 0 {
+                // A host that neither sends nor leaves after the end.
+                return Ok(0);
+            }
+            if self.left.is_none() && fds[1].revents != 0 {
+                self.left = Some(ENDED_READ);
+            }
+            if fds[0].revents != 0 {
+                break;
+            }
         }
-        let mut stream = self.0;
-        stream.read(buffer)
+        let mut stream = self.stream;
+        let room = match self.left {
+            Some(left) => buffer
+                .len()
+                .min(usize::try_from(left).unwrap_or(usize::MAX)),
+            None => buffer.len(),
+        };
+        let read = stream.read(&mut buffer[..room])?;
+        if let Some(left) = self.left.as_mut() {
+            *left = left.saturating_sub(read as u64);
+        }
+        Ok(read)
     }
 }
 
