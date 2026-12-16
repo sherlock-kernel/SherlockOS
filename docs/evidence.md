@@ -998,6 +998,16 @@ The sheet's captures (`evidence-properties-*`) hold still (lot E-31): the items'
 dates are a fixed day of 2025, and the creation date, the bench's folder (named after the
 test's process) and the owner are set in the test, so that the references take no tolerance.
 
+Every capture of Evidence holds still the same way since lot UX-31. The benches date what
+they write of that fixed day (`testing::still`, 3 March 2025: a day of another year is written
+whole, « 3 mars 2025 », where a date of the run reads « aujourd'hui, 14:07 »), and a scenario
+that writes more dates it again before the folder is read (`Bench::still`). A capture refuses a
+listing with an item dated of the run and names it, so that a new one cannot bring the clock
+back. The scenario whose capture shows the folder's path (the archive's password, beside the
+preview pane's « Emplacement ») works in a folder whose path is the same at every run
+(`TempDir::at_fixed_path`, a lock makes two runs take turns): the process's number is no longer
+in the picture. `references/tolerances.txt` is empty.
+
 ## File picker of the portal (lot D-75)
 
 `evidence --choose` is the open and save dialog of every application that asks the portal
