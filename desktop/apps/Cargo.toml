@@ -41,7 +41,8 @@ launcher = { path = "../launcher" }
 # The data directories and the terminal (workspace crate).
 mime-apps = { path = "../mime-apps" }
 # `layer-shell`: its glass asks the compositor for the blur behind it (lot D-37b).
-sherlock-ui = { path = "../sherlock-ui", features = ["layer-shell"] }
+# `photo`: the wallpaper behind the view the right way up (lot Q-304).
+sherlock-ui = { path = "../sherlock-ui", features = ["layer-shell", "photo"] }
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
     "env-filter",

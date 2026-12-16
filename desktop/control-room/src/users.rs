@@ -820,12 +820,14 @@ fn square_picture(path: &Path, side: u32) -> Result<image::RgbaImage, Failure> {
     if size > PICTURE_MAX_BYTES {
         return Err(Failure::Picture);
     }
-    let picture = image::ImageReader::open(path)
+    let reader = image::ImageReader::open(path)
         .and_then(|r| r.with_guessed_format())
-        .map_err(|_| Failure::Picture)?
-        .decode()
         .map_err(|_| Failure::Picture)?;
-    let square = picture.resize_to_fill(side, side, image::imageops::FilterType::CatmullRom);
+    // A photo the right way up, as its EXIF tag asks (lot Q-304).
+    let square = sherlock_ui::photo::decode_shrunk(reader, image::Limits::default(), |p| {
+        p.resize_to_fill(side, side, image::imageops::FilterType::CatmullRom)
+    })
+    .map_err(|_| Failure::Picture)?;
     Ok(square.to_rgba8())
 }
 

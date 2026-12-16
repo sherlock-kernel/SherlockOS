@@ -137,9 +137,9 @@ fn decode(path: &Path) -> Result<DynamicImage, Error> {
     limits.max_image_width = Some(MAX_SIDE);
     limits.max_image_height = Some(MAX_SIDE);
     limits.max_alloc = Some(MAX_ALLOC);
-    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
-    reader.limits(limits);
-    Ok(reader.decode()?)
+    let reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
+    // A photo the right way up, as its EXIF tag asks (lot Q-304).
+    Ok(sherlock_ui::photo::decode(reader, limits)?)
 }
 
 /// `path` cut to cover a screen of `screen` pixels, reduced, blurred and darkened.

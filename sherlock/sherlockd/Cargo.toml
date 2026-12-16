@@ -48,7 +48,11 @@ notifications-config = { path = "../../desktop/notifications-config" }
 settings-files = { path = "../../desktop/settings-files" }
 system-services = { path = "../../desktop/system-services" }
 # The texts of the alerts (A-22), with the rest of the interface texts: tokens only, without iced.
-sherlock-ui = { path = "../../desktop/sherlock-ui", default-features = false }
+# `photo`: a photo attached is given to the model the right way up (lot Q-304).
+sherlock-ui = { path = "../../desktop/sherlock-ui", default-features = false, features = ["photo"] }
+# The photo attached whose EXIF tag asks for a turn, decoded, turned and written again (lot
+# Q-304): JPEG, PNG and WebP read, JPEG and PNG written, the version the desktop pins.
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 # The games server (A-18): the visual effects (the light mode), read as every program of the
 # desktop reads them (workspace crate, already under settings-files).
 appearance-config = { path = "../../desktop/appearance-config" }
