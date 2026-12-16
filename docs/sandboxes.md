@@ -136,6 +136,20 @@ into a folder of the machine under a free name: both by `podman cp`, which reads
 container's root on the host (krun shares it with the VM), so a sandbox's files are reached even
 while it runs, never through the guest's network.
 
+## Variables and the start command (lot L-28)
+
+A spec has `env`, a list of `NAME=value`, and `command`, a shell line. Podman gets each variable
+as `--env` after the engine's own (its key, its proxy's or their `--unsetenv`), and the guest's
+commands, the terminal included, inherit them. A name is letters, digits and `_`, not a digit
+first, never `SHERLOCKOS_SANDBOX_KEY` nor a proxy variable; 64 at most, each value 4 KiB at most
+on one line (`Invalid::Variables`). They live in the sandbox's label as the rest of its spec:
+on this computer, readable by its user, never sent anywhere.
+
+The start command runs beside the guest at each start as `/bin/sh -c <command>`, in place of the
+image's own command (`run_image_command`): a server of one's own, its output in the journal
+(lot L-25). One line of 4 KiB at most (`Invalid::Command`). Both are changed by
+`Engine::change` with the disk kept, as the other settings.
+
 ## How long it takes (lot L-21)
 
 The author found the sandboxes slow: « les VM mettent 15 ans à s'allumer ». Lot L-21 measured
@@ -221,6 +235,13 @@ cp "$(cargo test -p sandbox-engine --test boot_time --no-run --message-format=js
 ```
 
 ## Without KVM, without krun
+
+Without KVM, what to do is said under the notice (lot L-25, `text::fallback_advice`), from
+`/proc/cpuinfo` and `/dev/kvm` (`engine::kvm_cause`): `/dev/kvm` there but closed to the account,
+the group `kvm`; the processor's `vmx` or `svm` flag without `/dev/kvm`, Intel VT-x or AMD SVM
+to turn on in the UEFI settings, then restart; no flag at all, the same if the computer allows
+it, or nested virtualisation when SherlockOS itself runs in a virtual machine. The Lab and
+`sherlockos-sandbox create` say it.
 
 `status` says what is offered. Without `/dev/kvm`, or without `krun`, a sandbox is an ordinary
 rootless container (`crun`), and every surface says so: « Isolation réduite. Cet ordinateur

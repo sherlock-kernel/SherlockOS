@@ -3,6 +3,7 @@
 //! - [`model`]: the model provider interface and where its key lives.
 //! - [`scripted`]: a fake provider driven by a script.
 //! - [`mcp`]: the MCP client over stdio and tool levels.
+//! - [`remote`]: the MCP client over HTTP, for a server of the user at an address (A-57).
 //! - [`agent`]: the agent loop and its safety rules.
 //! - [`broker`]: the consent broker, its permits and its journal (A-11).
 //! - [`proxy`]: `sherlockd` as an MCP server, in front of Sherlock's servers.
@@ -50,6 +51,7 @@ pub mod pacman;
 pub mod process;
 pub mod project;
 pub mod proxy;
+pub mod remote;
 pub mod sandboxes_server;
 pub mod scripted;
 pub mod services_server;

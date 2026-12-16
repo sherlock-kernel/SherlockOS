@@ -1928,6 +1928,78 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Lot T-20: « Extraits » lists the snippets and makes one in its form; Ctrl + Shift + I
+    /// offers them in a tab connected to a host, those used there first; the one chosen waits
+    /// on the line and remembers the host.
+    #[test]
+    fn the_snippets_page_their_form_and_the_palette() {
+        use terminal::app::{Entry, PaletteMode};
+        use terminal::servers::{HomeMsg, Section};
+        use terminal::snippets::SnippetMsg;
+        let _turn = theme_turn();
+        color::set_active(Theme::Dark);
+        let snippet = |m: SnippetMsg| Message::Home(HomeMsg::Snippet(m));
+        let mut app = app_with("$ ");
+        let (dir, mut hosts) = home_hosts("snippets");
+        hosts.store.upsert_snippet(
+            remote_hosts::Snippet {
+                name: "Journaux du service".into(),
+                command: "journalctl -u nginx -f".into(),
+                tags: vec!["web".into()],
+                hosts: vec!["vps".into()],
+            },
+            None,
+        );
+        app.hosts = hosts;
+        app.size = iced::Size::new(BOARD.0, BOARD.1);
+        let _ = app.update(Message::Home(HomeMsg::Open));
+        let _ = app.update(Message::Home(HomeMsg::Section(Section::Snippets)));
+        let _ = app.update(snippet(SnippetMsg::Edit(None)));
+        let _ = app.update(snippet(SnippetMsg::Name("Place sur les disques".into())));
+        let _ = app.update(snippet(SnippetMsg::Command("df -h | sort -k5 -r".into())));
+        let _ = app.update(snippet(SnippetMsg::Tags("disque, maintenance".into())));
+        capture_at(&app, "terminal-snippet-form", BOARD);
+        let _ = app.update(snippet(SnippetMsg::Save));
+        assert!(app.home.snippet.is_none());
+        assert_eq!(app.hosts.store.snippets.len(), 2);
+        for words in [
+            "Place sur les disques",
+            "df -h | sort -k5 -r",
+            "maintenance",
+            "journalctl -u nginx -f",
+        ] {
+            assert!(found_at(&app, words, BOARD), "{words}");
+        }
+        capture_at(&app, "terminal-servers-snippets", BOARD);
+        // In a tab connected to the VPS, the snippet used there comes first.
+        let _ = app.update(Message::Home(HomeMsg::Hide));
+        let mut pane = fed(2, "lea@vps:~$ ");
+        pane.inside = Some(terminal::pane::Inside::Remote(terminal::remote::Remote {
+            alias: "vps".into(),
+            name: "VPS de production".into(),
+            color: None,
+            env: Vec::new(),
+        }));
+        app.add_tab(pane);
+        let _ = app.update(Message::Action(Action::Snippets));
+        assert_eq!(app.palette.as_ref().unwrap().mode, PaletteMode::Snippets);
+        let names: Vec<String> = app.palette_entries().iter().map(Entry::label).collect();
+        assert_eq!(names, ["Journaux du service", "Place sur les disques"]);
+        capture_at(&app, "terminal-snippets-palette", BOARD);
+        let _ = app.update(Message::PaletteInput("disque".into()));
+        let _ = app.update(Message::PaletteSubmit);
+        assert!(app.palette.is_none());
+        let disks = app
+            .hosts
+            .store
+            .snippets
+            .iter()
+            .find(|s| s.name == "Place sur les disques")
+            .unwrap();
+        assert_eq!(disks.hosts, ["vps"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The form adds a host: written in the file and for OpenSSH, `~/.ssh/config` including
     /// it once; a second host of the same name gets its own alias.
     #[test]

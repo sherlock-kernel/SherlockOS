@@ -390,6 +390,9 @@ keep "$0/sherlockos-apps" --resident &
 # The conversations of Sherlock (lot A-28h, ADR 0058): the service that runs his requests and
 # keeps them, for his application and the launcher. A second one finds the first and stops.
 [ -x "$0/sherlock-conversations" ] && keep "$0/sherlock-conversations" --serve &
+# Wireless earbuds (ADR 0073): the battery, the listening mode and wear of AirPods, published on
+# the session bus for the bar and Control Room. A second one finds the first and stops.
+[ -x "$0/sherlockos-earbuds" ] && keep "$0/sherlockos-earbuds" &
 fi
 # The polkit agent, started again like the shell programs, and kwalletd6 without
 # gnome-keyring-daemon (lot D-35b). In the game mode, the Games interface is the agent: its

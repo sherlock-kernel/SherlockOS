@@ -67,8 +67,8 @@ privacy or safety reason holds it back. Each lot is one pull request of about 60
 | T-23 | Broadcast: what is typed goes to the panes chosen |
 | E-38 | « Serveurs » in Evidence, a page of its own as Transmit's favourites: the same vault for SFTP, FTP, FTPS, WebDAV and SMB, each host with its protocol, Evidence's own file folded into the store; cards by group with their state, searched, and the keyboard |
 | E-39 | Two panes, local and remote, side by side, drag and drop between them (the local one a compact list beside the listing; Tab, F6) |
-| E-40 | The queue of transfers: progress, pause, resume, retry |
-| E-41 | Bookmarks per server; « Ouvrir un terminal ici » opens Inquiry on the same host and folder |
+| E-40 | The queue of transfers: progress, pause, resume, retry (done: a pause holds the copy mid-file, between two chunks) |
+| E-41 | Bookmarks per server; « Ouvrir un terminal ici » opens Inquiry on the same host and folder; `evidence sftp://…` at start, for Inquiry's « Ouvrir dans Evidence » |
 
 ## What we leave out, and why
 

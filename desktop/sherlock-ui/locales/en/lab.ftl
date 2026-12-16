@@ -164,6 +164,14 @@ lab-sbx-applying = Applying the settings…
 lab-sbx-apply = Apply
 lab-sbx-revert = Undo the changes
 lab-sbx-settings-line = The sandbox is made again with these settings: its disk is kept, and it starts again if it was running.
+lab-sbx-variables = Environment variables
+lab-sbx-variables-line = Every command run in the sandbox has them. They stay on this computer, in the sandbox's settings.
+lab-sbx-variable = NAME=value
+lab-sbx-variable-add = Add a variable
+lab-sbx-variable-remove = Remove the variable
+lab-sbx-command = Start command
+lab-sbx-command-hint = For instance npm run dev
+lab-sbx-command-line = Run at each start, beside the terminal, in place of the image's; what it writes is in « Journal ».
 lab-sbx-settings-same = Nothing changed.
 lab-sbx-fact-state = State
 lab-sbx-fact-isolation = Isolation
@@ -203,6 +211,35 @@ lab-sbx-downloading = Copying…
 lab-sbx-sent = Sent to { $path }.
 lab-sbx-downloaded = Copied to { $path }.
 lab-sbx-folder-entry = Folder
+
+# A sandbox's journal and its copy (lot L-25).
+lab-sbx-tab-logs = Logs
+lab-sbx-logs-reading = Reading the logs…
+lab-sbx-logs-empty = Nothing written yet.
+lab-sbx-logs-line = What the virtual machine and the image's program write: the last 200 lines, read again every 3 seconds. Errors in red.
+lab-sbx-duplicate = Duplicate
+lab-sbx-duplicating = Duplicating…
+
+# A container's terminal, details and removal (lot L-27).
+lab-ct-remove-ask = Delete the container { $name }? Its volumes are kept.
+lab-ct-inspect = Inspect
+lab-ct-details-reading = Reading the details…
+lab-ct-image = Image
+lab-ct-command = Command
+lab-ct-created = Made
+lab-ct-exit = Exit code
+lab-ct-restart = Automatic restart
+lab-ct-mounts = Mounts
+lab-ct-networks = Networks
+lab-ct-variables = Variables
+lab-ct-variables-hidden = { $names } (values hidden)
+lab-ct-mount-rw = { $from } → { $to }, writable
+lab-ct-mount-ro = { $from } → { $to }, read only
+lab-ct-none = None
+lab-ct-restart-no = No
+lab-ct-restart-always = Always
+lab-ct-restart-unless-stopped = Unless it was stopped
+lab-ct-restart-on-failure = On failure
 
 # What Docker keeps besides the containers (lot L-20).
 lab-dk-containers = Containers
@@ -268,6 +305,10 @@ lab-template-python-folder = python-script
 lab-template-node = Node.js app in TypeScript
 lab-template-node-line = A package.json, a tsconfig.json and src/index.ts; npm install does the rest.
 lab-template-node-folder = node-app
+lab-template-go = Go program
+lab-template-go-line = A go.mod and its main.go, to run with go run.
+lab-template-go-folder = go-program
+lab-open-sandbox = Open in a sandbox
 lab-template-web = Static web page
 lab-template-web-line = An index.html, its style sheet and its script, nothing to install.
 lab-template-web-folder = web-page
