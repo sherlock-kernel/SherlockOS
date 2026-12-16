@@ -153,6 +153,42 @@ merges into the one of the same name, a file identical to the user's goes, a dif
 beside it as `<name> (<appid>).<ext>`. The folder is replaced by the link only once empty. Les
 Sims 4 then keeps its saves and mods in `~/Documents/Electronic Arts/Les Sims 4`.
 
+## NTSYNC: Windows' synchronization in the kernel (lot K-02)
+
+Windows programs wait on events, mutexes and semaphores all the time; a game does it thousands of
+times a second. Wine long did it through its server process, then through `esync` (eventfd) and
+`fsync` (futexes), which only approach Windows' rules. Linux 6.14 made the kernel's NTSYNC driver
+usable (`/dev/ntsync`, `CONFIG_NTSYNC`): the same objects, with Windows' rules, in the kernel.
+
+| Who | Uses `/dev/ntsync` | Source |
+| --- | --- | --- |
+| Wine 11.0 and later | Whenever the device is there, no variable: « The NTSync Linux kernel module is used when available » | Wine 11.0's announcement; `server/inproc_sync.c` |
+| Valve's Proton 11 (Steam) | By default, before fsync; `PROTON_NO_NTSYNC=1` turns it off | `ValveSoftware/wine`, branch `proton_11.0`, `server/inproc_sync.c` (its changelog does not say it) |
+| GE-Proton 10-10 and later (umu, Heroic, our Windows launchers, Star Citizen) | By default « if kernel supports it »; its `proton` script sets `WINENTSYNC=1` unless `PROTON_NO_NTSYNC` is set | GE-Proton10-10's release notes |
+| Valve's Proton 10 and earlier, GE-Proton before 10-10 | No (10-9: only with `PROTON_USE_NTSYNC=1`) | The same |
+
+What SherlockOS had to do: **load the module**. Arch builds it as a module (`CONFIG_NTSYNC=m`, in
+`linux` 7.3 and `linux-lts` 6.18 alike), and nothing loads it by itself: the driver takes a dynamic
+minor and has no `devname:` alias, so neither udev nor systemd's static device nodes know it, and
+systemd ships no rule for it. Without it, `/dev/ntsync` was never there and every Proton fell back
+to fsync. Once loaded, the driver makes the device `0666` itself: no udev rule, no group.
+
+- `sherlockos-base` brings `/usr/lib/modules-load.d/sherlockos-ntsync.conf` (`ntsync`), read by
+  `systemd-modules-load` at each start. In the base, not the module Gaming: a Wine program outside
+  it (Bottles, a Flatpak's Wine) takes it too. A system updated has it from its next start.
+  `/etc/modules-load.d/sherlockos-ntsync.conf`, empty, turns it off.
+- Steam's Proton runs in the Steam Linux Runtime's container (pressure-vessel), which shares the
+  host's `/dev`; umu runs GE-Proton in the same container. A Flatpak sees the device only with
+  `--device=all`: Heroic's Flatpak (lot G-11) was not checked.
+- « Rendre compatible »'s `options:no-sync` (« Désactiver la synchronisation optimisée », after a
+  crash, lot J-30) writes `PROTON_NO_NTSYNC=1` before `PROTON_NO_ESYNC=1 PROTON_NO_FSYNC=1`: with
+  NTSYNC first, the two others alone no longer changed anything.
+- To see it: `ls -l /dev/ntsync` (`crw-rw-rw-`), `lsmod | grep ntsync`; Proton 11 writes
+  `ntsync: up and running.` in a game's `PROTON_LOG`.
+- The boot marker (`docs/image.md`) checks that `/dev/ntsync` is a character device in mode
+  `666` and that a user other than root (`nobody`) opens it, with each kernel. The gain in a game
+  is not measured by the CI; it is for J-17, on the author's machine.
+
 ## The sources of games (lot J-26)
 
 The Games interface and Sherlock's games server never read a launcher's files themselves: they
@@ -1380,6 +1416,28 @@ its Documents' link come from `Source::details`, read with the library.
   background is the next game's, the grid is where the focus is, the placeholders keep one
   opacity, and no frame is asked for (`motion.rs`, test
   `when_nothing_may_move_everything_is_at_its_end`).
+- **A sheet and the toast arrive** (lot UX-11): a sheet over a game's page (install,
+  uninstall, Sherlock's) grows into place from 96 % while its veil fades in, in
+  250 ms, and the toast rises 16 px into place while it fades in, as every sheet and every
+  toast of the desktop do (`motion::Appear::SHEET` and `TOAST` of the kit). `App::update` sees
+  it: a sheet that was not there, a toast that says something else; a move inside the sheet
+  and the same words again start nothing. Frames are asked until each is in place, and under
+  « Réduire les animations » both are there at once. They still leave at once. The rest of the
+  movements stays on the game mode's own `Tween` (`motion.rs`). Tests:
+  `a_sheet_and_a_toast_arrive_as_the_kit_says`,
+  `a_sheet_that_opens_and_a_toast_that_speaks_arrive`; pictures a third of the way in, for the
+  eye: `captures_of_a_sheet_and_a_toast_on_their_way_in`.
+- **A press is seen** (lot UX-32d, the owner: « quand on clic sur un bouton il faudrait un
+  petit retour »): every button of the interface (the tabs, the search, « Jouer », « Options »,
+  the covers, the launchers' tiles, the rows of the downloads and of the panels, the keys of
+  the on-screen keyboard, the sheets' choices, the onboarding's buttons) sinks as the kit's
+  controls do (`metrics::PRESS_SCALE`, 3 px a side at most) and takes its style's press
+  color, which is now a step past its hover (`look::action`, `row`, `key`, `back`, `tab`,
+  `choice`; « Jouer » already had one). A or Enter shows the same press on what has the focus,
+  for `look::PRESS_HELD` (180 ms, the kit's whole press), so that the controller's click is
+  seen as the mouse's is: `App::shows_press` (the target chosen, or the focus when A was
+  pressed), `view::pressing`. Under « Réduire les animations » the color alone. What is held
+  to confirm (« Quitter le jeu », « Annuler » a download) keeps its fill that grows.
 - **Pictures** are cropped to the box they fill, with their corners rounded, by the interface
   itself (`picture.rs`): the renderers neither crop nor round a picture.
 - **Size**: the board's sizes, scaled with the screen (at 1920 by 1080, 1.2: read from a sofa),

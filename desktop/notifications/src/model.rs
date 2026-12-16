@@ -102,6 +102,10 @@ pub struct Notification {
     /// (`org.mozilla.firefox`). A click brings its window forward by it, or starts it (lot
     /// Q-286). Only letters, digits, `.`, `-` and `_`: anything else is dropped.
     pub desktop_entry: Option<String>,
+    /// The `value` hint, from 0 to 100: a task under way, shown as a bar (lot UX-18a). KDE's
+    /// and Dunst's servers read it so; an application updates it by replacing its
+    /// notification.
+    pub progress: Option<u8>,
     pub received: SystemTime,
 }
 
@@ -145,6 +149,7 @@ impl Notification {
             timeout,
             resident: hint::<bool>(hints, "resident").unwrap_or(false),
             desktop_entry: desktop_entry_hint(hints),
+            progress: progress_hint(hints),
             received: SystemTime::now(),
         }
     }
@@ -179,6 +184,16 @@ impl Notification {
             .filter(|(key, _)| key != DEFAULT_ACTION)
             .take(ui::MAX_BUTTONS - 1 + ui::MAX_OPTIONS)
     }
+}
+
+/// The `value` hint of `hints`, a share from 0 to 100; any integer type a client sends, a
+/// value out of bounds held to them.
+fn progress_hint(hints: &HashMap<String, OwnedValue>) -> Option<u8> {
+    let value = hint::<i32>(hints, "value")
+        .or_else(|| hint::<u32>(hints, "value").map(|v| v.min(100) as i32))
+        .or_else(|| hint::<u8>(hints, "value").map(i32::from))
+        .or_else(|| hint::<i64>(hints, "value").map(|v| v.clamp(0, 100) as i32))?;
+    u8::try_from(value.clamp(0, 100)).ok()
 }
 
 /// The `desktop-entry` hint of `hints`, as it is kept.
@@ -366,6 +381,19 @@ mod tests {
             (critical.timeout, critical.urgency),
             (None, Urgency::Critical)
         );
+    }
+
+    /// Lot UX-18a: the `value` hint is a task's progress, in any integer type, held to 0 to
+    /// 100; none without it.
+    #[test]
+    fn the_value_hint_is_a_progress() {
+        let progress = |hints| Notification::new(1, request(-1, hints)).progress;
+        assert_eq!(progress(vec![]), None);
+        assert_eq!(progress(vec![("value", Value::I32(40))]), Some(40));
+        assert_eq!(progress(vec![("value", Value::U32(250))]), Some(100));
+        assert_eq!(progress(vec![("value", Value::I32(-5))]), Some(0));
+        assert_eq!(progress(vec![("value", Value::U8(7))]), Some(7));
+        assert_eq!(progress(vec![("value", Value::from("40"))]), None);
     }
 
     #[test]

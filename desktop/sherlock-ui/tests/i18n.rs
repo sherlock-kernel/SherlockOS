@@ -221,7 +221,8 @@ fn missing_keys() {
 }
 
 /// Every French text keeps its punctuation on its line (`docs/writing-style.md`, lot UX-15): a
-/// non-breaking space before `: ; ? ! %` and inside « », in every file of `locales/fr`. A plain
+/// non-breaking space before `: ; ? ! %` (the narrow one before `%`, lot UX-15c) and inside
+/// « », in every file of `locales/fr`. A plain
 /// space there lets a line end on « Oublier ce réseau » and the next one start with « ? ».
 #[test]
 fn every_french_text_keeps_its_punctuation_on_its_line() {
@@ -248,6 +249,14 @@ fn every_french_text_keeps_its_punctuation_on_its_line() {
                         number + 1
                     ));
                 }
+            }
+            // A percent takes the narrow one, as `strings::percent` and the numbers' thousands
+            // (lot UX-15c): « 80 % » the same in every window.
+            if line.contains("\u{a0}%") {
+                problems.push(format!(
+                    "{file}:{}: a percent after U+00A0, write U+202F",
+                    number + 1
+                ));
             }
         }
     }

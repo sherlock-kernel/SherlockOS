@@ -1867,7 +1867,9 @@ impl Launcher {
             .height(look::ROW_HEIGHT)
             .padding([0.0, look::ROW_PADDING]);
         // The selection is the veil sliding under the rows (`view_panel`).
-        let row: Element<'a, Message> = row.style(look::row(false)).into();
+        // It sinks under a press, as the kit's controls do (lot UX-32c): seen while the button
+        // is down, before the launcher closes on its release.
+        let row = ui::pressable(row.style(look::row(false)), true);
         if more && self.actions.is_none() {
             mouse_area(row).on_right_press(Message::Menu(index)).into()
         } else {

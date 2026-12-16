@@ -3,7 +3,12 @@
 //! (said). One engine for the Lab, the desktop and Sherlock, and its command,
 //! `sherlockos-sandbox`.
 
+pub mod archive;
+pub mod build;
 pub mod engine;
+pub mod files;
+pub mod logs;
+pub mod models;
 pub mod places;
 pub mod podman;
 pub mod spec;

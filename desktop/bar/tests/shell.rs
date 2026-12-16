@@ -228,8 +228,9 @@ impl GlobalDispatch<SherlockShellManagerV1, ()> for Compositor {
     ) {
         let manager = init.init(resource, ());
         for (i, (title, app_id, workspace, activated)) in state.windows.iter().enumerate() {
+            let version = manager.version();
             let Ok(window) =
-                client.create_resource::<SherlockShellToplevelV1, (), Self>(display, 1, ())
+                client.create_resource::<SherlockShellToplevelV1, (), Self>(display, version, ())
             else {
                 return;
             };
@@ -237,6 +238,10 @@ impl GlobalDispatch<SherlockShellManagerV1, ()> for Compositor {
             window.id(i as u32 + 1);
             window.title(title.to_string());
             window.app_id(app_id.to_string());
+            // Its process, as the compositor knows it: 100 and up, by window.
+            if version >= 11 {
+                window.identity(String::new(), 100 + i as u32);
+            }
             let mut states = (toplevel::State::Maximized as u32).to_ne_bytes().to_vec();
             if *activated {
                 states.extend((toplevel::State::Activated as u32).to_ne_bytes());
@@ -269,14 +274,19 @@ impl Dispatch<SherlockShellManagerV1, ()> for Compositor {
 
 impl Dispatch<SherlockShellToplevelV1, ()> for Compositor {
     fn request(
-        _: &mut Self,
+        state: &mut Self,
         _: &Client,
-        _: &SherlockShellToplevelV1,
-        _: toplevel::Request,
+        window: &SherlockShellToplevelV1,
+        request: toplevel::Request,
         _: &(),
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
+        if let toplevel::Request::Activate = request {
+            let title = state.toplevels.iter().find(|(w, _)| w == window);
+            let app_id = title.and_then(|(_, t)| state.windows.iter().find(|w| w.0 == *t));
+            state.record(format!("raise {}", app_id.map_or("?", |w| w.1)));
+        }
     }
 }
 
@@ -307,7 +317,7 @@ impl Fake {
         handle.create_global::<Compositor, WlOutput, &'static str>(4, "DP-1");
         if shell_globals {
             handle.create_global::<Compositor, ExtWorkspaceManagerV1, ()>(1, ());
-            handle.create_global::<Compositor, SherlockShellManagerV1, ()>(1, ());
+            handle.create_global::<Compositor, SherlockShellManagerV1, ()>(11, ());
         }
         let mut connections = Vec::new();
         for _ in 0..clients {
@@ -460,6 +470,27 @@ fn the_bar_follows_the_compositor_and_switches_workspaces() {
     let watcher = wait_until(watcher, |d| switched(d) && d.covered.is_empty());
     let requests = fake.requests.lock().map(|r| r.clone()).unwrap_or_default();
     assert_eq!(requests, ["activate 3", "commit"]);
+
+    // The window of a media player, brought forward (D-79g): by its process, else by its
+    // desktop entry as an `app_id`; none for a process and an application without a window.
+    assert!(switcher.raise(Some(101), Some("other")));
+    assert!(switcher.raise(Some(7), Some("org.example.editor.desktop")));
+    assert!(switcher.can_raise(None, Some("org.example.browser")));
+    assert!(!switcher.raise(Some(7), Some("org.example.player")));
+    assert!(!switcher.can_raise(None, None));
+    let raised = |requests: &Vec<String>| requests.len() >= 4;
+    let mut requests = Vec::new();
+    for _ in 0..100 {
+        requests = fake.requests.lock().map(|r| r.clone()).unwrap_or_default();
+        if raised(&requests) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(
+        requests[2..],
+        ["raise org.example.browser", "raise org.example.editor"]
+    );
     let desktop = watcher.desktop();
     // The editor keeps its active state on workspace 1, which is not shown: no name.
     assert_eq!(desktop.app, None);

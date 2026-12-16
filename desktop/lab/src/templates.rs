@@ -43,7 +43,7 @@ macro_rules! files {
 }
 
 /// The catalog, in the order of the section.
-pub const TEMPLATES: [Template; 7] = [
+pub const TEMPLATES: [Template; 8] = [
     Template {
         id: "rust",
         name: t::TEMPLATE_RUST,
@@ -70,6 +70,15 @@ pub const TEMPLATES: [Template; 7] = [
         icon: Icon::Package,
         image: Some("node:22-slim"),
         files: files!("node": "package.json", "tsconfig.json", "src/index.ts", "README.md", "gitignore", "tool-versions"),
+    },
+    Template {
+        id: "go",
+        name: t::TEMPLATE_GO,
+        line: t::TEMPLATE_GO_LINE,
+        folder: t::TEMPLATE_GO_FOLDER,
+        icon: Icon::Keyboard,
+        image: Some("golang:1"),
+        files: files!("go": "go.mod", "main.go", "README.md", "gitignore"),
     },
     Template {
         id: "web",
@@ -110,6 +119,18 @@ pub const TEMPLATES: [Template; 7] = [
         files: files!("node-postgres": "package.json", "src/index.js", "src/db.js", "test/db.test.js", "compose.yaml", "Makefile", "README.md", "gitignore", "tool-versions"),
     },
 ];
+
+/// The sandbox's preset a project of `template` opens in (lot L-26): its language's, Node's
+/// for a web page; none for Java's, which no preset runs.
+pub fn sandbox_preset(template: &str) -> Option<&'static str> {
+    match template {
+        "rust" => Some("rust"),
+        "python" => Some("python"),
+        "go" => Some("go"),
+        "node" | "web" | "node-postgres" => Some("node"),
+        _ => None,
+    }
+}
 
 /// The template `id`.
 pub fn find(id: &str) -> Option<&'static Template> {

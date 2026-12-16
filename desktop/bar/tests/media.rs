@@ -1,7 +1,8 @@
 //! What plays, against fake MPRIS players on a private bus started by the test (its own
 //! `dbus-daemon`, nothing of the user's session): a player that appears, its track that changes,
 //! play and pause, a jump in the track, two players and the one shown, a player that quits, and
-//! its window raised (lot D-79).
+//! its window raised (lot D-79). And players that behave as browsers do: no `Position` in their
+//! signals, the track's length given after the track (lot D-79h).
 
 // In a test module: the helpers may unwrap like the tests (clippy.toml).
 #[cfg(test)]
@@ -256,6 +257,123 @@ mod tests {
         async fn seeked(emitter: &SignalEmitter<'_>, position: i64) -> zbus::Result<()>;
     }
 
+    /// A player as browsers make one (Firefox, Chromium): `Position` is never in a signal, and
+    /// the track's length comes after the track, with `Metadata` changed (Chromium) or without a
+    /// word (Firefox).
+    struct Browser {
+        playing: bool,
+        /// `mpris:length`, in µs, once the page gave it.
+        length: Option<i64>,
+        position: i64,
+    }
+
+    #[zbus::interface(name = "org.mpris.MediaPlayer2.Player")]
+    impl Browser {
+        #[zbus(property)]
+        fn playback_status(&self) -> String {
+            String::from(if self.playing { "Playing" } else { "Paused" })
+        }
+
+        #[zbus(property)]
+        fn metadata(&self) -> HashMap<String, OwnedValue> {
+            let owned = |value: Value<'_>| OwnedValue::try_from(value).unwrap();
+            let mut metadata = HashMap::from([
+                (
+                    String::from("mpris:trackid"),
+                    owned(Value::from(
+                        ObjectPath::try_from("/org/mpris/MediaPlayer2/firefox").unwrap(),
+                    )),
+                ),
+                (String::from("xesam:title"), owned(Value::from("Une vidéo"))),
+                (
+                    String::from("xesam:url"),
+                    owned(Value::from("https://www.youtube.com/watch?v=exemple")),
+                ),
+            ]);
+            if let Some(length) = self.length {
+                metadata.insert(String::from("mpris:length"), owned(Value::from(length)));
+            }
+            metadata
+        }
+
+        #[zbus(property(emits_changed_signal = "false"))]
+        fn position(&self) -> i64 {
+            self.position
+        }
+
+        #[zbus(property)]
+        fn rate(&self) -> f64 {
+            1.0
+        }
+
+        #[zbus(property)]
+        fn can_seek(&self) -> bool {
+            true
+        }
+
+        #[zbus(property)]
+        fn can_control(&self) -> bool {
+            true
+        }
+
+        #[zbus(property)]
+        fn can_play(&self) -> bool {
+            true
+        }
+
+        #[zbus(property)]
+        fn can_pause(&self) -> bool {
+            true
+        }
+
+        /// Only `PlaybackStatus` is said: the position moved without a word.
+        async fn play_pause(
+            &mut self,
+            #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+        ) -> zbus::fdo::Result<()> {
+            self.playing = !self.playing;
+            self.playback_status_changed(&emitter).await?;
+            Ok(())
+        }
+    }
+
+    impl Bus {
+        /// A browser's player under `org.mpris.MediaPlayer2.<name>`, its track without a length.
+        fn browser(&self, name: &str, playing: bool, position: i64) -> zbus::Connection {
+            let root = Root {
+                identity: format!("Navigateur {name}"),
+                raised: Arc::new(AtomicUsize::new(0)),
+            };
+            let player = Browser {
+                playing,
+                length: None,
+                position,
+            };
+            zbus::block_on(async {
+                zbus::connection::Builder::address(self.address.as_str())
+                    .unwrap()
+                    .name(format!("org.mpris.MediaPlayer2.{name}"))
+                    .unwrap()
+                    .serve_at(PATH, root)
+                    .unwrap()
+                    .serve_at(PATH, player)
+                    .unwrap()
+                    .build()
+                    .await
+                    .unwrap()
+            })
+        }
+    }
+
+    /// Runs `change` on the browser's player served by `served`.
+    fn in_browser(served: &zbus::Connection, change: impl FnOnce(&mut Browser)) {
+        zbus::block_on(async {
+            let server = served.object_server();
+            let browser = server.interface::<_, Browser>(PATH).await.unwrap();
+            change(&mut *browser.get_mut().await);
+        });
+    }
+
     /// What the bar learns of the players on `client`, through a channel.
     fn events(client: &zbus::Connection) -> Receiver<Event> {
         let stream = zbus::block_on(media::follow(client.clone())).unwrap();
@@ -392,5 +510,78 @@ mod tests {
         let read = zbus::block_on(media::position(&client, A));
         assert_eq!(read, Some(Duration::ZERO));
         assert!(events.recv_timeout(Duration::from_millis(300)).is_err());
+    }
+
+    const FIREFOX: &str = "org.mpris.MediaPlayer2.firefox";
+    const CHROMIUM: &str = "org.mpris.MediaPlayer2.chromium";
+
+    /// Close enough to `want`: the position counted in the bar moves with the test's own time.
+    fn near(at: Duration, want: Duration) -> bool {
+        at >= want && at < want + Duration::from_secs(2)
+    }
+
+    #[test]
+    fn a_browser_s_length_and_position_are_read_though_never_signalled() {
+        let bus = Bus::start("media-browsers");
+        let client = bus.connect();
+        let events = events(&client);
+        let mut players = Players::default();
+
+        // Firefox plays a video 30 s in, its length not known yet: no progress to show.
+        let firefox = bus.browser("firefox", true, 30_000_000);
+        until(&events, &mut players, |p| p.get(FIREFOX).is_some());
+        let shown = players.shown().unwrap();
+        assert_eq!(shown.track.length, None);
+        assert!(near(
+            shown.position_at(Instant::now()),
+            Duration::from_secs(30)
+        ));
+        // The page gives the length; Firefox says nothing. The card reads the player again
+        // every few seconds while it plays: the length is there, the progress shows.
+        in_browser(&firefox, |b| {
+            b.length = Some(212_000_000);
+            b.position = 33_000_000;
+        });
+        for event in zbus::block_on(media::resync_on(&client, vec![FIREFOX.into()])) {
+            players.apply(event, Instant::now());
+        }
+        let shown = players.get(FIREFOX).unwrap();
+        assert_eq!(shown.track.length, Some(Duration::from_secs(212)));
+        assert!(near(
+            shown.position_at(Instant::now()),
+            Duration::from_secs(33)
+        ));
+        assert!(shown.seekable());
+
+        // Chromium, paused, gives the length later with `Metadata` changed: heard at once.
+        let chromium = bus.browser("chromium", false, 0);
+        until(&events, &mut players, |p| p.get(CHROMIUM).is_some());
+        in_browser(&chromium, |b| b.length = Some(95_000_000));
+        zbus::block_on(async {
+            let server = chromium.object_server();
+            let browser = server.interface::<_, Browser>(PATH).await.unwrap();
+            browser
+                .get()
+                .await
+                .metadata_changed(browser.signal_emitter())
+                .await
+                .unwrap();
+        });
+        until(&events, &mut players, |p| {
+            p.get(CHROMIUM).is_some_and(|c| c.track.length.is_some())
+        });
+        // It moved to 75 s without a word, then plays: only `PlaybackStatus` is signalled,
+        // and the position is read with it.
+        in_browser(&chromium, |b| b.position = 75_000_000);
+        send(&client, CHROMIUM, Action::PlayPause);
+        until(&events, &mut players, |p| {
+            p.get(CHROMIUM).is_some_and(|c| {
+                c.status == Status::Playing
+                    && near(c.position_at(Instant::now()), Duration::from_secs(75))
+            })
+        });
+        assert_eq!(players.shown().unwrap().bus, CHROMIUM);
+        drop(chromium);
+        drop(firefox);
     }
 }

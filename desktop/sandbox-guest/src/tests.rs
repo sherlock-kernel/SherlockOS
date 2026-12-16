@@ -1,13 +1,14 @@
 //! The guest and the host's side together, on this machine's loopback: what a sandbox's VM does
 //! once the guest is its entrypoint, without the VM.
 
+use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener};
 use std::thread;
 use std::time::Duration;
 
 use crate::agent::{self, Waits};
 use crate::client::{self, Event, Session};
-use crate::wire::{Request, Status};
+use crate::wire::{self, Kind, Request, Status};
 
 const KEY: &[u8] = b"0123456789abcdef";
 
@@ -86,6 +87,77 @@ fn a_wrong_key_or_program_is_refused() {
 }
 
 #[test]
+fn a_refusal_is_read_whatever_the_host_was_still_writing() {
+    // More input than the guest reads of a refused request: it closes with some unread, a
+    // reset, and the host's writes fail. The refusal is what the host is told all the same.
+    let addr = guest();
+    let input = vec![b'x'; 3 << 20];
+    let refused = client::run(
+        addr,
+        b"wrong-key-000000",
+        &sh("true"),
+        &input,
+        10,
+        Duration::from_secs(10),
+    );
+    assert_eq!(refused.unwrap_err().to_string(), "key refused");
+    let missing = Request {
+        argv: vec!["/nonexistent/program".into()],
+        ..Request::default()
+    };
+    let error = client::run(addr, KEY, &missing, &input, 10, Duration::from_secs(10)).unwrap_err();
+    assert!(
+        error.to_string().starts_with("/nonexistent/program:"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_guest_that_closes_at_once_on_a_refusal_is_still_heard() {
+    // A guest that reads nothing past the key before closing (an image older than its reading):
+    // the host's request is cut short by a reset, the refusal read before it.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            stream.write_all(wire::MAGIC).unwrap();
+            let mut magic = [0u8; 4];
+            stream.read_exact(&mut magic).unwrap();
+            wire::read_frame(&mut stream).unwrap();
+            wire::write_frame(&mut stream, Kind::Error, b"key refused").unwrap();
+        }
+    });
+    for input in [&b""[..], &[b'x'; 1 << 20]] {
+        let refused = client::run(
+            addr,
+            b"wrong-key-000000",
+            &sh("true"),
+            input,
+            10,
+            Duration::from_secs(10),
+        );
+        assert_eq!(refused.unwrap_err().to_string(), "key refused");
+    }
+}
+
+#[test]
+fn a_command_that_stops_reading_its_input_still_gives_its_code() {
+    let addr = guest();
+    let output = client::run(
+        addr,
+        KEY,
+        &sh("head -c 10; exit 4"),
+        &vec![b'y'; 8 << 20],
+        100,
+        Duration::from_secs(20),
+    )
+    .unwrap();
+    assert_eq!(output.stdout, b"yyyyyyyyyy");
+    assert_eq!(output.status, Some(Status::Code(4)));
+}
+
+#[test]
 fn a_command_past_its_time_is_killed() {
     let addr = guest();
     let output = client::run(
@@ -155,4 +227,16 @@ fn a_signal_reaches_the_command_s_group() {
             other => panic!("{other:?}"),
         }
     }
+}
+
+#[test]
+fn the_capability_to_mount_is_read_from_the_status() {
+    // Root in a VM: every capability; a user of the image: none.
+    let root = "Name:\tsh\nCapInh:\t0000000000000000\nCapEff:\t000001ffffffffff\n";
+    let user = "Name:\tsh\nCapEff:\t0000000000000000\n";
+    let dropped = "CapEff:\t000001ffffdfffff\n";
+    assert!(agent::effective(root, 21));
+    assert!(!agent::effective(user, 21));
+    assert!(!agent::effective(dropped, 21));
+    assert!(!agent::effective("no such line", 21));
 }

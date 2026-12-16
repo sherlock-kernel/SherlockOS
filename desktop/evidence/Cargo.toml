@@ -37,7 +37,8 @@ file-chooser = { path = "../file-chooser" }
 icon-theme = { path = "../icon-theme" }
 # `layer-shell`: the glass asks the compositor for the blur behind it (lot UI-12): the menus
 # and the other popups over their shadow, the sidebar.
-sherlock-ui = { path = "../sherlock-ui", features = ["layer-shell"] }
+# `photo`: the thumbnails, the preview and Quick Look show a photo the right way up (lot Q-304).
+sherlock-ui = { path = "../sherlock-ui", features = ["layer-shell", "photo"] }
 # Sherlock's panel beside the files (lot SH-10): the conversations' service, and the
 # conversation drawn as the application draws it.
 sherlock-conversations = { path = "../../sherlock/sherlock-conversations" }

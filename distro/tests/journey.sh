@@ -14,6 +14,7 @@ disk="${1:-$here/output/install/disk.qcow2}"
 output="${JOURNEY_OUTPUT:-$here/output/install/journey}"
 [[ -f "$disk" ]] || { printf 'journey: %s not found, run just test-install first\n' "$disk" >&2; exit 2; }
 python3 -I "$here/journey/visible.py" --self-test >/dev/null || { printf 'journey: visible.py fails its self-test\n' >&2; exit 2; }
+"$here/journey/guest-journey.sh" --self-test >/dev/null || { printf 'journey: guest-journey.sh fails its self-test\n' >&2; exit 2; }
 mkdir -p "$output"
 rm -f "$output"/*.png
 
