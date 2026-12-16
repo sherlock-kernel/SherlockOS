@@ -875,6 +875,9 @@ pub struct App {
     /// The sheet that asks a server's name and password, its fade, and the last name typed.
     pub(crate) login: Option<Login>,
     pub(crate) login_fade: Option<Fade>,
+    /// The dialog that just opened and when: it arrives as every sheet of the desktop does
+    /// (`view::sheets`, lot UX-11). Kept once it is in place: it is then drawn at rest.
+    pub(crate) dialog_arrived: Option<(crate::view::Dialog, Duration)>,
     login_user: String,
     /// Servers reached by address: the sheet, the connections (lot E-33).
     pub(crate) remote: servers::Servers,
@@ -1034,6 +1037,7 @@ impl App {
             all_servers: false,
             login: None,
             login_fade: None,
+            dialog_arrived: None,
             login_user: String::new(),
             remote: servers::Servers::default(),
             side: None,
@@ -1383,6 +1387,7 @@ impl App {
             || self.hint_pending()
             || fade(&self.tabs.fade)
             || fade(&self.login_fade)
+            || self.dialog_arriving(now)
             || fade(&self.remote.fade)
             || fade(&self.preview_slide)
             || fade(&self.look_fade)
@@ -1401,6 +1406,7 @@ impl App {
     /// Sets every animation to its end. For captures.
     pub fn settle(&mut self) {
         let now = self.now();
+        self.dialog_arrived = None;
         self.content_fade = None;
         self.preview_fade = None;
         self.preview_slide = None;
@@ -1453,7 +1459,9 @@ impl App {
         if elsewhere {
             self.folded_menu(false);
         }
+        let dialog = self.dialog_open();
         let task = self.handle(message);
+        self.dialog_changed(dialog);
         self.sync_menubar();
         // The tabs, kept for the next launch when they changed (lot E-37).
         let task = Task::batch([task, self.save_session()]);
