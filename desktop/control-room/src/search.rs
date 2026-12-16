@@ -60,6 +60,7 @@ pub enum Page {
     Sound,
     Bluetooth,
     Network,
+    Apple,
     Energy,
     Fans,
     Appearance,
@@ -88,9 +89,10 @@ impl Page {
     /// Every page, in the sidebar's order: section by section (`Section::ALL`), and in each
     /// section the order its pages are shown in. A new page takes its place here and its
     /// section in `section`.
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 27] = [
         Self::Network,
         Self::Bluetooth,
+        Self::Apple,
         Self::Displays,
         Self::Sound,
         Self::Appearance,
@@ -120,7 +122,7 @@ impl Page {
     /// The section of the sidebar it is shown in (lot D-26t).
     pub fn section(self) -> Section {
         match self {
-            Self::Network | Self::Bluetooth => Section::Connections,
+            Self::Network | Self::Bluetooth | Self::Apple => Section::Connections,
             Self::Displays | Self::Sound => Section::DisplaysAndSound,
             Self::Appearance | Self::Dock | Self::Bar => Section::Personalization,
             Self::Keyboard
@@ -162,6 +164,7 @@ impl Page {
             Self::Displays => t::DISPLAYS.get(),
             Self::Sound => t::SOUND.get(),
             Self::Bluetooth => t::BLUETOOTH.get(),
+            Self::Apple => t::APPLE.get(),
             Self::Network => t::NETWORK.get(),
             Self::Energy => t::ENERGY.get(),
             Self::Fans => t::FANS.get(),
@@ -194,6 +197,7 @@ impl Page {
             Self::Displays => t::DISPLAYS_ABOUT.get(),
             Self::Sound => t::SOUND_ABOUT.get(),
             Self::Bluetooth => t::BLUETOOTH_ABOUT.get(),
+            Self::Apple => t::APPLE_ABOUT.get(),
             Self::Network => t::NETWORK_ABOUT.get(),
             Self::Energy => t::ENERGY_ABOUT.get(),
             Self::Fans => t::FANS_ABOUT.get(),
@@ -226,6 +230,7 @@ impl Page {
             Self::Displays => "displays",
             Self::Sound => "sound",
             Self::Bluetooth => "bluetooth",
+            Self::Apple => "apple",
             Self::Network => "network",
             Self::Energy => "energy",
             Self::Fans => "fans",
@@ -261,6 +266,7 @@ impl Page {
             Self::Displays => Icon::Desktop,
             Self::Sound => Icon::Sound,
             Self::Bluetooth => Icon::Bluetooth,
+            Self::Apple => Icon::Download,
             Self::Network => Icon::Network,
             Self::Energy => Icon::Battery,
             Self::Fans => Icon::Fan,
@@ -316,6 +322,10 @@ pub enum Setting {
     FanSpeed,
     FanProfile,
     FanCurve,
+    AppleReceive,
+    AppleName,
+    AppleWho,
+    AppleFolder,
     ScreenOff,
     PowerProfile,
     Theme,
@@ -441,7 +451,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 148] = [
+    pub const ALL: [Self; 152] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -463,6 +473,10 @@ impl Setting {
         Self::FanSpeed,
         Self::FanProfile,
         Self::FanCurve,
+        Self::AppleReceive,
+        Self::AppleName,
+        Self::AppleWho,
+        Self::AppleFolder,
         Self::ScreenOff,
         Self::PowerProfile,
         Self::Theme,
@@ -625,6 +639,10 @@ impl Setting {
             Self::FanSpeed => (Fans, t::FAN_SPEED.get(), t::FANS_WORDS.get()),
             Self::FanProfile => (Fans, t::FAN_PROFILE.get(), t::FANS_WORDS.get()),
             Self::FanCurve => (Fans, t::FAN_CURVE.get(), t::FANS_WORDS.get()),
+            Self::AppleReceive => (Apple, t::APPLE_RECEIVE.get(), t::APPLE_WORDS.get()),
+            Self::AppleName => (Apple, t::APPLE_NAME.get(), t::APPLE_WORDS.get()),
+            Self::AppleWho => (Apple, t::APPLE_WHO.get(), t::APPLE_WORDS.get()),
+            Self::AppleFolder => (Apple, t::APPLE_FOLDER.get(), t::APPLE_WORDS.get()),
             Self::ScreenOff => (Energy, t::SCREEN_OFF.get(), t::SCREEN_OFF_WORDS.get()),
             Self::PowerProfile => (Energy, t::POWER_PROFILE.get(), t::PROFILE_WORDS.get()),
             Self::Theme => (Appearance, t::THEME.get(), t::THEME_WORDS.get()),
@@ -918,6 +936,7 @@ impl Setting {
             Page::Displays
             | Page::Containers
             | Page::Modules
+            | Page::Apple
             | Page::Network
             | Page::About
             | Page::Updates
@@ -1020,7 +1039,7 @@ mod tests {
         use Page::*;
         let sections = Page::sections();
         let expected = [
-            (Section::Connections, vec![Network, Bluetooth]),
+            (Section::Connections, vec![Network, Bluetooth, Apple]),
             (Section::DisplaysAndSound, vec![Displays, Sound]),
             (Section::Personalization, vec![Appearance, Dock, Bar]),
             (

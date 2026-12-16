@@ -61,21 +61,35 @@ mod tests {
             backends("org.freedesktop.impl.portal.Account"),
             ["sherlockos", "gtk"]
         );
+        // Lot UX-07c: « Ouvrir avec », the same way.
+        assert_eq!(
+            backends("org.freedesktop.impl.portal.AppChooser"),
+            ["sherlockos", "gtk"]
+        );
         // The portals we do not serve are still GTK's.
-        assert_eq!(backend("org.freedesktop.impl.portal.AppChooser"), "gtk");
+        assert_eq!(backend("org.freedesktop.impl.portal.Print"), "gtk");
+        // Every portal the conf gives us is one `sherlockos.portal` says we serve.
+        for (interface, given) in preferred() {
+            if given.split(';').any(|name| name == "sherlockos") {
+                assert!(PORTAL.contains(&format!("{interface};")), "{interface}");
+            }
+        }
     }
 
     #[test]
     fn the_open_and_save_dialogs_are_ours_the_color_scheme_gtks() {
         // Evidence's picker, through sherlock-portal (lot D-75), which hands the call to GTK's
-        // backend when Evidence cannot start; the color scheme Electron reads, and choosing an
-        // application, stay GTK's (lot D-55).
+        // backend when Evidence cannot start; the color scheme Electron reads stays GTK's
+        // (lot D-55). Choosing an application was GTK's until lot UX-07c.
         assert_eq!(
             backend("org.freedesktop.impl.portal.FileChooser"),
             "sherlockos"
         );
         assert_eq!(backend("org.freedesktop.impl.portal.Settings"), "gtk");
-        assert_eq!(backend("org.freedesktop.impl.portal.AppChooser"), "gtk");
+        assert_eq!(
+            backend("org.freedesktop.impl.portal.AppChooser"),
+            "sherlockos"
+        );
     }
 
     #[test]

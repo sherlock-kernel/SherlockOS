@@ -333,7 +333,7 @@ mod tests {
         // A terminal there opens ssh on the server, in the same folder.
         let folder = remote::server_path(&named, &mount, &mounted.folder);
         assert_eq!(folder, "/data");
-        let command = remote::ssh_command(&named, &folder);
+        let command = remote::ssh_command(&named, None, &folder);
         assert!(command.contains(&port.to_string()) && command.contains(&"127.0.0.1".to_owned()));
 
         // Connected again: gvfs says it already is, the folder is the same.
