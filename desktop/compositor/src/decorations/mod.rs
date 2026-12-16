@@ -423,6 +423,15 @@ impl State {
         self.snap(window, zone, None);
     }
 
+    /// The window whose bar is drawn active (lot UX-16a): the one with the keyboard; while a
+    /// panel, the launcher or a menu has it, the window that had it last, as macOS keeps the
+    /// front application's window active under Spotlight.
+    pub(crate) fn active_window(&self) -> Option<Window> {
+        // Nobody has the keyboard: no window is active.
+        self.seat.get_keyboard()?.current_focus()?;
+        self.focused_window().or_else(|| self.top_window())
+    }
+
     /// The bar to draw above `window`, `None` if the compositor does not decorate it.
     pub(crate) fn decoration_bar(&self, window: &Window) -> Option<Bar> {
         self.decoration_bar_at(window, self.now())
@@ -440,6 +449,7 @@ impl State {
             buttons,
             pill,
             maximized: is_maximized(window),
+            active: self.active_window().as_ref() == Some(window),
         })
     }
 
