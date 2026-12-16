@@ -1168,13 +1168,15 @@ impl App {
                 let fraction = progress.fraction();
                 let state = match progress.paused() {
                     true => t::TRANSFER_PAUSED.get().to_owned(),
-                    false => format!("{} %", (fraction * 100.0).round()),
+                    // In the language's own form: « 55 % » keeps its sign on its line,
+                    // « 55% » in English (lot UX-15b).
+                    false => sherlock_ui::strings::percent((fraction * 100.0).round() as u8),
                 };
                 row![
                     small(state, color::palette().text_tertiary),
-                    iced::widget::progress_bar(0.0..=1.0, fraction)
-                        .length(metrics::SEARCH_WIDTH)
-                        .girth(metrics::BORDER_WIDTH * 4.0),
+                    // The kit's bar (lot UX-13): its fill follows the share on a spring, as
+                    // an update's or a game's download does.
+                    container(ui::progress_bar(fraction)).width(metrics::SEARCH_WIDTH),
                     ui::secondary_button(t::STOP.get(), Some(Message::StopTransfer)),
                 ]
                 .spacing(metrics::GAP_ICON)

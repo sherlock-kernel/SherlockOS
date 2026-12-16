@@ -1123,6 +1123,7 @@ fn four_sandboxes() -> Vec<sandbox_engine::Sandbox> {
     agent.folder = Some(Folder {
         host: "/home/alex/Projets/site".into(),
         writable: true,
+        git_read_only: false,
     });
     let browser = preset("browser").unwrap().spec("navigateur");
     let mut linux = preset("linux").unwrap().spec("essai");
@@ -1318,6 +1319,20 @@ fn a_new_sandbox_takes_its_preset_then_what_is_changed() {
         sandbox_engine::spec::Network::Allow { .. }
     ));
 
+    // An image of one's own (lot L-31), named as Docker names it; its program started.
+    assert!(
+        shows(&app, "docker.io/library/node:22"),
+        "the preset's image"
+    );
+    let _ = app.update(bac(Bac::Image("postgres:16".into())));
+    let made = app.sandboxes.form.as_ref().unwrap().spec().unwrap();
+    assert_eq!(made.image, "docker.io/library/postgres:16");
+    assert!(made.run_image_command && made.base.is_none());
+    assert_eq!(made.cpus, 4, "the rest of the form kept");
+    let _ = app.update(bac(Bac::Image(String::new())));
+    let made = app.sandboxes.form.as_ref().unwrap().spec().unwrap();
+    assert_eq!(made.image, "docker.io/library/node:22");
+
     let _ = app.update(bac(Bac::Name("agent-site".into())));
     let _ = app.update(bac(Bac::Create));
     let failed = app.sandboxes.form.as_ref().unwrap().failed.clone().unwrap();
@@ -1464,6 +1479,26 @@ fn a_sandbox_s_files_are_browsed_sent_and_downloaded() {
         "no space left on device".into(),
     )))));
     assert!(shows(&app, "Podman a refusé. no space left on device"));
+    // Files dropped from Evidence (lot L-33): said under the bar, taken while the folder shows
+    // and no copy is under way, sent one after the other, how many said.
+    assert!(shows(
+        &app,
+        "Ou glisse des fichiers ici depuis Evidence\u{a0}: ils sont copiés dans ce dossier."
+    ));
+    assert!(app.takes_files());
+    let dropped = vec!["/home/alex/a.txt".into(), "/home/alex/projet".into()];
+    let _ = app.update(bac(Bac::Dropped(dropped.clone())));
+    assert!(shows(&app, "Envoi…"));
+    assert!(!app.takes_files(), "one copy at a time");
+    let _ = app.update(bac(Bac::SentMany(Ok(2))));
+    assert!(shows(&app, "2 fichiers envoyés dans ce dossier."));
+    // Elsewhere than « Fichiers », a drop goes nowhere.
+    let _ = app.update(listed("/projet"));
+    let _ = app.update(bac(Bac::Tab(Tab::Overview)));
+    assert!(!app.takes_files());
+    let _ = app.update(bac(Bac::Dropped(dropped)));
+    let _ = app.update(bac(Bac::Tab(Tab::Files)));
+    assert!(!shows(&app, "Envoi…"));
     // A stopped sandbox is started first.
     let _ = app.update(bac(Bac::Open("facture-pdf".into())));
     let _ = app.update(bac(Bac::Tab(Tab::Files)));
@@ -1565,6 +1600,78 @@ fn a_sandbox_is_exported_to_the_downloads_and_an_export_imported() {
 }
 
 #[test]
+fn a_sandbox_is_kept_as_a_model_and_a_sandbox_made_from_it() {
+    let mut app = with_sandboxes();
+    let _ = app.update(bac(Bac::Open("agent-site".into())));
+    let mut ui = simulator(&app);
+    ui.click("Enregistrer comme modèle").unwrap();
+    for message in ui.into_messages() {
+        let _ = app.update(message);
+    }
+    // Its name first, the sandbox's by default.
+    assert_eq!(
+        app.sandboxes.page.as_ref().unwrap().model_name.as_deref(),
+        Some("agent-site")
+    );
+    assert!(shows(
+        &app,
+        "Le modèle garde son disque tel qu'il est et ses réglages\u{a0}: chaque bac à sable fait depuis lui part de là."
+    ));
+    let _ = app.update(bac(Bac::ModelName("Mon agent".into())));
+    let _ = app.update(bac(Bac::SaveModel));
+    assert_eq!(
+        app.sandboxes.busy,
+        Some(("agent-site".into(), Act::SaveModel))
+    );
+    assert!(shows(&app, "Enregistrement du modèle…"));
+    let sandbox = app.sandboxes.get("agent-site").unwrap().clone();
+    let model = sandbox_engine::models::Model {
+        id: "mon-agent".into(),
+        name: "Mon agent".into(),
+        spec: sandbox_engine::spec::Spec {
+            image: "localhost/sherlockos-model/mon-agent:1".into(),
+            base: None,
+            ..sandbox.spec.clone()
+        },
+        made: 0,
+    };
+    let _ = app.update(bac(Bac::ModelSaved(
+        "agent-site".into(),
+        Box::new(Ok(model.clone())),
+    )));
+    assert_eq!(app.sandboxes.busy, None);
+    assert!(shows(
+        &app,
+        "Modèle «\u{a0}Mon agent\u{a0}» enregistré\u{a0}: il est parmi les modèles de «\u{a0}Nouveau bac à sable\u{a0}»."
+    ));
+    // Among the presets, « Mon modèle »: a sandbox from it starts from its image and settings.
+    let _ = app.update(bac(Bac::Close));
+    let _ = app.update(bac(Bac::New));
+    assert!(shows(&app, "Mon modèle"));
+    let _ = app.update(bac(Bac::FromModel("mon-agent".into())));
+    let form = app.sandboxes.form.as_ref().unwrap();
+    assert_eq!(form.name, "mon-agent");
+    let made = form.spec().unwrap();
+    assert_eq!(made.image, "localhost/sherlockos-model/mon-agent:1");
+    assert_eq!(
+        (made.memory_mib, made.network.clone()),
+        (sandbox.spec.memory_mib, sandbox.spec.network.clone())
+    );
+    for (theme, said) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        color::set_active(theme);
+        capture(
+            &app,
+            &format!("sandbox-models-{said}-1080p"),
+            (1920.0, 1080.0),
+        );
+    }
+    color::set_active(Theme::Dark);
+    // « Retirer ce modèle »: gone from the presets, the form closed.
+    let _ = app.update(bac(Bac::RemoveModel("mon-agent".into())));
+    assert!(app.sandboxes.models.is_empty() && app.sandboxes.form.is_none());
+}
+
+#[test]
 fn the_downloads_folder_is_the_user_s() {
     let home = folder("downloads");
     assert_eq!(sandboxes::downloads(&home), home, "none: the home folder");
@@ -1653,9 +1760,15 @@ fn a_sandbox_s_variables_and_start_command_are_set_in_its_settings() {
     ] {
         assert!(shows(&app, line), "{line} missing");
     }
-    // A tall window: the variables are under the sizes and the network.
-    let mut ui = Simulator::with_size(settings(), (1280.0, 1400.0), app.view());
-    ui.click("Ajouter une variable").unwrap();
+    // The variables are under the sizes and the network, beyond the window's edge: the wheel
+    // brings « Ajouter une variable » into sight first, as a person would (lot L-38).
+    let mut ui = simulator(&app);
+    assert!(
+        ui.click("Ajouter une variable").is_err(),
+        "out of sight at first"
+    );
+    sherlock_ui::probe::click_seen(&mut ui, "Ajouter une variable", sherlock_ui::lab::WINDOW)
+        .unwrap();
     for message in ui.into_messages() {
         let _ = app.update(message);
     }

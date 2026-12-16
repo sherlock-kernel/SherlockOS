@@ -11,6 +11,12 @@ pub const HEADSET: Tr = Tr("earbuds-headset");
 pub const LISTENING_MODE: Tr = Tr("earbuds-listening-mode");
 /// What a mode that could not be set says, on the device's line.
 pub const MODE_FAILED: Tr = Tr("earbuds-mode-failed");
+/// The case opening's notification (lot EB-07b).
+pub const CASE_OPEN: Tr = Tr("earbuds-case-open");
+pub const CONNECT: Tr = Tr("earbuds-connect");
+pub const PAIRING: Tr = Tr("earbuds-pairing");
+pub const PAIRING_BODY: Tr = Tr("earbuds-pairing-body");
+pub const PAIR: Tr = Tr("earbuds-pair");
 
 /// A battery's level at or under which it shows in amber, when it does not charge.
 pub const LOW: u8 = 20;

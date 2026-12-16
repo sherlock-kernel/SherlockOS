@@ -180,6 +180,9 @@ missing). Why both:
 
 Sherlock also gets to work in the user's sandboxes: listing them, and running a command in one
 the user names, an action asked each time (the consent broker, ADR 0031), shown whole.
+Done in lot L-32: `lister_bacs_labo` and `executer_dans_bac_labo` of Sherlock's sandboxes
+server (`docs/sherlockd.md`). `creer_bac` still makes a bubblewrap sandbox everywhere; its
+microVM is the next step.
 
 ## Consequences
 

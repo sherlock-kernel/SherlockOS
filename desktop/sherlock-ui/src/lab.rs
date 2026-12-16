@@ -202,6 +202,8 @@ pub mod text {
     pub const SBX_FACT_NETWORK: Tr = Tr("lab-sbx-fact-network");
     pub const SBX_FACT_PORTS: Tr = Tr("lab-sbx-fact-ports");
     pub const SBX_FACT_IMAGE: Tr = Tr("lab-sbx-fact-image");
+    /// Under the new sandbox's image (lot L-31).
+    pub const SBX_IMAGE_LINE: Tr = Tr("lab-sbx-image-line");
     pub const SBX_FACT_MADE: Tr = Tr("lab-sbx-fact-made");
     pub const SBX_NO_PORT: Tr = Tr("lab-sbx-no-port");
     pub const SBX_STOPPED_USAGE: Tr = Tr("lab-sbx-stopped-usage");
@@ -215,6 +217,8 @@ pub mod text {
     pub const SBX_UP: Tr = Tr("lab-sbx-up");
     pub const SBX_SEND: Tr = Tr("lab-sbx-send");
     pub const SBX_SEND_TITLE: Tr = Tr("lab-sbx-send-title");
+    /// Under « Fichiers »'s bar: files dragged from Evidence are taken (lot L-33).
+    pub const SBX_DROP_HINT: Tr = Tr("lab-sbx-drop-hint");
     pub const SBX_DOWNLOAD: Tr = Tr("lab-sbx-download");
     pub const SBX_SENDING: Tr = Tr("lab-sbx-sending");
     pub const SBX_DOWNLOADING: Tr = Tr("lab-sbx-downloading");
@@ -226,6 +230,26 @@ pub mod text {
     pub const SBX_LOGS_LINE: Tr = Tr("lab-sbx-logs-line");
     pub const SBX_DUPLICATE: Tr = Tr("lab-sbx-duplicate");
     pub const SBX_DUPLICATING: Tr = Tr("lab-sbx-duplicating");
+    /// The models of one's own (lot L-30).
+    pub const SBX_MODEL_SAVE: Tr = Tr("lab-sbx-model-save");
+    pub const SBX_MODEL_SAVING: Tr = Tr("lab-sbx-model-saving");
+    pub const SBX_MODEL_SAVE_LINE: Tr = Tr("lab-sbx-model-save-line");
+    pub const SBX_MODEL_NAME: Tr = Tr("lab-sbx-model-name");
+    pub const SBX_MODEL_KEEP: Tr = Tr("lab-sbx-model-keep");
+    pub const SBX_MODEL_BADGE: Tr = Tr("lab-sbx-model-badge");
+    pub const SBX_MODEL_LINE: Tr = Tr("lab-sbx-model-line");
+    pub const SBX_MODEL_REMOVE: Tr = Tr("lab-sbx-model-remove");
+
+    /// « Enregistré depuis un bac à sable Python. »
+    pub fn sbx_model_from(preset: &str) -> String {
+        crate::t!("lab-sbx-model-from", preset = preset)
+    }
+
+    /// « Modèle « Mon API » enregistré : il est parmi les modèles de « Nouveau bac à sable ». »
+    pub fn sbx_model_saved(name: &str) -> String {
+        crate::t!("lab-sbx-model-saved", name = name)
+    }
+
     /// « Exporter » and « Importer… » (lot L-29).
     pub const SBX_EXPORT: Tr = Tr("lab-sbx-export");
     pub const SBX_EXPORTING: Tr = Tr("lab-sbx-exporting");
@@ -285,6 +309,11 @@ pub mod text {
     /// « Envoyé dans /projet/notes.txt. »
     pub fn sbx_sent(path: &str) -> String {
         crate::t!("lab-sbx-sent", path = path)
+    }
+
+    /// « 3 fichiers envoyés dans ce dossier. »: files dropped from Evidence (lot L-33).
+    pub fn sbx_sent_many(count: usize) -> String {
+        crate::t!("lab-sbx-sent-many", count = count)
     }
 
     /// « Copié dans ~/Téléchargements/notes.txt. »

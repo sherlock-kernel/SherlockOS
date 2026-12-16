@@ -61,6 +61,11 @@ pub enum Network {
 pub struct Folder {
     pub host: PathBuf,
     pub writable: bool,
+    /// Its `.git` read only even when the folder is writable (Sherlock's sandboxes, ADR 0061,
+    /// lot L-34): no hook nor configuration planted for a later `git` of the user's. The VM
+    /// then keeps its mounts as they are made (`wire::FIXED_MOUNTS_VAR`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub git_read_only: bool,
 }
 
 /// Where a shared folder is, in the sandbox.
@@ -227,6 +232,22 @@ pub fn valid_image(image: &str) -> bool {
         && image
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"._-/:@".contains(&b))
+}
+
+/// An image named as Docker names it, completed for Podman, which is told no registry to guess
+/// (lot L-31): `postgres:16` is `docker.io/library/postgres:16`, `bitnami/redis` is
+/// `docker.io/bitnami/redis`; a name whose first part is a host (a dot, a port, `localhost`)
+/// is kept.
+pub fn full_image(image: &str) -> String {
+    let image = image.trim();
+    let Some((first, _)) = image.split_once('/') else {
+        return format!("docker.io/library/{image}");
+    };
+    if first.contains(['.', ':']) || first == "localhost" {
+        image.to_owned()
+    } else {
+        format!("docker.io/{image}")
+    }
 }
 
 /// A ready-made sandbox: what « Nouveau bac à sable » offers in one click.
@@ -451,6 +472,20 @@ impl Preset {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_image_named_as_docker_does_is_completed_for_podman() {
+        use super::full_image;
+        assert_eq!(full_image(" postgres:16 "), "docker.io/library/postgres:16");
+        assert_eq!(full_image("bitnami/redis"), "docker.io/bitnami/redis");
+        assert_eq!(full_image("ghcr.io/owner/tool:1"), "ghcr.io/owner/tool:1");
+        assert_eq!(full_image("localhost:5000/tool"), "localhost:5000/tool");
+        assert_eq!(
+            full_image("localhost/sherlockos-model/api:1"),
+            "localhost/sherlockos-model/api:1"
+        );
+        assert!(super::valid_image(&full_image("nginx@sha256:0a1b")));
+    }
+
     use super::*;
 
     #[test]
@@ -550,6 +585,7 @@ mod tests {
         spec.folder = Some(Folder {
             host: "/home/ana/Projets/site".into(),
             writable: true,
+            git_read_only: false,
         });
         spec.owner = Owner::Lab;
         let label = serde_json::to_string(&spec).unwrap();

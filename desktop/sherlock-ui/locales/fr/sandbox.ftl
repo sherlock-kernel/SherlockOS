@@ -27,6 +27,7 @@ sandbox-folder-missing = Ce dossier n'existe pas.
 sandbox-folder-home = Ton dossier personnel n'est jamais partagé en entier. Choisis le dossier d'un projet.
 sandbox-folder-secrets = Ce dossier contient des secrets ({ $place }). Choisis le dossier d'un projet.
 sandbox-folder-system = Un dossier du système n'est jamais partagé. Choisis le dossier d'un projet.
+sandbox-folder-link = { $path } est devenu un lien depuis que le dossier a été donné : un lien n'est jamais suivi. Redonne le dossier lui-même.
 sandbox-not-running = Ce bac à sable n'est pas en marche. Démarre-le d'abord.
 sandbox-podman-refused = Podman a refusé. { $message }
 sandbox-podman-timeout = Podman n'a pas répondu à temps. Réessaie dans un instant.

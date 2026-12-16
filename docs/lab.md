@@ -195,6 +195,21 @@ sizes are not read while an image comes down.
   « Arrêt… », « Suppression… »); the engine's refusal under it.
   A sandbox stopped for its disk says so.
 
+**An image of one's own (lot L-31).** « Options avancées » of « Nouveau bac à sable » ends
+with « Image »: the preset's image in grey, or any image of a registry written as Docker writes
+it (`postgres:16`, `bitnami/redis`, `ghcr.io/owner/tool:1`), completed for Podman
+(`docker.io/library/postgres:16`). The rest of the form stays the preset's; the image is
+downloaded if missing, and its own program (the database, the server) starts beside the
+terminal unless a start command replaces it. « Enregistrer comme modèle » then keeps such a
+sandbox as a preset of one's own.
+
+**Models of one's own (lot L-30).** « Enregistrer comme modèle » on a sandbox's page asks a name
+(the sandbox's by default), then keeps the sandbox as it is: its disk and its settings
+(« Enregistrement du modèle… », then where to find it). The models follow the presets as tiles of their own, « Mon
+modèle » on each, the preset they came from and their network said; a click fills the form from
+the model (its sizes, network, ports, folder, variables, start command), named after it.
+« Retirer ce modèle », beside « Créer et démarrer » while a model is chosen, forgets it.
+
 **A sandbox's page** (lot L-23): « Détails » on its card opens it, « Retour » or Escape
 closes it. Its title is the sandbox's name, its preset and image; a card says its isolation,
 kind and state (« En marche depuis 3 h ») with its actions: « Terminal » always, which starts a
@@ -224,6 +239,16 @@ the page. Three tabs:
   ~/Téléchargements/notes.txt. » or the refusal. The guest lists the folder with the image's
   `stat` (`Engine::files`, 2000 entries at most, 300 shown); a stopped sandbox says « Démarre
   le bac à sable pour parcourir ses fichiers. » with « Démarrer ».
+- Files dropped from Evidence (lot L-33), said under the bar: « Ou glisse des fichiers ici
+  depuis Evidence : ils sont copiés dans ce dossier. » A drag that carries a `text/uri-list` is
+  accepted as a copy while a running sandbox shows its « Fichiers » and no copy is under way
+  (`App::takes_files`, told to the thread after each update), refused otherwise: the compositor
+  glides it back. Its local files (`file://`, decoded, no `..`, 10 000 at most) are sent one
+  after the other (`Engine::put`), then « 2 fichiers envoyés dans ce dossier. » or the refusal,
+  and the folder is read again. winit, under iced, receives no drop on Wayland, nor
+  `iced_exwlshell`: the Lab now opens its own Wayland connection, gives it to the runtime and to
+  `sherlock_ui::text_clipboard`, whose thread holds the data device (the text clipboard of
+  Control Room and the bar, which the Lab's fields now use too).
 - « Journaux » (lot L-25): what the VM and the image's program wrote (`Engine::logs`: `podman
   logs --timestamps`, its output and errors put back in order), the last 200 lines in the code
   font, each its time, the errors in red; read again with each read of the engine, every 3 s,

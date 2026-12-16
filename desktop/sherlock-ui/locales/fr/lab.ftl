@@ -170,6 +170,7 @@ lab-sbx-variable = NOM=valeur
 lab-sbx-variable-add = Ajouter une variable
 lab-sbx-variable-remove = Retirer la variable
 lab-sbx-command = Commande de démarrage
+lab-sbx-image-line = Une image d'un registre (Docker Hub, ghcr.io, quay.io…) à la place de celle du modèle, par exemple postgres:16 : elle est téléchargée, puis son programme démarre. Vide, celle du modèle.
 lab-sbx-command-hint = Par exemple npm run dev
 lab-sbx-command-line = Lancée à chaque démarrage, à côté du terminal, à la place de celle de l'image ; ce qu'elle écrit est dans « Journal ».
 lab-sbx-settings-same = Rien n'a changé.
@@ -205,10 +206,15 @@ lab-sbx-files-more = Et { $count } de plus, non affichés.
 lab-sbx-up = Dossier parent
 lab-sbx-send = Envoyer un fichier…
 lab-sbx-send-title = Fichier à envoyer dans le bac à sable
+lab-sbx-drop-hint = Ou glisse des fichiers ici depuis Evidence : ils sont copiés dans ce dossier.
 lab-sbx-download = Télécharger
 lab-sbx-sending = Envoi…
 lab-sbx-downloading = Copie…
 lab-sbx-sent = Envoyé dans { $path }.
+lab-sbx-sent-many = { $count ->
+    [one] 1 fichier envoyé dans ce dossier.
+   *[other] { $count } fichiers envoyés dans ce dossier.
+}
 lab-sbx-downloaded = Copié dans { $path }.
 lab-sbx-folder-entry = Dossier
 
@@ -219,6 +225,16 @@ lab-sbx-logs-empty = Rien n'a été écrit pour l'instant.
 lab-sbx-logs-line = Ce que la machine virtuelle et le programme de l'image écrivent : les 200 dernières lignes, relues toutes les 3 secondes. Les erreurs en rouge.
 lab-sbx-duplicate = Dupliquer
 lab-sbx-duplicating = Duplication…
+lab-sbx-model-save = Enregistrer comme modèle
+lab-sbx-model-saving = Enregistrement du modèle…
+lab-sbx-model-save-line = Le modèle garde son disque tel qu'il est et ses réglages : chaque bac à sable fait depuis lui part de là.
+lab-sbx-model-name = Nom du modèle
+lab-sbx-model-keep = Enregistrer
+lab-sbx-model-badge = Mon modèle
+lab-sbx-model-line = Enregistré depuis un bac à sable.
+lab-sbx-model-from = Enregistré depuis un bac à sable { $preset }.
+lab-sbx-model-remove = Retirer ce modèle
+lab-sbx-model-saved = Modèle « { $name } » enregistré : il est parmi les modèles de « Nouveau bac à sable ».
 lab-sbx-export = Exporter
 lab-sbx-exporting = Exportation…
 lab-sbx-exported = Exporté dans { $file }. Ce fichier refait le bac à sable sur un autre ordinateur avec « Importer… ».

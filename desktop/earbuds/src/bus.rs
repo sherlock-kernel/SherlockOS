@@ -27,6 +27,8 @@ pub const INTERFACE: &str = "org.sherlockos.Earbuds";
 
 /// The family of AirPods (AAP).
 pub const APPLE: &str = "apple";
+/// The family of Google Fast Pair's earbuds, their batteries over the Message Stream (lot EB-08).
+pub const GOOGLE: &str = "fast-pair";
 
 /// One pair of earbuds, as it goes on the bus.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]

@@ -1277,6 +1277,7 @@ dependencies = [
  "futures",
  "libc",
  "serde",
+ "sherlock-ui",
  "system-services",
  "tracing",
  "tracing-subscriber",
@@ -2884,6 +2885,7 @@ dependencies = [
  "sherlock-ui",
  "tracing",
  "tracing-subscriber",
+ "wayland-client",
  "zbus",
 ]
 
@@ -4638,6 +4640,7 @@ dependencies = [
  "rustix 1.1.6",
  "rustls",
  "rustls-platform-verifier",
+ "sandbox-engine",
  "serde",
  "serde_json",
  "settings-files",

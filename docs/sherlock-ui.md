@@ -314,6 +314,12 @@ Since lot UX-09:
   the first sends too: `everything_the_pointer_presses_the_keyboard_presses_too` in
   Supplies and in the Lab. The sweep sees what sends a message on a click; a dropdown, which
   opens a menu without one, is not seen.
+- `probe::click_seen(simulator, text, size)` (lot L-39) clicks a text of an `iced_test`
+  simulator as a person would when it lies beyond the window's edge: the wheel turns over the
+  middle of the window until it shows, rests, the pointer moves onto it, a frame is drawn,
+  then the click. `Simulator::click` refuses a target out of sight (`TargetNotVisible`), and
+  the tests made their window taller instead; the rest and the frame are what a scroller and
+  the kit's controls wait for before they take the pointer again.
 
 Since lot UX-09c the slider, the dropdown and the list button take the keyboard; until then
 Tab passed them by, and a volume or a choice among a few could be changed with the pointer
@@ -1188,7 +1194,12 @@ The clipboard is the runtime's: Evidence serves it on Wayland, Control Room and 
 `text_clipboard` (feature `layer-shell`, lot Q-288): a thread with a data device of its own on
 the program's connection, given to the runtime (`ExWlSettings::with_connection`) and named to
 `iced_exwlshell::set_text_clipboard`; it sleeps in `poll` on the socket and a pipe the fields
-write to when they ask. Tests: `tests/primary.rs` (a selection copied, a paste over the field
+write to when they ask. The same thread takes files dropped on the window for a program that
+asks (lot L-33, the Lab): `welcome_files(true)` while the window takes them, `dropped_files` in
+its subscription. A drag that carries a `text/uri-list` is then accepted as a copy (answered at
+each motion), its list read off the thread when dropped (1 Mio, 5 s at most; a reading thread
+wakes the clipboard's through its pipe), its local files handed over (`local_files`, tested);
+otherwise the drag is refused, as before. Tests: `tests/primary.rs` (a selection copied, a paste over the field
 and none under it), `tests/secure_paste.rs` (a password field takes Ctrl+V and the middle button,
 gives nothing to Ctrl+C, Ctrl+X nor the primary selection).
 

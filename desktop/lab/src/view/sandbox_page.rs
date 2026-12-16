@@ -48,12 +48,37 @@ impl App {
         page: &'a Page,
         sandbox: &'a Sandbox,
     ) -> Element<'a, Message> {
-        let head = column![
+        let mut head = column![
             self.page_state(sandbox),
             self.sandbox_actions(sandbox, true)
         ]
         .spacing(metrics::GAP_ICON)
-        .extend(self.sandbox_failed(sandbox));
+        .extend(self.sandbox_failed(sandbox))
+        .extend(self.moved_line());
+        // « Enregistrer comme modèle »: its name, then « Enregistrer » (lot L-30).
+        if let Some(name) = &page.model_name {
+            let free = self.sandboxes.busy.is_none();
+            let ready = free && !name.trim().is_empty();
+            head = head.push(
+                row![
+                    ui::text_field(
+                        t::SBX_MODEL_NAME.get(),
+                        name,
+                        free.then_some((|n| bac(Bac::ModelName(n))) as fn(String) -> Message),
+                    )
+                    .on_submit_maybe(ready.then(|| bac(Bac::SaveModel)))
+                    .width(look::NAME_FIELD_WIDTH),
+                    ui::primary_button(t::SBX_MODEL_KEEP.get(), ready.then(|| bac(Bac::SaveModel))),
+                    ui::secondary_button(t::CANCEL.get(), free.then(|| bac(Bac::CancelModel))),
+                ]
+                .spacing(metrics::GAP_ICON)
+                .align_y(Alignment::Center)
+                .wrap()
+                .vertical_spacing(metrics::GAP_ICON),
+            );
+            head = head
+                .push(ui::description(t::SBX_MODEL_SAVE_LINE.get()).size(typography::SMALL_SIZE));
+        }
         let tabs = Tab::ALL
             .iter()
             .fold(Row::new().spacing(metrics::GAP_TIGHT), |tabs, &tab| {
@@ -215,7 +240,8 @@ impl App {
         facts.into()
     }
 
-    /// « Fichiers »: the folder's path, « Dossier parent » and « Envoyer un fichier… »; its
+    /// « Fichiers »: the folder's path, « Dossier parent » and « Envoyer un fichier… », or files
+    /// dropped from Evidence (lot L-33); its
     /// entries, folders first: a folder opens on a click, each entry has « Télécharger »
     /// (copied to the downloads folder); what the last copy did. A stopped sandbox is started
     /// first.
@@ -253,7 +279,10 @@ impl App {
         ]
         .spacing(metrics::GAP_ICON)
         .align_y(Alignment::Center);
-        let mut lines = column![bar].spacing(metrics::GAP_ICON);
+        // Files dragged from Evidence onto the window go into this folder (lot L-33): said
+        // under the bar, so the drop is found without being guessed.
+        let mut lines =
+            column![bar, ui::description(t::SBX_DROP_HINT.get())].spacing(metrics::GAP_ICON);
         match (&files.copying, &files.said) {
             (Some(copying), _) => {
                 let said = match copying {

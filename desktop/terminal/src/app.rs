@@ -195,6 +195,8 @@ pub struct Tab {
     pub panes: pane_grid::State<PaneId>,
     pub focus: pane_grid::Pane,
     pub hovered: Level,
+    /// What is typed in one pane goes to all (lot T-23).
+    pub broadcast: bool,
 }
 
 /// The search of the pane with the keyboard.
@@ -268,6 +270,8 @@ pub struct App {
     pub home: crate::servers::Home,
     /// The panel of the tab's host's files (lot T-22).
     pub files: crate::files_panel::Files,
+    /// The panes told to broadcast, by tab (lot T-23).
+    pub broadcast_told: crate::broadcast::Told,
 }
 
 /// The id of the palette's field, for the focus.
@@ -317,6 +321,7 @@ impl App {
             hosts: crate::hosts::Hosts::default(),
             home: crate::servers::Home::default(),
             files: crate::files_panel::Files::default(),
+            broadcast_told: Vec::new(),
         }
     }
 
@@ -464,6 +469,7 @@ impl App {
             panes,
             focus,
             hovered: Level::default(),
+            broadcast: false,
         });
         self.active = self.tabs.len() - 1;
         self.home.shown = false;
@@ -634,6 +640,8 @@ impl App {
         let task = self.update_one(message);
         // The files' panel follows the tab with the keyboard (lot T-22).
         let follow = self.files_follow();
+        // A tab that broadcasts: its panes, as they are now (lot T-23).
+        self.sync_broadcast();
         Task::batch([task, follow])
     }
 
@@ -641,6 +649,12 @@ impl App {
         match message {
             Message::Ready(notes) => {
                 self.notes = Some(notes);
+                // A host's tab asked on the command line instead of this machine's (lot T-25).
+                if self.tabs.is_empty()
+                    && let Some(task) = self.start_host()
+                {
+                    return task;
+                }
                 if self.tabs.is_empty() {
                     self.new_tab();
                 }
@@ -662,7 +676,11 @@ impl App {
             }
             Message::Pasted(Some(text)) => {
                 if let Some(pane) = self.focused() {
-                    pane.paste(&text);
+                    // Pasted with the keyboard: to every pane of a tab that broadcasts.
+                    let bracketed = pane
+                        .mode()
+                        .contains(alacritty_terminal::term::TermMode::BRACKETED_PASTE);
+                    pane.keyed(crate::input::pasted(&text, bracketed).into_bytes());
                 }
             }
             Message::Pasted(None) => {}
@@ -1052,6 +1070,7 @@ impl App {
                 }
                 return self.open_palette(PaletteMode::Snippets);
             }
+            Action::Broadcast => return self.toggle_broadcast(),
             Action::Files => {
                 return self.files_update(crate::files_panel::FilesMsg::Toggle);
             }
@@ -1576,6 +1595,11 @@ impl App {
                         Some(sherlock_ui::i18n::Tr("terminal-key-snippets").get()),
                     ),
                     (
+                        Action::Broadcast,
+                        crate::broadcast::text::ACTION.get(),
+                        Some(sherlock_ui::i18n::Tr("terminal-key-broadcast").get()),
+                    ),
+                    (
                         Action::Files,
                         crate::files_panel::text::ACTION.get(),
                         Some(sherlock_ui::i18n::Tr("terminal-key-files").get()),
@@ -1866,16 +1890,22 @@ impl App {
                     return None;
                 }
                 use iced::keyboard::key::Named;
-                let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, .. }) = event
+                let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                    key, modifiers, ..
+                }) = event
                 else {
                     return None;
                 };
+                let bare = !(modifiers.control() || modifiers.alt() || modifiers.logo());
                 let message = match key {
                     iced::keyboard::Key::Named(Named::ArrowUp) => FilesMsg::Move(-1),
                     iced::keyboard::Key::Named(Named::ArrowDown) => FilesMsg::Move(1),
                     iced::keyboard::Key::Named(Named::Enter) => FilesMsg::OpenChosen,
                     iced::keyboard::Key::Named(Named::Backspace) => FilesMsg::Up,
                     iced::keyboard::Key::Named(Named::Escape) => FilesMsg::Release,
+                    iced::keyboard::Key::Character(c) if bare && c.as_str() == "e" => {
+                        FilesMsg::Evidence
+                    }
                     _ => return None,
                 };
                 Some(Message::Files(message))

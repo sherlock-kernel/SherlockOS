@@ -363,6 +363,7 @@ impl Engine {
         if let Some(folder) = &mut spec.folder {
             folder.host = places::check(&folder.host, &self.home).map_err(Failure::Folder)?;
         }
+        mountable(&spec)?;
         if self.exists(&container(&spec.name))? {
             return Err(Failure::Exists(spec.name.clone()));
         }
@@ -394,6 +395,7 @@ impl Engine {
             return Err(e);
         }
         step(Step::Starting);
+        mountable(&spec)?;
         self.podman.run(&starts(&spec), QUICK)?;
         self.wait_guest(&spec.name)
     }
@@ -506,6 +508,7 @@ impl Engine {
     /// Starts a stopped sandbox, its proxy in the same command, and waits for its guest.
     pub fn start(&self, name: &str) -> Result<(), Failure> {
         let sandbox = self.get(name)?;
+        mountable(&sandbox.spec)?;
         self.podman.run(&starts(&sandbox.spec), QUICK)?;
         self.wait_guest(name).map(|_| ())
     }
@@ -742,6 +745,7 @@ impl Engine {
     /// The container made again with `spec`: its network and proxy too, when they change.
     fn rebuild(&self, sandbox: &Sandbox, spec: Spec) -> Result<(), Failure> {
         let isolation = self.ready()?;
+        mountable(&spec)?;
         let name = sandbox.spec.name.clone();
         let was_running = matches!(sandbox.state, State::Running | State::Frozen);
         let service = match (&spec.command, spec.run_image_command) {
@@ -1042,6 +1046,20 @@ impl Engine {
     }
 }
 
+/// The checks of its folder right before the VM mounts it, at each start (lot L-34, ADR
+/// 0061's guarantees): no part of its path turned into a link since it was given (the mount
+/// would follow it), its `.git` not a link when kept read only.
+fn mountable(spec: &Spec) -> Result<(), Failure> {
+    let Some(folder) = &spec.folder else {
+        return Ok(());
+    };
+    places::unlinked(&folder.host).map_err(Failure::Folder)?;
+    if folder.git_read_only {
+        places::git(&folder.host).map_err(Failure::Folder)?;
+    }
+    Ok(())
+}
+
 /// `podman start` of a sandbox: its proxy first when it has an allow-list, in one command.
 fn starts(spec: &Spec) -> Vec<String> {
     let mut args = vec!["start".to_owned()];
@@ -1182,6 +1200,16 @@ pub fn create_args(
             "--workdir",
             FOLDER_INSIDE,
         ]);
+        // Its `.git` read only over the writable folder (lot L-34), and the VM's mounts kept
+        // as they are: no command may take that mount away to write beneath it.
+        if folder.git_read_only {
+            if folder.writable
+                && let Ok(Some(git)) = places::git(&folder.host)
+            {
+                push(&["-v", &format!("{}:{FOLDER_INSIDE}/.git:ro", git.display())]);
+            }
+            push(&["--env", &format!("{}=1", wire::FIXED_MOUNTS_VAR)]);
+        }
     }
     if spec.throwaway {
         push(&["--rm"]);
@@ -1349,7 +1377,7 @@ pub fn new_key() -> Result<String, Failure> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)

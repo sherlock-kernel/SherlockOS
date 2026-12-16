@@ -115,18 +115,25 @@ impl App {
             true => t::CREATING.get(),
             false => t::SBX_CREATE.get(),
         };
-        let buttons = row![
+        let mut buttons = row![
             name,
             ui::primary_button(create, free.then_some(bac(Bac::Create))),
             ui::secondary_button(t::CANCEL.get(), free.then_some(bac(Bac::Cancel))),
-        ]
-        .spacing(metrics::GAP_ICON)
-        .align_y(Alignment::Center)
-        .wrap()
-        .vertical_spacing(metrics::GAP_ICON);
+        ];
+        if let Some(model) = &form.model {
+            buttons = buttons.push(ui::danger_button(
+                t::SBX_MODEL_REMOVE.get(),
+                free.then(|| bac(Bac::RemoveModel(model.id.clone()))),
+            ));
+        }
+        let buttons = buttons
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center)
+            .wrap()
+            .vertical_spacing(metrics::GAP_ICON);
         let mut lines = column![
             ui::section_label(t::SBX_PRESETS.get()),
-            presets(&self.sandboxes, Some(form.preset.id), free),
+            presets(&self.sandboxes, Some(form), free),
             self.prepare_line(),
         ]
         .spacing(metrics::GAP_ICON);
@@ -141,6 +148,9 @@ impl App {
         ));
         if form.advanced {
             lines = lines.push(advanced(form, free));
+            if form.model.is_none() {
+                lines = lines.push(image_line(form, free));
+            }
         }
         lines = lines.push(buttons);
         let said: Element<'_, Message> = match (&form.failed, form.creating) {
@@ -428,6 +438,7 @@ impl App {
                 buttons = buttons
                     .push(press(t::SBX_DUPLICATE.get(), act(Act::Duplicate)))
                     .push(press(t::SBX_EXPORT.get(), Bac::Export(name.to_owned())))
+                    .push(press(t::SBX_MODEL_SAVE.get(), Bac::AskModel))
             }
             false => {
                 buttons = buttons.push(press(t::SBX_DETAILS.get(), Bac::Open(name.to_owned())))
@@ -595,14 +606,20 @@ pub(super) fn acting(act: Act) -> &'static str {
         Act::Change => t::SBX_APPLYING.get(),
         Act::Duplicate => t::SBX_DUPLICATING.get(),
         Act::Export => t::SBX_EXPORTING.get(),
+        Act::SaveModel => t::SBX_MODEL_SAVING.get(),
     }
 }
 
 /// The presets as tiles: each its name, whether its image is there (« Prête », « À
 /// télécharger », the share of its download), its line and network; the chosen one marked.
 /// `chosen` is the form's; without a form, a tile opens it.
-fn presets<'a>(s: &Sandboxes, chosen: Option<&'static str>, free: bool) -> Element<'a, Message> {
+fn presets<'a>(s: &'a Sandboxes, form: Option<&Form>, free: bool) -> Element<'a, Message> {
     let p = color::palette();
+    let chosen = form.map(|f| match f.model {
+        Some(_) => "",
+        None => f.preset.id,
+    });
+    let chosen_model = form.and_then(|f| f.model.as_ref()).map(|m| m.id.clone());
     let mut tiles = Row::new().spacing(metrics::GAP_ICON);
     for preset in PRESETS.iter() {
         let Some((name, line)) = preset_texts(preset.id) else {
@@ -673,6 +690,45 @@ fn presets<'a>(s: &Sandboxes, chosen: Option<&'static str>, free: bool) -> Eleme
             content,
             metrics::LIST_ROW_RADIUS,
             free.then(|| bac(message)),
+        ));
+    }
+    // The models of one's own after them (lot L-30), « Mon modèle » on each.
+    for model in &s.models {
+        let selected = chosen_model.as_deref() == Some(model.id.as_str());
+        let from = model
+            .spec
+            .preset
+            .as_deref()
+            .and_then(preset_texts)
+            .map_or(t::SBX_MODEL_LINE.get().to_owned(), |(name, _)| {
+                t::sbx_model_from(name)
+            });
+        let content = container(
+            column![
+                row![
+                    ui::ellipsis(model.name.as_str())
+                        .font(typography::UI_SEMIBOLD)
+                        .width(Length::Fill),
+                    ui::badge(t::SBX_MODEL_BADGE.get(), theme::Tone::Neutral, false),
+                ]
+                .spacing(metrics::GAP_TIGHT)
+                .align_y(Alignment::Center),
+                ui::description(from).size(typography::SMALL_SIZE),
+                space::vertical(),
+                ui::ellipsis(network_line(&model.spec.network))
+                    .size(typography::SMALL_SIZE)
+                    .color(p.text_tertiary),
+            ]
+            .spacing(2),
+        )
+        .padding(metrics::GAP_ICON)
+        .width(look::PRESET_WIDTH)
+        .height(look::PRESET_HEIGHT)
+        .style(theme::list_row(selected));
+        tiles = tiles.push(ui::picture_choice(
+            content,
+            metrics::LIST_ROW_RADIUS,
+            free.then(|| bac(Bac::FromModel(model.id.clone()))),
         ));
     }
     tiles.wrap().vertical_spacing(metrics::GAP_ICON).into()
@@ -827,6 +883,22 @@ pub(super) fn advanced(form: &Form, free: bool) -> Element<'_, Message> {
     container(column![sizes, network, ports, kept].spacing(metrics::GAP_ICON))
         .padding([metrics::GAP_ICON, 0.0])
         .into()
+}
+
+/// The new sandbox's image (lot L-31): the preset's, or one of one's own from a registry.
+fn image_line(form: &Form, free: bool) -> Element<'_, Message> {
+    let line = field(
+        t::SBX_FACT_IMAGE.get(),
+        ui::text_field(
+            form.preset.image,
+            &form.image,
+            free.then_some((|i| bac(Bac::Image(i))) as fn(String) -> Message),
+        )
+        .font(typography::CODE)
+        .width(Length::Fill),
+    );
+    let hint = ui::description(t::SBX_IMAGE_LINE.get()).size(typography::SMALL_SIZE);
+    column![line, hint].spacing(2).into()
 }
 
 /// A field of the advanced panel: its label, then its control.

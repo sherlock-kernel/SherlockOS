@@ -307,6 +307,11 @@ from, with « Serveurs ».
   else `~/Downloads`). Files and folders dropped on the panel go to the folder
   shown (`put -pR`). « Nouveau dossier » asks for its name in the panel. The foot of the panel
   says what is running, then what was done or why it failed.
+- **In Evidence.** « Ouvrir dans Evidence », at the foot of the panel (E once it has the
+  keyboard), starts Evidence on the folder shown: `evidence sftp://<alias>/<folder>`, the path
+  percent-encoded (lot T-24). Evidence takes the same saved host from the shared store (lot
+  E-38) and connects through OpenSSH's alias, so its two panes and its queue of transfers
+  (lots E-39, E-40) take over for big moves. When Evidence does not start, the foot says so.
 - **The terminal there.** « Aller ici dans le terminal » writes `cd -- '<folder>'` on the tab's
   line (whatever was typed is replaced); the user presses Enter.
 - **Errors.** Said in words, with « Réessayer »: the server does not answer, the tab's
@@ -314,6 +319,18 @@ from, with « Serveurs ».
   folder no longer exists, access refused.
 
 ![A host's files](terminal/terminal-files-dark.png)
+
+### Typing in every pane of a tab (lot T-23)
+
+As Termius's and iTerm2's broadcast input: the same command on three servers side by side.
+Ctrl + Shift + M, « Diffuser la saisie » in the palette and in the bar's « Fichier » menu turn
+it on for the active tab. What is typed or pasted in the pane with the keyboard also goes
+to the others; a band over the panes says to how many, with « Arrêter », and
+their borders turn amber. Only keys and pastes are sent: what Inquiry writes itself (a snippet,
+a recipe, `cd` from the files' panel, a drop) stays in its pane. A tab of one pane says to split
+it first; a tab left with one pane stops.
+
+![Broadcast input](terminal/terminal-broadcast-dark.png)
 
 ## Saved hosts (lot T-05)
 
@@ -471,6 +488,7 @@ Before lot Q-199 (issue #835) the keypad sent Home, arrows and Insert with Num L
 | Ctrl+Shift+H | « Serveurs », the saved hosts |
 | Ctrl+Shift+I | Insert a snippet |
 | Ctrl+Shift+O | The files of the tab's host |
+| Ctrl+Shift+M | Type in every pane of the tab |
 | Ctrl+Shift+Up / Down | The block of the command before / after, down to the prompt |
 | Right arrow (at the end of the line) | Accept the history's suggestion |
 | Ctrl+Tab, Ctrl+PageDown / Ctrl+Shift+Tab, Ctrl+PageUp | Next / previous tab |
@@ -559,12 +577,25 @@ change the system carries the same warning as « Corriger ». Nothing is ever ru
 ## Command line
 
 ```
-sherlockos-terminal [--working-directory <folder>] [--sandbox <name>] [-e <program> [arguments…]]
+sherlockos-terminal [--working-directory <folder>] [--sandbox <name>]
+                    [--host <alias> [--cwd <folder>] | ssh://[user@]alias[:port]/folder]
+                    [-e <program> [arguments…]]
 ```
 
 `--sandbox <name>` names the tab after a Lab sandbox (« bac à sable : <name> »).
 
 `-x`, `--` and `--command` are taken as `-e`; `-d` and `--dir` as `--working-directory`.
+
+`--host <alias>` opens a host's tab instead of this machine's (lot T-25), `--cwd <folder>` the
+folder its shell starts in; `ssh://alias/folder` (or `sftp://`, as Evidence names its servers,
+the path percent-encoded) says both. A saved host connects as « Serveurs » connects it: its
+key checked against `known_hosts` first (a new or changed key asks), its secret from the
+keyring, its colour and square on the tab, its files beside it (Ctrl + Shift + O, the tab
+holding its connection), its startup command run in the folder. A host the store does not know
+is what ssh knows by that name (`~/.ssh/config`, `ada@nas.local`, the port of the address
+given with `-p`); ssh asks in the terminal, and its files go through the same connection. The
+folder is reached with `cd -- '<folder>' && exec "${SHELL:-/bin/sh}" -l` on the server (`~/…`
+read there). Evidence's « Ouvrir un terminal ici » on a server's folder runs it this way.
 
 ## Drawing
 
@@ -766,6 +797,9 @@ ordinary terminal, by lots:
 | T-20 | Snippets: « Extraits » in « Serveurs », their form; Ctrl+Shift+I offers them in the palette, those used on the tab's host first, the one chosen waiting on the line | Done |
 | T-21 | A shell tab of a host holds its connection (OpenSSH master, a minute after the last tab), for its files | Done |
 | T-22 | A host's files beside its terminal: Ctrl+Shift+O or the title bar's button, the folder entered and left (keyboard too), a file fetched to the downloads, files dropped sent, a folder made, `cd` there on the line; errors said with « Réessayer » | Done |
+| T-23 | Broadcast input: Ctrl+Shift+M, keys and pastes go to every pane of the tab, a band with « Arrêter », amber borders | Done |
+| T-24 | « Ouvrir dans Evidence » (E) at the foot of a host's files: Evidence on the same folder of the same saved host | Done |
+| T-25 | `--host <alias> --cwd <folder>` or `ssh://alias/folder`: a host's tab from the command line, as « Serveurs » opens it, in that folder | Done |
 
 ## Not yet
 

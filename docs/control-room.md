@@ -146,7 +146,7 @@ parcel for « SherlockOS », « Arch Linux » and « Applications », the chip f
 | « Pavé tactile et souris » | Gestures: three fingers down (« Rien » or « Réduire la fenêtre »), tap and drag, drag lock; the gestures that do not change are listed | `$XDG_CONFIG_HOME/sherlockos/touchpad.conf` | « Compositor » |
 | « Pavé tactile et souris » | « Montrer les clics » | `$XDG_CONFIG_HOME/sherlockos/pointer.conf` | « Compositor » |
 | « Langue et région » | Language of the interface, region of the formats (an example under it), the keyboards in their order (added, moved, removed, `MAX_KEYBOARDS` at most), the time zone, found by a city or a country | `$XDG_CONFIG_HOME/locale.conf`, `$XDG_CONFIG_HOME/sherlockos/keyboard.conf`; the zone through `timedated` | « The session (at the next login) », « the compositor », « the system » |
-| « Son » | Output and microphone to use, the volume of each | PipeWire, through `pactl` | « Every application » |
+| « Son » | Output and microphone to use, the volume of each, the applications kept off the microphone's level | PipeWire, through `pactl`; a drop-in of `pipewire-pulse` | « Every application » |
 | « Bluetooth » | « Mettre en pause quand tu retires un écouteur » (ADR 0073, lot EB-05b), on by default | `$XDG_CONFIG_HOME/sherlockos/earbuds.conf` (`pause-on-removal`) | « `sherlockos-earbuds` », « at the next earbud taken out » |
 | « Verrouillage » | Delay before the lock: 1 to 60 minutes, or never; « Prévenir avant de verrouiller »: 5, 10, 15 or 30 s of darkened screens with a countdown, or « Non » (D-25o) | `$XDG_CONFIG_HOME/sherlockos/lock.conf` (`idle-minutes`, `warn-seconds`) | « Compositor (D-25a », « D-25o) » |
 | « Verrouillage » | « Verrouiller quand mon téléphone s'éloigne », the phone among the paired phones, « Sensibilité »: « Basse », « Moyenne » or « Haute » (lot DL-04, ADR 0074) | `$XDG_CONFIG_HOME/sherlockos/dynamic-lock.conf` (`enabled`, `phone`, `sensitivity`) | « `sherlockos-dynamic-lock` within a second » |
@@ -275,6 +275,10 @@ interface thread (`system_services::audio`). Choosing a device runs `set-default
 `set-default-source`; PipeWire moves the sound to it. A volume is set once its slider rests.
 The changes reach `pactl` one at a time, in the order they were made, through a queue that
 keeps only the last volume of each device, as the media keys do.
+Under the microphone's volume, « Empêcher les applications de changer le volume du micro »
+(on by default, lot Q-296) writes or turns off the drop-in of `pipewire-pulse` that keeps
+Discord and the Chromium browsers off the microphone's level (`docs/sound.md`); it takes effect
+at the next login.
 Without `pactl`, the page says that the sound does not answer. `wpctl` alone is not enough to list
 the devices: the media keys still fall back on it, this page does not.
 

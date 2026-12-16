@@ -366,10 +366,19 @@ terminal-files-not-found = Ce dossier n'existe plus.
 terminal-files-denied = Le serveur refuse l'accès à ce dossier.
 terminal-files-name = Ce nom ne peut pas servir : il est vide, ou contient « / » ou un retour à la ligne.
 terminal-files-sending = Transfert en cours…
-terminal-files-keys = Flèches : choisir · Entrée : ouvrir · Retour arrière : remonter · Échap : revenir au terminal
+terminal-files-keys = Flèches : choisir · Entrée : ouvrir · Retour arrière : remonter · Échap : revenir au terminal · E : ouvrir dans Evidence
+terminal-files-evidence = Ouvrir dans Evidence
+terminal-files-evidence-failed = Evidence ne s'ouvre pas : est-il installé ?
 terminal-files-downloaded = « { $name } » est dans { $folder }.
 terminal-files-made = Dossier « { $name } » créé.
 terminal-files-sent = { $count ->
     [one] Un élément envoyé.
    *[other] { $count } éléments envoyés.
 }
+
+# Taper dans tous les panneaux d'un onglet à la fois (lot T-23).
+terminal-broadcast = Diffuser la saisie
+terminal-key-broadcast = Ctrl+Maj+M
+terminal-broadcast-stop = Arrêter
+terminal-broadcast-alone = Un seul panneau dans cet onglet : divisez-le d'abord (Ctrl+Maj+D ou Ctrl+Maj+E), puis diffusez la saisie.
+terminal-broadcast-on = Ce que vous tapez va aux { $count } panneaux de cet onglet.

@@ -170,6 +170,7 @@ lab-sbx-variable = NAME=value
 lab-sbx-variable-add = Add a variable
 lab-sbx-variable-remove = Remove the variable
 lab-sbx-command = Start command
+lab-sbx-image-line = An image from a registry (Docker Hub, ghcr.io, quay.io…) in place of the preset's, postgres:16 for instance: it is downloaded, then its program starts. Empty, the preset's.
 lab-sbx-command-hint = For instance npm run dev
 lab-sbx-command-line = Run at each start, beside the terminal, in place of the image's; what it writes is in « Journal ».
 lab-sbx-settings-same = Nothing changed.
@@ -205,10 +206,15 @@ lab-sbx-files-more = And { $count } more, not shown.
 lab-sbx-up = Parent folder
 lab-sbx-send = Send a file…
 lab-sbx-send-title = File to send into the sandbox
+lab-sbx-drop-hint = Or drag files here from Evidence: they are copied into this folder.
 lab-sbx-download = Download
 lab-sbx-sending = Sending…
 lab-sbx-downloading = Copying…
 lab-sbx-sent = Sent to { $path }.
+lab-sbx-sent-many = { $count ->
+    [one] 1 file sent to this folder.
+   *[other] { $count } files sent to this folder.
+}
 lab-sbx-downloaded = Copied to { $path }.
 lab-sbx-folder-entry = Folder
 
@@ -219,6 +225,16 @@ lab-sbx-logs-empty = Nothing written yet.
 lab-sbx-logs-line = What the virtual machine and the image's program write: the last 200 lines, read again every 3 seconds. Errors in red.
 lab-sbx-duplicate = Duplicate
 lab-sbx-duplicating = Duplicating…
+lab-sbx-model-save = Save as a preset
+lab-sbx-model-saving = Saving the preset…
+lab-sbx-model-save-line = The preset keeps its disk as it is and its settings: each sandbox made from it starts there.
+lab-sbx-model-name = Preset name
+lab-sbx-model-keep = Save
+lab-sbx-model-badge = My preset
+lab-sbx-model-line = Saved from a sandbox.
+lab-sbx-model-from = Saved from a { $preset } sandbox.
+lab-sbx-model-remove = Remove this preset
+lab-sbx-model-saved = Preset « { $name } » saved: it is among the presets of « New sandbox ».
 lab-sbx-export = Export
 lab-sbx-exporting = Exporting…
 lab-sbx-exported = Exported to { $file }. This file makes the sandbox again on another computer with « Import… ».

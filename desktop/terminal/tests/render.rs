@@ -486,6 +486,62 @@ mod tests {
         assert!(!shown(&app, 1).contains("lu:"));
     }
 
+    /// Lot T-23: Ctrl + Shift + M in a tab of two panes: a paste goes to both shells, a band
+    /// says so with « Arrêter »; what Inquiry writes itself stays in its pane; alone, a pane
+    /// is told to split first.
+    #[test]
+    fn what_is_typed_goes_to_every_pane_of_a_tab_that_broadcasts() {
+        use terminal::broadcast::text;
+        use terminal::input::Action;
+        let _turn = theme_turn();
+        let (sender, mut receiver) = mpsc::unbounded();
+        let mut app = App::new(Launch::default(), None);
+        app.add_tab(reader(1, sender.clone()));
+        // Alone, a pane says how to have several.
+        let _ = app.update(Message::Action(Action::Broadcast));
+        assert!(!app.tabs[0].broadcast);
+        assert_eq!(app.notice.as_deref(), Some(text::ALONE.get()));
+        app.add_split(reader(2, sender), iced::widget::pane_grid::Axis::Vertical);
+        let mut ready = 0;
+        assert!(wait_for(&mut receiver, |n| {
+            ready += usize::from(matches!(n, Note::Wakeup));
+            ready >= 2
+        }));
+        let _ = app.update(Message::Action(Action::Broadcast));
+        assert!(app.tabs[0].broadcast && app.notice.is_none());
+        assert_eq!(app.panes[&1].echoes.len(), 1);
+        assert_eq!(app.panes[&2].echoes.len(), 1);
+        for theme in [Theme::Dark, Theme::Light] {
+            color::set_active(theme);
+            let (name, at) = match theme {
+                Theme::Dark => ("terminal-broadcast-dark", size()),
+                Theme::Light => ("terminal-broadcast-light", size()),
+            };
+            assert!(found_at(&app, text::STOP.get(), at));
+            capture_at(&app, name, at);
+        }
+        color::set_active(Theme::Dark);
+        // Inquiry's own words stay in the pane; a paste goes to both.
+        app.panes[&2].write(b"seul ".to_vec());
+        let _ = app.update(Message::Pasted(Some("df -h\n".into())));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline
+            && !(shown(&app, 1).contains("lu:") && shown(&app, 2).contains("lu:"))
+        {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            shown(&app, 2).contains("lu:seul df -h|"),
+            "{}",
+            shown(&app, 2)
+        );
+        assert!(shown(&app, 1).contains("lu:df -h|"), "{}", shown(&app, 1));
+        // « Arrêter »: each pane its own again.
+        let _ = app.update(Message::Action(Action::Broadcast));
+        assert!(!app.tabs[0].broadcast);
+        assert!(app.panes[&1].echoes.is_empty() && app.panes[&2].echoes.is_empty());
+    }
+
     #[test]
     fn a_shell_that_fails_keeps_its_pane_and_one_that_ends_well_closes_it() {
         let mut app = app_with("$ make\r\nmake: *** Pas de règle\r\n");
@@ -1785,6 +1841,8 @@ mod tests {
             "id_ed25519_travail",
             "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU",
             "lea@portable",
+            // Its key named as the page names the folder, not by the test's own path.
+            "lea · ~/.ssh/id_ed25519_travail",
         ] {
             assert!(found_at(&app, words, BOARD), "{words}");
         }
@@ -1928,6 +1986,42 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Lot T-25: `sherlockos-terminal --host vps --cwd /etc/nginx` (Evidence's « Ouvrir un
+    /// terminal ici ») connects the saved host as « Serveurs » does, its key checked first,
+    /// with no tab of this machine opened before; the folder waits for that host's tab.
+    #[test]
+    fn a_host_asked_on_the_command_line_is_connected_as_from_the_servers() {
+        let (dir, hosts) = home_hosts("start");
+        let mut app = App::new(Launch::default(), None);
+        app.hosts = hosts;
+        app.hosts.start = Some(terminal::args::HostStart {
+            alias: "vps".into(),
+            port: None,
+            folder: Some("/etc/nginx".into()),
+        });
+        let (sender, _receiver) = mpsc::unbounded();
+        let _ = app.update(Message::Ready(sender));
+        assert!(app.tabs.is_empty(), "no tab of this machine first");
+        assert!(app.hosts.start.is_none());
+        assert_eq!(
+            app.hosts.folder,
+            Some(("vps".to_owned(), "/etc/nginx".to_owned()))
+        );
+        assert!(
+            app.notice
+                .as_deref()
+                .is_some_and(|n| n.contains("VPS de production")),
+            "{:?}",
+            app.notice
+        );
+        // Without a host asked, the first tab is this machine's, as before.
+        let mut local = App::new(Launch::default(), None);
+        let (sender, _receiver) = mpsc::unbounded();
+        let _ = local.update(Message::Ready(sender));
+        assert_eq!(local.tabs.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Lot T-22: Ctrl + Shift + O shows the files of the tab's host beside its terminal: its
     /// folder read over the tab's connection, entered and left with the keyboard; a local
     /// tab says where the files come from; an error says what to do.
@@ -1990,6 +2084,8 @@ mod tests {
             "/etc/nginx",
             "nginx.conf",
             "48,2\u{a0}Mo",
+            // The same folder in Evidence, in sight (lot T-24).
+            "Ouvrir dans Evidence",
         ] {
             assert!(found_at(&app, words, BOARD), "{words}");
         }
