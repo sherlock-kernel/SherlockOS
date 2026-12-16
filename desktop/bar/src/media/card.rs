@@ -446,11 +446,12 @@ impl Card {
             return room.into();
         }
         let pick = app::Message::Media(Message::Pick(player.bus.clone()));
-        iced::widget::button(room)
+        let dot = iced::widget::button(room)
             .padding(0)
             .style(sherlock_ui::theme::icon_button)
-            .on_press(pick)
-            .into()
+            .on_press(pick);
+        // It sinks under a press, as the kit's controls do (lot UX-32c).
+        ui::pressable(dot, true)
     }
 
     fn body<'a>(
@@ -507,10 +508,12 @@ impl Card {
             .width(Length::Fill);
         let raisable = player.can.raise || can_raise(player.pid, player.desktop_entry.as_deref());
         let open: Element<'a, app::Message> = if raisable {
-            mouse_area(open)
-                .on_press(app::Message::Media(Message::Raise))
-                .interaction(iced::mouse::Interaction::Pointer)
-                .into()
+            ui::pressable_area(
+                mouse_area(open)
+                    .on_press(app::Message::Media(Message::Raise))
+                    .interaction(iced::mouse::Interaction::Pointer),
+                panels::MEDIA_ART_RADIUS,
+            )
         } else {
             open.into()
         };

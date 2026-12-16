@@ -1382,10 +1382,11 @@ impl Greeter {
             format!("{} ({variant})", layout.to_uppercase())
         };
         let label = format!("{} · {code}", ui::language_name(self.region.language));
-        let (fill, edge, hover) = (
+        let (fill, edge, hover, held) = (
             fade(colors.field, presence),
             fade(colors.field_border, presence),
             fade(colors.button_hover, presence),
+            fade(colors.button_pressed, presence),
         );
         let open = self.region_menu;
         let pill = button(
@@ -1405,9 +1406,8 @@ impl Greeter {
         .height(ui::REGION_HEIGHT)
         .style(move |_, status| button::Style {
             background: match (open, status) {
-                (true, _) | (_, button::Status::Hovered | button::Status::Pressed) => {
-                    Some(Background::Color(hover))
-                }
+                (_, button::Status::Pressed) => Some(Background::Color(held)),
+                (true, _) | (_, button::Status::Hovered) => Some(Background::Color(hover)),
                 _ => Some(Background::Color(fill)),
             },
             border: Border::default()
@@ -1420,7 +1420,8 @@ impl Greeter {
         if open {
             corner = corner.push(self.region_menu());
         }
-        corner = corner.push(pill);
+        // It sinks under a press, as the kit's controls do (lot UX-32c).
+        corner = corner.push(component::pressable(pill, true));
         container(corner)
             .width(Length::Fill)
             .height(Length::Fill)
@@ -1535,15 +1536,21 @@ impl Greeter {
     fn back_button(&self, colors: &Colors) -> Element<'_, Message> {
         let presence = self.presence(2);
         let tint = color_of(fade(colors.secondary, presence));
-        let hover = fade(colors.button_hover, presence);
+        let (hover, held) = (
+            fade(colors.button_hover, presence),
+            fade(colors.button_pressed, presence),
+        );
         let pressed = button(
             container(component::icon(Icon::Back, ui::BACK_ICON, tint)).center(ui::BACK_BUTTON),
         )
         .on_press(Message::Back)
         .padding(0)
         .style(move |_, status| button::Style {
-            background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-                .then_some(Background::Color(hover)),
+            background: match status {
+                button::Status::Hovered => Some(Background::Color(hover)),
+                button::Status::Pressed => Some(Background::Color(held)),
+                _ => None,
+            },
             border: Border::default().rounded(ui::BACK_BUTTON / 2.0),
             ..button::Style::default()
         });
@@ -1552,7 +1559,7 @@ impl Greeter {
         // iced 0.14 exposes nothing to screen readers: the label of an icon-only button shows
         // as a tooltip, until AccessKit (`docs/sherlock-ui.md`).
         tooltip(
-            focusable,
+            component::pressable(focusable, true),
             container(component::body(ui::BACK.get()))
                 .padding(metrics::MENU_PADDING)
                 .style(theme::tooltip),
@@ -1580,10 +1587,11 @@ impl Greeter {
                 },
                 presence,
             );
-            let (fill, edge, hover) = (
+            let (fill, edge, hover, held) = (
                 fade(colors.field, presence),
                 fade(colors.field_border, presence),
                 fade(colors.button_hover, presence),
+                fade(colors.button_pressed, presence),
             );
             let label = ellipsis(label)
                 .size(ui::CHIP_TEXT_SIZE)
@@ -1622,10 +1630,9 @@ impl Greeter {
             .padding(Padding::from([0.0, ui::CHIP_PADDING]))
             .style(move |_, status| button::Style {
                 background: match (selected, status) {
+                    (_, button::Status::Pressed) => Some(Background::Color(held)),
                     (true, _) => Some(Background::Color(fill)),
-                    (_, button::Status::Hovered | button::Status::Pressed) => {
-                        Some(Background::Color(hover))
-                    }
+                    (_, button::Status::Hovered) => Some(Background::Color(hover)),
                     _ => None,
                 },
                 border: Border::default()
@@ -1637,11 +1644,11 @@ impl Greeter {
             // While the pills have the keyboard, the selected one is its only stop, ringed: the
             // arrows move the choice, Enter takes it.
             let stop = selected && self.stage == Stage::Users;
-            Focusable::new(pill, Some(Message::Select(index)), ui::CHIP_HEIGHT / 2.0)
+            let pill = Focusable::new(pill, Some(Message::Select(index)), ui::CHIP_HEIGHT / 2.0)
                 .id(user_pill(index))
                 .tab_stop(stop)
-                .ring(stop)
-                .into()
+                .ring(stop);
+            component::pressable(pill, true)
         });
         row(chips)
             .spacing(ui::CHIP_GAP)
@@ -1755,7 +1762,7 @@ impl Greeter {
     fn resume_button(&self, colors: &Colors) -> Element<'_, Message> {
         let presence = self.presence(3);
         let tint = fade(colors.text, presence);
-        let hover = colors.button_hover;
+        let (hover, held) = (colors.button_hover, colors.button_pressed);
         // The label is centred in the pill: a spacer as wide as the arrow's button balances it.
         let content = row![
             Space::new().width(screen::FIELD_BUTTON),
@@ -1779,19 +1786,22 @@ impl Greeter {
             .width(Length::Fill)
             .height(screen::FIELD_HEIGHT)
             .style(move |_, status| button::Style {
-                background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-                    .then(|| Background::Color(hover.into())),
+                background: match status {
+                    button::Status::Hovered => Some(Background::Color(hover.into())),
+                    button::Status::Pressed => Some(Background::Color(held.into())),
+                    _ => None,
+                },
                 border: Border::default().rounded(screen::FIELD_RADIUS),
                 ..button::Style::default()
             });
-        Focusable::new(pressed, Some(Message::Resume), screen::FIELD_RADIUS)
-            .id(password_field())
-            .into()
+        let focusable = Focusable::new(pressed, Some(Message::Resume), screen::FIELD_RADIUS)
+            .id(password_field());
+        component::pressable(focusable, true)
     }
 
     fn field_button(&self, icon: Icon, message: Message, colors: &Colors) -> Element<'_, Message> {
         let tint = fade(colors.text, self.presence(3));
-        let hover = colors.button_hover;
+        let (hover, held) = (colors.button_hover, colors.button_pressed);
         // Tab reaches it; Enter or Space presses it (`sherlock_ui::focus`).
         let pressed = button(
             container(component::icon(icon, screen::FIELD_ICON, color_of(tint)))
@@ -1800,12 +1810,17 @@ impl Greeter {
         .on_press(message.clone())
         .padding(0)
         .style(move |_, status| button::Style {
-            background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-                .then(|| Background::Color(hover.into())),
+            background: match status {
+                button::Status::Hovered => Some(Background::Color(hover.into())),
+                button::Status::Pressed => Some(Background::Color(held.into())),
+                _ => None,
+            },
             border: Border::default().rounded(screen::FIELD_BUTTON / 2.0),
             ..button::Style::default()
         });
-        Focusable::new(pressed, Some(message), screen::FIELD_BUTTON / 2.0).into()
+        // It sinks under a press, as the kit's controls do (lot UX-32c).
+        let focusable = Focusable::new(pressed, Some(message), screen::FIELD_BUTTON / 2.0);
+        component::pressable(focusable, true)
     }
 
     /// The line under the pill: why the login failed, or what PAM said.
@@ -1844,8 +1859,11 @@ impl Greeter {
                 (true, true) => fade(colors.text, presence),
                 (true, false) => fade(colors.secondary, presence),
             };
-            let hover = fade(colors.button_hover, presence);
-            button(
+            let (hover, held) = (
+                fade(colors.button_hover, presence),
+                fade(colors.button_pressed, presence),
+            );
+            let segment = button(
                 container(text(label).size(ui::SEGMENT_TEXT_SIZE).color(tint))
                     .center_x(ui::SEGMENT_WIDTH)
                     .center_y(ui::SEGMENT_HEIGHT - 2.0 * ui::SEGMENT_PADDING),
@@ -1853,13 +1871,16 @@ impl Greeter {
             .on_press_maybe(message)
             .padding(0)
             .style(move |_, status| button::Style {
-                background: (enabled
-                    && !on
-                    && matches!(status, button::Status::Hovered | button::Status::Pressed))
-                .then_some(Background::Color(hover)),
+                background: match (enabled, on, status) {
+                    (true, _, button::Status::Pressed) => Some(Background::Color(held)),
+                    (true, false, button::Status::Hovered) => Some(Background::Color(hover)),
+                    _ => None,
+                },
                 border: Border::default().rounded(ui::SEGMENT_HEIGHT / 2.0),
                 ..button::Style::default()
-            })
+            });
+            // It sinks under a press, as the kit's controls do (lot UX-32c).
+            component::pressable(segment, enabled)
         };
         let segments = row![
             segment(ui::DESKTOP.get(), ours.map(Message::Session), 0.0),
@@ -1932,9 +1953,10 @@ impl Greeter {
                 Machine::PowerOff => (Icon::Power, screen::POWER_OFF.get()),
             };
             let label = if armed { screen::CONFIRM.get() } else { label };
-            let (fill, hover, edge) = (
+            let (fill, hover, held, edge) = (
                 fade(if armed { colors.armed } else { colors.button }, presence),
                 fade(colors.button_hover, presence),
+                fade(colors.button_pressed, presence),
                 fade(colors.field_border, presence),
             );
             let round = button(
@@ -1949,7 +1971,8 @@ impl Greeter {
             .padding(0)
             .style(move |_, status| button::Style {
                 background: Some(Background::Color(match status {
-                    button::Status::Hovered | button::Status::Pressed => hover,
+                    button::Status::Hovered => hover,
+                    button::Status::Pressed => held,
                     _ => fill,
                 })),
                 border: Border::default()
@@ -1964,7 +1987,7 @@ impl Greeter {
                 screen::MACHINE_BUTTON / 2.0,
             );
             column![
-                round,
+                component::pressable(round, true),
                 text(label)
                     .size(screen::MACHINE_LABEL_SIZE)
                     .color(fade(colors.secondary, presence)),
@@ -1998,17 +2021,18 @@ fn link<'a>(
         fade(colors.secondary, presence),
         fade(colors.text, presence),
     );
-    button(text(label).size(ui::OTHERS_TEXT_SIZE))
+    // Under a press the words go back to their grey, and sink (lot UX-32c).
+    let link = button(text(label).size(ui::OTHERS_TEXT_SIZE))
         .on_press(message)
         .padding(0)
         .style(move |_, status| button::Style {
             text_color: match status {
-                button::Status::Hovered | button::Status::Pressed => hover,
+                button::Status::Hovered => hover,
                 _ => rest,
             },
             ..button::Style::default()
-        })
-        .into()
+        });
+    component::pressable(link, true)
 }
 
 fn pill_style(

@@ -10,7 +10,7 @@ use sherlock_ui::control_room::texts as t;
 use sherlock_ui::dynamic_lock as dl;
 use sherlock_ui::earbuds as look;
 use sherlock_ui::panels::{self, Glyph, text as words};
-use sherlock_ui::{color, ellipsis::ellipsis, metrics, typography};
+use sherlock_ui::{color, ellipsis::ellipsis, metrics, rows, typography};
 use system_services::bluetooth::{Asked, Bluetooth, Device, Kind};
 
 use crate::app::{App, Change, Message};
@@ -61,12 +61,27 @@ impl App {
         }
         let (paired, found): (Vec<&Device>, Vec<&Device>) =
             read.devices.iter().partition(|d| d.paired);
-        let mut mine: Vec<Element<'_, Message>> = paired.iter().map(|d| self.paired(d)).collect();
+        // A device found opens its place, one that is gone closes it (lot UX-12).
+        let now = self.now();
+        let paired: Vec<(&String, &Device)> = paired.into_iter().map(keyed).collect();
+        let found: Vec<(&String, &Device)> = found.into_iter().map(keyed).collect();
+        let mut mine: Vec<Element<'_, Message>> = state
+            .mine
+            .drawn(paired, now)
+            .iter()
+            .map(|row| rows::slot(row, self.paired(row.value)))
+            .collect();
         if mine.is_empty() {
             mine.push(ui::description(t::NO_PAIRED).into());
         }
         cards.push(self.card(Some(t::MY_DEVICES.get()), mine));
-        let mut around: Vec<Element<'_, Message>> = found.iter().map(|d| self.found(d)).collect();
+        let apple_found = found.iter().any(|(_, d)| d.apple);
+        let mut around: Vec<Element<'_, Message>> = state
+            .around
+            .drawn(found, now)
+            .iter()
+            .map(|row| rows::slot(row, self.found(row.value)))
+            .collect();
         if around.is_empty() {
             around.push(ui::description(t::NOTHING_NEARBY).into());
         }
@@ -75,7 +90,7 @@ impl App {
         if read.beacons.count > 0 {
             around.push(ui::description(t::beacons(read.beacons.count)).into());
         }
-        if read.beacons.apple && !found.iter().any(|d| d.apple) {
+        if read.beacons.apple && !apple_found {
             around.push(ui::description(t::BEACONS_APPLE).into());
         }
         let searching = state.scanning.is_some().then(|| {
@@ -332,4 +347,9 @@ fn glyph(kind: Kind) -> Glyph {
         Kind::Gamepad => Glyph::Gamepad,
         Kind::Other => Glyph::Bluetooth,
     }
+}
+
+/// A device with the key of its row: its BlueZ path.
+fn keyed(device: &Device) -> (&String, &Device) {
+    (&device.path, device)
 }

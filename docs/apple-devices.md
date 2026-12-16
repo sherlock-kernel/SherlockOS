@@ -183,7 +183,10 @@ offers it.
 **The preview** (`preview.rs`) comes from anyone nearby: it is decoded in a process of its own,
 `sherlockos-share --preview`, bounded to 512 MiB of address space and 3 s of processor, killed
 after 2 s, 4096 pixels a side at most, JPEG, PNG or JPEG 2000 (`hayro-jpeg2000`, pure Rust),
-then made 256 pixels at most. Anything else is « Aperçu indisponible ».
+then made 256 pixels at most and turned as its EXIF tag says (lot Q-304, `sherlock_ui::photo`):
+a JPEG of a photo taken upright shows upright. A HEIC preview is decoded by libheif's
+`heif-dec`, started by the decoder process and bound as it is, which turns it itself (lot Q-307,
+`sherlock_ui::photo::heif`). Anything else is « Aperçu indisponible ».
 
 **The notifications** (`notice.rs`): files received, listed (three names and how many more),
 a click shows the first in Evidence; only files really in the downloads folder are named or
@@ -261,6 +264,75 @@ neither shown nor opened, links as text. Sending: files sent to the device picke
 given back and the Wi-Fi's return told; relative and missing files left out; nothing received
 meanwhile; a sending cancelled; the picker picking once armed, « Chercher de nouveau » keeping
 it, « Annuler » at once; the end of a sending told unless cancelled.
+
+## Where the time goes, and the speed
+
+Each step of a receive is one line of the agent's journal (`journalctl --user -b`), with its
+duration (lot AD-09):
+
+| Line | What it measures |
+| --- | --- |
+| `owly started` / `owly said` (`after_ms`) | Each `owly` process and each event it prints, from its start |
+| `receiving: the radio is up` (`took_ms`) | `owly radio up` until `ready`: the station released, the hidden access point and the monitor made |
+| `receiving: listening` (`took_ms`, `since_opened_ms`) | `owly receive` until `ready`, and from « Recevoir » |
+| `receiving: a request, its sheet shown` (`since_listening_ms`, `preview_bytes`) | The iPhone's request reaching the sheet |
+| `receiving: the preview decoded` (`took_ms`) | The preview's decode, after the sheet is shown; « Accepter » never waits for it |
+| `receiving: answered` (`after_ms`) | The user's answer, from the sheet |
+| `receiving: files whole in the folder` (`bytes`, `seconds`, `kb_per_s`) | **The transfer**: from the answer to Owly's `received`, after its last rename |
+| `notification: sent` | The notification, right after |
+| `owly stopped` (`took_ms`), `receiving: closed` (`open_ms`) | Each stop, and the whole window |
+
+The agent's loop wakes on each line of `owly` (`Owly::with_wake`), not on its 200 ms tick:
+each hop (radio, receiver, request, file) is handled at once.
+
+### The first measurement: the radio path, not the desktop
+
+The owner's first receive of one photo (iPhone, MT7921 `14c3:7961`, exclusive mode on channel
+44, before these lines existed) is visible in owlyd's own counters:
+
+- The radio was up in about 1 s.
+- The phone's data frames came at about 90 a second at best (`rx_data` +917 in 10 s).
+- That makes about 2,300 frames in about 30 s for a photo of about 3.5 MB: **about 120 KB/s**.
+- Owly's own row for this card says 3.6 MB received in about 50 s (`drivers.toml`), so about
+  72 KB/s.
+
+Nothing of ours is on that path. The preview is decoded after the sheet is shown. Owly streams
+the upload into the folder in 64 KiB blocks with no `fsync`. It says `received` before its 200
+response.
+
+### Why the MT7921 is slow in exclusive mode
+
+These facts are read from Owly's code at the pinned commit:
+
+- **Our slots are not the limit.** Owly advertises channel 44 in all 16 slots (`Presence::Fixed`,
+  `Sequence::fixed`). It sends unicast only in the slots where the phone is on 44. The phone is
+  the master: its sequence decides.
+- **No Block Ack and no A-MPDU.** On the stock kernel the MT7921 runs AWDL beside a hidden
+  access point (`owlyap0`, hostapd, 20 MHz HT). An access point cannot answer the phone's Block
+  Ack request on AWDL's BSSID (upstream issue 82). The phone then sends one MPDU at a time.
+- **Owly's frames go out single-shot.** Every frame Owly injects goes through mac80211's
+  control-port path (`tx_pae_fixrate`). That means one fixed 24 Mbit/s OFDM rate, with no
+  hardware retry. This includes the TCP acknowledgments of a receive: about one per data frame,
+  since `awdl0` has no GRO.
+- **One userspace round trip per frame**, both ways (monitor socket, TAP), with no batching.
+
+Speeds reported for comparable setups:
+
+| Setup | Speed | Source |
+| --- | --- | --- |
+| MT7921, hidden AP, channel 44, stock kernel (ours) | about 70–120 KB/s | owner's logs, Owly's `drivers.toml` |
+| RTL8852BU, hidden AP, channel 44 | 85–250 KB/s; `tx_rate`, `aggregation`, `tx_amsdu` did not help | upstream issue 134 |
+| MT7921K, active monitor, out-of-tree mt76 rate fix, channel 149 at 80 MHz | 7.25 MB in 10 s (about 725 KB/s) | upstream issue 14 |
+| MT7921, active monitor, Block Ack accepted, VHT80 (OWL, before Owly) | 1.4–1.75 MB/s from an iPhone | upstream issue 38 |
+| AX211, ad-hoc cell answering Block Ack, channel 149 | about 2–2.5 MB/s | upstream issue 82 |
+| MT7925, shared mode, channel 44 (Owly's committed capture) | up to 2 MB/s, 1,358 frames/s | `tests/captures/receive-ios26.x-mt7925e-ch44-1.pcap` |
+
+So on the stock kernel the MT7921 is in the hidden-access-point class, at about 100 KB/s. The
+large gains elsewhere come from Block Ack, which needs an ad-hoc cell or an active monitor.
+On this card both need an out-of-tree mt76 driver. Upstream's `main` has nothing newer than our
+pin (b611c30), and `owly` has no option for the channel, the width or the rate. The
+`/etc/owly/radio.toml` keys that could still matter on this card (`channels`, `aggregation`,
+`tx_amsdu`) are untried on it. The test plan's step 9 tries them, one at a time.
 
 ## What only a real card and an Apple device can confirm
 

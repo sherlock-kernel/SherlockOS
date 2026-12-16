@@ -5,6 +5,9 @@
 use crate::i18n::Tr;
 
 pub const LEFT: Tr = Tr("earbuds-left");
+/// The initials in the bar, « G 40 % D 90 % » (lot EB-10).
+pub const SIDE_LEFT: Tr = Tr("earbuds-side-left");
+pub const SIDE_RIGHT: Tr = Tr("earbuds-side-right");
 pub const RIGHT: Tr = Tr("earbuds-right");
 pub const CASE: Tr = Tr("earbuds-case");
 pub const HEADSET: Tr = Tr("earbuds-headset");

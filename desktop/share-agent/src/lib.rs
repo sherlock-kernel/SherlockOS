@@ -135,7 +135,18 @@ impl Sinks for Live {
         let _ = std::thread::Builder::new()
             .name(String::from("share-decode"))
             .spawn(move || {
+                // The sheet is already shown, « Accepter » works without the preview: this only
+                // says how long the preview took to come (lot AD-09).
+                let started = std::time::Instant::now();
+                let size = bytes.len();
                 let picture = preview::decode(&bytes);
+                tracing::info!(
+                    id,
+                    bytes = size,
+                    shown = picture.is_some(),
+                    took_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                    "receiving: the preview decoded"
+                );
                 let _ = ui.unbounded_send(Show::Preview(id, picture));
             });
     }

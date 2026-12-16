@@ -1,4 +1,4 @@
-# Sound levels that stay (lot Q-296)
+# Sound: levels that stay (lot Q-296), realtime priority (lot Q-303)
 
 The bar's control centre, Control Room › « Son » and the Games interface set the volume of
 the default output and of the default microphone with `pactl` (`system_services::audio`).
@@ -65,6 +65,31 @@ put it. Our programs run `pactl`, which is not in the list.
 On by default: the level the user chooses is the one he gets, every boot, and the
 applications keep their gain control inside their sound. Someone who wants Discord to drive the
 system's level turns the switch off.
+
+## Realtime priority (lot Q-303)
+
+PipeWire, its `pipewire-pulse` and WirePlumber load `libpipewire-module-rt` (Arch's
+`pipewire.conf`, `pipewire-pulse.conf` and `wireplumber.conf`, unchanged): it gives their audio
+threads a realtime priority (`rt.prio` 88, `nice.level` -11). A user's process cannot take it by
+itself without an rlimit, so the module asks RTKit on the system bus (`rtkit.enabled`, on by
+default; `rtportal.enabled` is off outside Flatpak). RTKit grants at most its
+`MaxRealtimePriority`, 20, which the module takes. Until lot Q-303 the images had no RTKit: each
+start logged `mod.rt: RTKit error: org.freedesktop.DBus.Error.ServiceUnknown`, the threads ran
+at an ordinary priority, and a busy processor (a game, a build) made the sound crackle.
+
+- `sherlockos-base` depends on `rtkit`: the images have it, and an installed system gets it at
+  its next update. Its daemon is started by the system bus when asked (`rtkit-daemon.service`),
+  so nothing is enabled; pacman's `dbus-reload.hook` makes it known to the bus at once, and
+  PipeWire asks it at its next start, the next login.
+- RTKit's polkit policy gives the priority to the processes of an active local session: the
+  session opened at the login screen is one.
+- The boot marker asks RTKit for `MaxRealtimePriority` on every installed system the bench boots,
+  installed or upgraded: `sherlockos: rtkit: i 20`, and no `BOOT-OK` without an answer
+  (`docs/image.md`).
+
+To check a running session: `journalctl --user -b -u pipewire` no longer has `RTKit error`, and
+`ps -eLo comm,cls,rtprio | grep data-loop` shows PipeWire's `data-loop` threads in class `FF`
+with a priority.
 
 ## Checking it
 

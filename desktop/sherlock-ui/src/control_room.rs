@@ -1729,6 +1729,9 @@ pub mod texts {
     pub const BAR_SECONDS_HELP: Tr = Tr("cr-bar-seconds-help");
     pub const BAR_PERCENT: Tr = Tr("cr-bar-percent");
     pub const BAR_PERCENT_HELP: Tr = Tr("cr-bar-percent-help");
+    /// The earbuds' battery among the indicators (lot EB-10).
+    pub const BAR_EARBUDS: Tr = Tr("cr-bar-earbuds");
+    pub const BAR_EARBUDS_HELP: Tr = Tr("cr-bar-earbuds-help");
     pub const BAR_NOTE: Tr = Tr("cr-bar-note");
     pub const BAR_WORDS: Tr = Tr("cr-bar-words");
 

@@ -7,7 +7,8 @@
 //! of the renderer. The theme and the iced components sit behind the `iced` feature, on by
 //! default (among them `scroll`, the one scroll area), the `glass` that asks for the blur behind
 //! the `layer-shell` feature; `panels`, `launcher` and `apps` hold both, their components behind
-//! that feature. The gallery lives in `examples/gallery`. See
+//! that feature. `photo`, behind its own feature, turns photos the right way up for every
+//! program that draws one. The gallery lives in `examples/gallery`. See
 //! `docs/sherlock-ui.md`.
 
 pub mod access;
@@ -76,10 +77,15 @@ pub mod wallpapers;
 pub mod window;
 pub mod window_previews;
 
+#[cfg(feature = "photo")]
+pub mod photo;
+
 #[cfg(feature = "iced")]
 pub mod animated;
 #[cfg(feature = "iced")]
 pub mod component;
+#[cfg(feature = "iced")]
+pub mod confirm;
 #[cfg(feature = "iced")]
 pub mod controls;
 #[cfg(feature = "iced")]
@@ -104,6 +110,8 @@ pub mod primary;
 pub mod probe;
 #[cfg(feature = "iced")]
 pub mod raster;
+#[cfg(feature = "iced")]
+pub mod rows;
 #[cfg(feature = "iced")]
 pub mod scroll;
 #[cfg(feature = "iced")]

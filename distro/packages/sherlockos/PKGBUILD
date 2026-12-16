@@ -155,8 +155,10 @@ package_sherlockos-shell() {
   # the language of the session, which Evidence's sidebar, the dock and captures use (Q-105).
   # polkit: the password sheet is the session's polkit agent (sherlockos-auth, lot UX-01), which
   # hands the password to polkit's own helper.
+  # libheif and libpng: the preview of an AirDrop request sent as a HEIC, decoded by libheif's
+  # heif-dec into a PNG (sherlockos-share, lot Q-307; libpng is heif-dec's PNG writer).
   depends=(sherlockos-compositor sherlockos-themes libgcc glibc sh pam dbus wayland libxkbcommon
-    vulkan-icd-loader mesa xdg-user-dirs polkit)
+    vulkan-icd-loader mesa xdg-user-dirs polkit libheif libpng)
   optdepends=(
     'sherlockos-evidence: the file manager'
     'sherlockos-control-room: the settings'
@@ -212,8 +214,10 @@ package_sherlockos-evidence() {
   # gvfs mounts the servers (ADR 0069, lots E-07 and E-33): SFTP, FTP and FTPS are in gvfs
   # itself, WebDAV in gvfs-dnssd (Arch puts dav.mount there), SMB in gvfs-smb; openssh is the
   # ssh that gvfs's SFTP runs.
+  # libheif and libpng: an iPhone's HEIC photos, their thumbnails, preview and Quick Look,
+  # decoded by libheif's heif-dec into a PNG (lot Q-307).
   depends=(libgcc glibc wayland libxkbcommon vulkan-icd-loader mesa libarchive gvfs gvfs-dnssd
-    gvfs-smb openssh)
+    gvfs-smb openssh libheif libpng)
   cd "sherlockos-$pkgver"
   _install_programs evidence
   # The one program meant for the user, in the PATH: its desktop entry runs `evidence`.
@@ -341,7 +345,8 @@ package_sherlockd() {
   pkgdesc="Sherlock's daemon: the agent loop and its MCP servers"
   # The packages server (docs/sherlockd.md): pacman and its vercmp, pkexec of polkit; the updates
   # it reads and installs are those of sherlockos-update.
-  depends=(libgcc glibc pacman polkit)
+  # libheif and libpng: a HEIC attached to a request, sent to the model as a JPEG (lot Q-307).
+  depends=(libgcc glibc pacman polkit libheif libpng)
   optdepends=('sherlockos-update: the updates Sherlock reads and installs')
   cd "sherlockos-$pkgver"
   # Where the launcher looks for it (SHERLOCKOS_BIN), beside the session's programs.
@@ -502,6 +507,10 @@ package_sherlockos-base() {
     sherlockos-mascot sherlockos-hardware sherlockos-boot-theme sherlockos-plymouth
     mesa vulkan-icd-loader vulkan-radeon vulkan-intel vulkan-swrast libinput xorg-xwayland
     pipewire pipewire-pulse pipewire-alsa wireplumber
+    # RTKit (lot Q-303, docs/sound.md): the realtime priority PipeWire's and WirePlumber's
+    # module-rt ask for on the system bus. Without it they ran at an ordinary priority, and the
+    # sound crackled under load, in games first.
+    rtkit
     xdg-desktop-portal xdg-desktop-portal-gtk gnome-keyring
     # The accounts of Control Room's Users page, started by D-Bus when asked (lot D-26r).
     accountsservice

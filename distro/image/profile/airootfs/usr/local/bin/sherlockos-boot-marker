@@ -15,9 +15,9 @@
 # /dev/ntsync is there, open to every user;
 # the everyday programs, Flathub, and with the module Office its programs and the printing socket
 # are there; Docker runs a container without network on cgroups v2, for the administrators too;
-# zram is on with zswap off, and the swap file fstab lists; the login screen is up, and on an
-# installed system ptrace_scope is 0 and the login screen and its compositor are not dumpable
-# (docs/boot-tests.md, docs/greeter.md, docs/image.md, docs/disk.md, docs/kernels.md,
+# zram is on with zswap off, and the swap file fstab lists; RTKit answers on the system bus; the
+# login screen is up, and on an installed system ptrace_scope is 0 and the login screen and its
+# compositor are not dumpable (docs/boot-tests.md, docs/greeter.md, docs/image.md, docs/disk.md, docs/kernels.md,
 # docs/game-scheduler.md, docs/hardware.md, docs/boot-theme.md, docs/splash.md, docs/updates.md,
 # docs/containers.md).
 serial=/dev/ttyS0
@@ -493,6 +493,14 @@ printf 'sherlockos: everyday programs missing:%s; flathub: %s; printing socket: 
 if module office; then
 	[ "$printing" = active ] || ok=0
 fi
+
+# RTKit (lot Q-303, docs/sound.md): the realtime priority PipeWire and WirePlumber ask for, without
+# which the sound crackles under load. Its daemon is started by the system bus when asked: asked
+# here, it answers with the highest priority it gives.
+rtkit=$(timeout 20 busctl --system get-property org.freedesktop.RealtimeKit1 \
+	/org/freedesktop/RealtimeKit1 org.freedesktop.RealtimeKit1 MaxRealtimePriority 2>&1 | head -n 1)
+printf 'sherlockos: rtkit: %s\n' "${rtkit:-no answer}" >"$serial"
+case "$rtkit" in "i "[1-9]*) ;; *) ok=0 ;; esac
 fi
 
 # Docker (lot S-18, ADR 0009): the daemon started with the system, on cgroups v2 through systemd;

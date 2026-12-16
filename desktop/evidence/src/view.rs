@@ -39,6 +39,9 @@ mod pick;
 mod search;
 mod servers;
 mod servers_page;
+mod sheets;
+
+pub use sheets::Dialog;
 mod side;
 mod transfers;
 
@@ -1081,7 +1084,12 @@ impl App {
                 };
                 let body: Element<'_, Message> = match &self.preview {
                     Preview::Text(lines) => ui::code_block(lines).into(),
-                    Preview::Image(handle) => image(handle.clone()).width(Length::Fill).into(),
+                    // A photo higher than wide stays within a square, its middle in the middle,
+                    // so that the buttons stay in sight, as in the Finder's preview (lot Q-304).
+                    Preview::Image(handle) => container(image(handle.clone()).width(Length::Fill))
+                        .width(Length::Fill)
+                        .max_height(metrics::PREVIEW_WIDTH - 2.0 * metrics::PREVIEW_PADDING)
+                        .into(),
                     Preview::Info => self.info(entry),
                 };
                 // The preview fades in: a veil of the panel background that fades away.
@@ -1417,7 +1425,7 @@ impl App {
         ])
         .spacing(metrics::PREVIEW_GAP);
         let panel = ui::floating_panel(card, metrics::DIALOG_WIDTH);
-        opaque(container(panel).center(Length::Fill).style(theme::scrim))
+        self.over_window(sheets::Dialog::Properties, panel)
     }
 
     /// The sheet that asks an archive's password (lot E-28), as the server's.
@@ -1451,7 +1459,7 @@ impl App {
         ]
         .spacing(metrics::PREVIEW_GAP);
         let panel = ui::floating_panel(card, metrics::DIALOG_WIDTH);
-        opaque(container(panel).center(Length::Fill).style(theme::scrim))
+        self.over_window(sheets::Dialog::Password, panel)
     }
 
     /// The sheet that asks a server's name and password (lot E-07b), fading in.
@@ -1592,7 +1600,7 @@ impl App {
         ]
         .spacing(metrics::PREVIEW_GAP);
         let panel = ui::floating_panel(card, metrics::DIALOG_WIDTH * 1.4);
-        opaque(container(panel).center(Length::Fill).style(theme::scrim))
+        self.over_window(sheets::Dialog::Taken, panel)
     }
 
     /// The menu itself, unfolding or folding back from its top left corner (lot E-01).
@@ -1655,7 +1663,7 @@ impl App {
         ]
         .spacing(metrics::PREVIEW_GAP);
         let panel = ui::floating_panel(card, metrics::DIALOG_WIDTH);
-        opaque(container(panel).center(Length::Fill).style(theme::scrim))
+        self.over_window(sheets::Dialog::EmptyTrash, panel)
     }
 }
 
@@ -1730,7 +1738,7 @@ impl App {
         ]
         .spacing(metrics::PREVIEW_GAP);
         let panel = ui::floating_panel(card, metrics::DIALOG_WIDTH + 2.0 * metrics::PANEL_PADDING);
-        opaque(container(panel).center(Length::Fill).style(theme::scrim))
+        self.over_window(sheets::Dialog::Chooser, panel)
     }
 
     /// The tags' row of the menu (lot E-18): a dot per colour, ringed when every selected item
@@ -1752,11 +1760,14 @@ impl App {
                 };
                 let ring = if on { p.text_primary } else { p.menu_glass };
                 let dot = ui::tag_dots(&[*dot], more::TAG_DOT_MENU, ring);
-                iced::widget::button(dot)
-                    .padding(0)
-                    .style(iced::widget::button::text)
-                    .on_press(Message::Run(command))
-                    .into()
+                // It sinks under a press, as the kit's controls do (lot UX-32c).
+                ui::pressable(
+                    iced::widget::button(dot)
+                        .padding(0)
+                        .style(iced::widget::button::text)
+                        .on_press(Message::Run(command)),
+                    true,
+                )
             });
         container(
             Row::with_children(dots)
