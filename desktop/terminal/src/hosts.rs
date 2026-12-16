@@ -800,8 +800,15 @@ impl App {
         let tunnel = self.hosts.tunnel.take().and_then(|index| {
             crate::forwards::tunnel(&resolved, index, checked, helper.as_deref())
         });
+        let tunnel_tab = tunnel.is_some();
         let mut launch =
             tunnel.unwrap_or_else(|| crate::remote::launch(&resolved, checked, helper.as_deref()));
+        // A shell's tab holds the host's connection for the files' panel (lot T-21).
+        if !tunnel_tab && let Some(dir) = remote_hosts::sftp::control_dir() {
+            launch
+                .command
+                .splice(1..1, remote_hosts::sftp::master_options(&dir));
+        }
         // The helper reads the identity's passphrase when the identity gives the key (lot T-18).
         let secret_alias = crate::remote::secret_alias(&self.hosts.store, host);
         if let Some(crate::pane::Inside::Remote(remote)) = &mut launch.inside {

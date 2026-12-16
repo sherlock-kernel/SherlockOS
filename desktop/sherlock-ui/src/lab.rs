@@ -184,6 +184,15 @@ pub mod text {
     pub const SBX_APPLY: Tr = Tr("lab-sbx-apply");
     pub const SBX_REVERT: Tr = Tr("lab-sbx-revert");
     pub const SBX_SETTINGS_LINE: Tr = Tr("lab-sbx-settings-line");
+    /// A sandbox's variables and start command, in its settings (lot L-28).
+    pub const SBX_VARIABLES: Tr = Tr("lab-sbx-variables");
+    pub const SBX_VARIABLES_LINE: Tr = Tr("lab-sbx-variables-line");
+    pub const SBX_VARIABLE: Tr = Tr("lab-sbx-variable");
+    pub const SBX_VARIABLE_ADD: Tr = Tr("lab-sbx-variable-add");
+    pub const SBX_VARIABLE_REMOVE: Tr = Tr("lab-sbx-variable-remove");
+    pub const SBX_COMMAND: Tr = Tr("lab-sbx-command");
+    pub const SBX_COMMAND_HINT: Tr = Tr("lab-sbx-command-hint");
+    pub const SBX_COMMAND_LINE: Tr = Tr("lab-sbx-command-line");
     pub const SBX_SETTINGS_SAME: Tr = Tr("lab-sbx-settings-same");
     pub const SBX_FACT_STATE: Tr = Tr("lab-sbx-fact-state");
     pub const SBX_FACT_ISOLATION: Tr = Tr("lab-sbx-fact-isolation");

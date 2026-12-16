@@ -275,6 +275,23 @@ fn a_sandbox_is_made_as_a_microvm_sealed_by_default() {
     )
     .join(" ");
     assert!(line.contains("-v /p:/projet:rw"));
+
+    // Its variables and its start command of one's own (lot L-28), after the engine's own.
+    s.env = vec!["DATABASE_URL=postgres://db/app".into(), "DEBUG=1".into()];
+    s.command = Some("npm run dev".into());
+    let args = engine::create_args(
+        &s,
+        Isolation::MicroVm,
+        KEY,
+        Path::new("/g"),
+        None,
+        &engine::start_command("npm run dev"),
+        true,
+    );
+    let at = |item: &str| args.iter().position(|a| a == item).unwrap();
+    assert!(at("DATABASE_URL=postgres://db/app") > at("--unsetenv"));
+    assert_eq!(args[at("DEBUG=1") - 1], "--env");
+    assert!(args.ends_with(&["agent", "--", "/bin/sh", "-c", "npm run dev"].map(String::from)));
 }
 
 #[test]
