@@ -70,6 +70,13 @@ own (ADR 0060), and each state says what to do:
 start of the service goes through polkit, as Control Room's. Sherlock's consent broker (ADR 0031)
 is for Sherlock's actions, not for the user's clicks.
 
+The page shown arrives (lot UX-11): a section that opens, a container's logs, a sandbox's page
+and the way back from them rise 12 px into place while they fade in, in 250 ms, as every page
+of the desktop does (`motion::Appear::PAGE`, as Supplies; `app/pages.rs`). The same section
+asked again does not move. Frames are asked only while a page arrives; under « Réduire les
+animations » it is there at once. The tests draw a page in place
+(`a_section_that_opens_arrives` checks the arrival).
+
 ## The containers (lot L-11)
 
 « Conteneurs » lists every container Docker knows, running or not (`/containers/json?all=1`),
