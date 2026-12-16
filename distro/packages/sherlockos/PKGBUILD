@@ -519,6 +519,13 @@ package_sherlockos-base() {
     "$pkgdir/usr/lib/sysctl.d/60-sherlockos-zram.conf"
   install -D -m 755 distro/packages/sherlockos/swap/sherlockos-swapfile \
     "$pkgdir/usr/lib/sherlockos/sherlockos-swapfile"
+  # zswap off before zram's swap comes on (lot K-03): Arch's kernels turn it on, and in front of
+  # zram it compresses the same pages again. Tied to zram0's swap unit, so a system without zram
+  # keeps it.
+  install -D -m 644 distro/packages/sherlockos/swap/sherlockos-zswap-off.service \
+    "$pkgdir/usr/lib/systemd/system/sherlockos-zswap-off.service"
+  install -D -m 644 distro/packages/sherlockos/swap/dev-zram0.swap.d/50-sherlockos-zswap-off.conf \
+    "$pkgdir/usr/lib/systemd/system/dev-zram0.swap.d/50-sherlockos-zswap-off.conf"
 }
 
 package_sherlockos-module-office() {

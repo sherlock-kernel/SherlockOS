@@ -473,6 +473,7 @@ multilib and Docker too, with the base and its modules (S-30, ADR 0060).
 | S-18 | Docker Engine, Compose, cgroups v2: the daemon started with the system, the administrators in the group `docker`, its data in subvolumes of its own | Done (#682) |
 | S-40 | Memory swap (ADR 0071): zram by default (`zram-generator`, half the memory up to 8 GiB, zstd, the kernel tuned as Pop!_OS), then a swap file of 4 to 8 GiB in its own subvolume `@swap` at priority 10, made by the installer and the migration `0016-swap` on a disk with 64 GiB free; « Mémoire d'échange » in Control Room's « À propos » | Done (#1140) |
 | S-40b | The migration `0016-swap` turns zram's swap on at once (`dev-zram0.swap`), not only its device | In review |
+| K-03 | zswap off in front of zram: Arch's kernels turn it on, and it compressed the pages on their way to zram again; off before `dev-zram0.swap` only, so a system without zram keeps it; checked by the boot test | In review |
 | S-19a to S-19d | Automatic updates: `sherlockos-update` follows the signed index, installs at the time set with snapshots before and after, its service and notifications, the weekly move of the Arch archive date | Done (#509, #510, #511, #521) |
 | S-25c to S-25j | Updates without installing again: the installed system follows `[sherlockos]`, migrations of what no package owns, the upgrade test from the last preview, GRUB written again, Flatpak, `.pacnew` files, firmware told (ADR 0052, proposed) | Done (#636 to #644) |
 | S-26 | The everyday programs with the desktop: a browser, a terminal, Flatpak and printing | Done (#648) |
@@ -596,6 +597,7 @@ to 7.3 bring and what SherlockOS does with each: `docs/kernel-features.md`.
 | T-19 | « Serveurs » in Inquiry, port forwards: in a host's form, its rules (« Locale » `-L`, « Distante » `-R`, « SOCKS » `-D`, a name, « Au démarrage »), its group and its startup command (run by the server's shell, the shell kept after it); the rules « Au démarrage » on the tab's `ssh`, never in the file OpenSSH reads; « Redirections », every host's rules by host, each opened alone in a tunnel's tab (`ssh -N`, the key checked first); the host's square, its system in its colour, on a connected tab | Done |
 | T-20 | « Serveurs » in Inquiry, snippets: « Extraits », the commands kept with a name and tags in the file shared with Evidence, their form; Ctrl+Shift+I (the palette, the bar's « Fichier » menu) offers them, those used on the tab's host first, searched by name, command or tag; the one chosen waits on the line, pasted as the shell asks, never run; one of several lines refused where the shell would run each | Done |
 | T-21 | Files over a terminal's connection: Inquiry's shell tabs hold their host's connection as an OpenSSH ControlMaster (`$XDG_RUNTIME_DIR/inquiry-ssh`, a minute after the last tab), tunnels their own; `remote_hosts::sftp` lists, sends, fetches and makes folders through it with `sftp -b -`, never asking anything (`BatchMode`), its errors said plainly; tested against a real `sshd` run as the user on the loopback, required on the CI (`INQUIRY_SERVER_TESTS`, `openssh-server`) | Done |
+| T-22 | « Serveurs » in Inquiry, a host's files beside its terminal (Termius's SFTP panel): Ctrl+Shift+O, the title bar's folder button, the palette and the « Fichier » menu show the focused tab's host's files over the tab's connection; folders entered and left with the mouse or the keyboard, a file fetched to the downloads folder, files dropped on the panel sent, a folder made, « Aller ici dans le terminal » writing `cd` on the line; follows the tab; empty, local-tab and error states with « Réessayer »; both themes captured | Done |
 
 ## Store
 
@@ -660,7 +662,9 @@ calls that keep the earbuds in listening quality when the computer has a microph
 | EB-04 | The control centre and Control Room's Bluetooth page: the batteries with their charging, the listening mode as a segmented control | Done (#1170, #1175) |
 | EB-04a | The control centre: the batteries and the listening mode under the earbuds' line, the drawing shared with Control Room | Done (#1170) |
 | EB-04b | Control Room's Bluetooth page: the same, with the modes' full names | Done (#1175) |
-| EB-05 | Wear detection: the playback paused and resumed through MPRIS, the player that played to the earbuds only, a setting | Planned |
+| EB-05 | Wear detection: the playback paused and resumed through MPRIS, the player that played to the earbuds only, a setting | In progress (EB-05a, EB-05b) |
+| EB-05a | Wear detection in the service: when to pause and resume, the players whose sound goes to the earbuds, the setting in `earbuds.conf` | Done (#1177) |
+| EB-05b | « Mettre en pause quand tu retires un écouteur » in Control Room's Bluetooth page | Planned |
 | EB-06 | The microphone in calls: the computer's when it has one, « Micro des écouteurs » in Control Room › Son; merged after the owner's test | Planned |
 | EB-07 | The case opening: « Connecter » for one's own earbuds, « Appairer » for earbuds in pairing mode | Planned |
 | EB-08 | Other families: Fast Pair's battery over its Message Stream; the common base for the rest | Planned |

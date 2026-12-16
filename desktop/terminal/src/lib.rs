@@ -11,6 +11,8 @@ pub mod dnd;
 pub mod dropped;
 pub mod explain;
 pub mod files;
+/// A tab's host's files beside its terminal (lot T-22).
+pub mod files_panel;
 pub mod forwards;
 pub mod graphics;
 pub mod grid;

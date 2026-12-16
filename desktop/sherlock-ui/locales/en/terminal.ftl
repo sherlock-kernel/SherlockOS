@@ -339,3 +339,33 @@ terminal-snippet-tags-hint = disk, maintenance
 terminal-snippet-invalid = A snippet has a name and a command.
 terminal-snippet-lines = This snippet has several lines, and the tab's shell would run them one after the other as it gets them: it is not inserted.
 terminal-snippet-no-tab = No tab to insert the snippet in.
+
+# A server's files beside its terminal (lot T-22).
+terminal-files = Server files
+terminal-key-files = Ctrl+Shift+O
+terminal-files-up = Parent folder
+terminal-files-refresh = Read the folder again
+terminal-files-new-folder = New folder
+terminal-files-name-hint = Folder name
+terminal-files-create = Create
+terminal-files-cancel = Cancel
+terminal-files-cd = Go here in the terminal
+terminal-files-close = Close the files
+terminal-files-empty = This folder is empty.
+terminal-files-drop = Drop files here to send them to this folder.
+terminal-files-local = This tab is on this machine
+terminal-files-local-line = A server's files show here, beside a tab connected from “Servers”.
+terminal-files-retry = Try again
+terminal-files-unreachable = The server does not answer.
+terminal-files-login = The tab's connection is not open yet: log in in the terminal, then try again.
+terminal-files-not-found = This folder no longer exists.
+terminal-files-denied = The server refuses access to this folder.
+terminal-files-name = This name cannot be used: it is empty, or holds “/” or a line break.
+terminal-files-sending = Transferring…
+terminal-files-keys = Arrows: choose · Enter: open · Backspace: go up · Escape: back to the terminal
+terminal-files-downloaded = “{ $name }” is in { $folder }.
+terminal-files-made = Folder “{ $name }” made.
+terminal-files-sent = { $count ->
+    [one] One item sent.
+   *[other] { $count } items sent.
+}

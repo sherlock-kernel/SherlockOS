@@ -179,6 +179,40 @@ of the right device.
 
 **Not tried for real.** As for the control centre.
 
+## Wear detection (lot EB-05a)
+
+When the earbuds report that one left the ear (the number of earbuds in an ear falls: from two to
+one, or from the only one to none), the service pauses the players whose sound goes to these
+earbuds; when it is back to what it was, within 5 minutes, it resumes them, those still paused
+only. Both earbuds put in the case, or 5 minutes gone, forget the pause: nothing is resumed. The
+first report of a channel decides nothing: earbuds already out when they connect pause nothing.
+`earbuds::wear::Detection` decides; `earbuds::playback` acts.
+
+**Which players.** The earbuds' sinks are found in `pactl list short sinks`
+(`bluez_output.<address>…`), their streams in `pactl list sink-inputs` (the C locale), the
+players of the session among the names `org.mpris.MediaPlayer2.*` that are `Playing`. A player is
+a stream's when its process (`GetConnectionUnixProcessID`) is the stream's
+(`application.process.id`), or its parent, or its child (a browser plays from a child process).
+Only for a stream no player is found for that way: the same program (`/proc/<pid>/exe`), or the
+same Flatpak application (MPRIS's `DesktopEntry` against `pipewire.access.portal.app_id`). A player
+whose sound goes elsewhere, or a stream of no player (a game), is not touched. `Pause` and `Play`
+go to those players only; before `Play`, `PlaybackStatus` must still be `Paused`: a player the
+user stopped, played again or closed is left alone.
+
+**The setting.** `pause-on-removal = on|off` in `~/.config/sherlockos/earbuds.conf`
+(`desktop_config::earbuds`), on by default, read at each change of wear: switched off, nothing is
+paused. Control Room's switch comes with lot EB-05b.
+
+**Tests.** `wear`: one earbud out and back, a single one worn, too late, both in the case,
+earbuds put in. `playback`: the sinks and streams read from `pactl`'s output, the players chosen
+by process, by program only without a process, by Flatpak id, a player already paused or playing
+elsewhere left out. `tests/service.rs`: fake AirPods report the wear; the fake playback is asked
+to pause the right address, then to resume the players it paused; switched off in
+`earbuds.conf`, nothing; both in the case, nothing resumed.
+
+**Not tried for real.** No real player was paused: the processes of Firefox, Chromium, mpv, VLC
+and Spotify (Flatpak) against their streams, and how fast the pause follows the earbud.
+
 ## Manual test plan (reference laptop)
 
 To be run by the owner, with AirPods paired, as each lot lands. Each line says what to do and
@@ -216,3 +250,16 @@ what must be seen.
   2. Click « Réduction de bruit »: the noise cancellation comes on; change the mode from the
      stem: the page follows within about a second.
   3. Disconnect the AirPods from the page: the batteries and the modes go with the connection.
+- EB-05a, wear detection:
+  1. Play a video in Firefox with the AirPods as the output. Take one earbud out: the video
+     pauses within about a second. Put it back: it plays again.
+  2. Take one out, then press play on the video yourself, then put the earbud back: nothing
+     changes (it was not paused any more). Take one out, wait 6 minutes, put it back: it stays
+     paused.
+  3. Play music in mpv on the laptop's speakers (`mpv --audio-device=pulse/<speakers>`) and the
+     video in Firefox on the AirPods: an earbud out pauses the video only.
+  4. Spotify (Flatpak) on the AirPods: an earbud out pauses it; back, it plays.
+  5. `pause-on-removal = off` in `~/.config/sherlockos/earbuds.conf`: an earbud out pauses
+     nothing. Remove the line: it pauses again.
+  6. `~/.local/state/sherlockos/session.log`: one `paused` and one `resumed` line per earbud
+     out and back, naming the player.
