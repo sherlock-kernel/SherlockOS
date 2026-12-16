@@ -106,6 +106,7 @@ pub fn folder(refusal: &Refusal) -> String {
             )
         }
         Refusal::System => t!("sandbox-folder-system"),
+        Refusal::Link(path) => t!("sandbox-folder-link", path = path.display().to_string()),
     }
 }
 

@@ -577,12 +577,25 @@ change the system carries the same warning as « Corriger ». Nothing is ever ru
 ## Command line
 
 ```
-sherlockos-terminal [--working-directory <folder>] [--sandbox <name>] [-e <program> [arguments…]]
+sherlockos-terminal [--working-directory <folder>] [--sandbox <name>]
+                    [--host <alias> [--cwd <folder>] | ssh://[user@]alias[:port]/folder]
+                    [-e <program> [arguments…]]
 ```
 
 `--sandbox <name>` names the tab after a Lab sandbox (« bac à sable : <name> »).
 
 `-x`, `--` and `--command` are taken as `-e`; `-d` and `--dir` as `--working-directory`.
+
+`--host <alias>` opens a host's tab instead of this machine's (lot T-25), `--cwd <folder>` the
+folder its shell starts in; `ssh://alias/folder` (or `sftp://`, as Evidence names its servers,
+the path percent-encoded) says both. A saved host connects as « Serveurs » connects it: its
+key checked against `known_hosts` first (a new or changed key asks), its secret from the
+keyring, its colour and square on the tab, its files beside it (Ctrl + Shift + O, the tab
+holding its connection), its startup command run in the folder. A host the store does not know
+is what ssh knows by that name (`~/.ssh/config`, `ada@nas.local`, the port of the address
+given with `-p`); ssh asks in the terminal, and its files go through the same connection. The
+folder is reached with `cd -- '<folder>' && exec "${SHELL:-/bin/sh}" -l` on the server (`~/…`
+read there). Evidence's « Ouvrir un terminal ici » on a server's folder runs it this way.
 
 ## Drawing
 
@@ -786,6 +799,7 @@ ordinary terminal, by lots:
 | T-22 | A host's files beside its terminal: Ctrl+Shift+O or the title bar's button, the folder entered and left (keyboard too), a file fetched to the downloads, files dropped sent, a folder made, `cd` there on the line; errors said with « Réessayer » | Done |
 | T-23 | Broadcast input: Ctrl+Shift+M, keys and pastes go to every pane of the tab, a band with « Arrêter », amber borders | Done |
 | T-24 | « Ouvrir dans Evidence » (E) at the foot of a host's files: Evidence on the same folder of the same saved host | Done |
+| T-25 | `--host <alias> --cwd <folder>` or `ssh://alias/folder`: a host's tab from the command line, as « Serveurs » opens it, in that folder | Done |
 
 ## Not yet
 

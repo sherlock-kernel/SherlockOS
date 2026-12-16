@@ -19,6 +19,8 @@ use sherlock_ui::texts::evidence as texts;
 const TIMEOUT: Duration = Duration::from_secs(30);
 /// Longest wait for `gio info` and `gio mount --unmount`.
 const SHORT: Duration = Duration::from_secs(15);
+/// Longest wait for gio to stop echoing before a password is written (lot Q-302).
+const ECHO_OFF: Duration = Duration::from_secs(2);
 /// Most of gio's output kept.
 const MAX_OUTPUT: usize = 64 * 1024;
 /// Longest host name (RFC 1035) and user name kept.
@@ -676,6 +678,27 @@ fn readable(fd: &impl AsRawFd, wait: Duration) -> bool {
     ready > 0 && poll.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0
 }
 
+/// Whether the terminal of `fd` still echoes what is typed.
+fn echoes(fd: &impl AsRawFd) -> bool {
+    // SAFETY: termios is plain integers and arrays, for which all zeroes is a valid value.
+    let mut attributes: libc::termios = unsafe { std::mem::zeroed() };
+    // SAFETY: tcgetattr on a descriptor we own writes into `attributes` and nothing else.
+    let read = unsafe { libc::tcgetattr(fd.as_raw_fd(), &mut attributes) };
+    read == 0 && attributes.c_lflag & libc::ECHO != 0
+}
+
+/// Waits until gio has turned the terminal's echo off for its `Password: `, at most
+/// [`ECHO_OFF`]. gio prints the prompt first and only then turns echo off with `TCSAFLUSH`,
+/// which throws away what was typed in between: a password written as soon as the prompt shows
+/// could be lost, and gio would wait for it until the connection's time ran out (lot Q-302,
+/// the flaky `servers_are_reached_browsed_and_left`).
+fn wait_echo_off(fd: &impl AsRawFd) {
+    let start = Instant::now();
+    while echoes(fd) && start.elapsed() < ECHO_OFF {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// The `gio` command, in C so that its prompts and gvfs's messages are read in one language.
 fn gio() -> Command {
     let mut command = Command::new("gio");
@@ -695,14 +718,25 @@ fn run_gio(
     answers: &Answers,
     limit: Duration,
 ) -> Result<(bool, String), Error> {
+    let mut command = gio();
+    command.args(args);
+    run_on_pty(command, address, answers, limit)
+}
+
+/// Runs `command` on a pseudo-terminal as [`run_gio`] runs gio: its prompts answered.
+fn run_on_pty(
+    mut command: Command,
+    address: &Address,
+    answers: &Answers,
+    limit: Duration,
+) -> Result<(bool, String), Error> {
     let (controller, child_side) = open_pty().map_err(|e| Error::Failed(e.to_string()))?;
     let side = |fd: &OwnedFd| -> Result<Stdio, Error> {
         fd.try_clone()
             .map(Stdio::from)
             .map_err(|e| Error::Failed(e.to_string()))
     };
-    let mut child = gio()
-        .args(args)
+    let mut child = command
         .stdin(side(&child_side)?)
         .stdout(side(&child_side)?)
         .stderr(side(&child_side)?)
@@ -748,6 +782,8 @@ fn run_gio(
             Prompt::Password => match (&answers.password, password_sent) {
                 (Some(password), false) => {
                     password_sent = true;
+                    // Not before gio stops echoing: it would throw the password away.
+                    wait_echo_off(&file);
                     password.clone()
                 }
                 // None given, or refused: the user is asked.
@@ -1119,6 +1155,40 @@ mod tests {
         let a = parse("dav://h/Mes%20documents");
         assert_eq!(a.path, "/Mes documents");
         assert_eq!(a.uri(), "dav://h/Mes%20documents");
+    }
+
+    /// Lot Q-302: gio prints `Password: ` and only then turns echo off with `TCSAFLUSH`, which
+    /// throws away what was typed in between. A stand-in does the same with a pause between
+    /// the two: the password must reach it, not be lost while it waits until the time runs out
+    /// (what made `servers_are_reached_browsed_and_left` fail now and then on the CI).
+    #[test]
+    fn a_password_is_written_once_gio_stops_echoing() {
+        const LIKE_GIO: &str = "import sys, termios, time\n\
+            sys.stdout.write('Password: '); sys.stdout.flush()\n\
+            time.sleep(0.5)\n\
+            a = termios.tcgetattr(0); a[3] &= ~termios.ECHO\n\
+            termios.tcsetattr(0, termios.TCSAFLUSH, a)\n\
+            print('\\ngot:' + sys.stdin.readline().strip())\n";
+        let python = Command::new("python3")
+            .arg("--version")
+            .stdout(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !python {
+            eprintln!("skipped: python3 is not installed");
+            return;
+        }
+        let mut like_gio = Command::new("python3");
+        like_gio.args(["-I", "-c", LIKE_GIO]);
+        let address = Address::parse("sftp://ada@nas/").expect("an address").0;
+        let answers = Answers {
+            password: Some("s3cret".into()),
+            accepted: None,
+        };
+        let (ok, output) = run_on_pty(like_gio, &address, &answers, Duration::from_secs(10))
+            .expect("answered before the time runs out");
+        assert!(ok, "{output}");
+        assert!(output.contains("got:s3cret"), "{output}");
     }
 
     #[test]

@@ -1123,6 +1123,7 @@ fn four_sandboxes() -> Vec<sandbox_engine::Sandbox> {
     agent.folder = Some(Folder {
         host: "/home/alex/Projets/site".into(),
         writable: true,
+        git_read_only: false,
     });
     let browser = preset("browser").unwrap().spec("navigateur");
     let mut linux = preset("linux").unwrap().spec("essai");
