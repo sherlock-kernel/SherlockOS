@@ -81,6 +81,40 @@ pub mod text {
     /// The Wi-Fi's page and tile while a window cuts it.
     pub const WIFI_CUT: Tr = Tr("share-wifi-cut");
     pub const WIFI_CUT_SHORT: Tr = Tr("share-wifi-cut-short");
+
+    /// Sending: the menus' entry, the picker, the progress, the notifications.
+    pub const SEND_TO: Tr = Tr("share-send-to");
+    pub fn send_title(count: usize) -> String {
+        crate::t!("share-send-title", count = count)
+    }
+    pub const SEND_SEARCHING: Tr = Tr("share-send-searching");
+    pub const SEND_NONE: Tr = Tr("share-send-none");
+    pub const SEND_WIFI: Tr = Tr("share-send-wifi");
+    pub const SEARCH_AGAIN: Tr = Tr("share-search-again");
+    /// `name` empty when the device gave none.
+    pub fn progress_title(name: &str) -> String {
+        crate::t!("share-progress-title", name = named(name))
+    }
+    pub fn progress_waiting(name: &str) -> String {
+        crate::t!("share-progress-waiting", name = named(name))
+    }
+    pub const PROGRESS_SENDING: Tr = Tr("share-progress-sending");
+    pub fn sent(name: &str) -> String {
+        crate::t!("share-sent", name = named(name))
+    }
+    pub const SENT_BODY: Tr = Tr("share-sent-body");
+    pub fn declined(name: &str) -> String {
+        crate::t!("share-declined", name = named(name))
+    }
+    pub const DECLINED_BODY: Tr = Tr("share-declined-body");
+    pub const SEND_FAILED: Tr = Tr("share-send-failed");
+    pub const SEND_FAILED_BODY: Tr = Tr("share-send-failed-body");
+    pub const INDICATOR_SENDING: Tr = Tr("share-indicator-sending");
+
+    /// A device's name, « Un appareil Apple » when it gave none.
+    fn named(name: &str) -> &str {
+        if name.is_empty() { SOMEONE.get() } else { name }
+    }
 }
 
 /// The longest name of a request's item shown on one line, in characters.

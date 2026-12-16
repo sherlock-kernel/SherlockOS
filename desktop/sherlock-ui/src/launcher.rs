@@ -392,9 +392,10 @@ impl Glyph {
 /// Control Room's pages as the launcher finds them (lot A-45), in its sidebar's order:
 /// `control-room --page <id>`, the page's name, the sentence under it. Control Room checks
 /// its own `Page` against it.
-pub const CONTROL_ROOM_PAGES: [(&str, Tr, Tr); 26] = [
+pub const CONTROL_ROOM_PAGES: [(&str, Tr, Tr); 27] = [
     ("network", cr::NETWORK, cr::NETWORK_ABOUT),
     ("bluetooth", cr::BLUETOOTH, cr::BLUETOOTH_ABOUT),
+    ("apple", cr::APPLE, cr::APPLE_ABOUT),
     ("displays", cr::DISPLAYS, cr::DISPLAYS_ABOUT),
     ("sound", cr::SOUND, cr::SOUND_ABOUT),
     ("appearance", cr::APPEARANCE, cr::APPEARANCE_ABOUT),

@@ -1,18 +1,24 @@
 //! Servers reached by address (lot E-33): the sheet « Se connecter à un serveur… » (Ctrl+K,
-//! « Aller »), the connections made, their place in the sidebar's « Serveurs » and their
-//! disconnection. The work is in `crate::remote` and runs off the interface thread; the
-//! passwords go to the keyring (`crate::keyring`), the servers saved to `crate::saved_servers`.
+//! « Aller »), the connections made, their place in the sidebar's « Serveurs » and on its page
+//! (lot E-38), and their disconnection. The work is in `crate::remote` and runs off the
+//! interface thread; the servers saved go to the desktop's vault (`crate::hosts`), their
+//! passwords to the keyring.
 
 use std::path::PathBuf;
 
 use iced::Task;
+use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::operation;
 use sherlock_ui::motion::Fade;
 use sherlock_ui::texts::evidence as texts;
 
 use super::{App, Location, Message, Notice};
+use crate::hosts::{Places, SavedHost};
 use crate::remote::{self, Address, Answers, Mounted, Protocol, Question};
-use crate::ssh_hosts::{Places, SshHost};
+
+/// The id of the search field of the « Serveurs » page, and of its scrolled cards.
+pub const PAGE_SEARCH: &str = "servers-search";
+pub const PAGE_CARDS: &str = "servers-cards";
 
 /// The id of the sheet's address field, focused when it opens.
 pub const ADDRESS_FIELD: &str = "connect-address";
@@ -164,8 +170,13 @@ pub enum ServerMessage {
     Forget,
     /// The servers gvfs has mounted now (lot E-35), by whatever program.
     Mounts(Vec<(Address, PathBuf)>),
-    /// The SSH hosts saved for the desktop, read again (lot E-35).
-    SshHosts(Vec<SshHost>),
+    /// The servers saved in the desktop's vault, read again (lots E-35, E-38).
+    Hosts(Vec<SavedHost>),
+    /// « Tous les serveurs »: the page of the servers in place of the files (lot E-38).
+    ShowPage,
+    /// Its search field, and Enter there.
+    Query(String),
+    OpenChosen,
     Disconnected(Address, Result<(), remote::Error>),
     /// « Supprimer » and « Annuler » on deleting a server's items for good.
     DeleteConfirm,
@@ -178,16 +189,31 @@ pub struct Servers {
     pub sheet: Option<ConnectSheet>,
     pub fade: Option<Fade>,
     pub connected: Vec<Connected>,
-    /// The file of the servers saved, if there is a configuration folder.
-    pub saved_file: Option<PathBuf>,
     /// Items of a server to delete for good, once the user says so (lot E-34).
     pub confirm_delete: Option<Vec<PathBuf>>,
-    /// The servers saved (lot E-35), in the order they were: those that are not SFTP.
-    pub saved: Vec<Address>,
-    /// The SSH hosts saved for the desktop, shared with Inquiry: the SFTP servers saved.
-    pub ssh: Vec<SshHost>,
-    /// Where those are, if there is a configuration folder.
-    pub ssh_places: Option<Places>,
+    /// The servers saved in the desktop's vault, shared with Inquiry, every protocol (E-38).
+    pub hosts: Vec<SavedHost>,
+    /// Where the vault is, if there is a configuration folder.
+    pub places: Option<Places>,
+    /// The « Serveurs » page, when it is shown in place of the files (lot E-38).
+    pub page: Option<ServersPage>,
+    /// A server opened from the page: its folder comes with the local pane beside (lot E-39).
+    pub two_panes: bool,
+}
+
+/// The « Serveurs » page: what is searched, and the card the keyboard chose.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ServersPage {
+    pub query: String,
+    pub chosen: Option<usize>,
+}
+
+/// Where a server is on the page: the favourites, a group, the others.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Section {
+    Favourites,
+    Group(String),
+    Others,
 }
 
 /// A server of the sidebar's « Serveurs »: saved, connected, or both.
@@ -200,11 +226,39 @@ pub struct ServerRow {
     pub saved: bool,
     /// Its connection, when it is connected.
     pub connected: Option<Connected>,
+    /// The machine, as shown under its name (`ada@nas.local`).
+    pub target: Address,
+    /// Its group in the vault, and whether it is a favourite.
+    pub group: Option<String>,
+    pub favourite: bool,
+}
+
+impl ServerRow {
+    pub fn section(&self) -> Section {
+        match (&self.group, self.favourite) {
+            (_, true) => Section::Favourites,
+            (Some(group), false) => Section::Group(group.clone()),
+            (None, false) => Section::Others,
+        }
+    }
+
+    /// Whether each word of `query` (lower case) is in its name, machine, protocol or group.
+    fn matches(&self, query: &str) -> bool {
+        let haystack = format!(
+            "{} {} {} {}",
+            self.name,
+            self.target.display(),
+            self.target.protocol.label(),
+            self.group.as_deref().unwrap_or_default()
+        )
+        .to_lowercase();
+        query.split_whitespace().all(|w| haystack.contains(w))
+    }
 }
 
 impl Servers {
-    /// The rows of « Serveurs »: the SSH hosts saved, the other servers saved, each with its
-    /// state, then the servers connected that are none of those.
+    /// The rows of « Serveurs »: the servers saved, favourites and the most recent first, each
+    /// with its state, then the servers connected that are none of those.
     pub fn rows(&self) -> Vec<ServerRow> {
         let mut taken = vec![false; self.connected.len()];
         let mut find = |is: &dyn Fn(&Address) -> bool| {
@@ -217,20 +271,15 @@ impl Servers {
             Some(self.connected[index].clone())
         };
         let mut rows = Vec::new();
-        for host in &self.ssh {
+        for host in &self.hosts {
             rows.push(ServerRow {
                 address: host.address.clone(),
                 name: host.name.clone(),
                 saved: true,
                 connected: find(&|a| host.is(a)),
-            });
-        }
-        for address in &self.saved {
-            rows.push(ServerRow {
-                address: address.clone(),
-                name: address.display(),
-                saved: true,
-                connected: find(&|a| a.same_server(address)),
+                target: host.target.clone(),
+                group: host.group.clone(),
+                favourite: host.favourite,
             });
         }
         for (connected, taken) in self.connected.iter().zip(taken) {
@@ -240,9 +289,32 @@ impl Servers {
                     name: connected.address.display(),
                     saved: false,
                     connected: Some(connected.clone()),
+                    target: connected.address.clone(),
+                    group: None,
+                    favourite: false,
                 });
             }
         }
+        rows
+    }
+
+    /// The cards of the page: those its search finds, the favourites first, then each group
+    /// by name, the others last; in each, the order of `rows`.
+    pub fn page_rows(&self) -> Vec<ServerRow> {
+        let query = self
+            .page
+            .as_ref()
+            .map(|p| p.query.to_lowercase())
+            .unwrap_or_default();
+        let mut rows: Vec<ServerRow> = self
+            .rows()
+            .into_iter()
+            .filter(|r| r.matches(&query))
+            .collect();
+        rows.sort_by_cached_key(|r| match r.section() {
+            Section::Group(group) => Section::Group(group.to_lowercase()),
+            other => other,
+        });
         rows
     }
 }
@@ -270,7 +342,11 @@ impl App {
             ServerMessage::Mounted(address, result) => {
                 return self.server_connected(address, result);
             }
-            ServerMessage::Go(address) => return self.connect_address(address),
+            ServerMessage::Go(address) => {
+                // Opened from the page, it comes with the local pane beside (lot E-39).
+                self.remote.two_panes = self.remote.page.is_some();
+                return self.connect_address(address);
+            }
             ServerMessage::Disconnect(address) => return self.disconnect(&address),
             ServerMessage::Forget => return self.forget_server(),
             ServerMessage::Mounts(mounts) => {
@@ -279,7 +355,15 @@ impl App {
                     .map(|(address, root)| Connected { address, root })
                     .collect();
             }
-            ServerMessage::SshHosts(hosts) => self.remote.ssh = hosts,
+            ServerMessage::Hosts(hosts) => self.remote.hosts = hosts,
+            ServerMessage::ShowPage => return self.show_servers_page(),
+            ServerMessage::OpenChosen => return self.open_chosen(),
+            ServerMessage::Query(query) => {
+                if let Some(page) = &mut self.remote.page {
+                    page.query = query;
+                    page.chosen = None;
+                }
+            }
             ServerMessage::DeleteCancel => self.remote.confirm_delete = None,
             ServerMessage::DeleteConfirm => {
                 let Some(paths) = self.remote.confirm_delete.take() else {
@@ -313,7 +397,12 @@ impl App {
         self.close_menus_for_sheet();
         self.remote.sheet = Some(match address {
             Some(address) => ConnectSheet {
-                saved: self.remote.saved.iter().any(|s| s.same_server(address)),
+                // An SSH host is edited and removed in Inquiry, with its keys and jump hosts.
+                saved: self
+                    .remote
+                    .hosts
+                    .iter()
+                    .any(|h| h.is(address) && !h.address.protocol.is_ssh()),
                 ..ConnectSheet::from_address(address)
             },
             None => ConnectSheet {
@@ -425,11 +514,7 @@ impl App {
             let root = connected.root.clone();
             let below = address.path.trim_start_matches('/');
             let folder = root.join(below);
-            return self.go(Location::Folder(if folder.is_dir() {
-                folder
-            } else {
-                root
-            }));
+            return self.show_server_folder(if folder.is_dir() { folder } else { root });
         }
         self.busy += 1;
         self.notice = Some(Notice {
@@ -456,21 +541,15 @@ impl App {
         match result {
             Ok(mounted) => {
                 self.notice = None;
-                // Saved: in « Serveurs » from now on (lot E-35); an SFTP server as an SSH host,
-                // read again from the list it was saved in.
+                // Saved: in « Serveurs » from now on (lots E-35, E-38), read again from the
+                // vault it was saved in.
                 let mut reread = Task::none();
-                if self.remote.sheet.as_ref().is_some_and(|s| s.save) {
-                    let keep = self.keep();
-                    if let (true, Some(places)) = (address.protocol.is_ssh(), keep.ssh) {
-                        reread = Task::perform(
-                            async move { crate::ssh_hosts::read(&places) },
-                            |hosts| Message::Server(ServerMessage::SshHosts(hosts)),
-                        );
-                    } else if keep.file.is_some()
-                        && !self.remote.saved.iter().any(|s| s.same_server(&address))
-                    {
-                        self.remote.saved.push(address.clone());
-                    }
+                if self.remote.sheet.as_ref().is_some_and(|s| s.save)
+                    && let Some(places) = self.remote.places.clone()
+                {
+                    reread = Task::perform(async move { crate::hosts::read(&places) }, |hosts| {
+                        Message::Server(ServerMessage::Hosts(hosts))
+                    });
                 }
                 self.remote.sheet = None;
                 let server = address.server();
@@ -481,10 +560,11 @@ impl App {
                     address: server,
                     root: mounted.root,
                 });
-                Task::batch([reread, self.go(Location::Folder(mounted.folder))])
+                Task::batch([reread, self.show_server_folder(mounted.folder)])
             }
             Err(error) => {
                 self.notice = None;
+                self.remote.two_panes = false;
                 if self.remote.sheet.is_none() {
                     // A saved server or one of the network: the sheet comes, filled.
                     let _ = self.open_connect(Some(&address));
@@ -519,8 +599,7 @@ impl App {
     fn keep(&self) -> Keep {
         Keep {
             save: false,
-            file: self.remote.saved_file.clone(),
-            ssh: self.remote.ssh_places.clone(),
+            places: self.remote.places.clone(),
         }
     }
 
@@ -551,7 +630,8 @@ impl App {
         Task::batch([leave, unmount])
     }
 
-    /// Forgets the saved server of the sheet: out of the list, its password out of the keyring.
+    /// Forgets the saved server of the sheet: out of the vault (Inquiry's list too), its
+    /// password out of the keyring.
     fn forget_server(&mut self) -> Task<Message> {
         let Some(address) = self
             .remote
@@ -561,19 +641,149 @@ impl App {
         else {
             return Task::none();
         };
-        self.remote.saved.retain(|s| !s.same_server(&address));
-        let file = self.remote.saved_file.clone();
+        self.remote.hosts.retain(|h| !h.is(&address));
+        // Without a configuration folder (the tests), nothing was kept anywhere.
+        let Some(places) = self.remote.places.clone() else {
+            return Task::none();
+        };
         Task::perform(
             async move {
-                // Without a configuration folder (the tests), nothing was kept anywhere.
-                let Some(file) = file else { return };
-                if let Err(error) = crate::saved_servers::remove(&file, &address) {
-                    tracing::warn!(%error, "the server is not forgotten");
+                match crate::hosts::remove(&places, &address) {
+                    Ok(removed) => crate::hosts::forget_secrets(&address, removed.as_ref()),
+                    Err(error) => tracing::warn!(%error, "the server is not forgotten"),
                 }
-                crate::keyring::forget_password(&address);
+                crate::hosts::read(&places)
             },
-            |()| Message::Server(ServerMessage::Mounts(crate::remote::mounted())),
+            |hosts| Message::Server(ServerMessage::Hosts(hosts)),
         )
+    }
+
+    /// The vault read at start, off the window's thread, once Evidence's old file of servers
+    /// is folded into it (lot E-38).
+    pub(super) fn read_hosts(&self) -> Task<Message> {
+        let (Some(places), Some(dirs)) = (self.remote.places.clone(), self.config.xdg.as_ref())
+        else {
+            return Task::none();
+        };
+        let old = crate::saved_servers::path(&dirs.config_home);
+        Task::perform(
+            async move {
+                match crate::saved_servers::fold(&old, &places) {
+                    Ok(0) => {}
+                    Ok(added) => tracing::info!(added, "the saved servers are in the vault"),
+                    Err(error) => tracing::warn!(%error, "the saved servers are not folded"),
+                }
+                crate::hosts::read(&places)
+            },
+            |hosts| Message::Server(ServerMessage::Hosts(hosts)),
+        )
+    }
+
+    /// The « Serveurs » page in place of the files, its search emptied and focused.
+    pub(super) fn show_servers_page(&mut self) -> Task<Message> {
+        self.menu = None;
+        self.clear_selection();
+        self.remote.page = Some(ServersPage::default());
+        operation::focus(PAGE_SEARCH)
+    }
+
+    /// Enter on the page: the card chosen, else the first the search finds, connected first
+    /// if needed, and its folder shown.
+    pub(super) fn open_chosen(&mut self) -> Task<Message> {
+        let chosen = self
+            .remote
+            .page
+            .as_ref()
+            .and_then(|p| p.chosen)
+            .unwrap_or(0);
+        match self.remote.page_rows().into_iter().nth(chosen) {
+            Some(row) => {
+                self.remote.two_panes = true;
+                self.connect_address(row.address)
+            }
+            None => Task::none(),
+        }
+    }
+
+    /// Cards on a line of the page, at the window's width.
+    pub(crate) fn servers_columns(&self) -> usize {
+        use sherlock_ui::evidence::{SERVER_CARD_GAP, SERVER_CARD_WIDTH, SERVERS_PADDING};
+        let room = self.size.width - self.panes().sidebar_width() - 2.0 * SERVERS_PADDING;
+        (((room + SERVER_CARD_GAP) / (SERVER_CARD_WIDTH + SERVER_CARD_GAP)).floor() as usize).max(1)
+    }
+
+    /// The keyboard on the page: the arrows go from card to card (up and down a line), Enter
+    /// opens the one chosen, Escape leaves the page. None for the keys it leaves to the window
+    /// (Ctrl's shortcuts).
+    pub(super) fn servers_page_key(
+        &mut self,
+        key: &Key,
+        modifiers: Modifiers,
+    ) -> Option<Task<Message>> {
+        let places = card_places(&self.remote.page_rows(), self.servers_columns());
+        let page = self.remote.page.as_mut()?;
+        let last = places.len().checked_sub(1);
+        let step = |by: isize| -> Option<usize> {
+            let last = last?;
+            Some(match page.chosen {
+                None => 0,
+                Some(at) => at.saturating_add_signed(by).min(last),
+            })
+        };
+        // Up and down: the card of the line above or below, in the same column or the last
+        // of a shorter line.
+        let line = |below: bool| -> Option<Option<usize>> {
+            let (line, column) = *places.get(page.chosen?)?;
+            let to = if below {
+                line + 1
+            } else {
+                line.checked_sub(1)?
+            };
+            let cards: Vec<usize> = (0..places.len()).filter(|&i| places[i].0 == to).collect();
+            Some(Some(
+                cards
+                    .get(column)
+                    .or(cards.last())
+                    .copied()
+                    .unwrap_or(page.chosen?),
+            ))
+        };
+        let to = match key {
+            Key::Named(Named::Escape) => {
+                self.remote.page = None;
+                return Some(Task::none());
+            }
+            Key::Named(Named::Enter) => return Some(self.open_chosen()),
+            Key::Named(Named::ArrowRight) => step(1),
+            Key::Named(Named::ArrowLeft) => step(-1),
+            Key::Named(Named::ArrowDown) => line(true).unwrap_or_else(|| step(0)),
+            Key::Named(Named::ArrowUp) => match line(false) {
+                Some(to) => to,
+                // From the first line, up goes back to the search.
+                None => {
+                    page.chosen = None;
+                    return Some(operation::focus(PAGE_SEARCH));
+                }
+            },
+            Key::Named(Named::Home) => last.map(|_| 0),
+            Key::Named(Named::End) => last,
+            Key::Named(Named::Tab) => return None,
+            _ if modifiers.command() => return None,
+            _ => return Some(Task::none()),
+        };
+        page.chosen = to;
+        // The card chosen in sight: the cards scrolled in proportion.
+        let share = match (to, last) {
+            (Some(at), Some(last)) if last > 0 => at as f32 / last as f32,
+            _ => 0.0,
+        };
+        Some(Task::batch([
+            iced::advanced::widget::operate(iced::advanced::widget::operation::focusable::unfocus()),
+            operation::snap_to(
+                PAGE_CARDS,
+                iced::widget::scrollable::RelativeOffset { x: 0.0, y: share },
+            ),
+        ]))
     }
 
     /// The folder of the server shown, if the location is on one.
@@ -589,16 +799,30 @@ impl App {
     }
 }
 
-/// Connects `address`: with the password typed, else the keyring's, else none (keys, a
-/// guest); keeps the server and its password when it worked and `save` names the file.
-/// Where a connection's server is kept: SFTP among the SSH hosts of the desktop, the others in
-/// Evidence's list, their passwords in the keyring.
+/// The line and the column of each card of the page, `columns` a line: a section starts a
+/// line of its own, as the page draws them.
+pub fn card_places(rows: &[ServerRow], columns: usize) -> Vec<(usize, usize)> {
+    let mut places = Vec::with_capacity(rows.len());
+    let (mut line, mut column) = (0, 0);
+    for (i, row) in rows.iter().enumerate() {
+        let new_section = i > 0 && rows[i - 1].section() != row.section();
+        if i > 0 && (new_section || column == columns) {
+            line += 1;
+            column = 0;
+        }
+        places.push((line, column));
+        column += 1;
+    }
+    places
+}
+
+/// Where a connection's server is kept: the desktop's vault, whatever its protocol, the
+/// passwords in the keyring.
 #[derive(Debug, Clone, Default)]
 struct Keep {
     /// Whether the server is to be saved; otherwise only the passwords kept are read.
     save: bool,
-    file: Option<PathBuf>,
-    ssh: Option<Places>,
+    places: Option<Places>,
 }
 
 /// Connects `address` with the password typed, else the one kept (an SSH host's under its
@@ -609,10 +833,10 @@ fn connect(
     accepted: Option<String>,
     keep: &Keep,
 ) -> Result<Mounted, remote::Error> {
-    let ssh = keep.ssh.as_ref().filter(|_| address.protocol.is_ssh());
+    let ssh = keep.places.as_ref().filter(|_| address.protocol.is_ssh());
     let password = typed
         .clone()
-        .or_else(|| ssh.and_then(|places| crate::ssh_hosts::secret(places, address)))
+        .or_else(|| ssh.and_then(|places| crate::hosts::secret(places, address)))
         .or_else(|| crate::keyring::find_password(address));
     let answers = Answers {
         password: password.clone(),
@@ -622,19 +846,10 @@ fn connect(
     if !keep.save {
         return Ok(mounted);
     }
-    if let Some(places) = ssh {
-        if let Err(error) = crate::ssh_hosts::save(places, address, typed.as_deref()) {
-            tracing::warn!(%error, "the SSH host is not saved");
-        }
-    } else if let Some(file) = &keep.file {
-        if let Err(error) = crate::saved_servers::save(file, address) {
-            tracing::warn!(%error, "the server is not saved");
-        }
-        if let Some(password) = &typed
-            && !crate::keyring::keep_password(address, password)
-        {
-            tracing::info!("the password is not kept: no keyring, or a locked one");
-        }
+    if let Some(places) = &keep.places
+        && let Err(error) = crate::hosts::save(places, address, typed.as_deref())
+    {
+        tracing::warn!(%error, "the server is not saved");
     }
     Ok(mounted)
 }

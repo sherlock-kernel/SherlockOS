@@ -3,11 +3,11 @@
 //! (`session/org.sherlockos.Share1.service`).
 //!
 //! Methods: `Receive()` opens a window (a sheet asks first when the Wi-Fi will be cut);
-//! `Stop()` stops it (a sheet asks first when a file is under way); `Refresh()` asks the card
-//! again. Properties, each announced by `PropertiesChanged`: `Available` (b), `State` (s: checking,
-//! unavailable, closed, asking, starting, open, receiving, finishing, restoring), `Until` (t, the
+//! `Stop()` stops it (a sheet asks first when a file is under way), or a sending; `Refresh()`
+//! asks the card again; `Send(as)` sends files, a sheet listing the devices nearby (AD-06). Properties, each announced by `PropertiesChanged`: `Available` (b), `State` (s: checking,
+//! unavailable, closed, asking, starting, open, receiving, finishing, restoring, sending), `Until` (t, the
 //! end of the window in seconds since the epoch, 0 when none), `WifiCut` (b), `Card` (s: checking,
-//! ready, no-card, wifi-off, not-connected, network, service, unreadable).
+//! ready, ready-wifi-cut, no-card, wifi-off, not-connected, network, service, unreadable).
 
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -53,6 +53,18 @@ impl Share {
 
     fn refresh(&self) {
         self.send(Command::Refresh);
+    }
+
+    /// Sends these files (absolute paths of regular files; the others are left out): the
+    /// picker shows the devices nearby.
+    #[zbus(name = "Send")]
+    fn send_files(&self, files: Vec<String>) {
+        let files = files
+            .into_iter()
+            .take(crate::outgoing::FILES_MAX * 2)
+            .map(std::path::PathBuf::from)
+            .collect();
+        self.send(Command::Send(files));
     }
 
     #[zbus(property)]
