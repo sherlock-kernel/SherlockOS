@@ -13,6 +13,9 @@ mod tests {
     use serde_json::{Value, json};
     use sherlockd::sandboxes_server::{Places, call_tool};
 
+    /// A connection to a machine of the Internet by its address: no name to resolve.
+    const TCP: &str = "timeout 10 bash -c 'exec 3<>/dev/tcp/1.1.1.1/80'";
+
     fn call(places: &Places, tool: &str, arguments: Value) -> String {
         call_tool(places, tool, &arguments).unwrap_or_else(|e| panic!("{tool}: {e}"))
     }
@@ -58,7 +61,7 @@ mod tests {
         let cut = call(
             &places,
             "executer_dans_bac",
-            json!({ "bac": "bac-1", "commande": "getent hosts example.com", "delai": 20 }),
+            json!({ "bac": "bac-1", "commande": TCP, "delai": 20 }),
         );
         assert_ne!(report(&cut)["code"], 0, "no network: {cut}");
 
@@ -135,7 +138,7 @@ mod tests {
         let net = call(
             &places,
             "executer_dans_bac_ouvert",
-            json!({ "bac": "bac-1", "commande": "getent hosts example.com", "delai": 30 }),
+            json!({ "bac": "bac-1", "commande": TCP, "delai": 30 }),
         );
         assert_eq!(report(&net)["code"], 0, "{net}");
 
