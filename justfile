@@ -23,9 +23,12 @@ lint:
     cargo clippy --workspace --all-targets --all-features -- -D warnings
 
 # sherlock-ui as the compositor and the configuration crates take it, without its `iced`
-# feature: `lint` builds it with every feature, and missed a token that needed one (lot Q-53)
+# feature: `lint` builds it with every feature, and missed a token that needed one (lot Q-53);
+# then the local sizes, spacings, radii and sidebar widths, which may not grow (lot UX-14a)
 check-tokens:
     cargo check -p sherlock-ui --no-default-features --lib
+    python3 distro/tests/check-scales.py --self-test
+    python3 distro/tests/check-scales.py
 
 # Runs every test of the workspace
 test:
