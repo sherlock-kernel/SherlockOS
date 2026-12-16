@@ -90,6 +90,8 @@ pub enum HostMsg {
     Auth(Auth),
     Color(Option<Color>),
     Favourite(bool),
+    /// The identity chosen in the form (lot T-18).
+    Identity(Option<String>),
     Save,
     Delete,
     CloseEditor,
@@ -126,6 +128,8 @@ pub struct Editor {
     pub generating: bool,
     /// The host edited as it was: what the form does not show is kept (lot T-16).
     pub base: Option<Host>,
+    /// The identity whose user and key it takes where it has none (lot T-18).
+    pub identity_id: Option<String>,
 }
 
 impl Editor {
@@ -151,6 +155,7 @@ impl Editor {
             error: None,
             generating: false,
             base: Some(host.clone()),
+            identity_id: host.identity.clone(),
         }
     }
 
@@ -192,6 +197,7 @@ impl Editor {
             favourite: self.favourite,
             last_used: base.last_used,
             origin: self.origin,
+            identity: self.identity_id.clone(),
             ..base
         };
         host.check().map_err(|why| invalid(&why))?;
@@ -278,7 +284,7 @@ impl Hosts {
     }
 
     /// Writes the file, then OpenSSH's managed file. False when it could not.
-    fn save(&self) -> bool {
+    pub(crate) fn save(&self) -> bool {
         let Some(path) = &self.path else {
             return false;
         };
@@ -350,7 +356,7 @@ pub fn color_name(color: Color) -> &'static str {
 }
 
 /// `user@machine`, the comment of a new key.
-fn key_comment() -> String {
+pub(crate) fn key_comment() -> String {
     let user = std::env::var("USER").unwrap_or_else(|_| "user".into());
     let machine = std::fs::read_to_string("/etc/hostname")
         .map(|h| h.trim().to_owned())
@@ -473,6 +479,11 @@ impl App {
             HostMsg::Color(color) => {
                 if let Some(editor) = &mut self.hosts.editor {
                     editor.color = color;
+                }
+            }
+            HostMsg::Identity(id) => {
+                if let Some(editor) = &mut self.hosts.editor {
+                    editor.identity_id = id;
                 }
             }
             HostMsg::Favourite(on) => {
@@ -706,8 +717,10 @@ impl App {
                     }
                     _ => Verdict::Unknown,
                 };
-                let secret = crate::remote::secret_kind(&host)
-                    .is_some_and(|kind| keyring::find(&host.alias, kind).is_some());
+                // An identity's key: its passphrase is the identity's (lot T-18).
+                let alias = crate::remote::secret_alias(&store, &host);
+                let secret = crate::remote::secret_kind(&store.resolved(&host))
+                    .is_some_and(|kind| keyring::find(&alias, kind).is_some());
                 (verdict, secret)
             },
             move |(verdict, secret)| {
@@ -719,7 +732,17 @@ impl App {
     /// A new tab connected to `host`; `checked`, its key known; `secret`, ssh asks Inquiry.
     fn connect(&mut self, host: &Host, checked: bool, secret: bool) {
         let helper = secret.then(|| std::env::current_exe().ok()).flatten();
-        let launch = crate::remote::launch(host, checked, helper.as_deref());
+        let mut launch =
+            crate::remote::launch(&self.hosts.store.resolved(host), checked, helper.as_deref());
+        // The helper reads the identity's passphrase when the identity gives the key (lot T-18).
+        let secret_alias = crate::remote::secret_alias(&self.hosts.store, host);
+        if let Some(crate::pane::Inside::Remote(remote)) = &mut launch.inside {
+            for (name, value) in &mut remote.env {
+                if name == crate::remote::ASKPASS_HOST {
+                    value.clone_from(&secret_alias);
+                }
+            }
+        }
         // In the history, shared with Evidence (lot T-17).
         self.hosts
             .store

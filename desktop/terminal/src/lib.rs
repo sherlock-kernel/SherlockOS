@@ -19,6 +19,8 @@ pub mod hosts;
 pub mod hosts_view;
 pub mod input;
 pub mod integration;
+pub mod keys;
+pub mod keys_view;
 pub mod kitty;
 pub mod marks;
 pub mod menubar;

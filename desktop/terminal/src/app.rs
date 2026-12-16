@@ -1722,6 +1722,20 @@ impl App {
         } else {
             Subscription::none()
         };
+        // An identity's form closes with Escape (lot T-18).
+        let identity_keys = if self.home.keys.editor.is_some() && self.hosts.editor.is_none() {
+            iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                    key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                    ..
+                }) => Some(Message::Home(crate::servers::HomeMsg::Keys(
+                    crate::keys::KeysMsg::Identity(crate::keys::IdMsg::Close),
+                ))),
+                _ => None,
+            })
+        } else {
+            Subscription::none()
+        };
         // The host's form and key card close with Escape (lot T-05).
         let host_keys = if self.hosts.editor.is_some() || self.hosts.prompt.is_some() {
             iced::event::listen_with(|event, _, _| match event {
@@ -1739,6 +1753,7 @@ impl App {
             && self.palette.is_none()
             && self.hosts.editor.is_none()
             && self.hosts.prompt.is_none()
+            && self.home.keys.editor.is_none()
         {
             iced::event::listen_with(|event, status, _| {
                 use crate::servers::HomeMsg;
@@ -1778,6 +1793,7 @@ impl App {
             palette_keys,
             host_keys,
             home_keys,
+            identity_keys,
             notes,
             followed,
             appearance,

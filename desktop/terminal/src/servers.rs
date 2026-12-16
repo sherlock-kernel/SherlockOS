@@ -47,17 +47,28 @@ pub mod text {
 pub enum Section {
     #[default]
     Hosts,
+    /// The identities and the keys of `~/.ssh` (lot T-18).
+    Keys,
+    /// The servers' keys of `known_hosts` (lot T-18).
+    Known,
     History,
 }
 
 impl Section {
-    pub const ALL: [Self; 2] = [Self::Hosts, Self::History];
+    pub const ALL: [Self; 4] = [Self::Hosts, Self::Keys, Self::Known, Self::History];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Hosts => text::HOSTS.get(),
+            Self::Keys => crate::keys::text::KEYS.get(),
+            Self::Known => crate::keys::text::KNOWN.get(),
             Self::History => text::HISTORY.get(),
         }
+    }
+
+    /// Its page reads `~/.ssh`.
+    fn reads_ssh(self) -> bool {
+        matches!(self, Self::Keys | Self::Known)
     }
 }
 
@@ -93,6 +104,8 @@ pub enum HomeMsg {
     CloseNewTabMenu,
     /// Where the pointer is along the tab bar, for that menu.
     TabBarPointer(f32),
+    /// The pages of keys and known hosts (lot T-18).
+    Keys(crate::keys::KeysMsg),
 }
 
 /// The id of the search field, focused when the home shows.
@@ -120,6 +133,7 @@ pub struct Home {
     /// The new tab's menu, at that x along the tab bar.
     pub menu: Option<f32>,
     pub pointer: f32,
+    pub keys: crate::keys::Keys,
 }
 
 impl Home {
@@ -172,11 +186,11 @@ impl App {
                 self.home.menu = None;
                 self.home.open = true;
                 self.home.shown = true;
-                return Task::batch([self.probe_hosts(), focus_search()]);
+                return Task::batch([self.probe_hosts(), focus_search(), self.scan_if_read()]);
             }
             HomeMsg::Show => {
                 self.home.shown = true;
-                return Task::batch([self.probe_hosts(), focus_search()]);
+                return Task::batch([self.probe_hosts(), focus_search(), self.scan_if_read()]);
             }
             HomeMsg::Hide if !self.tabs.is_empty() => {
                 self.home.shown = false;
@@ -191,7 +205,13 @@ impl App {
                 }
                 self.after_focus_change();
             }
-            HomeMsg::Section(section) => self.home.section = section,
+            HomeMsg::Section(section) => {
+                self.home.section = section;
+                return self.scan_if_read();
+            }
+            HomeMsg::Keys(message) => return self.keys_update(message),
+            // The arrows and Enter choose among the hosts' cards only.
+            HomeMsg::Move(_) | HomeMsg::Submit if self.home.section != Section::Hosts => {}
             HomeMsg::Query(query) => {
                 self.home.query = query;
                 self.home.chosen = 0;
@@ -244,6 +264,15 @@ impl App {
             HomeMsg::TabBarPointer(x) => self.home.pointer = x,
         }
         Task::none()
+    }
+
+    /// `~/.ssh` read again when the page shown lists it.
+    fn scan_if_read(&self) -> Task<Message> {
+        if self.home.section.reads_ssh() {
+            self.scan_ssh()
+        } else {
+            Task::none()
+        }
     }
 
     /// Asks every SSH host reached directly whether it answers, off the window's thread; not

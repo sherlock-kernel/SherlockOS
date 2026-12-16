@@ -258,3 +258,41 @@ terminal-servers-more = More tab options
 terminal-servers-hint-move = Arrows: choose
 terminal-servers-hint-connect = Enter: connect
 terminal-servers-hint-back = Esc: back to the terminal
+
+# The keys, identities and known hosts of "Serveurs" (lot T-18).
+terminal-keys = Keys and identities
+terminal-known = Known hosts
+terminal-keys-identities = Identities
+terminal-keys-identities-line = An identity joins a user and a key that several hosts share: change it once, they follow.
+terminal-keys-new-identity = New identity…
+terminal-keys-files = Keys in ~/.ssh
+terminal-keys-none = No key in ~/.ssh. A new identity can make one, ed25519.
+terminal-keys-copy = Copy the public key
+terminal-keys-install = Install on a server…
+terminal-keys-install-on = On:
+terminal-keys-no-hosts = no saved host
+terminal-keys-used = { $count ->
+    [0] no host
+    [one] 1 host
+   *[other] { $count } hosts
+}
+terminal-identity = Identity
+terminal-identity-none = None
+terminal-identity-hint = The identity's user and key are used when these fields are empty.
+terminal-identity-new = New identity
+terminal-identity-edit = Edit the identity
+terminal-identity-name = Name
+terminal-identity-name-hint = Lea, work key
+terminal-identity-user = User
+terminal-identity-key = Key
+terminal-identity-no-key = No key
+terminal-identity-generate = Generate an ed25519 key
+terminal-identity-invalid = This name, user or key cannot be written for OpenSSH.
+terminal-known-line = The servers' keys this machine already accepted (~/.ssh/known_hosts). Forgetting a key asks again at the next connection.
+terminal-known-none = No known server yet: its key is added at the first connection, once checked.
+terminal-known-unread = The file ~/.ssh/known_hosts could not be read.
+terminal-known-hashed = Hashed name
+terminal-known-forget = Forget
+terminal-known-ask = Forget the key of { $host }?
+terminal-known-forgotten = Key forgotten. The old file is kept as known_hosts.old.
+terminal-known-not-forgotten = The key was not forgotten: the file changed or cannot be written.

@@ -1708,6 +1708,108 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Lot T-18: « Clés et identités » lists the identities and the keys of `~/.ssh` with
+    /// their fingerprints, a key installed on a host chosen under it; « Hôtes connus » lists
+    /// `known_hosts`, a key forgotten after a question; an identity is made in its form and
+    /// chosen in a host's. No secret is typed: the session's keyring is left alone.
+    #[test]
+    fn the_keys_identities_and_known_hosts_of_the_servers_home() {
+        let _turn = theme_turn();
+        color::set_active(Theme::Dark);
+        use terminal::keys::{IdMsg, KeysMsg};
+        use terminal::servers::{HomeMsg, Section};
+        const BLOB: &str = "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+        let keys = |m: KeysMsg| Message::Home(HomeMsg::Keys(m));
+        let mut app = app_with("$ ");
+        let (dir, hosts) = home_hosts("keys");
+        app.hosts = hosts;
+        app.size = iced::Size::new(BOARD.0, BOARD.1);
+        let ssh = dir.join(".ssh");
+        std::fs::create_dir_all(&ssh).unwrap();
+        std::fs::write(ssh.join("id_ed25519_travail"), "private").unwrap();
+        std::fs::write(
+            ssh.join("id_ed25519_travail.pub"),
+            format!("ssh-ed25519 {BLOB} lea@portable\n"),
+        )
+        .unwrap();
+        std::fs::write(
+            ssh.join("known_hosts"),
+            format!("nas.example.org,192.0.2.4 ssh-ed25519 {BLOB}\n|1|abc=|def= ssh-rsa {BLOB}\n"),
+        )
+        .unwrap();
+        let _ = app.update(Message::Home(HomeMsg::Open));
+        let _ = app.update(Message::Home(HomeMsg::Section(Section::Keys)));
+        // What the scan finds, given as the task would.
+        let found = remote_hosts::inventory::keys(&ssh);
+        let known = remote_hosts::inventory::read_known_hosts(&ssh.join("known_hosts"))
+            .map_err(|e| e.to_string());
+        let _ = app.update(keys(KeysMsg::Scanned(found, known)));
+        // An identity made in its form, its key one of `~/.ssh`.
+        let _ = app.update(keys(KeysMsg::Identity(IdMsg::Edit(None))));
+        let _ = app.update(keys(KeysMsg::Identity(IdMsg::Name(
+            "Léa, clé du travail".into(),
+        ))));
+        let _ = app.update(keys(KeysMsg::Identity(IdMsg::User("lea".into()))));
+        let choice = terminal::keys::KeyChoice {
+            path: Some(ssh.join("id_ed25519_travail")),
+            label: "id_ed25519_travail".into(),
+        };
+        let _ = app.update(keys(KeysMsg::Identity(IdMsg::Key(choice))));
+        assert!(found_at(&app, terminal::keys::text::GENERATE.get(), BOARD));
+        capture_at(&app, "terminal-identity", BOARD);
+        let _ = app.update(keys(KeysMsg::Identity(IdMsg::Save)));
+        assert!(app.home.keys.editor.is_none());
+        let identity = app
+            .hosts
+            .store
+            .identity("lea-cle-du-travail")
+            .unwrap()
+            .clone();
+        assert_eq!(identity.user.as_deref(), Some("lea"));
+        // A host takes it in its form; its passphrase is then the identity's.
+        let _ = app.update(Message::Home(HomeMsg::Edit("vps".into())));
+        assert!(found_at(&app, terminal::keys::text::IDENTITY.get(), BOARD));
+        let _ = app.update(Message::Hosts(terminal::hosts::HostMsg::Identity(Some(
+            identity.id.clone(),
+        ))));
+        let _ = app.update(Message::Hosts(terminal::hosts::HostMsg::Save));
+        let vps = app.hosts.store.get("vps").unwrap().clone();
+        assert_eq!(vps.identity.as_deref(), Some("lea-cle-du-travail"));
+        assert_eq!(
+            terminal::remote::secret_alias(&app.hosts.store, &vps),
+            "@lea-cle-du-travail"
+        );
+        for words in [
+            "Léa, clé du travail",
+            "1 hôte",
+            "id_ed25519_travail",
+            "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU",
+            "lea@portable",
+        ] {
+            assert!(found_at(&app, words, BOARD), "{words}");
+        }
+        let _ = app.update(keys(KeysMsg::InstallOn(Some(0))));
+        assert!(found_at(&app, "VPS de production", BOARD));
+        capture_at(&app, "terminal-servers-keys", BOARD);
+        let _ = app.update(keys(KeysMsg::Install(0, "vps".into())));
+        assert_eq!(app.home.keys.installing, None);
+        // The known hosts; the hashed one said so; a key forgotten after a question.
+        let _ = app.update(Message::Home(HomeMsg::Show));
+        let _ = app.update(Message::Home(HomeMsg::Section(Section::Known)));
+        assert!(found_at(&app, "nas.example.org, 192.0.2.4", BOARD));
+        assert!(found_at(&app, terminal::keys::text::HASHED.get(), BOARD));
+        let _ = app.update(keys(KeysMsg::Forget(Some(0))));
+        assert!(found_at(
+            &app,
+            "Oublier la clé de nas.example.org, 192.0.2.4\u{a0}?",
+            BOARD
+        ));
+        capture_at(&app, "terminal-servers-known", BOARD);
+        let _ = app.update(keys(KeysMsg::Forget(None)));
+        assert_eq!(app.home.keys.forgetting, None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The form adds a host: written in the file and for OpenSSH, `~/.ssh/config` including
     /// it once; a second host of the same name gets its own alias.
     #[test]

@@ -177,6 +177,9 @@ impl App {
         if let Some(editor) = &self.hosts.editor {
             layers.push(self.host_editor(editor));
         }
+        if let Some(editor) = &self.home.keys.editor {
+            layers.push(self.identity_editor(editor));
+        }
         if let Some(prompt) = &self.hosts.prompt {
             layers.push(self.host_key_card(prompt));
         }
@@ -1036,15 +1039,18 @@ impl App {
             .spacing(look::HINT_GAP)
             .align_y(Alignment::Center);
         // « Serveurs » says its own keys (lot T-17).
-        let hints = if self.home.shown {
-            [
+        let hints: &[_] = if self.home.shown && self.home.section == crate::servers::Section::Hosts
+        {
+            &[
                 crate::servers::text::HINT_MOVE,
                 crate::servers::text::HINT_CONNECT,
                 crate::servers::text::HINT_BACK,
                 t::HINT_PALETTE,
             ]
+        } else if self.home.shown {
+            &[crate::servers::text::HINT_BACK, t::HINT_PALETTE]
         } else {
-            [
+            &[
                 t::HINT_COMPLETE,
                 t::HINT_HISTORY,
                 t::HINT_PALETTE,
