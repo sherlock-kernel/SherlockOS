@@ -352,7 +352,7 @@ consent_check() {
     fi
     file="$documents/$name"
     trashed="$home/.local/share/Trash/files/$name"
-    as_user sh -c 'printf "consent\n" >"$1"' sh "$file"
+    printf 'consent\n' | as_user tee "$file" >/dev/null
     out=$(mktemp)
     err=$(mktemp)
     mark=$(lines)
