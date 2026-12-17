@@ -141,17 +141,17 @@ impl App {
         for filter in Filter::ALL {
             let target = Target::Filter(filter);
             let chosen = self.filter == filter;
-            let words = label(filter.label().get(), look::BODY_SIZE).font(if chosen {
-                typography::UI_SEMIBOLD
+            let words = label(filter.label().get(), look::body_size()).font(if chosen {
+                typography::ui_semibold()
             } else {
-                typography::UI
+                typography::ui()
             });
             let style = look::tab(chosen, self.ringed(&target));
             filters = filters.push(self.focusable(target, words, style));
         }
         let sort = row![
-            muted(t::SORT_BY.get(), look::BODY_SIZE),
-            label(self.sort.label().get(), look::BODY_SIZE).font(typography::UI_SEMIBOLD),
+            muted(t::SORT_BY.get(), look::body_size()),
+            label(self.sort.label().get(), look::body_size()).font(typography::ui_semibold()),
             self.mark(look::Button::View),
         ]
         .spacing(look::TIGHT)
@@ -169,7 +169,7 @@ impl App {
                 .padding(look::TABS_PADDING)
                 .style(look::tabs),
             Space::new().width(Length::Fill),
-            muted(self.library_count(), look::META_SIZE),
+            muted(self.library_count(), look::meta_size()),
         ]
         .spacing(look::SMALL_GAP)
         .height(BAR_HEIGHT)
@@ -235,13 +235,13 @@ impl App {
             .get()
             .to_owned()
         };
-        let mut part = column![muted(words, look::BODY_SIZE)].spacing(look::SMALL_GAP);
+        let mut part = column![muted(words, look::body_size())].spacing(look::SMALL_GAP);
         if !self.search.is_empty() {
             let clear = Target::ClearSearch;
             let focused = self.ringed(&clear);
             part = part.push(self.focusable(
                 clear,
-                label(t::CLEAR_SEARCH.get(), look::BODY_SIZE).font(typography::UI_SEMIBOLD),
+                label(t::CLEAR_SEARCH.get(), look::body_size()).font(typography::ui_semibold()),
                 look::action(focused),
             ));
         }
@@ -262,7 +262,9 @@ impl App {
                     1.0
                 })
                 .into(),
-            None => super::generated_cover(&game.id, game.name.as_str(), look::SECTION_TITLE_SIZE),
+            None => {
+                super::generated_cover(&game.id, game.name.as_str(), look::section_title_size())
+            }
         };
         let mut layers = stack![picture];
         if let Some((done, paused)) = state.bar {
@@ -303,18 +305,18 @@ impl App {
     /// A game's name, cut with « … », and its second line when it has one.
     fn under_cover<'a>(&self, game: &'a Listed, state: &CoverState, focused: bool) -> Part<'a> {
         let name = sherlock_ui::component::ellipsis(game.name.as_str())
-            .size(look::NAME_SIZE)
+            .size(look::name_size())
             .font(if focused {
-                typography::UI_SEMIBOLD
+                typography::ui_semibold()
             } else {
-                typography::UI_MEDIUM
+                typography::ui_medium()
             })
             .width(Length::Fill);
         let mut under = column![name].spacing(2);
         if let Some(line) = state.line.clone() {
             let p = sherlock_ui::color::palette();
             let words = sherlock_ui::component::ellipsis(line)
-                .size(look::BADGE_SIZE)
+                .size(look::badge_size())
                 .width(Length::Fill);
             under = under.push(match state.tone {
                 Tone::Plain => Part::from(words.color(p.text_secondary)),
@@ -346,7 +348,7 @@ impl App {
         let fit = ((room / (look::RESULT_TILE.0 + look::GRID_GAP)).floor() as usize).max(1);
         let tiles = games.into_iter().take(fit).map(|g| self.result_tile(g));
         column![
-            muted(head, look::BODY_SIZE),
+            muted(head, look::body_size()),
             row(tiles).spacing(look::GRID_GAP),
             Space::new().height(Length::Fill),
             container(self.keys(keyboard, None)).center_x(Length::Fill),

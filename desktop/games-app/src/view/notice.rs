@@ -27,7 +27,7 @@ impl App {
         let action = pressing(
             self.shows_press(&banner.action),
             button(
-                container(label(banner.label, look::META_SIZE).font(typography::UI_SEMIBOLD))
+                container(label(banner.label, look::meta_size()).font(typography::ui_semibold()))
                     .center_y(Length::Fill),
             )
             .height(notice::BANNER_ACTION_HEIGHT)
@@ -40,7 +40,7 @@ impl App {
             container(
                 row![
                     sherlock_ui::component::icon(Icon::Warning, notice::BANNER_ICON, ink),
-                    label(banner.words, look::BODY_SIZE).width(Length::Fill),
+                    label(banner.words, look::body_size()).width(Length::Fill),
                     action,
                 ]
                 .spacing(notice::BANNER_GAP)

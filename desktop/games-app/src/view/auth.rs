@@ -15,11 +15,11 @@ impl App {
     /// The page, over the screen.
     pub(super) fn auth_layer<'a>(&'a self, auth: &'a Auth) -> Part<'a> {
         let mut sheet = column![
-            title(t::AUTH_TITLE.get(), look::SECTION_TITLE_SIZE),
-            muted(auth.asked.message.clone(), look::BODY_SIZE),
+            title(t::AUTH_TITLE.get(), look::section_title_size()),
+            muted(auth.asked.message.clone(), look::body_size()),
             muted(
                 sherlock_ui::t!("games-settings-auth-user", user = auth.asked.user.as_str()),
-                look::META_SIZE + 1.0
+                look::meta_size() + 1.0
             ),
         ]
         .spacing(look::TIGHT + 2.0)
@@ -32,7 +32,7 @@ impl App {
             None
         };
         if let Some(state) = state {
-            sheet = sheet.push(muted(state.get(), look::META_SIZE + 1.0).color(
+            sheet = sheet.push(muted(state.get(), look::meta_size() + 1.0).color(
                 if auth.asked.again {
                     sherlock_ui::color::palette().amber_text
                 } else {

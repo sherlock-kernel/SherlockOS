@@ -17,10 +17,10 @@ impl App {
     /// The sheet, centred over the dimmed screen; a click on the dimmed part stays.
     pub(super) fn leave_layer<'a>(&'a self, leave: &Leave) -> Part<'a> {
         let rings = self.input.now.rings();
-        let mut parts = column![title(t::LEAVE_TITLE.get(), look::SECTION_TITLE_SIZE)]
+        let mut parts = column![title(t::LEAVE_TITLE.get(), look::section_title_size())]
             .spacing(look::TIGHT + 4.0);
         for line in leave.lines() {
-            parts = parts.push(muted(line, look::BODY_SIZE));
+            parts = parts.push(muted(line, look::body_size()));
         }
         let choice = |words: &'static str, answer: Answer| {
             let focused = rings && leave.focus == answer;
@@ -31,7 +31,7 @@ impl App {
             };
             pressing(
                 focused && self.just_selected(),
-                button(label(words, look::BODY_SIZE).font(typography::UI_SEMIBOLD))
+                button(label(words, look::body_size()).font(typography::ui_semibold()))
                     .padding(look::CHOICE_PADDING)
                     .width(Length::Fill)
                     .on_press(Message::Leave(answer)),

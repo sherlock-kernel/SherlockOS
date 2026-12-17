@@ -229,8 +229,8 @@ fn capture(app: &App, name: &str, size: (f32, f32)) -> PathBuf {
 fn write(view: iced::Element<'_, Message>, name: &str, size: (f32, f32)) -> PathBuf {
     let settings = Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     let mut ui = Simulator::with_size(settings, size, view);
@@ -1147,8 +1147,8 @@ fn elided_texts(ui: &mut Simulator<'_, Message>, known: &[&str]) -> Vec<String> 
 fn cut_of(app: &App, size: (f32, f32)) -> Vec<String> {
     let settings = Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     let mut ui = Simulator::with_size(settings, size, app.view());
@@ -1164,8 +1164,8 @@ fn shows(app: &App, text: &str, size: (f32, f32)) -> bool {
 fn shows_in(view: iced::Element<'_, Message>, text: &str, size: (f32, f32)) -> bool {
     let settings = Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     Simulator::with_size(settings, size, view)
@@ -1458,8 +1458,8 @@ fn captures_of_the_menu() {
     ];
     let settings = || Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     use sherlock_ui::games::text as t;
@@ -1614,13 +1614,13 @@ fn captures_of_the_menu() {
 fn drawn_width(words: &str, font: iced::Font) -> f32 {
     let settings = Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     let view: iced::Element<'_, Message> = sherlock_ui::component::ellipsis(words)
         .font(font)
-        .size(sherlock_ui::games::BODY_SIZE)
+        .size(sherlock_ui::games::body_size())
         .into();
     let mut ui = Simulator::with_size(settings, (1200.0, 100.0), view);
     ui.find(words).expect("the words are drawn").bounds().width
@@ -1649,7 +1649,7 @@ fn the_half_cells_of_quick_access_keep_room_for_their_labels() {
             (t::DISCORD_INSTALL, false),
         ] {
             let label = label.get();
-            let width = drawn_width(label, typography::UI_MEDIUM);
+            let width = drawn_width(label, typography::ui_medium());
             let spare = cell
                 - chrome
                 - look::PANEL_ROW_GAP
@@ -1684,8 +1684,8 @@ fn captures_of_quick_access() {
     ];
     let settings = || Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     let mut cut = Vec::new();
@@ -1944,8 +1944,8 @@ fn captures_of_the_options() {
     ];
     let settings = || Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     let mut cut = Vec::new();
@@ -2057,8 +2057,8 @@ fn captures_of_adding_a_game() {
     ];
     let settings = || Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     let mut cut = Vec::new();
@@ -2189,8 +2189,8 @@ fn the_desktop_window_shows_the_onboarding_whole() {
                 capture(app, &name, size);
                 let settings = Settings {
                     fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-                    default_font: typography::UI,
-                    default_text_size: Pixels(typography::UI_SIZE),
+                    default_font: typography::ui(),
+                    default_text_size: Pixels(typography::ui_size()),
                     ..Settings::default()
                 };
                 let mut ui = Simulator::with_size(settings, size, app.view());
@@ -2698,8 +2698,8 @@ fn bounds_of(
     }
     let settings = Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     Simulator::with_size(settings, size, app.view())
@@ -3004,8 +3004,8 @@ fn captures_of_the_settings() {
         };
         let settings = Settings {
             fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-            default_font: typography::UI,
-            default_text_size: Pixels(typography::UI_SIZE),
+            default_font: typography::ui(),
+            default_text_size: Pixels(typography::ui_size()),
             ..Settings::default()
         };
         let mut ui = Simulator::with_size(settings, laid, view);
@@ -3172,8 +3172,8 @@ fn captures_of_polkit_s_password() {
     let message = "Authentication is required to update the system";
     let settings = || Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {

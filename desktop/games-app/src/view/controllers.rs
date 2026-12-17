@@ -23,14 +23,15 @@ impl App {
         if let Some(search) = &self.pads.search {
             return self.search_page(search);
         }
-        let mut cards = column![title(t::CONTROLLERS.get(), look::PAGE_TITLE_SIZE)]
+        let mut cards = column![title(t::CONTROLLERS.get(), look::page_title_size())]
             .spacing(look::SMALL_GAP)
             .width(Length::Fill);
         if self.controllers.is_empty() {
             cards = cards.push(
                 column![
-                    label(t::NO_CONTROLLER.get(), look::BODY_SIZE).font(typography::UI_SEMIBOLD),
-                    muted(t::NO_CONTROLLER_LINE.get(), look::META_SIZE),
+                    label(t::NO_CONTROLLER.get(), look::body_size())
+                        .font(typography::ui_semibold()),
+                    muted(t::NO_CONTROLLER_LINE.get(), look::meta_size()),
                 ]
                 .spacing(4),
             );
@@ -49,7 +50,7 @@ impl App {
                         look::QUICK_ICON,
                         sherlock_ui::color::palette().text_primary,
                     ),
-                    label(t::PAIR_OPEN.get(), look::BODY_SIZE).font(typography::UI_MEDIUM),
+                    label(t::PAIR_OPEN.get(), look::body_size()).font(typography::ui_medium()),
                 ]
                 .spacing(look::TIGHT + 2.0)
                 .align_y(Alignment::Center),
@@ -68,14 +69,14 @@ impl App {
     /// « Tester la vibration ».
     fn controller_card<'a>(&self, pad: &'a Controller) -> Part<'a> {
         let mut name =
-            row![label(pad.name.as_str(), look::BODY_SIZE).font(typography::UI_SEMIBOLD)]
+            row![label(pad.name.as_str(), look::body_size()).font(typography::ui_semibold())]
                 .spacing(look::TIGHT + 2.0)
                 .align_y(Alignment::Center);
         if self.pads.is_used(pad) {
             name = name.push(
                 container(
-                    label(t::CONTROLLER_USED.get(), look::OVERLINE_SIZE)
-                        .font(typography::UI_SEMIBOLD),
+                    label(t::CONTROLLER_USED.get(), look::overline_size())
+                        .font(typography::ui_semibold()),
                 )
                 .padding([3.0, 9.0])
                 .style(look::tag),
@@ -83,7 +84,7 @@ impl App {
         }
         let mut words = column![name].spacing(4).width(Length::Fill);
         if let Some(line) = self.controller_line(pad) {
-            words = words.push(muted(line, look::META_SIZE));
+            words = words.push(muted(line, look::meta_size()));
         }
         let badge = container(sherlock_ui::component::icon(
             Icon::Gamepad,
@@ -100,9 +101,11 @@ impl App {
             let focused = self.is_focused(&target);
             line = line.push(pressing(
                 self.shows_press(&target),
-                button(label(t::RUMBLE_TEST.get(), look::META_SIZE).font(typography::UI_MEDIUM))
-                    .padding([12.0, look::TAB_PADDING + 4.0])
-                    .on_press(Message::Activate(target)),
+                button(
+                    label(t::RUMBLE_TEST.get(), look::meta_size()).font(typography::ui_medium()),
+                )
+                .padding([12.0, look::TAB_PADDING + 4.0])
+                .on_press(Message::Activate(target)),
                 look::action(focused),
             ));
         }
@@ -155,14 +158,14 @@ impl App {
                 Some(button) => self.mark_in(Input::Controller, button, false, 1.0),
                 None => guide_mark(),
             };
-            row![mark, muted(words.get(), look::BODY_SIZE - 1.0)]
+            row![mark, muted(words.get(), look::body_size() - 1.0)]
                 .spacing(look::SMALL_GAP)
                 .height(look::BUTTONS_ROW)
                 .align_y(Alignment::Center)
                 .into()
         });
         container(
-            column![title(t::BUTTONS.get(), look::SECTION_TITLE_SIZE)]
+            column![title(t::BUTTONS.get(), look::section_title_size())]
                 .push(Space::new().height(look::TIGHT / 2.0))
                 .extend(rows),
         )
@@ -178,14 +181,14 @@ impl App {
     /// around, A pairing one; the agent's code to confirm when it asks.
     fn search_page<'a>(&'a self, search: &'a Search) -> Part<'a> {
         let mut page = column![
-            title(t::PAIR_OPEN.get(), look::PAGE_TITLE_SIZE),
-            muted(t::PAIR_LINE.get(), look::BODY_SIZE),
+            title(t::PAIR_OPEN.get(), look::page_title_size()),
+            muted(t::PAIR_LINE.get(), look::body_size()),
         ]
         .spacing(look::SMALL_GAP)
         .max_width(look::PAGE_WIDTH);
         if let Some(failure) = search.failure {
             page = page.push(
-                label(failure.get(), look::META_SIZE + 1.0)
+                label(failure.get(), look::meta_size() + 1.0)
                     .color(sherlock_ui::color::palette().amber_text),
             );
         }
@@ -200,13 +203,14 @@ impl App {
             let card = column![
                 title(
                     sherlock_ui::t!("games-pair-code", code = code.as_str()),
-                    look::SECTION_TITLE_SIZE
+                    look::section_title_size()
                 ),
-                muted(t::PAIR_CODE_LINE.get(), look::META_SIZE),
+                muted(t::PAIR_CODE_LINE.get(), look::meta_size()),
                 pressing(
                     self.shows_press(&confirm),
                     button(
-                        label(t::PAIR_CONFIRM.get(), look::BODY_SIZE).font(typography::UI_MEDIUM)
+                        label(t::PAIR_CONFIRM.get(), look::body_size())
+                            .font(typography::ui_medium())
                     )
                     .padding([12.0, look::TAB_PADDING + 4.0])
                     .on_press(Message::Activate(confirm)),
@@ -227,7 +231,7 @@ impl App {
             Found::Absent => sherlock_ui::games_notice::text::BLUETOOTH,
             _ => t::PAIR_SEARCHING,
         };
-        page = page.push(muted(state.get(), look::META_SIZE));
+        page = page.push(muted(state.get(), look::meta_size()));
         for device in search.found() {
             let target = Target::Pair(Pick::Device(device.path.clone()));
             let focused = self.is_focused(&target);
@@ -245,10 +249,10 @@ impl App {
                             look::QUICK_ICON,
                             sherlock_ui::color::palette().text_primary,
                         ),
-                        label(device.name.as_str(), look::BODY_SIZE)
-                            .font(typography::UI_SEMIBOLD)
+                        label(device.name.as_str(), look::body_size())
+                            .font(typography::ui_semibold())
                             .width(Length::Fill),
-                        muted(doing.get(), look::META_SIZE),
+                        muted(doing.get(), look::meta_size()),
                     ]
                     .spacing(look::SMALL_GAP)
                     .align_y(Alignment::Center),

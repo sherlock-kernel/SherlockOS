@@ -95,7 +95,7 @@ impl App {
                 .unwrap_or_default(),
         };
         let mut top = row![
-            title(heading, look::SECTION_TITLE_SIZE),
+            title(heading, look::section_title_size()),
             Space::new().width(Length::Fill),
         ]
         .spacing(look::SMALL_GAP)
@@ -120,9 +120,9 @@ impl App {
         top = top.push(
             label(
                 self.clock.clone().unwrap_or_else(super::clock),
-                look::BODY_SIZE,
+                look::body_size(),
             )
-            .font(typography::UI_SEMIBOLD),
+            .font(typography::ui_semibold()),
         );
         let focused = menu.focused().filter(|_| self.input.now.rings());
         let performances = menu.performances();
@@ -170,7 +170,7 @@ impl App {
             let mut bottom = column![].spacing(look::TIGHT);
             for line in lines {
                 bottom = bottom.push(
-                    container(muted(line, look::META_SIZE)).padding([0.0, look::TIGHT / 2.0]),
+                    container(muted(line, look::meta_size())).padding([0.0, look::TIGHT / 2.0]),
                 );
             }
             if let Some(last) = pinned.take() {
@@ -184,7 +184,7 @@ impl App {
             column![
                 title(
                     sherlock_ui::t!("games-password-for", network = network.ssid.as_str()),
-                    look::SECTION_TITLE_SIZE
+                    look::section_title_size()
                 ),
                 self.keys(keyboard, Some(Icon::Lock)),
             ]
@@ -222,10 +222,10 @@ impl App {
                 cover,
                 column![
                     sherlock_ui::component::ellipsis(name)
-                        .size(look::BODY_SIZE)
-                        .font(typography::UI_SEMIBOLD)
+                        .size(look::body_size())
+                        .font(typography::ui_semibold())
                         .width(Length::Fill),
-                    muted(since, look::META_SIZE),
+                    muted(since, look::meta_size()),
                 ]
                 .spacing(2),
             ]
@@ -240,7 +240,7 @@ impl App {
             focused == Some(&Item::Resume) && self.just_selected(),
             button(
                 container(
-                    label(t::BACK_TO_GAME.get(), look::BODY_SIZE).font(typography::UI_SEMIBOLD),
+                    label(t::BACK_TO_GAME.get(), look::body_size()).font(typography::ui_semibold()),
                 )
                 .center_y(Length::Fill),
             )
@@ -265,7 +265,7 @@ impl App {
     /// « Quitter le jeu », held: salmon fills it as it is held.
     fn quick_quit<'a>(&self, focused: bool, height: f32) -> Part<'a> {
         let words =
-            container(label(t::QUIT_GAME.get(), look::BODY_SIZE).font(typography::UI_SEMIBOLD))
+            container(label(t::QUIT_GAME.get(), look::body_size()).font(typography::ui_semibold()))
                 .padding([0.0, look::QUICK_CELL_PADDING + 6.0])
                 .height(Length::Fill)
                 .align_y(Alignment::Center);
@@ -538,10 +538,10 @@ impl App {
                     look::QUICK_ICON,
                     sherlock_ui::color::palette().text_primary
                 ),
-                label(name.get(), look::BODY_SIZE)
-                    .font(typography::UI_MEDIUM)
+                label(name.get(), look::body_size())
+                    .font(typography::ui_medium())
                     .width(Length::Fill),
-                muted(value, look::BODY_SIZE),
+                muted(value, look::body_size()),
             ]
             .spacing(look::TIGHT + 6.0)
             .align_y(Alignment::Center)
