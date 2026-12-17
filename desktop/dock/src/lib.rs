@@ -158,6 +158,10 @@ pub fn run() -> Result<(), iced_exwlshell::Error> {
             .with_dedicated_gpu(launch::dedicated_runner().is_some())
             .with_games(desktop_config::games::on_desktop(|key| {
                 std::env::var_os(key)
+            }))
+            // The applications used lately, shown when `dock.conf` asks (lot PZ-08).
+            .with_recents(desktop_config::recent_apps::file(|key| {
+                std::env::var_os(key)
             }));
         if let Some(notifier) = &notifier {
             dock = dock.with_notifier(notifier.clone());

@@ -117,7 +117,8 @@ impl Dock {
             } else {
                 track.dot.value(now) * opacity
             };
-            if shown > 0.0 {
+            // Unless `dock.conf` hides them (lot PZ-08); the dot of a launch that waits stays.
+            if shown > 0.0 && (self.sources.config.indicators || waits) {
                 for dot in layout.dots(index, track.dots) {
                     let mark = container(space())
                         .width(dot.width)

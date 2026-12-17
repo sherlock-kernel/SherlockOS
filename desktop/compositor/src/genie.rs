@@ -438,13 +438,17 @@ impl State {
     /// Starts the effect of `window` being minimized (`minimizing`) or restored. One already
     /// running turns around from where it is, without a jump.
     /// The minimize effect as the Accessibility settings leave it (lot D-26p): the session's,
-    /// a fade and shrink instead of the genie in the light mode (« Effets visuels : Réduits »),
-    /// none with « Réduire les animations » or without effects.
+    /// a fade and shrink instead of the genie in the light mode (« Effets visuels : Réduits »)
+    /// or when the dock's « Réduire dans l'icône de l'application » is off (`MinimizeEffect` of
+    /// `appearance.conf`, lot PZ-08), none with « Réduire les animations » or without effects.
     fn effective_minimize_effect(&self) -> Effect {
         use sherlock_ui::motion::{self, Effects};
+        // « Réduire dans l'icône de l'application » off on « Dock » (lot PZ-08): no genie.
+        let into_icon = appearance_config::minimize_into_icon();
         match (motion::reduced(), motion::effects(), self.minimize_effect) {
             (true, ..) | (_, Effects::None, _) => Effect::None,
             (_, Effects::Reduced, Effect::Genie) => Effect::Scale,
+            (.., Effect::Genie) if !into_icon => Effect::Scale,
             (.., effect) => effect,
         }
     }

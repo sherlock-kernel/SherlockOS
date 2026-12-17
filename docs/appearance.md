@@ -32,6 +32,7 @@ AutoDarkFrom=19:00
 | `Blur` | `light`, `normal`, `strong`: the blur behind glass (lot PZ-05) | `normal` |
 | `AnimationSpeed` | `slow` (× 0.67), `normal`, `fast` (× 1.5) (lot PZ-05) | `normal` |
 | `FocusFollowsPointer` | `true`, `false`: the window under the pointer takes the keyboard (lot PZ-05) | `false` |
+| `MinimizeEffect` | `genie` (into the application's icon), `scale` (shrunk toward the bottom of the screen): « Réduire dans l'icône de l'application » on « Dock » (lot PZ-08) | `genie` |
 
 `ReduceMotion` to `Effects` are Control Room's Accessibility page. `follow` applies them to the process
 (`Accessibility::apply`: sherlock-ui's `motion` and `color` read them) each time the file
@@ -140,6 +141,13 @@ the theme again), `theme_now` before the first frame:
 the icons shown (network, Bluetooth, sound, battery, Sherlock, the notification area) and
 « Verre de la barre » (transparent, tinted with the accent, opaque), in `[Bar]` of `bar.conf`,
 which the bar reads again within 500 ms (`docs/bar.md`).
+
+**The dock (lot PZ-08).** « Dock » › « Dans le Dock » takes « Afficher les applications
+récentes » (off by default, the dock as it was), « Afficher les indicateurs des applications
+ouvertes » (on) and « Réduire dans l'icône de l'application » (on). The first two are in
+`dock.conf`, which the dock follows; the last is `MinimizeEffect` of `appearance.conf`, applied
+to every process with the look of the windows (`appearance_config::minimize_into_icon`): the
+compositor turns the genie into the scale effect when it is off. See `docs/dock.md`.
 
 **A wallpaper that changes (lot PZ-04).** « Fond d'écran » on « Apparence » offers « Faire
 défiler »: no (the default), the collection, or a folder of the user's chosen through the file

@@ -452,6 +452,19 @@ Position=bottom
 | `StackSort` | `name`, `added`, `modified`, `created`, `kind` | `added` |
 | `StackDisplay` | `stack`, `folder`: its icon | `stack` |
 | `StackView` | `fan`, `grid`, `list`, `automatic`: how it opens | `automatic` |
+| `ShowRecents` | `true`, `false`: the recent applications after the open ones (lot PZ-08, below) | `false` |
+| `ShowIndicators` | `true`, `false`: the dots under the open applications (lot PZ-08) | `true` |
+
+**The recent applications** (lot PZ-08). With `ShowRecents=true`, the first three
+(`dock_config::RECENTS_SHOWN`) of `desktop_config::recent_apps` that are neither pinned nor open,
+installed and not a hidden game, come after the open applications, before the stack and the
+trash, as macOS's « Afficher les apps suggérées et récentes ». An application that is not
+pinned goes first in that list when its last window closes: its icon stays where it was, without
+its dots. The list is the file of the Applications view's « Récentes »
+(`$XDG_STATE_HOME/sherlockos/recent-applications`), read at start and written on a thread of
+its own. With `ShowIndicators=false`, no dot shows under an open application, except the one of
+a launch that waits while nothing may move (lot UX-03). Where a minimized window goes is
+`MinimizeEffect` of `appearance.conf`, which the compositor follows (`docs/appearance.md`).
 
 Words are read without regard to case. A value that cannot be read or is out of its bounds is
 ignored with a warning in the log (`IconSize=9999 ignored, expected a number from 32 to 96`)

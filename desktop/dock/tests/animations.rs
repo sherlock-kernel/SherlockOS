@@ -994,3 +994,53 @@ fn a_drag_back_to_its_place_writes_nothing() {
     assert_eq!(dock.pinned, pinned, "the hidden pin did not move");
     assert!(!path.exists(), "nothing written");
 }
+
+/// Lot PZ-08: with `ShowRecents`, an application that is not pinned stays after the open ones
+/// once its last window closed, and goes first in the file of the recent applications; without
+/// it, it leaves as before.
+#[test]
+fn a_closed_application_stays_as_a_recent_one() {
+    let dir = scratch("recents");
+    let file = dir.join("state/sherlockos/recent-applications");
+    let mut config = flat();
+    config.recents = true;
+    let mut shown =
+        dock(&[], &["org.example.Files"], config.clone(), None).with_recents(Some(file.clone()));
+    let ids = |dock: &Dock| -> Vec<String> {
+        dock.items
+            .iter()
+            .filter_map(|i| i.entry().map(|e| e.id.clone()))
+            .collect()
+    };
+    assert_eq!(ids(&shown), ["org.example.Files"]);
+    open(&mut shown, "org.example.terminal");
+    assert_eq!(ids(&shown), ["org.example.Files", "org.example.Terminal"]);
+    let _ = shown.update(shell(&[]));
+    settle(&mut shown);
+    assert_eq!(
+        ids(&shown),
+        ["org.example.Files", "org.example.Terminal"],
+        "a recent one now"
+    );
+    assert_eq!(
+        shown.recent.first().map(String::as_str),
+        Some("org.example.Terminal")
+    );
+    let deadline = std::time::Instant::now() + PATIENCE;
+    while desktop_config::recent_apps::read(&file).is_empty() {
+        assert!(std::time::Instant::now() < deadline, "the file is written");
+        std::thread::sleep(ms(10));
+    }
+    assert_eq!(
+        desktop_config::recent_apps::read(&file),
+        ["org.example.Terminal"]
+    );
+    // A dock started again reads them back.
+    let again = dock(&[], &["org.example.Files"], config.clone(), None).with_recents(Some(file));
+    assert_eq!(ids(&again), ["org.example.Files", "org.example.Terminal"]);
+    // Hidden by `dock.conf`: the dock as it was.
+    config.recents = false;
+    let _ = shown.update(Message::Config(Box::new(config)));
+    assert_eq!(ids(&shown), ["org.example.Files"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
