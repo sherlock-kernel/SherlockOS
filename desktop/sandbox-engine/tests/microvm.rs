@@ -45,7 +45,15 @@ fn a_sandbox_is_a_microvm_of_its_own() {
         return;
     }
     let engine = Engine::system();
-    assert_eq!(engine.readiness(), Readiness::Ready(Isolation::MicroVm));
+    // The probe VM (lot L-41): booted now, its port answered through TSI, its verdict kept.
+    let begun = std::time::Instant::now();
+    assert_eq!(engine.probe(true), Ok(()), "the probe VM");
+    eprintln!("probe VM answered in {} ms", begun.elapsed().as_millis());
+    assert_eq!(
+        engine.checked_readiness(),
+        Readiness::Ready(Isolation::MicroVm)
+    );
+    assert!(engine.verdict().is_some_and(|v| v.failure.is_none()));
     for name in ["it-cut", "it-cut-2", "it-open", "it-allow", "it-port"] {
         let _ = engine.remove(name);
     }

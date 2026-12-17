@@ -11,6 +11,7 @@ use sandbox_guest::agent::{self, Waits};
 
 use crate::engine::{self, Engine, Fallback, Isolation, Readiness, State, Step};
 use crate::podman::{Failure, Podman};
+use crate::probe::{ProbeFailure, Verdict};
 use crate::spec::{Folder, Network, Spec};
 use crate::{Invalid, Request, Status, places};
 
@@ -75,6 +76,8 @@ impl Fake {
             guest: dir.join("guest"),
             kvm: dir.join("kvm"),
             krun: dir.join("krun"),
+            libs: dir.join("lib"),
+            probe_vm: false,
             subuid: dir.join("subuid"),
             user: "ana".into(),
             uid: 1000,
@@ -348,10 +351,12 @@ fn a_sandbox_is_made_as_a_microvm_sealed_by_default() {
         "--env SHERLOCKOS_SANDBOX_KEY=0123456789abcdef0123456789abcdef",
         "--entrypoint /.sherlockos/guest",
         "--unsetenv HTTPS_PROXY",
-        "--rm docker.io/library/debian:stable-slim agent",
+        "--unsetenv no_proxy docker.io/library/debian:stable-slim agent",
     ] {
         assert!(line.contains(part), "{part} in {line}");
     }
+    // A throwaway is deleted by `stop`, not by Podman as its VM ends (lot L-42).
+    assert!(!line.contains("--rm"), "{line}");
     assert!(args.ends_with(&["agent".to_owned()]));
     assert!(!line.contains("/projet"), "no folder by default");
     let label = args
@@ -1172,4 +1177,208 @@ fn a_folder_s_git_stays_read_only_and_no_link_is_followed_at_a_start() {
         "{:?}",
         fake.calls()
     );
+}
+
+#[test]
+fn a_probe_vm_proves_krun_before_it_is_trusted() {
+    let fake = Fake::new("probe");
+    let mut engine = fake.engine.clone();
+    engine.probe_vm = true;
+    std::fs::create_dir_all(fake.dir.join("lib")).unwrap();
+    std::fs::write(fake.dir.join("lib/libkrun.so.1.19.8"), "1.19.8").unwrap();
+    std::fs::write(fake.dir.join("lib/libkrunfw.so.6.0.0"), "6.0.0").unwrap();
+    // libkrun beside libkrunfw 6 (lot L-40): the VM never finds its kernel.
+    std::fs::write(
+        fake.dir.join("fail-run"),
+        "Error: krun: failed to load libkrunfw.so.5: cannot open shared object file\n",
+    )
+    .unwrap();
+    assert_eq!(
+        engine.readiness(),
+        Readiness::Ready(Isolation::MicroVm),
+        "not probed yet"
+    );
+    assert_eq!(
+        engine.checked_readiness(),
+        Readiness::Ready(Isolation::Container(Fallback::KrunFailed))
+    );
+    let runs = |fake: &Fake| {
+        fake.calls()
+            .iter()
+            .filter(|c| c.starts_with("run|"))
+            .count()
+    };
+    assert_eq!(runs(&fake), 1);
+    let line = fake
+        .calls()
+        .into_iter()
+        .find(|c| c.starts_with("run|"))
+        .unwrap();
+    assert!(line.contains("|--runtime|krun|"), "{line}");
+    assert!(
+        line.contains(&format!(
+            "|--rootfs|{}|agent",
+            fake.dir.join("data/probe-root").display()
+        )),
+        "{line}"
+    );
+    assert!(
+        fake.calls()
+            .iter()
+            .any(|c| c.starts_with("rm|--force|-t|0|sbx-probe-")),
+        "the probe is removed"
+    );
+    assert!(matches!(
+        crate::probe::last_failure(),
+        Some(ProbeFailure::Kernel(_))
+    ));
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let advice = crate::text::fallback_advice(Fallback::KrunFailed).unwrap();
+    assert!(
+        advice.contains("libkrunfw ne va pas avec libkrun"),
+        "{advice}"
+    );
+    assert!(crate::text::fallback(Fallback::KrunFailed).starts_with("Isolation réduite."));
+    sherlock_ui::i18n::set_thread_language(None);
+
+    // Kept: no second VM while nothing changed, and a creation is a container of crun.
+    assert_eq!(
+        engine.checked_readiness(),
+        Readiness::Ready(Isolation::Container(Fallback::KrunFailed))
+    );
+    assert_eq!(runs(&fake), 1);
+    assert_eq!(
+        engine.isolation(),
+        Isolation::Container(Fallback::KrunFailed)
+    );
+
+    // An update brings the pair that goes together: probed again, and it answers.
+    std::fs::remove_file(fake.dir.join("lib/libkrunfw.so.6.0.0")).unwrap();
+    std::fs::write(fake.dir.join("lib/libkrunfw.so.5.6.4"), "5.6.4").unwrap();
+    std::fs::remove_file(fake.dir.join("fail-run")).unwrap();
+    let verdict = Verdict {
+        fingerprint: engine.fingerprint(),
+        failure: None,
+    };
+    assert_eq!(
+        engine.verdict(),
+        None,
+        "the old verdict is not about this pair"
+    );
+    std::fs::write(fake.dir.join("data/probe"), verdict.write()).unwrap();
+    assert_eq!(
+        engine.checked_readiness(),
+        Readiness::Ready(Isolation::MicroVm)
+    );
+    assert_eq!(runs(&fake), 1, "the verdict kept is trusted");
+    assert_eq!(crate::probe::last_failure(), None);
+
+    // Asked again: a VM that stops without a word.
+    assert_eq!(engine.probe(true), Err(ProbeFailure::Exited(String::new())));
+    assert_eq!(runs(&fake), 2);
+    assert_eq!(
+        Isolation::from_label("container-krunfailed"),
+        Isolation::Container(Fallback::KrunFailed)
+    );
+}
+
+#[test]
+fn a_probe_s_verdict_is_read_back() {
+    for failure in [
+        None,
+        Some(ProbeFailure::Kernel("libkrunfw.so.5 manquant".into())),
+        Some(ProbeFailure::Silent),
+        Some(ProbeFailure::Exited("panic\tà l'init".into())),
+        Some(ProbeFailure::Refused(String::new())),
+    ] {
+        let verdict = Verdict {
+            fingerprint: "/usr/bin/krun=/usr/bin/krun:1:2 kernel=7.3.6".into(),
+            failure,
+        };
+        let read = Verdict::parse(&verdict.write()).unwrap();
+        assert_eq!(read.fingerprint, verdict.fingerprint);
+        // A tab inside is a space once kept.
+        assert_eq!(
+            read.failure.as_ref().map(ProbeFailure::detail),
+            verdict
+                .failure
+                .as_ref()
+                .map(|f| f.detail().replace('\t', " "))
+                .as_deref()
+        );
+    }
+    assert_eq!(Verdict::parse("fingerprint x\nfailed bogus\tx\n"), None);
+    assert!(matches!(
+        ProbeFailure::from_message("Error: could not load libkrunfw"),
+        ProbeFailure::Kernel(_)
+    ));
+    assert!(matches!(
+        ProbeFailure::from_message("Error: OCI runtime error"),
+        ProbeFailure::Refused(_)
+    ));
+}
+
+#[test]
+fn a_failed_start_is_said_from_the_vm_s_own_words_and_kept() {
+    let fake = Fake::new("failed-start");
+    let engine = &fake.engine;
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    // The VM's words are on Podman's standard error: libkrun without its kernel.
+    let line = engine::telling_line(
+        "\nstarting\nError: krun: could not load libkrunfw.so.5: No such file\nbye\n",
+    );
+    assert_eq!(
+        line,
+        "Error: krun: could not load libkrunfw.so.5: No such file"
+    );
+    let said = crate::text::failure(&Failure::Exited(line), "ana");
+    assert!(said.contains("Le noyau des microVM (libkrunfw)"), "{said}");
+    assert!(said.contains("libkrunfw.so.5: No such file"), "{said}");
+    assert!(!said.contains("/bin/sh"), "{said}");
+    let said = crate::text::failure(&Failure::Exited(String::new()), "ana");
+    assert!(
+        said.contains("status --again") && !said.contains("/bin/sh"),
+        "{said}"
+    );
+    let said = crate::text::failure(
+        &Failure::Guest("the image's command: No such file or directory".into()),
+        "ana",
+    );
+    assert!(said.contains("commande de démarrage"), "{said}");
+    assert_eq!(
+        engine::telling_line("bonjour\n  \nau revoir\n"),
+        "au revoir"
+    );
+    assert_eq!(engine::telling_line(""), "");
+
+    // Kept for the card until a start succeeds or the sandbox goes.
+    fake.lists(&spec("essai"), "exited", 7070);
+    std::fs::write(
+        fake.dir.join("fail-start"),
+        "Error: unable to start container\n",
+    )
+    .unwrap();
+    assert!(engine.start("essai").is_err());
+    let listed = engine.get("essai").unwrap();
+    let failed = listed.failed.unwrap();
+    assert!(failed.starts_with("Podman a refusé."), "{failed}");
+    engine.remove("essai").unwrap();
+    assert_eq!(engine.get("essai").unwrap().failed, None);
+
+    // « Figer » and « Reprendre » on a stopped sandbox: said in French, Podman not asked.
+    fake.clear();
+    let said = crate::text::failure(&engine.freeze("essai").unwrap_err(), "ana");
+    assert_eq!(
+        said,
+        "Ce bac à sable n'est pas en marche. Démarre-le d'abord."
+    );
+    let said = crate::text::failure(&engine.thaw("essai").unwrap_err(), "ana");
+    assert!(said.starts_with("Ce bac à sable n'est pas figé"), "{said}");
+    assert!(
+        !fake
+            .calls()
+            .iter()
+            .any(|c| c.starts_with("pause") || c.starts_with("unpause"))
+    );
+    sherlock_ui::i18n::set_thread_language(None);
 }
