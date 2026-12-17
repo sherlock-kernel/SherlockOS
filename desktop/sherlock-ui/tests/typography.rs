@@ -58,3 +58,25 @@ fn the_text_size_and_fonts_follow_what_is_set_and_give_the_tokens_by_default() {
     set_monospace_family(None);
     assert_eq!(scale(), 1.0);
 }
+
+/// The families offered on « Apparence »: sorted, each once, without the house fonts nor the
+/// fonts of icons.
+#[test]
+fn the_installed_families_are_offered_sorted_without_the_house_ones() {
+    let faces = [
+        ("Noto Sans", false),
+        ("Inter Variable", false),
+        ("cantarell", false),
+        ("Noto Sans", false),
+        ("Noto Color Emoji", false),
+        ("Fira Code", true),
+        ("JetBrains Mono", true),
+        ("Material Icons", false),
+        ("DejaVu Sans Mono", true),
+    ]
+    .map(|(f, m)| (f.to_owned(), m))
+    .to_vec();
+    let (proportional, monospaced) = families_of(faces);
+    assert_eq!(proportional, ["cantarell", "Noto Sans"]);
+    assert_eq!(monospaced, ["DejaVu Sans Mono", "Fira Code"]);
+}

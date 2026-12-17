@@ -344,6 +344,10 @@ pub enum Setting {
     OwnWallpaper,
     WallpaperFit,
     LockPicture,
+    /// The text (lot PZ-06).
+    TextSize,
+    InterfaceFont,
+    MonospaceFont,
     /// The windows (lot PZ-05).
     WindowCorners,
     Glass,
@@ -518,7 +522,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 204] = [
+    pub const ALL: [Self; 207] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -554,6 +558,9 @@ impl Setting {
         Self::OwnWallpaper,
         Self::WallpaperFit,
         Self::LockPicture,
+        Self::TextSize,
+        Self::InterfaceFont,
+        Self::MonospaceFont,
         Self::WindowCorners,
         Self::Glass,
         Self::Blur,
@@ -772,6 +779,17 @@ impl Setting {
             Self::OwnWallpaper => (Appearance, t::OWN_IMAGES.get(), t::OWN_IMAGES_WORDS.get()),
             Self::WallpaperFit => (Appearance, t::FIT.get(), t::FIT_WORDS.get()),
             Self::WindowCorners => (Appearance, t::CORNERS.get(), t::CORNERS_WORDS.get()),
+            Self::TextSize => (Appearance, t::TEXT_SIZE.get(), t::TEXT_SIZE_WORDS.get()),
+            Self::InterfaceFont => (
+                Appearance,
+                t::INTERFACE_FONT.get(),
+                t::INTERFACE_FONT_WORDS.get(),
+            ),
+            Self::MonospaceFont => (
+                Appearance,
+                t::MONOSPACE_FONT.get(),
+                t::MONOSPACE_FONT_WORDS.get(),
+            ),
             Self::Glass => (Appearance, t::GLASS.get(), t::GLASS_WORDS.get()),
             Self::Blur => (Appearance, t::BLUR.get(), t::BLUR_WORDS.get()),
             Self::FocusFollows => (
@@ -1124,6 +1142,9 @@ impl Setting {
                 | Self::DarkFrom
                 | Self::Accent
                 | Self::WindowCorners
+                | Self::TextSize
+                | Self::InterfaceFont
+                | Self::MonospaceFont
                 | Self::Glass
                 | Self::Blur
                 | Self::FocusFollows

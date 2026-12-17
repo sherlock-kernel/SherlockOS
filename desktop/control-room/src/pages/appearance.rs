@@ -94,6 +94,7 @@ impl App {
             self.card(None, vec![self.accent(width)]),
             self.icon_themes(width),
             self.card(Some(t::WALLPAPER.get()), wallpaper_rows),
+            self.text(width),
             self.windows_look(width),
             self.more_looks(),
         ]
@@ -335,6 +336,89 @@ impl App {
             ));
         }
         self.row(Setting::LockPicture, width, help, buttons.into(), false)
+    }
+
+    /// « Texte » (lot PZ-06): the size of the text, from 90 to 150 %, and the interface and
+    /// monospace fonts among the installed ones, followed live by every shell program, GTK and
+    /// Qt.
+    fn text(&self, width: f32) -> Element<'_, Message> {
+        use appearance_config::TextSize;
+        let text = &self.settings.appearance.text;
+        let sizes = TextSize::offered().map(|size| {
+            let label = crate::app::intern_name(&sherlock_ui::strings::percent(
+                u8::try_from(size.percent()).unwrap_or(u8::MAX),
+            ));
+            (
+                label,
+                text.size == size,
+                self.message(Change::TextSize(size)),
+            )
+        });
+        let (proportional, monospaced) = &*self
+            .font_families
+            .get_or_init(|| Arc::new(typography::installed_families()))
+            .clone();
+        let menu = |house: &'static str,
+                    installed: &[String],
+                    chosen: Option<&str>,
+                    change: fn(Option<&'static str>) -> Change| {
+            let chosen = FontChoice(chosen.map(crate::app::intern_name), house);
+            if !self.can_change(File::Appearance) {
+                return ui::description(chosen.to_string()).into();
+            }
+            let mut choices = vec![FontChoice(None, house)];
+            choices.extend(
+                installed
+                    .iter()
+                    .map(|f| FontChoice(Some(crate::app::intern_name(f)), house)),
+            );
+            // A family named in the file but not installed (any more) stays shown as chosen.
+            if !choices.contains(&chosen) {
+                choices.push(chosen);
+            }
+            self.dropdown(
+                choices,
+                Some(chosen),
+                move |choice: FontChoice| Message::Set(change(choice.0)),
+                cr::FONT_MENU_WIDTH,
+            )
+        };
+        let interface = menu(
+            t::INTERFACE_FONT_HOUSE.get(),
+            proportional,
+            text.interface_font.as_deref(),
+            Change::InterfaceFont,
+        );
+        let monospace = menu(
+            t::MONOSPACE_FONT_HOUSE.get(),
+            monospaced,
+            text.monospace_font.as_deref(),
+            Change::MonospaceFont,
+        );
+        let rows = vec![
+            self.row(
+                Setting::TextSize,
+                width,
+                t::TEXT_SIZE_HELP.get(),
+                ui::segmented(sizes.to_vec()),
+                true,
+            ),
+            self.row(
+                Setting::InterfaceFont,
+                width,
+                t::INTERFACE_FONT_HELP.get(),
+                interface,
+                false,
+            ),
+            self.row(
+                Setting::MonospaceFont,
+                width,
+                t::MONOSPACE_FONT_HELP.get(),
+                monospace,
+                false,
+            ),
+        ];
+        self.card(Some(t::TEXT_CARD.get()), rows)
     }
 
     /// « Fenêtres » (lot PZ-05): their corners, the glass, the blur behind it, the focus.
@@ -896,4 +980,15 @@ fn allure_preview<'a>(
         .height(height)
         .clip(true)
         .into()
+}
+
+/// A font to choose on « Texte » (lot PZ-06): an installed family, or the house one (`None`),
+/// shown by the name `.1`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FontChoice(pub Option<&'static str>, pub &'static str);
+
+impl std::fmt::Display for FontChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0.unwrap_or(self.1))
+    }
 }

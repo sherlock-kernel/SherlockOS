@@ -1,7 +1,8 @@
 //! Switching the session to a theme: the palette of qt5ct and qt6ct, which their applications
 //! read again at once, and the GTK theme, `color-scheme` and the cursor in the session's dconf
 //! database; and the accent colour (lot PZ-02): the generated files written again with it,
-//! GNOME's `accent-color`, read again by the applications that run.
+//! GNOME's `accent-color`, read again by the applications that run; and the text (lot PZ-06):
+//! its size and fonts in GNOME's interface keys and in the `[Fonts]` of qt5ct and qt6ct.
 
 use std::ffi::OsStr;
 use std::io;
@@ -281,5 +282,109 @@ pub fn apply(layout: &Layout, theme: Theme) {
     match gsettings(layout, theme) {
         Ok(()) => tracing::info!(?theme, "GTK theme, color scheme and cursor set"),
         Err(error) => tracing::warn!(%error, "cannot set the GTK theme"),
+    }
+}
+
+/// GTK's text (lot PZ-06): `text-scaling-factor`, `font-name` and `monospace-font-name` of
+/// `org.gnome.desktop.interface`, each reset to the toolkit's own at the text as designed.
+pub fn gtk_text_keys(text: &appearance_config::Text) -> [(&'static str, Option<String>); 3] {
+    let factor = text.size.factor();
+    [
+        (
+            "text-scaling-factor",
+            (text.size.percent() != 100).then(|| format!("{factor}")),
+        ),
+        (
+            "font-name",
+            text.interface_font.as_ref().map(|f| format!("{f} 11")),
+        ),
+        (
+            "monospace-font-name",
+            text.monospace_font.as_ref().map(|f| format!("{f} 10")),
+        ),
+    ]
+}
+
+/// The fonts of qt5ct and qt6ct for `text`: `None` each at the text as designed, so that Qt
+/// keeps its own. The size scales the point sizes; a house family is Qt's default one.
+pub fn qt_fonts(text: &appearance_config::Text, qt6: bool) -> (Option<String>, Option<String>) {
+    let factor = text.size.factor();
+    let scaled = text.size.percent() != 100;
+    let (general, fixed) = crate::qt::FONT_POINTS;
+    let font = |family: Option<&String>, house: &str, points: f32| {
+        (scaled || family.is_some())
+            .then(|| crate::qt::qt_font(family.map_or(house, String::as_str), points * factor, qt6))
+    };
+    (
+        font(text.interface_font.as_ref(), "Sans Serif", general),
+        font(text.monospace_font.as_ref(), "Monospace", fixed),
+    )
+}
+
+/// Gives GTK and Qt the text's size and fonts (lot PZ-06): GNOME's interface keys in the
+/// session's database, which GTK 3 and 4 read again at once, and the `[Fonts]` of the qt5ct and
+/// qt6ct settings that `install` wrote, which their applications read again.
+pub fn text(layout: &Layout, text: &appearance_config::Text) {
+    for tool in Qt::ALL {
+        let path = layout.qtct_settings(tool);
+        if !install::is_installed(layout, &path) {
+            continue;
+        }
+        let current = match mime_apps::read_bounded(&path, mime_apps::MAX_SETTINGS_SIZE) {
+            Ok(current) => current,
+            Err(error) => {
+                if error.kind() != io::ErrorKind::NotFound {
+                    tracing::warn!(%error, path = %path.display(), "cannot read the Qt settings");
+                }
+                continue;
+            }
+        };
+        let (general, fixed) = qt_fonts(text, tool == Qt::V6);
+        if let Some(changed) = crate::qt::with_fonts(&current, general.as_deref(), fixed.as_deref())
+            && let Err(error) = install::write_atomic(&path, changed.as_bytes(), false)
+        {
+            tracing::warn!(%error, "cannot give Qt the text's fonts");
+        }
+    }
+    if let Err(error) = session_only(layout) {
+        tracing::warn!(%error, "GTK's text left alone");
+        return;
+    }
+    for (key, value) in gtk_text_keys(text) {
+        if let Err(error) = interface_key(key, value.as_deref()) {
+            tracing::warn!(%error, "cannot set GTK's text");
+        }
+    }
+}
+
+#[cfg(test)]
+mod text_tests {
+    use super::*;
+    use appearance_config::{Text, TextSize};
+
+    /// Lot PZ-06: the text as designed leaves GTK's and Qt's own; a size or a family is given.
+    #[test]
+    fn the_text_is_given_to_gtk_and_qt_only_when_chosen() {
+        let designed = Text::default();
+        assert!(gtk_text_keys(&designed).iter().all(|(_, v)| v.is_none()));
+        assert_eq!(qt_fonts(&designed, false), (None, None));
+        let text = Text {
+            size: TextSize::new(125).unwrap(),
+            interface_font: Some("Cantarell".into()),
+            monospace_font: None,
+        };
+        let keys = gtk_text_keys(&text);
+        assert_eq!(keys[0].1.as_deref(), Some("1.25"));
+        assert_eq!(keys[1].1.as_deref(), Some("Cantarell 11"));
+        assert_eq!(keys[2].1, None);
+        let (general, fixed) = qt_fonts(&text, false);
+        assert_eq!(
+            general.as_deref(),
+            Some("\"Cantarell,12.5,-1,5,50,0,0,0,0,0\"")
+        );
+        assert_eq!(
+            fixed.as_deref(),
+            Some("\"Monospace,12.5,-1,5,50,0,0,0,0,0\"")
+        );
     }
 }

@@ -119,6 +119,8 @@ pub const CONFIRM_DELAY: Duration = Duration::from_secs(15);
 pub const SCALES: [f64; 5] = [1.0, 1.25, 1.5, 1.75, 2.0];
 /// Width of the menus of resolution, refresh and rotation.
 pub const DISPLAY_MENU_WIDTH: f32 = 220.0;
+/// The menus of the interface and monospace fonts on « Apparence » (lot PZ-06).
+pub const FONT_MENU_WIDTH: f32 = DISPLAY_MENU_WIDTH;
 /// Width of the value written on the right of a repeat slider (« 1000 ms », « 50 par seconde »).
 pub const VALUE_WIDTH: f32 = 104.0;
 /// Width of the menu of the keyboard layouts.
@@ -711,6 +713,19 @@ pub mod texts {
     pub const ICON_THEME_HELP: Tr = Tr("cr-icon-theme-help");
     pub const ICON_THEME_WORDS: Tr = Tr("cr-icon-theme-words");
     pub const ICON_THEME_HOUSE: Tr = Tr("cr-icon-theme-house");
+    // Lot PZ-06: the text's size and fonts.
+    pub const TEXT_CARD: Tr = Tr("cr-text-card");
+    pub const TEXT_SIZE: Tr = Tr("cr-text-size");
+    pub const TEXT_SIZE_HELP: Tr = Tr("cr-text-size-help");
+    pub const TEXT_SIZE_WORDS: Tr = Tr("cr-text-size-words");
+    pub const INTERFACE_FONT: Tr = Tr("cr-interface-font");
+    pub const INTERFACE_FONT_HELP: Tr = Tr("cr-interface-font-help");
+    pub const INTERFACE_FONT_WORDS: Tr = Tr("cr-interface-font-words");
+    pub const INTERFACE_FONT_HOUSE: Tr = Tr("cr-interface-font-house");
+    pub const MONOSPACE_FONT: Tr = Tr("cr-monospace-font");
+    pub const MONOSPACE_FONT_HELP: Tr = Tr("cr-monospace-font-help");
+    pub const MONOSPACE_FONT_WORDS: Tr = Tr("cr-monospace-font-words");
+    pub const MONOSPACE_FONT_HOUSE: Tr = Tr("cr-monospace-font-house");
     pub const ALLURE_SHERLOCKOS: Tr = Tr("cr-allure-sherlockos");
     pub const ALLURE_AURORA: Tr = Tr("cr-allure-aurora");
     pub const ALLURE_LANTERN: Tr = Tr("cr-allure-lantern");

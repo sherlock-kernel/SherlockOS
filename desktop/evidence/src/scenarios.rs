@@ -6212,3 +6212,43 @@ fn a_saved_server_is_changed_starred_and_removed_from_evidence() {
     let ssh = fs::read_to_string(places.ssh_dir.join("sherlockos-hosts")).unwrap_or_default();
     assert!(!ssh.contains("nas.lan"));
 }
+
+/// Lot PZ-06: at the largest text size offered, 150 %, the window keeps its layout: the
+/// sidebar, the path bar, the columns and the menu. In a process of its own, where the text
+/// size is the process's. Captures: `evidence-large-text`, `evidence-large-text-menu`.
+#[test]
+fn the_window_keeps_its_layout_at_the_largest_text() {
+    let output = std::process::Command::new(std::env::current_exe().expect("test binary"))
+        .args([
+            "--exact",
+            "scenarios::captures_at_the_largest_text",
+            "--ignored",
+        ])
+        .env("SHERLOCKOS_LARGEST_TEXT", "1")
+        .output()
+        .expect("the child test");
+    let text = String::from_utf8_lossy(&output.stdout);
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}\n{errors}");
+    // A misspelt name would run nothing and succeed.
+    assert!(text.contains("1 passed"), "{text}");
+}
+
+#[test]
+#[ignore = "run by the_window_keeps_its_layout_at_the_largest_text, in a process of its own"]
+fn captures_at_the_largest_text() {
+    if std::env::var_os("SHERLOCKOS_LARGEST_TEXT").is_none() {
+        println!("skipped: run by its parent test");
+        return;
+    }
+    sherlock_ui::typography::set_scale(1.5);
+    let _theme = crate::testing::in_theme(Theme::Dark);
+    let mut bench = bench_with_files("large-text", 4);
+    click_with(&mut bench, "a.txt", Modifiers::empty());
+    bench.app.settle();
+    capture(&bench.app, "evidence-large-text");
+    bench.send(Message::Cursor(iced::Point::new(520.0, 230.0)));
+    bench.send(Message::RightClick(Some(0)));
+    bench.app.settle();
+    capture(&bench.app, "evidence-large-text-menu");
+}
