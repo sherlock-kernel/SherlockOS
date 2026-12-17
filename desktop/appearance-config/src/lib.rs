@@ -15,6 +15,9 @@
 //! Accent=green
 //! AccentColor=#7FB2E5
 //! IconTheme=Papirus
+//! TextSize=110
+//! InterfaceFont=Cantarell
+//! MonospaceFont=Fira Code
 //! ```
 //!
 //! `ReduceMotion` to `IncreaseContrast` are the Accessibility page of Control Room (lot D-26p):
@@ -23,6 +26,8 @@
 //! drew from the wallpaper and wrote in `AccentColor`; applied the same way (`apply_accent`).
 //! `IconTheme` is the icon theme of the applications (lot PZ-11): `sherlockos`, the default, or
 //! the folder name of an installed freedesktop theme, looked in first (`icon_theme`).
+//! `TextSize`, `InterfaceFont` and `MonospaceFont` are the text (lot PZ-06): its size in percent
+//! and the families, `sherlockos` for the house ones; applied the same way (`Text::apply`).
 //!
 //! Every key is optional. A value that cannot be read gives the default and a `Problem` that
 //! the caller logs: a bad file never stops a program. See `docs/appearance.md`.
@@ -53,6 +58,13 @@ const ANIMATION_SPEED: &str = "AnimationSpeed";
 const FOCUS_FOLLOWS_POINTER: &str = "FocusFollowsPointer";
 const MINIMIZE_EFFECT: &str = "MinimizeEffect";
 const ICON_THEME: &str = "IconTheme";
+const TEXT_SIZE: &str = "TextSize";
+const INTERFACE_FONT: &str = "InterfaceFont";
+const MONOSPACE_FONT: &str = "MonospaceFont";
+
+/// The value of `InterfaceFont` and `MonospaceFont` for SherlockOS's own fonts, the default
+/// (lot PZ-06): Inter and Space Grotesk, JetBrains Mono.
+pub const HOUSE_FONT: &str = "sherlockos";
 
 /// The value of `IconTheme` for SherlockOS's own icons, the default (lot PZ-11).
 pub const HOUSE_ICON_THEME: &str = "sherlockos";
@@ -192,6 +204,75 @@ impl Look {
             std::sync::atomic::Ordering::Relaxed,
         );
     }
+}
+
+/// The size of the text, in percent of the sizes as designed (lot PZ-06).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TextSize(u16);
+
+impl Default for TextSize {
+    fn default() -> Self {
+        Self(100)
+    }
+}
+
+impl TextSize {
+    /// The sizes offered on « Apparence »: 90, 100, 110, 125 and 150 %.
+    pub fn offered() -> [Self; 5] {
+        sherlock_ui::typography::SCALES.map(Self)
+    }
+
+    /// The size of `percent`, or `None` outside `MIN_SCALE` to `MAX_SCALE`.
+    pub fn new(percent: u16) -> Option<Self> {
+        use sherlock_ui::typography::{MAX_SCALE, MIN_SCALE};
+        (MIN_SCALE..=MAX_SCALE)
+            .contains(&percent)
+            .then_some(Self(percent))
+    }
+
+    pub fn percent(self) -> u16 {
+        self.0
+    }
+
+    /// The factor of every text size.
+    pub fn factor(self) -> f32 {
+        f32::from(self.0) / 100.0
+    }
+
+    fn parse(value: &str) -> Option<Self> {
+        let value = value.strip_suffix('%').unwrap_or(value).trim();
+        value.parse().ok().and_then(Self::new)
+    }
+}
+
+/// The text (lot PZ-06): its size, and the interface and monospace families, `None` for the
+/// house ones. The defaults are the desktop as designed.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Hash)]
+pub struct Text {
+    pub size: TextSize,
+    pub interface_font: Option<String>,
+    pub monospace_font: Option<String>,
+}
+
+impl Text {
+    /// Applies the text to the whole process: sherlock-ui's typography reads it at once.
+    /// `follow` calls it each time the file changes it, `theme_now` at start.
+    pub fn apply(&self) {
+        use sherlock_ui::typography;
+        typography::set_scale(self.size.factor());
+        typography::set_interface_family(self.interface_font.as_deref());
+        typography::set_monospace_family(self.monospace_font.as_deref());
+    }
+}
+
+/// The family a value of `InterfaceFont` or `MonospaceFont` names: `Some(None)` for the house
+/// one (`sherlockos` or nothing), `None` for what cannot be a family name.
+fn font_name(value: &str) -> Option<Option<String>> {
+    if value.is_empty() || value == HOUSE_FONT {
+        return Some(None);
+    }
+    let name = value.chars().count() <= 128 && !value.chars().any(char::is_control);
+    name.then(|| Some(value.to_owned()))
 }
 
 /// The value of `word` among `all`, by their `key`.
@@ -455,6 +536,8 @@ pub struct AppearanceConfig {
     pub look: Look,
     /// The icon theme of the applications (lot PZ-11), `None` for SherlockOS's.
     pub icon_theme: Option<String>,
+    /// The text's size and fonts (lot PZ-06).
+    pub text: Text,
 }
 
 impl Default for AppearanceConfig {
@@ -468,6 +551,7 @@ impl Default for AppearanceConfig {
             wallpaper_accent: None,
             look: Look::default(),
             icon_theme: None,
+            text: Text::default(),
         }
     }
 }
@@ -564,6 +648,26 @@ impl AppearanceConfig {
                         "sherlockos or the folder name of an installed icon theme",
                     )),
                 },
+                TEXT_SIZE => match TextSize::parse(value) {
+                    Some(size) => config.text.size = size,
+                    None => problems.push(problem(TEXT_SIZE, value, "a percentage from 75 to 200")),
+                },
+                INTERFACE_FONT | MONOSPACE_FONT => {
+                    let key = if key == INTERFACE_FONT {
+                        INTERFACE_FONT
+                    } else {
+                        MONOSPACE_FONT
+                    };
+                    match font_name(value) {
+                        Some(name) if key == INTERFACE_FONT => config.text.interface_font = name,
+                        Some(name) => config.text.monospace_font = name,
+                        None => problems.push(problem(
+                            key,
+                            value,
+                            "sherlockos or the family name of an installed font",
+                        )),
+                    }
+                }
                 ACCENT_COLOR => match Rgb::parse(value) {
                     Some(rgb) => config.wallpaper_accent = Some(rgb),
                     None => problems.push(problem(ACCENT_COLOR, value, "a colour such as #7FB2E5")),
@@ -626,6 +730,23 @@ impl AppearanceConfig {
                     c.icon_theme
                         .as_deref()
                         .unwrap_or(HOUSE_ICON_THEME)
+                        .to_owned(),
+                ),
+                (TEXT_SIZE, c.text.size.percent().to_string()),
+                (
+                    INTERFACE_FONT,
+                    c.text
+                        .interface_font
+                        .as_deref()
+                        .unwrap_or(HOUSE_FONT)
+                        .to_owned(),
+                ),
+                (
+                    MONOSPACE_FONT,
+                    c.text
+                        .monospace_font
+                        .as_deref()
+                        .unwrap_or(HOUSE_FONT)
                         .to_owned(),
                 ),
                 // Kept when another colour is chosen: the wallpaper's comes back as it was.
@@ -771,6 +892,7 @@ pub fn theme_now(path: &Path) -> Theme {
     };
     config.apply_accent();
     config.look.apply();
+    config.text.apply();
     match TimeOfDay::at(epoch_now()) {
         Ok(now) => config.theme_at(now).0,
         Err(error) => {
@@ -839,6 +961,11 @@ mod tests {
             wallpaper_accent: Some(Rgb([0x7F, 0xB2, 0xE5])),
             look: Look::default(),
             icon_theme: Some(String::from("Papirus")),
+            text: Text {
+                size: TextSize::new(90).unwrap(),
+                interface_font: Some("Noto Sans".into()),
+                monospace_font: None,
+            },
         };
         let (read, problems) = AppearanceConfig::parse(&config.write_into(""));
         assert!(problems.is_empty(), "{problems:?}");
@@ -1143,5 +1270,49 @@ mod tests {
         );
         assert_eq!(problems.len(), 5);
         assert_eq!(config.look, Look::default());
+    }
+
+    /// Lot PZ-06: the text's size and fonts, read, refused when wrong, written back; the
+    /// defaults write nothing. Applied in `tests/text.rs`, a process of its own.
+    #[test]
+    fn the_text_is_read_and_written() {
+        let text = "[Appearance]\nTextSize=125\nInterfaceFont=Cantarell\nMonospaceFont=Fira Code\n";
+        let (config, problems) = AppearanceConfig::parse(text);
+        assert!(problems.is_empty(), "{problems:?}");
+        let expected = Text {
+            size: TextSize::new(125).unwrap(),
+            interface_font: Some("Cantarell".into()),
+            monospace_font: Some("Fira Code".into()),
+        };
+        assert_eq!(config.text, expected);
+        assert_eq!(config.text.size.factor(), 1.25);
+        assert_eq!(config.write_into("[Appearance]\n"), text);
+        assert_eq!(
+            AppearanceConfig::parse("[Appearance]\nTextSize=110%\n")
+                .0
+                .text
+                .size
+                .percent(),
+            110
+        );
+        // The house fonts by their word, or by nothing.
+        let (config, problems) =
+            AppearanceConfig::parse("[Appearance]\nInterfaceFont=sherlockos\nMonospaceFont=\n");
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(config.text, Text::default());
+        // Back to the defaults: the house words written over the user's choice.
+        assert_eq!(
+            AppearanceConfig::default().write_into(text),
+            "[Appearance]\nTextSize=100\nInterfaceFont=sherlockos\nMonospaceFont=sherlockos\n"
+        );
+        let (config, problems) = AppearanceConfig::parse(
+            "[Appearance]\nTextSize=400\nInterfaceFont=a\u{7}b\nTextSize=big\n",
+        );
+        assert_eq!(problems.len(), 3, "{problems:?}");
+        assert_eq!(config.text, Text::default());
+        assert_eq!(
+            TextSize::offered().map(TextSize::percent),
+            [90, 100, 110, 125, 150]
+        );
     }
 }

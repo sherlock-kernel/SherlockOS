@@ -34,6 +34,9 @@ AutoDarkFrom=19:00
 | `FocusFollowsPointer` | `true`, `false`: the window under the pointer takes the keyboard (lot PZ-05) | `false` |
 | `IconTheme` | `sherlockos`, or the folder name of an installed icon theme, looked in first for the applications' icons (lot PZ-11, `docs/icon-theme.md`) | `sherlockos` |
 | `MinimizeEffect` | `genie` (into the application's icon), `scale` (shrunk toward the bottom of the screen): « Réduire dans l'icône de l'application » on « Dock » (lot PZ-08) | `genie` |
+| `TextSize` | The size of the text, in percent of the sizes as designed, 75 to 200; « Apparence » offers 90, 100, 110, 125 and 150 (lot PZ-06) | `100` |
+| `InterfaceFont` | `sherlockos` (Inter, titles in Space Grotesk), or the family name of an installed font, which titles take too (lot PZ-06) | `sherlockos` |
+| `MonospaceFont` | `sherlockos` (JetBrains Mono), or the family name of an installed font, for code and the terminal (lot PZ-06) | `sherlockos` |
 
 `ReduceMotion` to `Effects` are Control Room's Accessibility page. `follow` applies them to the process
 (`Accessibility::apply`: sherlock-ui's `motion` and `color` read them) each time the file
@@ -164,6 +167,25 @@ every process follows them live and an update has nothing to migrate. « Annuler
 back each of them as it was, until another setting is changed. The allure whose settings are
 the current ones is ringed. `control-room/src/allures.rs`.
 
+**Text (lot PZ-06).** The size of the text and the fonts, for every shell program, as the
+accent: `follow` applies `TextSize`, `InterfaceFont` and `MonospaceFont` to the process
+(`Text::apply`, then `Event::Text`, then the theme again), `theme_now` before the first frame.
+sherlock-ui's `typography` keeps the sizes and families as designed in its constants
+(`UI_SIZE`, `UI_FAMILY`…) and gives those of the moment by functions of the same names in lower
+case (`ui_size()`, `title_size()`, `ui()`, `code()`…), which every call site reads: at 100 % and
+the house fonts they are the constants bit for bit, so nothing moves for whoever keeps the
+defaults. `typography::scaled(x)` scales a measure that holds text (a line, a row, a column) with
+it; `typography::generation()` counts the changes, for what keeps text measured (a grid's cell).
+A family chosen for the interface is the titles' too, so that the interface reads as one font,
+as on GNOME and Plasma; with the house one, titles keep Space Grotesk. A family is found among
+the installed fonts, as iced's text engine loads them; one that is missing falls back, as any
+text, to the fonts that have its characters.
+
+The lots: PZ-06a, the live source in sherlock-ui and `appearance.conf`'s keys; PZ-06b to PZ-06e,
+the call sites, program by program, each keeping today's look at the defaults; PZ-06f, « Texte »
+on « Apparence », the search, the allures' text size, GTK and Qt (`text-scaling-factor`,
+`font-name`, `monospace-font-name`, the `[Fonts]` of qt5ct and qt6ct) and captures at 150 %.
+
 **Application icons (lot PZ-11).** « Apparence » › « Icônes des applications » shows
 SherlockOS's icons and each installed icon theme that draws applications, five of its icons
 each; the chosen one is ringed. A click writes `IconTheme` of `appearance.conf`. The dock, the
@@ -225,6 +247,7 @@ crossfade (lot D-05c, "Theme" in `docs/compositor.md`).
 | --- | --- |
 | `AppearanceConfig::parse`, `load` | The settings and the problems of a text, of a file |
 | `AppearanceConfig::accent_fill`, `apply_accent` | The accent's fill (`None` for the green), and the accent made the process's (lot PZ-01) |
+| `Text::apply`, `TextSize` | The text's size and fonts made the process's (lot PZ-06) |
 | `AppearanceConfig::theme_at(now)` | The theme at the time of day `now`, and the time of day of the next switch (`None` for `dark` and `light`) |
 | `TimeOfDay::at(epoch)` | Local time of day of an instant, from `localtime_r` |
 | `TimeOfDay::next_after(epoch)` | The next instant with that local time, from `mktime`: right across a change of daylight saving time |
