@@ -294,10 +294,31 @@ if [ -r "$appearance" ]; then
 			print (a["Theme"] == "light" || (a["Theme"] == "auto" && day)) ? "sherlockos-light" : "sherlockos"
 		}' "$appearance")
 fi
+# The pointer chosen in Control Room (lot PZ-09): `cursor-size` (24 to 64) and `cursor-theme`
+# of pointer.conf, for the programs that read the variables at their start (XWayland, Qt).
+pointer="${XDG_CONFIG_HOME:-$HOME/.config}/sherlockos/pointer.conf"
+cursor_size=
+if [ -r "$pointer" ]; then
+	chosen=$(awk -F= '
+		/^[ \t]*#/ { next }
+		{ k = $1; v = $2; gsub(/[ \t]/, "", k); gsub(/^[ \t]+|[ \t]+$/, "", v); a[k] = v }
+		END {
+			theme = ("cursor-theme" in a) ? a["cursor-theme"] : ""
+			if (theme !~ /^[A-Za-z0-9_.+-]+$/ || theme ~ /^sherlockos(-light)?$/) theme = ""
+			size = ("cursor-size" in a) ? a["cursor-size"] : ""
+			if (size !~ /^[0-9]+$/ || size < 24 || size > 64) size = ""
+			print theme " " size
+		}' "$pointer")
+	chosen_theme=${chosen% *}
+	cursor_size=${chosen#* }
+	if [ -n "$chosen_theme" ]; then
+		cursors=$chosen_theme
+	fi
+fi
 icons="${XDG_DATA_HOME:-$HOME/.local/share}/icons:$HOME/.icons:/usr/local/share/icons:/usr/share/icons"
 export XCURSOR_PATH="$(dirname "$bin")/cursors:${XCURSOR_PATH:-$icons:/usr/share/pixmaps}"
 export XCURSOR_THEME="$cursors"
-export XCURSOR_SIZE="${XCURSOR_SIZE:-24}"
+export XCURSOR_SIZE="${cursor_size:-${XCURSOR_SIZE:-24}}"
 
 # Copies its input to the log, which moves to .old beyond 5 MiB (checked every 100 lines).
 keep_log() {

@@ -63,18 +63,66 @@ pub fn cursor_size(xcursor_size: Option<&OsStr>) -> u32 {
 
 /// The keys of `org.gnome.desktop.interface` that follow the theme: the GTK theme, read again
 /// at once by GTK 3 and GTK 4, the preference libadwaita follows, and the cursor, which GTK
-/// takes from here and not from `XCURSOR_THEME` under Wayland.
-pub fn gsettings_keys(theme: Theme, cursor_size: u32) -> [(&'static str, String); 4] {
-    let (scheme, cursor) = match theme {
-        Theme::Dark => ("prefer-dark", cursor_theme::THEME),
-        Theme::Light => ("default", cursor_theme::LIGHT_THEME),
+/// takes from here and not from `XCURSOR_THEME` under Wayland: the theme `named` in
+/// `pointer.conf` (lot PZ-09), else the house one of `theme`.
+pub fn gsettings_keys(
+    theme: Theme,
+    cursor_size: u32,
+    named: Option<&str>,
+) -> [(&'static str, String); 4] {
+    let scheme = match theme {
+        Theme::Dark => "prefer-dark",
+        Theme::Light => "default",
     };
+    let [cursor, size] = cursor_keys(theme, cursor_size, named);
     [
         ("gtk-theme", crate::gtk_theme_name(theme).to_owned()),
         ("color-scheme", scheme.to_owned()),
-        ("cursor-theme", cursor.to_owned()),
+        cursor,
+        size,
+    ]
+}
+
+/// The keys of the cursor alone (lot PZ-09): its theme, `named` or the house one of `theme`,
+/// and its size.
+pub fn cursor_keys(
+    theme: Theme,
+    cursor_size: u32,
+    named: Option<&str>,
+) -> [(&'static str, String); 2] {
+    let house = match theme {
+        Theme::Dark => cursor_theme::THEME,
+        Theme::Light => cursor_theme::LIGHT_THEME,
+    };
+    [
+        ("cursor-theme", named.unwrap_or(house).to_owned()),
         ("cursor-size", cursor_size.to_string()),
     ]
+}
+
+/// The pointer's size and theme of the session (lot PZ-09): those of `pointer.conf`, else
+/// `XCURSOR_SIZE` and the house theme (`None`).
+pub fn pointer_now() -> (u32, Option<String>) {
+    let file = desktop_config::pointer::config_file(|key| std::env::var_os(key));
+    let config = file
+        .and_then(|path| desktop_config::pointer::Config::read(&path).ok())
+        .unwrap_or_default();
+    let size = config
+        .cursor_size
+        .unwrap_or_else(|| cursor_size(std::env::var_os("XCURSOR_SIZE").as_deref()));
+    (size, config.cursor_theme)
+}
+
+/// Sets the cursor's theme and size with `gsettings`, in the session's database only: what
+/// `follow` does when `pointer.conf` changes (lot PZ-09). GTK 3 and GTK 4 read them again at
+/// once.
+pub fn pointer(layout: &Layout, theme: Theme) -> io::Result<()> {
+    session_only(layout)?;
+    let (size, named) = pointer_now();
+    for (key, value) in cursor_keys(theme, size, named.as_deref()) {
+        interface_key(key, Some(&value))?;
+    }
+    Ok(())
 }
 
 /// Refuses outside the session's database (`in_session`).
@@ -110,8 +158,8 @@ fn interface_key(key: &str, value: Option<&str>) -> io::Result<()> {
 /// Sets the keys with `gsettings`, in the session's database only (`in_session`).
 pub fn gsettings(layout: &Layout, theme: Theme) -> io::Result<()> {
     session_only(layout)?;
-    let size = cursor_size(std::env::var_os("XCURSOR_SIZE").as_deref());
-    for (key, value) in gsettings_keys(theme, size) {
+    let (size, named) = pointer_now();
+    for (key, value) in gsettings_keys(theme, size, named.as_deref()) {
         interface_key(key, Some(&value))?;
     }
     Ok(())

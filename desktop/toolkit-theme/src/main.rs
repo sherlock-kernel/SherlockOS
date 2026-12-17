@@ -8,8 +8,8 @@
 //! - `apply [dark|light]` switches the session to a theme, that of the appearance file by
 //!   default;
 //! - `follow` does it at start, then at every change of the appearance file, and writes the
-//!   files again with the accent colour when it changes (lot PZ-02): the SherlockOS session
-//!   runs it.
+//!   files again with the accent colour when it changes (lot PZ-02), and sets the cursor again
+//!   when `pointer.conf` changes (lot PZ-09): the SherlockOS session runs it.
 //!
 //! See `docs/third-party-theming.md`.
 
@@ -86,9 +86,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             // of the moment is the file's until the first one comes.
             let mut theme = appearance_config::theme_now(&path);
             let (send, changes) = mpsc::channel();
+            let to_follow = send.clone();
             appearance_config::follow(path, move |event| match event {
-                Event::Theme(theme) => send.send(Change::Theme(theme)).is_ok(),
-                Event::Accent(fill) => send.send(Change::Accent(fill)).is_ok(),
+                Event::Theme(theme) => to_follow.send(Change::Theme(theme)).is_ok(),
+                Event::Accent(fill) => to_follow.send(Change::Accent(fill)).is_ok(),
                 Event::Accessibility(_) | Event::Look(_) => true,
                 Event::Problem(problem) => {
                     tracing::warn!(%problem, "appearance file");
@@ -99,12 +100,26 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     true
                 }
             })?;
+            // The pointer chosen in Control Room (lot PZ-09): `pointer.conf`, looked at every
+            // `POINTER_PACE`, as the compositor does.
+            let file = desktop_config::pointer::config_file(|key| std::env::var_os(key));
+            if let Some(file) = file {
+                let send = send.clone();
+                std::thread::Builder::new()
+                    .name(String::from("pointer-conf"))
+                    .spawn(move || watch_pointer(&file, &send))?;
+            }
+            drop(send);
             for change in changes {
                 match change {
                     Change::Theme(new) => {
                         theme = new;
                         apply::apply(&layout, theme);
                     }
+                    Change::Pointer => match apply::pointer(&layout, theme) {
+                        Ok(()) => tracing::info!("cursor theme and size set"),
+                        Err(error) => tracing::warn!(%error, "cannot set the cursor"),
+                    },
                     Change::Accent(fill) => {
                         for path in apply::recolor(&layout, theme, fill) {
                             tracing::info!(path = %path.display(), "written with the accent");
@@ -123,6 +138,31 @@ enum Change {
     Theme(Theme),
     /// The fill of the accent colour, `None` for the green (lot PZ-02).
     Accent(Option<Color>),
+    /// `pointer.conf` changed (lot PZ-09).
+    Pointer,
+}
+
+/// How often `pointer.conf` is looked at.
+const POINTER_PACE: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Sends `Change::Pointer` each time `file` changes, appears or goes away, until `follow`
+/// stops listening.
+fn watch_pointer(file: &std::path::Path, send: &mpsc::Sender<Change>) {
+    let stamp = || {
+        let meta = std::fs::metadata(file).ok()?;
+        Some((meta.modified().ok()?, meta.len()))
+    };
+    let mut last = stamp();
+    loop {
+        std::thread::sleep(POINTER_PACE);
+        let now = stamp();
+        if now != last {
+            last = now;
+            if send.send(Change::Pointer).is_err() {
+                return;
+            }
+        }
+    }
 }
 
 /// The accent colour of the appearance file now, `None` for the green.

@@ -8,6 +8,9 @@
 //!   `default`. A shape missing from the theme shows the arrow.
 //! - **Size**: `XCURSOR_SIZE` (24 by default) times the screen's scale. The image of the nearest
 //!   size above is shown pixel for pixel, never stretched: sharp at a fractional scale too.
+//! - **Chosen** (lot PZ-09): `cursor-size` and `cursor-theme` of `pointer.conf`, which Control
+//!   Room writes, take the place of `XCURSOR_SIZE` and of the house theme, followed live
+//!   (`Cursors::follow`); a theme that is not installed, or has no arrow, gives the house one.
 //! - **Motion**: the waiting cursors turn, a turn per second, each image shown at its time by a
 //!   timer; a new shape fades in with a bounce; shaking the pointer makes it larger, until a
 //!   second after the last shake. At rest, nothing asks for a frame.
@@ -59,6 +62,15 @@ use crate::State;
 /// Size of the cursor at scale 1, in pixels, when `XCURSOR_SIZE` does not set it.
 const DEFAULT_SIZE: u32 = 24;
 
+/// The session's cursor size: `XCURSOR_SIZE`, else `DEFAULT_SIZE`.
+pub(crate) fn session_size() -> u32 {
+    std::env::var("XCURSOR_SIZE")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .filter(|s| (1..=256).contains(s))
+        .unwrap_or(DEFAULT_SIZE)
+}
+
 /// What the cursor needs to go on moving.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Next {
@@ -91,6 +103,23 @@ enum Source {
 }
 
 impl Source {
+    /// The theme `named` in `pointer.conf` when it is installed and has its own arrow (lot
+    /// PZ-09); else the house one of `theme`.
+    fn chosen(theme: Theme, named: Option<&str>) -> Self {
+        if let Some(name) = named {
+            let theme = xcursor::CursorTheme::load(name);
+            if theme.load_icon("default").is_some() {
+                tracing::info!(theme = name, "cursor theme chosen");
+                return Self::System(theme);
+            }
+            tracing::warn!(
+                theme = name,
+                "cursor theme chosen not installed, house theme"
+            );
+        }
+        Self::load(theme)
+    }
+
     /// The house theme of `theme`, if it is installed; else that of the dark desktop; else the
     /// user's theme.
     fn load(theme: Theme) -> Self {
@@ -205,7 +234,7 @@ const SHERLOCK: &str = "sherlock";
 /// `XCURSOR_THEME` for every program (`sherlockos-session`), read from the same appearance
 /// file; after a change of theme, the compositor follows it and XWayland keeps the first one
 /// (see "Cursors" in `docs/cursor.md`).
-fn house_theme(theme: Theme) -> &'static str {
+pub(crate) fn house_theme(theme: Theme) -> &'static str {
     match theme {
         Theme::Light => cursor_theme::LIGHT_THEME,
         Theme::Dark => cursor_theme::THEME,
@@ -472,6 +501,10 @@ pub struct Cursors {
     theme: Theme,
     source: Source,
     size: u32,
+    /// The session's size, `XCURSOR_SIZE`: the size when `pointer.conf` names none.
+    session_size: u32,
+    /// The theme `pointer.conf` names, `None` for the house one (lot PZ-09).
+    named: Option<String>,
     images: HashMap<(Shape, u32), Option<Rc<Image>>>,
     /// The shape shown, since when.
     shown: Option<(Shape, Duration)>,
@@ -483,11 +516,7 @@ pub struct Cursors {
 impl Cursors {
     /// The cursors of the desktop's `theme`.
     pub fn load(theme: Theme) -> Self {
-        let size = std::env::var("XCURSOR_SIZE")
-            .ok()
-            .and_then(|s| s.parse().ok())
-            .filter(|s| (1..=256).contains(s))
-            .unwrap_or(DEFAULT_SIZE);
+        let size = session_size();
         tracing::info!(size, "cursor size");
         Self::new(theme, Source::load(theme), size)
     }
@@ -497,6 +526,8 @@ impl Cursors {
             theme,
             source,
             size,
+            session_size: size,
+            named: None,
             images: HashMap::new(),
             shown: None,
             shake: Shake::default(),
@@ -504,14 +535,23 @@ impl Cursors {
         }
     }
 
-    /// Follows the desktop's `theme`: on a change, the house cursors of the new one, read again
-    /// from their files. The shape shown and a shake go on.
-    pub fn follow(&mut self, theme: Theme) {
-        if theme != self.theme {
-            self.theme = theme;
-            self.source = Source::load(theme);
+    /// Follows the desktop's `theme` and the pointer's `size` and theme `named` in
+    /// `pointer.conf` (lot PZ-09; `None`: the session's size, the house theme): on a change,
+    /// the cursors read again from their files. The shape shown and a shake go on.
+    pub fn follow(&mut self, theme: Theme, (size, named): (Option<u32>, Option<&str>)) {
+        let size = size.unwrap_or(self.session_size);
+        if size != self.size {
+            tracing::info!(size, "cursor size");
+            self.size = size;
+        }
+        let named_changed = named != self.named.as_deref();
+        // Another desktop theme only changes the house cursors.
+        if named_changed || (theme != self.theme && named.is_none()) {
+            self.named = named.map(str::to_owned);
+            self.source = Source::chosen(theme, named);
             self.images.clear();
         }
+        self.theme = theme;
     }
 
     /// The images of `icon` for `target` pixels, the arrow's if the theme has none.
@@ -1059,12 +1099,34 @@ mod tests {
                 .is_some()
         );
         // The same theme: the images read stay.
-        cursors.follow(Theme::Dark);
+        cursors.follow(Theme::Dark, (None, None));
         assert_eq!(cursors.images.len(), 1);
         // The other one: its cursors, read again.
-        cursors.follow(Theme::Light);
+        cursors.follow(Theme::Light, (None, None));
         assert_eq!(cursors.theme, Theme::Light);
         assert!(cursors.images.is_empty());
+    }
+
+    /// Lot PZ-09: the size and the theme of `pointer.conf` followed live; without them, the
+    /// session's size; a theme that is not installed gives the house one.
+    #[test]
+    fn the_pointer_s_size_and_theme_are_followed() {
+        let dir = theme("chosen", &[24, 48], 1);
+        let mut cursors = Cursors::new(Theme::Dark, Source::House(dir.clone()), 24);
+        cursors.follow(Theme::Dark, (Some(48), None));
+        assert_eq!(cursors.size, 48);
+        let _ = cursors.image(Shape::Icon(CursorIcon::Default), 48);
+        assert_eq!(cursors.images.len(), 1, "the house theme kept");
+        cursors.follow(Theme::Dark, (None, None));
+        assert_eq!(cursors.size, 24, "the session's size again");
+        cursors.follow(Theme::Dark, (None, Some("no-such-cursor-theme-pz09")));
+        assert_eq!(cursors.named.as_deref(), Some("no-such-cursor-theme-pz09"));
+        assert!(cursors.images.is_empty(), "read again");
+        let _ = cursors.image(Shape::Icon(CursorIcon::Default), 24);
+        // The same choice: nothing read again.
+        cursors.follow(Theme::Light, (None, Some("no-such-cursor-theme-pz09")));
+        assert_eq!(cursors.images.len(), 1);
+        assert_eq!(cursors.theme, Theme::Light);
     }
 
     #[test]

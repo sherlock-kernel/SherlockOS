@@ -100,7 +100,7 @@ The owner found the desktop too little customisable (17 December 2026). Before l
 | « Barre » (`bar.conf`) | Date, seconds, battery percentage, earbuds' battery |
 | « Verrouillage » (`lock.conf`) | Delay and warning; `background` takes a picture of the lock screen, with no control yet |
 | « Utilisateurs » | The account's picture and name |
-| « Pavé tactile et souris » (`pointer.conf`) | Show the clicks. The cursor's size is only `XCURSOR_SIZE`, its theme follows the desktop's |
+| « Pavé tactile et souris » (`pointer.conf`) | Show the clicks; the pointer's size and theme (lot PZ-09) |
 | Fixed | Fonts and text sizes (`sherlock_ui::typography`), window corners, glass and blur, animation speed, icon theme (GTK's or Plasma's is read, none chosen), sounds, focus follows click only |
 
 **What the best desktops offer (December 2026).**
@@ -148,6 +148,11 @@ ouvertes » (on) and « Réduire dans l'icône de l'application » (on). The fir
 `dock.conf`, which the dock follows; the last is `MinimizeEffect` of `appearance.conf`, applied
 to every process with the look of the windows (`appearance_config::minimize_into_icon`): the
 compositor turns the genie into the scale effect when it is off. See `docs/dock.md`.
+
+**The pointer (lot PZ-09).** « Pavé tactile et souris » › « Pointeur » takes « Taille du
+pointeur » (24 to 64) and « Thème du pointeur » (SherlockOS's, which follows the light and dark
+themes, or an installed Xcursor theme), `cursor-size` and `cursor-theme` of `pointer.conf`. The
+compositor, GTK and new X11 applications follow them live; see `docs/cursor.md`.
 
 **A wallpaper that changes (lot PZ-04).** « Fond d'écran » on « Apparence » offers « Faire
 défiler »: no (the default), the collection, or a folder of the user's chosen through the file

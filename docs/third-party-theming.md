@@ -80,7 +80,9 @@ stops). It sets the theme of the appearance file at start, then at every change:
   or `default`, with `gsettings`. The program refuses to call `gsettings` when `DCONF_PROFILE`
   is not the installed profile: run by hand under Plasma, it never writes the user's database.
 - `cursor-theme` becomes `sherlockos` or `sherlockos-light`, the house cursors of `docs/cursor.md`, and
-  `cursor-size` becomes `XCURSOR_SIZE`, 24 when it is not a whole number above 0. Under
+  `cursor-size` becomes `XCURSOR_SIZE`, 24 when it is not a whole number above 0; the
+  `cursor-theme` and `cursor-size` of `pointer.conf`, chosen in Control Room, come first, and
+  are set again within 2 seconds when they change (lot PZ-09). Under
   Wayland, GTK takes its cursor from these keys and not from `XCURSOR_THEME`: without them, it
   read Plasma's (Breeze) from the user's database. Same database, same refusal outside the
   session.
@@ -133,7 +135,7 @@ layout the user set keeps winning, and the boot marker checks the key on every s
 | Qt through qt6ct | qt6ct watches its settings folder and reads the palette again a few seconds later |
 | KDE applications | Their palette follows qt6ct; the colors they read through `KColorScheme` come from `kdeglobals` (see "Limits") |
 | Firefox, Zen | GTK widgets follow the GTK theme; the dark mode of web pages is to be checked |
-| Cursor | GTK follows `cursor-theme` live, and the compositor follows the appearance file (lot D-05c); XWayland and Qt keep the cursor of `XCURSOR_THEME`, set at startup (see "Limit: XWayland and Qt" in `docs/cursor.md`) |
+| Cursor | GTK follows `cursor-theme` live, and the compositor follows the appearance file (lot D-05c) and `pointer.conf` (lot PZ-09); X11 applications started after a change get it from XWayland's resources; running X11 and Qt applications keep the cursor they loaded (see "Limit: XWayland and Qt" in `docs/cursor.md`) |
 
 Checked without a screen: the GTK 3 and GTK 4 themes as rendered, and the live switch of
 libadwaita through the session's database. Not checked: the reload of GTK under Wayland when

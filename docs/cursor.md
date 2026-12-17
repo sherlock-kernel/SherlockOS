@@ -126,13 +126,32 @@ its own cursor.
   shape missing from the theme shows the arrow. With no theme that has an arrow, nothing is
   drawn: the install key, which has no `sherlockos-themes`, carries the two house themes
   themselves, taken from that package by `distro/image/build.sh` (lot Q-205, `docs/image.md`).
+- **Chosen in Control Room (lot PZ-09).** « Pavé tactile et souris » › « Pointeur » takes
+  « Taille du pointeur » (24 to 64, by steps of 8) and « Thème du pointeur » (SherlockOS's, or
+  any installed Xcursor theme: a folder with a `cursors` folder in `~/.local/share/icons`,
+  `~/.icons` or `icons` of `XDG_DATA_DIRS`), written as `cursor-size` and `cursor-theme` of
+  `pointer.conf` (see "Show the clicks"). Absent, the session's `XCURSOR_SIZE` and the house
+  theme: nothing changes by default. What follows them, live:
+  - the compositor reads `pointer.conf` again within 2 seconds and `Cursors::follow` takes the
+    size and the theme at the next frame; a theme that is not installed, or has no arrow,
+    gives the house one;
+  - GTK: `toolkit-theme follow` looks at `pointer.conf` every 2 seconds and sets `cursor-theme`
+    and `cursor-size` in the session's database (`apply::pointer`);
+  - X11 applications: the compositor writes `Xcursor.size` and `Xcursor.theme` in XWayland's
+    `RESOURCE_MANAGER` (`x11_cursor.rs`) when XWayland is ready and at each change, which
+    libXcursor reads before the environment: an X11 application started after a change draws
+    the new pointer;
+  - the session exports the chosen `XCURSOR_THEME` and `XCURSOR_SIZE` at its start, for Qt and
+    what reads only the environment.
 - **Limit: XWayland and Qt.** An environment variable cannot change in a running process:
-  XWayland and the X11 applications, and Qt applications under Wayland when they draw their
-  cursor themselves, keep the `XCURSOR_THEME` of the session's start until they restart. After
-  a change of theme, an X11 window may show the cursor of the other theme over its own
-  surface, while the compositor shows the new one everywhere else. Most Wayland clients name
-  their cursor (`wp_cursor_shape_v1`) and get the compositor's.
-- **Size.** `XCURSOR_SIZE` (24 by default) times the screen's scale. The image of the nearest
+  X11 applications already running, and Qt applications under Wayland when they draw their
+  cursor themselves, keep the cursor they loaded until they restart. After a change of theme,
+  such a window may show the cursor of the other theme over its own surface, while the
+  compositor shows the new one everywhere else. Most Wayland clients name their cursor
+  (`wp_cursor_shape_v1`) and get the compositor's, at the new size and in the new theme at
+  once.
+- **Size.** `cursor-size` of `pointer.conf`, else `XCURSOR_SIZE` (24 by default), times the
+  screen's scale. The image of the nearest
   size above is shown pixel for pixel: at 1.25, 30 px are asked for and the image of 32 is
   shown, never a stretched 24.
 - **Waiting.** `wait` and `progress` turn, one image per 33 ms. A timer wakes the screen when
@@ -158,7 +177,8 @@ its own cursor.
   two showed the arrow, which stayed over YouTube's videos in Firefox. An image the compositor
   cannot read (dmabuf), or larger than 256 pixels, is taken as shown: the arrow.
 - **No off switch.** Shake to find is always on: `pointer.conf` and the « Pointeur » card of
-  Control Room's « Pavé tactile et souris » page have show-the-clicks only.
+  Control Room's « Pavé tactile et souris » page have show-the-clicks, the size and the theme
+  only.
 
 While a transition runs, the screen draws at each vertical blank; once it is over, nothing is
 drawn until something changes (see "Frames of the real session" in `docs/compositor.md`). A
@@ -220,6 +240,10 @@ leaves the pressed point and the pointer sinks. Off by default; on with
 ```text
 # true: a green ring leaves each click, and the pointer sinks (false by default).
 show-clicks = true
+# Lot PZ-09: the pointer's size at scale 1, 24 to 64; absent: XCURSOR_SIZE.
+cursor-size = 32
+# Lot PZ-09: an installed Xcursor theme; absent or sherlockos: the house one.
+cursor-theme = Adwaita
 ```
 
 - **The ring** (`compositor/src/clicks.rs`): a circle of 40 with a stroke of 2 in the accent
@@ -237,7 +261,10 @@ show-clicks = true
 | --- | --- |
 | `cursor-theme`, unit | Every name given once; every CSS name of the protocol has a shape; every drawing has its marks and its hotspot inside its image; the dark style block of the files; the light theme changes only the style block; the spinning group turns around its center; the Xcursor writer, read back by the parser the compositor uses |
 | `cursor-theme`, `tests/theme.rs` | Runs the generator: in both themes, every shape at every size, its hotspot, something drawn under it, 30 images for the waiting cursors, every alias a link to its drawing |
-| `compositor`, `cursor.rs` | The house theme follows the desktop's theme, read again on a change; every shape a client names finds the file of its drawing; the shapes of the shell and the Sherlock cursor find theirs; the nearest size above; fallback on the user's theme and on the arrow; the turn of the waiting cursor and the time of its next image; the fade of a new shape; shake to find, held then back to rest; nothing asked at rest; synthetic traces of the pointer (lot Q-276): a deliberate shake grows the cursor at 1000 Hz, at 60 Hz with a jitter and on the diagonal, while one or two quick back-and-forths, a jittery straight move, a fast jitter in place, a slow back-and-forth over a second and a slider dragged back and forth do not; only a fully transparent image shows nothing |
+| `desktop-config`, `pointer.rs` | Lot PZ-09: `cursor-size` and `cursor-theme` read, refused out of 24 to 64 or with a path, written back only once changed; the installed themes found, the house ones and `default` left out |
+| `compositor`, `x11_cursor.rs` | Lot PZ-09: `Xcursor.size` and `Xcursor.theme` set in the resources, every other line kept |
+| `control-room`, `the_pointer_s_size_and_theme` | Lot PZ-09: the two rows, the slider's sizes, `pointer.conf` written beside the user's lines, search |
+| `compositor`, `cursor.rs` | The size and theme of `pointer.conf` followed, the session's size again without them, a theme not installed giving the house one (PZ-09); the house theme follows the desktop's theme, read again on a change; every shape a client names finds the file of its drawing; the shapes of the shell and the Sherlock cursor find theirs; the nearest size above; fallback on the user's theme and on the arrow; the turn of the waiting cursor and the time of its next image; the fade of a new shape; shake to find, held then back to rest; nothing asked at rest; synthetic traces of the pointer (lot Q-276): a deliberate shake grows the cursor at 1000 Hz, at 60 Hz with a jitter and on the diagonal, while one or two quick back-and-forths, a jittery straight move, a fast jitter in place, a slow back-and-forth over a second and a slider dragged back and forth do not; only a fully transparent image shows nothing |
 | `sherlock-ui`, `cursor.rs` | The bounce curve; the contrast of body and outline |
 | `compositor`, `clicks.rs` | The ring grows and fades out in 460 ms; the pointer sinks then comes back |
 | `desktop-config`, `pointer.rs` | The clicks are not shown by default; the option is read, mistakes are refused with their line |
