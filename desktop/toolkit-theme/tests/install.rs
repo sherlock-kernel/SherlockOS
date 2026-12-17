@@ -240,7 +240,7 @@ fn the_session_alone_touches_the_gtk_settings() {
     write(&qt6, "[Appearance]\ncolor_scheme_path=/elsewhere.conf\n");
     assert!(apply::qt(&layout, Theme::Light).must().is_empty());
     let pairs = |theme, size| {
-        apply::gsettings_keys(theme, size)
+        apply::gsettings_keys(theme, size, None)
             .map(|(key, value)| format!("{key}={value}"))
             .join(" ")
     };
@@ -251,6 +251,14 @@ fn the_session_alone_touches_the_gtk_settings() {
     assert_eq!(
         pairs(Theme::Dark, 48),
         "gtk-theme=SherlockOS-dark color-scheme=prefer-dark cursor-theme=sherlockos cursor-size=48"
+    );
+    // A theme chosen in Control Room (lot PZ-09) whatever the desktop's theme.
+    assert_eq!(
+        apply::cursor_keys(Theme::Light, 32, Some("Adwaita")),
+        [
+            ("cursor-theme", String::from("Adwaita")),
+            ("cursor-size", String::from("32"))
+        ]
     );
     let _ = fs::remove_dir_all(&layout.home);
 }

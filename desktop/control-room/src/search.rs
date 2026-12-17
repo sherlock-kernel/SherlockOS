@@ -404,6 +404,9 @@ pub enum Setting {
     Speed,
     Typing,
     ShowClicks,
+    /// The pointer's size and theme (lot PZ-09).
+    CursorSize,
+    CursorTheme,
     TapAndDrag,
     DragLock,
     SwipeDown,
@@ -507,7 +510,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 194] = [
+    pub const ALL: [Self; 196] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -598,6 +601,8 @@ impl Setting {
         Self::Speed,
         Self::Typing,
         Self::ShowClicks,
+        Self::CursorSize,
+        Self::CursorTheme,
         Self::TapAndDrag,
         Self::DragLock,
         Self::SwipeDown,
@@ -856,6 +861,8 @@ impl Setting {
             Self::Speed => (Touchpad, t::SPEED.get(), t::POINTER_WORDS.get()),
             Self::Typing => (Touchpad, t::TYPING.get(), t::TOUCHPAD_WORDS.get()),
             Self::ShowClicks => (Touchpad, t::SHOW_CLICKS.get(), t::POINTER_WORDS.get()),
+            Self::CursorSize => (Touchpad, t::CURSOR_SIZE.get(), t::CURSOR_SIZE_WORDS.get()),
+            Self::CursorTheme => (Touchpad, t::CURSOR_THEME.get(), t::CURSOR_THEME_WORDS.get()),
             Self::TapAndDrag => (Touchpad, t::TAP_AND_DRAG.get(), t::GESTURE_WORDS.get()),
             Self::DragLock => (Touchpad, t::DRAG_LOCK.get(), t::GESTURE_WORDS.get()),
             Self::SwipeDown => (Touchpad, t::SWIPE_DOWN.get(), t::GESTURE_WORDS.get()),
@@ -1105,7 +1112,7 @@ impl Setting {
                 _ => return None,
             },
             Page::Touchpad => match self {
-                Self::ShowClicks => File::Pointer,
+                Self::ShowClicks | Self::CursorSize | Self::CursorTheme => File::Pointer,
                 _ => File::Touchpad,
             },
             Page::Keyboard => match self {

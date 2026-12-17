@@ -1643,7 +1643,8 @@ impl Backend {
         );
         let mut elements: Vec<SessionElement> = Vec::new();
         let pointer = state.seat.get_pointer().map(|p| p.current_location());
-        self.cursors.follow(state.theme());
+        // The theme of the desktop, and the size and theme of `pointer.conf` (lot PZ-09).
+        self.cursors.follow(state.theme(), state.cursor_choice());
         // The pointer sinks at a click shown (lot C-01).
         let (press, sinking) = state.click_sink(now);
         animating |= sinking;

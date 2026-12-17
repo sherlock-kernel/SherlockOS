@@ -46,6 +46,8 @@ pub struct Clicks {
     next: u64,
     /// The last press, for the pointer that sinks.
     pressed: Option<Duration>,
+    /// The pointer's size and theme last given to the X11 applications (lot PZ-09).
+    published: Option<(u32, String)>,
 }
 
 impl Clicks {
@@ -118,6 +120,7 @@ impl State {
         handle
             .insert_source(Timer::from_duration(RELOAD_EVERY), |_, _, state| {
                 state.clicks.check();
+                state.publish_x11_cursor();
                 TimeoutAction::ToDuration(RELOAD_EVERY)
             })
             .map_err(|err| err.error)?;
@@ -131,6 +134,34 @@ impl State {
 
     pub fn show_clicks(&self) -> bool {
         self.clicks.config.show_clicks
+    }
+
+    /// Gives the X11 applications the pointer of the moment, when XWayland runs and it changed
+    /// since (lot PZ-09): the size and theme of `pointer.conf`, else the session's size and the
+    /// house theme of the desktop's theme.
+    pub fn publish_x11_cursor(&mut self) {
+        let Some(display) = self.x_display else {
+            return;
+        };
+        let config = &self.clicks.config;
+        let size = config
+            .cursor_size
+            .unwrap_or_else(crate::cursor::session_size);
+        let theme = config
+            .cursor_theme
+            .clone()
+            .unwrap_or_else(|| crate::cursor::house_theme(self.theme()).to_owned());
+        let wanted = (size, theme);
+        if self.clicks.published.as_ref() != Some(&wanted) {
+            crate::x11_cursor::publish(display, wanted.0, wanted.1.clone());
+            self.clicks.published = Some(wanted);
+        }
+    }
+
+    /// The pointer's size and theme `pointer.conf` names (lot PZ-09), `None` for the session's.
+    pub fn cursor_choice(&self) -> (Option<u32>, Option<&str>) {
+        let config = &self.clicks.config;
+        (config.cursor_size, config.cursor_theme.as_deref())
     }
 
     /// A button is pressed at `at`: a ring leaves it, if the clicks are shown.

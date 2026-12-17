@@ -5378,6 +5378,7 @@ version = "2027.0.0"
 dependencies = [
  "appearance-config",
  "cursor-theme",
+ "desktop-config",
  "mime-apps",
  "sherlock-ui",
  "thiserror 2.0.21",

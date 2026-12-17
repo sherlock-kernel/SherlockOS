@@ -500,6 +500,9 @@ pub enum Change {
     Speed(u8),
     Typing(bool),
     ShowClicks(bool),
+    /// The pointer's size (the slider's share) and theme, `None` for SherlockOS's (lot PZ-09).
+    CursorSize(u8),
+    CursorTheme(Option<&'static str>),
     TapAndDrag(bool),
     DragLock(bool),
     SwipeDown(SwipeDown),
@@ -2022,7 +2025,7 @@ pub(crate) fn file_of(change: Change) -> File {
         | Change::DesktopDownloads(_)
         | Change::DesktopMarkNew(_) => File::Desktop,
         Change::DesktopHotCorner(_) => File::Desktop,
-        Change::ShowClicks(_) => File::Pointer,
+        Change::ShowClicks(_) | Change::CursorSize(_) | Change::CursorTheme(_) => File::Pointer,
         Change::LockAfter(_) | Change::LockWarning(_) => File::Lock,
         Change::DynamicLock(..) | Change::Phone(_) | Change::Sensitivity(_) => File::DynamicLock,
         Change::ScreenOff(_) => File::Power,
@@ -2144,6 +2147,8 @@ fn apply(s: &mut Settings, change: Change) {
         }
         Change::Typing(on) => s.touchpad.disable_while_typing = on,
         Change::ShowClicks(on) => s.pointer.show_clicks = on,
+        Change::CursorSize(v) => s.pointer.cursor_size = Some(cursor_size_of(v)),
+        Change::CursorTheme(name) => s.pointer.cursor_theme = name.map(str::to_owned),
         Change::TapAndDrag(on) => s.touchpad.tap_and_drag = on,
         Change::DragLock(on) => s.touchpad.drag_lock = on,
         Change::SwipeDown(what) => s.touchpad.swipe_down = what,
@@ -2355,6 +2360,34 @@ fn is_continuous(change: Change) -> bool {
             | Change::RepeatDelay(_)
             | Change::RepeatRate(_)
     )
+}
+
+/// The pointer's size at `share` percent of the slider (lot PZ-09): by steps of 8, the sizes of
+/// the cursor themes' images.
+pub(crate) fn cursor_size_of(share: u8) -> u32 {
+    let (low, high) = desktop_config::pointer::CURSOR_SIZES;
+    let size = from_share(share, (low as f32, high as f32));
+    ((size / 8.0).round() * 8.0).clamp(low as f32, high as f32) as u32
+}
+
+/// Where the pointer's `size` is on its slider.
+pub(crate) fn cursor_share(size: u32) -> u8 {
+    let (low, high) = desktop_config::pointer::CURSOR_SIZES;
+    to_share(size as f32, (low as f32, high as f32))
+}
+
+/// `name`, kept for the life of the program, so that a change can name it and stay `Copy`.
+pub(crate) fn intern_name(name: &str) -> &'static str {
+    static KEPT: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+    let mut kept = KEPT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(found) = kept.iter().find(|k| **k == name) {
+        return found;
+    }
+    let leaked: &'static str = Box::leak(name.to_owned().into_boxed_str());
+    kept.push(leaked);
+    leaked
 }
 
 /// The value at `share` percent of `(low, high)`.

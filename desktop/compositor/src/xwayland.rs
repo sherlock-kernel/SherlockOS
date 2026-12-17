@@ -115,6 +115,8 @@ impl State {
                                 state.connect_xdnd(display_number);
                                 state.listen_x11_activation(display_number);
                                 state.watch_steam_requests();
+                                // The pointer for the X11 applications (lot PZ-09).
+                                state.publish_x11_cursor();
                                 Some(display_number)
                             }
                             Err(err) => {

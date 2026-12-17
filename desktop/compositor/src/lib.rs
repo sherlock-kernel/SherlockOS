@@ -93,6 +93,7 @@ pub mod wallpaper;
 pub mod window_anim;
 pub mod winit;
 mod x11_activation;
+pub mod x11_cursor;
 pub mod x11_keys;
 mod x11_paste;
 mod xdnd;

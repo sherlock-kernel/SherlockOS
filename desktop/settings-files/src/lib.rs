@@ -388,7 +388,7 @@ impl Settings {
             File::Wallpaper => self.wallpaper = other.wallpaper.clone(),
             File::Touchpad => self.touchpad = other.touchpad,
             File::Keyboard => self.keyboard = other.keyboard.clone(),
-            File::Pointer => self.pointer = other.pointer,
+            File::Pointer => self.pointer = other.pointer.clone(),
             File::Lock => self.lock = other.lock.clone(),
             File::DynamicLock => self.dynamic_lock = other.dynamic_lock.clone(),
             File::Power => self.power = other.power.clone(),

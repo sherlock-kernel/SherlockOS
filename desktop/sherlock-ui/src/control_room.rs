@@ -738,6 +738,14 @@ pub mod texts {
     pub const POINTER: Tr = Tr("cr-pointer");
     pub const SHOW_CLICKS: Tr = Tr("cr-show-clicks");
     pub const SHOW_CLICKS_HELP: Tr = Tr("cr-show-clicks-help");
+    // Lot PZ-09: the pointer's size and theme.
+    pub const CURSOR_SIZE: Tr = Tr("cr-cursor-size");
+    pub const CURSOR_SIZE_HELP: Tr = Tr("cr-cursor-size-help");
+    pub const CURSOR_SIZE_WORDS: Tr = Tr("cr-cursor-size-words");
+    pub const CURSOR_THEME: Tr = Tr("cr-cursor-theme");
+    pub const CURSOR_THEME_HELP: Tr = Tr("cr-cursor-theme-help");
+    pub const CURSOR_THEME_WORDS: Tr = Tr("cr-cursor-theme-words");
+    pub const CURSOR_THEME_HOUSE: Tr = Tr("cr-cursor-theme-house");
     pub const GESTURES: Tr = Tr("cr-gestures");
     pub const TAP_AND_DRAG: Tr = Tr("cr-tap-and-drag");
     pub const TAP_AND_DRAG_HELP: Tr = Tr("cr-tap-and-drag-help");
