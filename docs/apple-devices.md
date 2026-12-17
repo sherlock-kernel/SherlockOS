@@ -231,10 +231,11 @@ is open it reads the agent's properties every few seconds, only when the agent r
 | | | Whether the Wi-Fi is cut while receiving (1 minute) or stays (10 minutes), from `Card` |
 | « Cet ordinateur » | « Nom vu par les appareils Apple » | The host name, the one `owly receive` gives |
 | | « Qui peut t'envoyer des fichiers » | « Tout le monde, pendant la réception »: each request is asked |
-| | « Dossier des fichiers reçus » | « Téléchargements » |
+| | « Dossier des fichiers reçus » | « Téléchargements », or « Bureau » when Control Room › « Bureau » › « Fichiers AirDrop sur le bureau » is on (lot DK-05) |
 
 Nothing is chosen here that the agent does not already decide: Owly has no contacts-only mode
-and no other folder (ADR 0072). Searched by « airdrop », « iphone », « partager »...
+(ADR 0072). The folder is the desktop's choice (`desktop.conf`, `airdrop-on-desktop`), read by
+the agent as each receiving window opens (`docs/desktop.md`, "What arrives"). Searched by « airdrop », « iphone », « partager »...
 
 ## Tests
 

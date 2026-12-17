@@ -32,6 +32,8 @@ shell-protocol = { path = "../shell-protocol", features = ["client"] }
 sherlock-ui = { path = "../sherlock-ui", features = ["layer-shell", "photo"] }
 # The notifications and NetworkManager's state (workspace crate).
 system-services = { path = "../system-services" }
+# `desktop.conf`: AirDrop's files on the desktop when the owner chooses it (lot DK-05).
+desktop-config = { path = "../desktop-config" }
 # Owly's card, events, processes and the receiving window (workspace crate).
 owly-session = { path = "../owly-session" }
 # org.sherlockos.Share1 on the session bus, logind and NetworkManager on the system bus: the

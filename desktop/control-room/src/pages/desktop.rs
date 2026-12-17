@@ -158,11 +158,46 @@ impl App {
                 false,
             ),
         ];
+        // What lands on the desktop (lot DK-05): AirDrop and the downloads whether the icons
+        // show or not, the mark with them.
+        let land = |on: bool, change: fn(bool) -> Message| -> Element<'_, Message> {
+            ui::toggle(on, can.then_some(change)).into()
+        };
+        let arrivals = vec![
+            self.row(
+                Setting::DesktopAirdrop,
+                width,
+                t::DESKTOP_AIRDROP_HELP.get(),
+                land(config.airdrop_on_desktop, |on| {
+                    Message::Set(Change::DesktopAirdrop(on))
+                }),
+                false,
+            ),
+            self.row(
+                Setting::DesktopDownloads,
+                width,
+                t::DESKTOP_DOWNLOADS_HELP.get(),
+                land(config.downloads_on_desktop, |on| {
+                    Message::Set(Change::DesktopDownloads(on))
+                }),
+                false,
+            ),
+            self.row(
+                Setting::DesktopMarkNew,
+                width,
+                t::DESKTOP_MARK_NEW_HELP.get(),
+                switch(config.mark_new, |on| {
+                    Message::Set(Change::DesktopMarkNew(on))
+                }),
+                false,
+            ),
+        ];
         vec![
             self.card(None, main),
             self.card(Some(t::DESKTOP_ICONS_CARD.get()), sizes),
             self.card(Some(t::DESKTOP_LAYOUT_CARD.get()), layout),
             self.card(Some(t::DESKTOP_ITEMS_CARD.get()), items),
+            self.card(Some(t::DESKTOP_ARRIVALS_CARD.get()), arrivals),
         ]
     }
 }

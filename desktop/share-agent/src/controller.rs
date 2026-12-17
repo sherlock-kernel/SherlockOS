@@ -193,12 +193,23 @@ struct Started {
     ready: bool,
 }
 
+/// The desktop, where AirDrop's files land when `desktop.conf` says so (lot DK-05).
+#[derive(Debug, Clone)]
+pub struct Desktop {
+    pub folder: PathBuf,
+    pub settings: PathBuf,
+}
+
 /// The agent's state.
 pub struct Controller<S: Sinks> {
     owly: Owly,
     sinks: S,
     commands: Sender<Command>,
     folder: PathBuf,
+    /// The desktop, chosen at each window when `desktop.conf` asks for it, and the folder of
+    /// the window under way (lot DK-05).
+    desktop: Option<Desktop>,
+    receiving: PathBuf,
     name: String,
     /// Whether the computer has a Wi-Fi interface: without one the card is never asked.
     wireless: bool,
@@ -299,7 +310,9 @@ impl<S: Sinks> Controller<S> {
             owly,
             sinks,
             commands,
+            receiving: folder.clone(),
             folder,
+            desktop: None,
             name,
             wireless,
             report: None,
@@ -319,6 +332,26 @@ impl<S: Sinks> Controller<S> {
 
     pub fn sinks(&mut self) -> &mut S {
         &mut self.sinks
+    }
+
+    /// The files may land on `desktop` when `desktop.conf` asks for it (lot DK-05).
+    pub fn landing_on(mut self, desktop: Option<Desktop>) -> Self {
+        self.desktop = desktop;
+        self
+    }
+
+    /// Where the files of a window land: the desktop when « Fichiers AirDrop sur le bureau »
+    /// is on, read as the window opens, else « Téléchargements ».
+    pub fn landing(&self) -> PathBuf {
+        match &self.desktop {
+            Some(desktop)
+                if desktop_config::desktop::Config::read(&desktop.settings)
+                    .is_ok_and(|c| c.airdrop_on_desktop) =>
+            {
+                desktop.folder.clone()
+            }
+            _ => self.folder.clone(),
+        }
     }
 
     /// Runs until `Command::Quit` or the end of the commands, then gives everything back.
@@ -391,7 +424,7 @@ impl<S: Sinks> Controller<S> {
             }
             Command::WifiBack(back) if self.wifi_after_send && self.phase() == Phase::Closed => {
                 self.wifi_after_send = false;
-                self.sinks.notify(Notice::WifiBack(back), &self.folder);
+                self.sinks.notify(Notice::WifiBack(back), &self.receiving);
                 return;
             }
             Command::WifiBack(back) => Input::WifiBack(back),
@@ -626,8 +659,9 @@ impl<S: Sinks> Controller<S> {
                 }
             }
             Output::StartReceiver => {
-                let made = std::fs::create_dir_all(&self.folder);
-                match made.and_then(|()| self.owly.receive(&self.folder, &self.name)) {
+                self.receiving = self.landing();
+                let made = std::fs::create_dir_all(&self.receiving);
+                match made.and_then(|()| self.owly.receive(&self.receiving, &self.name)) {
                     Ok(running) => {
                         self.receiver = Some(Started {
                             running,
@@ -685,7 +719,7 @@ impl<S: Sinks> Controller<S> {
                 );
             }
             Output::WatchWifi => self.sinks.watch_wifi(self.commands.clone()),
-            Output::Notify(notice) => self.sinks.notify(notice, &self.folder),
+            Output::Notify(notice) => self.sinks.notify(notice, &self.receiving),
         }
     }
 
@@ -856,6 +890,23 @@ mod tests {
             controller.command(Command::Doctor(Report::parse(&json)), Instant::now());
             controller
         }
+    }
+
+    /// Lot DK-05: AirDrop's files land on the desktop when `desktop.conf` says so, read as
+    /// each window opens; in « Téléchargements » otherwise, or without the file.
+    #[test]
+    fn the_files_land_on_the_desktop_when_the_owner_chooses_it() {
+        let fake = Fake::new();
+        let settings = fake.dir.join("desktop.conf");
+        let controller = fake.controller("managed").landing_on(Some(Desktop {
+            folder: fake.dir.join("Bureau"),
+            settings: settings.clone(),
+        }));
+        assert_eq!(controller.landing(), fake.dir.join("Downloads"));
+        fs::write(&settings, "airdrop-on-desktop = on\n").expect("written");
+        assert_eq!(controller.landing(), fake.dir.join("Bureau"));
+        fs::write(&settings, "airdrop-on-desktop = off\n").expect("written");
+        assert_eq!(controller.landing(), fake.dir.join("Downloads"));
     }
 
     /// Steps the controller until `done` says so, 10 s at most.

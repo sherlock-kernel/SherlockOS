@@ -322,7 +322,11 @@ mod tests {
         assert_eq!(desktop.arrival(&new), Some(Duration::ZERO));
         desktop.clock = Some(Duration::from_secs(11));
         let _ = desktop.update(Message::Frame(std::time::Instant::now()));
-        assert!(!desktop.animating(), "both done within a second");
+        assert!(desktop.arrival(&new).is_none() && desktop.leaving.is_empty());
+        // The ring of the new item (lot DK-05) fades a little longer.
+        assert!(desktop.animating());
+        desktop.clock = Some(Duration::from_secs(12));
+        assert!(!desktop.animating(), "both done within two seconds");
         sherlock_ui::motion::set_thread_still(Some(true));
     }
 
@@ -1248,6 +1252,90 @@ mod tests {
                 on(color::palette().desktop.into(), desktop.view_desktop()),
             );
             assert!(capture(ui, &format!("desktop-icons-places{suffix}")) > 5_000);
+        }
+        color::set_active(Theme::Dark);
+    }
+
+    // ---- Lot DK-05: what arrives on the desktop ----
+
+    /// A file that comes while the desktop shows is marked, the first read and the places
+    /// aside; selected, it is seen; « Signaler les nouveaux éléments » off, nothing is marked.
+    #[test]
+    fn a_new_file_is_marked_until_it_is_selected() {
+        let folder = Folder_::new("mark", &["a.txt"], &[]);
+        let mut desktop = desktop(&folder.path, None);
+        assert!(desktop.fresh.is_empty(), "the first read marks nothing");
+        std::fs::write(folder.path.join("photo.jpg"), "x").unwrap();
+        let entries = desktop_icons::items::read(&folder.path, false).unwrap();
+        let _ = desktop.update(Message::Read(desktop_read(&desktop), Ok(Arc::new(entries))));
+        let photo = desktop.entries[index(&desktop, "photo.jpg")].clone();
+        assert_eq!(desktop.mark(&photo), Some(0.0), "marked, still: no ring");
+        assert!(
+            desktop
+                .mark(&desktop.entries[index(&desktop, "a.txt")])
+                .is_none()
+        );
+        let at = icon_center(&desktop, "photo.jpg");
+        click(&mut desktop, at, keyboard::Modifiers::default());
+        assert!(desktop.mark(&photo).is_none(), "seen once selected");
+        set(&mut desktop, |c| c.mark_new = false);
+        std::fs::write(folder.path.join("b.txt"), "x").unwrap();
+        let entries = desktop_icons::items::read(&folder.path, false).unwrap();
+        let _ = desktop.update(Message::Read(desktop_read(&desktop), Ok(Arc::new(entries))));
+        assert!(desktop.fresh.is_empty());
+    }
+
+    /// « Téléchargements sur le bureau »: the desktop writes Firefox's profiles as the setting
+    /// changes, and sets them back when it is turned off.
+    #[test]
+    fn the_downloads_setting_points_firefox_at_the_desktop() {
+        let folder = Folder_::new("downloads", &[], &[]);
+        let root = folder.path.join(".mozilla/firefox");
+        std::fs::create_dir_all(root.join("x.default-release")).unwrap();
+        std::fs::write(
+            root.join("profiles.ini"),
+            "[Profile0]\nPath=x.default-release\nIsRelative=1\n",
+        )
+        .unwrap();
+        let mut desktop = desktop_from(Sources {
+            folder: Some(folder.path.clone()),
+            firefox: vec![root.clone()],
+            ..Sources::default()
+        });
+        let user_js = root.join("x.default-release/user.js");
+        set(&mut desktop, |c| c.downloads_on_desktop = true);
+        // The task runs off the interface thread; its work, done here.
+        desktop_icons::downloads::apply(&desktop.sources.firefox, Some(&folder.path)).unwrap();
+        let text = std::fs::read_to_string(&user_js).unwrap();
+        assert!(text.contains(&format!(
+            "\"browser.download.dir\", \"{}\"",
+            folder.path.display()
+        )));
+        set(&mut desktop, |c| c.downloads_on_desktop = false);
+        desktop_icons::downloads::apply(&desktop.sources.firefox, None).unwrap();
+        let text = std::fs::read_to_string(&user_js).unwrap();
+        assert!(text.contains("\"browser.download.folderList\", 1"));
+    }
+
+    /// A photo just arrived, its ring at full strength, and a document marked: `desktop-icons-new`.
+    #[test]
+    fn the_new_items_render() {
+        let folder = sample_folder("render-new");
+        for (which, suffix) in [(Theme::Dark, ""), (Theme::Light, "-light")] {
+            let _theme = in_theme(which);
+            let mut desktop = sample(&folder.path);
+            let now = desktop.clock.unwrap();
+            for name in ["Vacances à la mer.jpg", "notes.txt"] {
+                desktop.fresh.insert(folder.path.join(name), now);
+            }
+            sherlock_ui::motion::set_thread_still(Some(false));
+            let ui = Simulator::with_size(
+                desktop_icons::settings(),
+                SIZE,
+                on(color::palette().desktop.into(), desktop.view_desktop()),
+            );
+            assert!(capture(ui, &format!("desktop-icons-new{suffix}")) > 5_000);
+            sherlock_ui::motion::set_thread_still(Some(true));
         }
         color::set_active(Theme::Dark);
     }

@@ -842,7 +842,7 @@ Control Room and « Afficher le bureau ».
 | DK-02 | Actions and menus: open on a double click or Enter and « Ouvrir avec », rename in place (F2) with the place kept, the trash with a toast and « Annuler » (Ctrl+Z), cut, copy and paste through the session's clipboard shared with Evidence, « Nouveau dossier » and « Nouveau document » (templates) where the menu was opened; the desktop's menu and the items' menu in popups drawn over the windows | Done (#1323) |
 | DK-03 | Drag and drop out of the desktop and into it, with Evidence, the dock and the applications (`text/uri-list`, Evidence's thread); dropped back on the desktop under the pointer, from elsewhere in the cell of the drop, a move from another disk a copy; onto a folder, lit, with a toast and « Annuler », spring-loaded into Evidence; the trash through the dock | Done (#1324) |
 | DK-04 | Control Room › Bureau and `desktop.conf`, followed live: icons on or off, icon and label sizes (Ctrl + the wheel too), previews, « Ranger les icônes par », « Aligner sur la grille » (off: icons stay where dropped), hidden files; the home folder, the trash, external disks and servers beside the files, opened, taking drops, ejected or disconnected from their menu; « Réglages du bureau… » in the desktop's menu | Done (#1329) |
-| DK-05 | AirDrop and downloads landing on the desktop, when the user chooses it | To do |
+| DK-05 | AirDrop and downloads landing on the desktop, when the owner chooses it (Control Room › Bureau › « Ce qui arrive »: share-agent receives into the desktop folder, Firefox's profiles told by `user.js`), new items marked by a dot of the accent until selected, a ring as they land | Done (#1332) |
 | DK-06 | « Afficher le bureau »: Super+D and a hot corner | To do |
 
 ## Beyond the first beta
