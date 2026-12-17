@@ -626,29 +626,36 @@ fn allure_preview<'a>(
             .into(),
     };
     let accent = values.accent.fill();
-    let base = *color::palette();
-    let glassy = match values.glass {
-        Glass::Clear => base,
-        Glass::Frosted => base.frosted(),
-        Glass::Solid => base.opaque(),
+    // The palette of the theme drawn, read when each part is drawn, as every style does: the
+    // global one may be half way through a change of theme (`theme::palette`).
+    let glass = values.glass;
+    let glassy = move |theme: &iced::Theme| {
+        let base = *theme::palette(theme);
+        match glass {
+            Glass::Clear => base,
+            Glass::Frosted => base.frosted(),
+            Glass::Solid => base.opaque(),
+        }
     };
-    let tinted = color::Palette { accent, ..glassy };
     let bar_look = crate::allures::bar_look(values.bar_glass);
-    let bar_fill = theme::top_bar_fill(&tinted, 0.0, bar_look);
     let bar = container(space())
         .width(width)
         .height((height * 0.08).max(4.0))
-        .style(move |_| container::Style {
-            border: iced::border::rounded(iced::border::Radius {
-                top_left: cr::WALLPAPER_RADIUS,
-                top_right: cr::WALLPAPER_RADIUS,
-                ..Default::default()
-            }),
-            ..theme::veil(bar_fill)
+        .style(move |theme| {
+            let tinted = color::Palette {
+                accent,
+                ..glassy(theme)
+            };
+            container::Style {
+                border: iced::border::rounded(iced::border::Radius {
+                    top_left: cr::WALLPAPER_RADIUS,
+                    top_right: cr::WALLPAPER_RADIUS,
+                    ..Default::default()
+                }),
+                ..theme::veil(theme::top_bar_fill(&tinted, 0.0, bar_look))
+            }
         });
     let radius = (values.corners.radius() * scale * 4.0).min(height * 0.2);
-    let window_fill = glassy.window;
-    let edge = glassy.border;
     let button = container(space())
         .width(width * 0.12)
         .height(height * 0.08)
@@ -662,16 +669,18 @@ fn allure_preview<'a>(
         .padding(height * 0.06)
         .align_x(iced::alignment::Horizontal::Right)
         .align_y(iced::alignment::Vertical::Bottom)
-        .style(move |_| container::Style {
-            border: iced::Border {
-                color: edge.exact(),
-                width: 1.0,
-                radius: radius.into(),
-            },
-            ..theme::veil(window_fill)
+        .style(move |theme| {
+            let glassy = glassy(theme);
+            container::Style {
+                border: iced::Border {
+                    color: glassy.border.exact(),
+                    width: 1.0,
+                    radius: radius.into(),
+                },
+                ..theme::veil(glassy.window)
+            }
         });
     let icon = values.dock_size * scale * 2.0;
-    let dock_fill = glassy.dock_glass;
     let mut icons = Row::new().spacing(icon * 0.3);
     for _ in 0..4 {
         icons = icons.push(container(space()).width(icon).height(icon).style(move |_| {
@@ -683,9 +692,9 @@ fn allure_preview<'a>(
     }
     let dock = container(icons)
         .padding(icon * 0.25)
-        .style(move |_| container::Style {
+        .style(move |theme| container::Style {
             border: iced::border::rounded(icon * 0.45),
-            ..theme::veil(dock_fill)
+            ..theme::veil(glassy(theme).dock_glass)
         });
     let overlay = column![
         bar,
