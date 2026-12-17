@@ -10,6 +10,9 @@
 //! the second. The refused call runs nothing, the granted one runs, and the journal has the
 //! lines.
 //!
+//! The compositor's side is not dumpable, as in the session since lot Q-293: `sherlockd`
+//! recognises it all the same (lot Q-319), by its name and the Wayland socket it serves.
+//!
 //! The test needs the `sherlockd` binary next to the compositor's: the workspace's tests build
 //! both. Built alone (`cargo test -p compositor`), it says so and passes, except on the CI.
 
@@ -45,10 +48,11 @@ mod tests {
         let event_loop = EventLoop::try_new().unwrap();
         let mut state = State::new(&event_loop).unwrap();
         let output = state.add_output((1440, 900).into(), 1.0);
-        let peers = compositor::consent::Peers::Sherlockd;
-        state
-            .listen_consent_next_to(&socket, peers, &event_loop)
-            .unwrap();
+        // As in the session: not dumpable (lot Q-293), so its `/proc/<pid>/exe` is closed to
+        // sherlockd, which took it for another program and refused every action (lot Q-319);
+        // the Wayland socket and its private sockets beside it, in this one process.
+        compositor::keep_memory_private().unwrap();
+        state.listen_at(socket, &event_loop).unwrap();
         std::fs::write(std::env::var_os("E2E_READY").unwrap(), "").unwrap();
         let mut event_loop = event_loop;
         let mut dispatch = |state: &mut State| {
