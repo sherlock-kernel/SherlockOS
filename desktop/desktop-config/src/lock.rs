@@ -113,6 +113,11 @@ impl Config {
                         })?;
                     Ok(())
                 }
+                // Empty: the wallpaper, blurred (Control Room's « Comme le bureau »).
+                "background" if value.is_empty() => {
+                    config.background = None;
+                    Ok(())
+                }
                 "background" => {
                     let path = PathBuf::from(value);
                     if !path.is_absolute() {
@@ -150,14 +155,21 @@ impl Config {
         }
     }
 
-    /// `text`, the file as it is, with the delay set again if it changed; everything else
-    /// stays (see `touchpad::Config::write_into`). Control Room writes the file so.
+    /// `text`, the file as it is, with the delay, the warning and the picture (lot PZ-03) set
+    /// again if they changed; everything else stays (see `touchpad::Config::write_into`). Control Room writes the file so.
     pub fn write_into(&self, text: &str) -> String {
         let (read, _) = Self::parse_lenient(text);
         let values = |c: &Self| {
             [
                 ("idle-minutes", c.idle_minutes.to_string()),
                 ("warn-seconds", c.warn_seconds.to_string()),
+                (
+                    "background",
+                    c.background
+                        .as_ref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_default(),
+                ),
             ]
         };
         crate::conf::update(text, &values(self), &values(&read))
@@ -283,5 +295,22 @@ mod tests {
         let set = Config::parse("background = /srv/lock.jpg").unwrap();
         assert_eq!(set.background, Some(PathBuf::from("/srv/lock.jpg")));
         assert!(Config::parse("background = lock.jpg").is_err());
+    }
+
+    /// Lot PZ-03: Control Room chooses the picture and gives the wallpaper back.
+    #[test]
+    fn the_picture_is_written_and_taken_away() {
+        let mut config = Config::parse("# mine\nidle-minutes = 5\n").unwrap();
+        config.background = Some(PathBuf::from("/home/me/lock.jpg"));
+        let text = config.write_into("# mine\nidle-minutes = 5\n");
+        assert_eq!(
+            text,
+            "# mine\nidle-minutes = 5\nbackground = /home/me/lock.jpg\n"
+        );
+        assert_eq!(Config::parse(&text).unwrap(), config);
+        config.background = None;
+        let text = config.write_into(&text);
+        assert_eq!(text, "# mine\nidle-minutes = 5\nbackground = \n");
+        assert_eq!(Config::parse(&text).unwrap().background, None);
     }
 }

@@ -1101,6 +1101,7 @@ dependencies = [
  "iced_test",
  "icon-theme",
  "mime-apps",
+ "sha2",
  "shell-protocol",
  "sherlock-ui",
  "tracing",

@@ -1,0 +1,66 @@
+# The sandboxes' guest kernel (ADR 0069, docs/sandboxes.md): libkrunfw 5, the library that
+# bundles the Linux kernel libkrun 1.x boots each microVM with. Built in the kernel set
+# (distro/kernels/build.sh, docs/kernels.md) with libkrun, as one pinned pair (lot L-40).
+#
+# Why ours: libkrunfw 6 is for libkrun 2.x (its TSI changed, upstream's release notes), but
+# Arch's archive at our date (distro/arch/snapshot) had libkrun 1.19.8-2 beside libkrunfw 6.0.0
+# alone: libkrun looks for libkrunfw.so.5 and no sandbox started; a link to libkrunfw.so.6 boots
+# a kernel whose TSI does not answer. Arch then split the old ABI out as libkrunfw5. Here, from
+# libkrunfw's own sources at a pinned version and checksum, as Arch builds libkrunfw5; it takes
+# the place of Arch's libkrunfw on installed systems (replaces), and only the libkrun of
+# distro/packages/libkrun, which asks for this exact version, uses it.
+#
+# The recipe is Arch's (0BSD), with replaces and the license files as they are.
+
+pkgname=libkrunfw5
+_pkgname=libkrunfw
+# libkrunfw's Makefile names the kernel it builds: KERNEL_VERSION.
+_kver=6.12.115
+pkgver=5.6.4
+pkgrel=3
+pkgdesc="The Linux kernel libkrun 1.x boots its microVMs with, as a library (libkrunfw.so.5)"
+url="https://github.com/libkrun/libkrunfw"
+arch=('x86_64')
+license=('GPL-2.0-only' 'LGPL-2.1-only')
+depends=('glibc')
+makedepends=('bc' 'python-pyelftools' 'cpio' 'git')
+provides=("libkrunfw=$pkgver" 'libkrunfw.so=5-64')
+conflicts=('libkrunfw')
+replaces=('libkrunfw')
+options=(!debug)
+# GitHub's archives answer 429 to the CI's machines at busy times, the kernel's above all:
+# github-archive.sh tries again, then makes the same archive from a shallow clone of the tag
+# (its bytes are GitHub's, checked by the sums below).
+DLAGENTS=("https::$startdir/github-archive.sh %o %u")
+source=("$_pkgname-$pkgver.tar.gz::https://github.com/libkrun/libkrunfw/archive/refs/tags/v$pkgver.tar.gz"
+        "v$pkgver-$_kver.tar.gz::https://github.com/libkrun/linux/archive/refs/tags/v$pkgver-$_kver.tar.gz")
+noextract=("v$pkgver-$_kver.tar.gz")
+sha256sums=('5b92b6f2a5ee6a16583bd37014a37794451a00d120fceee104f84404118757d0'
+            '050fcea96b607e49f135f270472bc95346c172c9d6df5f9256aeb6f7972675d5')
+
+prepare() {
+  cd "$_pkgname-$pkgver"
+  # The version and the kernel this recipe names are the Makefile's, so a new pin cannot keep
+  # an old pair by mistake.
+  local line
+  for line in "FULL_VERSION = $pkgver" "KERNEL_VERSION = $_kver" 'ABI_VERSION = 5'; do
+    grep -qx "$line" Makefile || { echo "libkrunfw's Makefile has no \"$line\"" >&2; return 1; }
+  done
+  mkdir -p tarballs
+  ln -sf "$srcdir/v$pkgver-$_kver.tar.gz" tarballs/
+}
+
+build() {
+  cd "$_pkgname-$pkgver"
+  # The kernel, on every processor: makepkg.conf gives make no -j.
+  make -j"$(nproc)"
+}
+
+package() {
+  cd "$_pkgname-$pkgver"
+  make DESTDIR="$pkgdir" PREFIX=/usr LIBDIR_Linux=lib install
+  # The ABI libkrun 1.x loads by name.
+  [[ -e "$pkgdir/usr/lib/libkrunfw.so.5" ]] || { echo "no libkrunfw.so.5" >&2; return 1; }
+  install -Dm644 LICENSE-GPL-2.0-only "$pkgdir/usr/share/licenses/$pkgname/LICENSE-GPL-2.0-only"
+  install -Dm644 LICENSE-LGPL-2.1-only "$pkgdir/usr/share/licenses/$pkgname/LICENSE-LGPL-2.1-only"
+}

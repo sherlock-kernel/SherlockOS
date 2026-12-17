@@ -100,12 +100,15 @@ fn stamp(path: &Path) -> Option<(SystemTime, u64)> {
 }
 
 impl Triggers {
-    fn reload(&mut self) {
+    /// Reads the file again if it changed. Returns whether the lock screen's picture changed
+    /// (lot PZ-03): the curtain is then read again.
+    fn reload(&mut self) -> bool {
         let stamp = self.file.as_deref().and_then(stamp);
         if stamp == self.stamp {
-            return;
+            return false;
         }
         self.stamp = stamp;
+        let before = self.config.background.clone();
         self.config = match &self.file {
             Some(file) => match Config::read_lenient(file) {
                 Ok((config, problems)) => {
@@ -122,6 +125,7 @@ impl Triggers {
             None => Config::default(),
         };
         tracing::info!(idle = ?self.config.idle(), "lock setting");
+        self.config.background != before
     }
 
     fn idle_delay(&self) -> Option<Duration> {
@@ -145,11 +149,22 @@ impl State {
         file: Option<PathBuf>,
     ) -> Result<(), crate::Error> {
         self.triggers.file = file;
-        self.triggers.reload();
+        let _ = self.triggers.reload();
         self.triggers.last_input = Some(Instant::now());
+        // The lock screen's picture read again off the loop (lot PZ-03), given back here.
+        let (sender, pictures) = channel::channel();
         handle
-            .insert_source(Timer::from_duration(IDLE_CHECK), |_, _, state| {
-                state.triggers.reload();
+            .insert_source(pictures, |event, _, state: &mut State| {
+                if let channel::Event::Msg(pictures) = event {
+                    state.set_curtain_pictures(pictures);
+                }
+            })
+            .map_err(|err| err.error)?;
+        handle
+            .insert_source(Timer::from_duration(IDLE_CHECK), move |_, _, state| {
+                if state.triggers.reload() {
+                    state.reload_curtain(sender.clone());
+                }
                 state.check_idle();
                 TimeoutAction::ToDuration(IDLE_CHECK)
             })

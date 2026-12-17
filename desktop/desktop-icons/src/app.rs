@@ -29,6 +29,7 @@ use crate::commands::Launch;
 use crate::grid::{self, Arrow, Grid, Slot};
 use crate::items::{self, Arrange};
 use crate::label;
+use crate::launchers::{self, Allowed, Launcher};
 use crate::menu::{Action, Line, Sub};
 use crate::pictures::{self, Found, Pictures};
 use crate::places::{self, Place};
@@ -68,6 +69,9 @@ pub struct Sources {
     pub firefox: Vec<PathBuf>,
     /// Programs are started; off, they are only written down (`Desktop::launched`, tests).
     pub launch: bool,
+    /// The file of the launchers allowed to run (lot Q-318); none keeps them in memory
+    /// (tests).
+    pub allowed: Option<PathBuf>,
 }
 
 impl Sources {
@@ -80,6 +84,7 @@ impl Sources {
                 .as_deref()
                 .map(|home| items::folder(home, user_dirs.as_deref())),
             positions: positions::file(|key| std::env::var_os(key)),
+            allowed: launchers::file(|key| std::env::var_os(key)),
             config: settings::config_file(|key| std::env::var_os(key)).inspect(|path| {
                 // Its folder watched from the start, the file written or not (lot DK-04).
                 if let Some(dir) = path.parent()
@@ -197,6 +202,25 @@ pub enum Message {
     /// The files dragged have stayed over the same folder since this hover began: it opens
     /// (lot DK-03).
     Spring(u64),
+    /// The launchers of the folder read for their names (lot Q-318).
+    Launchers(launchers::Read),
+    /// A launcher opened, read again from its file: it starts if it is allowed, asks
+    /// otherwise; `None` for a file that is no application.
+    LauncherOpened(PathBuf, Option<Box<Launcher>>),
+    /// The question about a launcher answered: allowed and started, or not.
+    LauncherAllow,
+    LauncherCancel,
+    /// The launchers allowed, written.
+    AllowedSaved,
+}
+
+/// A launcher not allowed yet, asked about before it runs (lot Q-318): the very bytes read,
+/// which start when allowed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Asking {
+    pub path: PathBuf,
+    pub launcher: Launcher,
+    pub popup: Option<Id>,
 }
 
 /// Items of the desktop dragged out through Wayland (lot DK-03): to an application, a folder,
@@ -309,7 +333,12 @@ pub enum KeyPress {
 pub struct Desktop {
     pub sources: Sources,
     pub surface: Option<Id>,
+    /// The size of the surface, in logical pixels (the output's scale applied by iced); a
+    /// guess until the compositor gives it (`sized`).
     pub size: Size,
+    /// The compositor gave the surface its size: until then the grid is a guess, whose places
+    /// are never written (lot Q-318).
+    pub(crate) sized: bool,
     pub grid: Grid,
     /// The settings of `desktop.conf` (lot DK-04): the icons' side, their labels' size, the
     /// order, the grid, the places shown.
@@ -386,6 +415,12 @@ pub struct Desktop {
     pub(crate) config_writes: u32,
     /// The wheel turned with Ctrl, not yet a step of the icons' size.
     wheel: f32,
+    /// The launchers of the folder, by path, with the date they were read at (lot Q-318);
+    /// `None` while being read, or for a file that is no application.
+    pub launchers: HashMap<PathBuf, (Option<std::time::SystemTime>, Option<Launcher>)>,
+    /// The launchers allowed to run, and the one asked about.
+    pub allowed: Allowed,
+    pub asking: Option<Asking>,
 }
 
 impl Desktop {
@@ -400,6 +435,11 @@ impl Desktop {
             .as_deref()
             .and_then(|path| Config::read(path).ok())
             .unwrap_or_default();
+        let allowed = sources
+            .allowed
+            .as_deref()
+            .map(launchers::load)
+            .unwrap_or_default();
         let size = Size::new(1280.0, 800.0);
         let mut pictures = Pictures::default();
         pictures.previews = config.previews;
@@ -407,6 +447,7 @@ impl Desktop {
             sources,
             surface: None,
             size,
+            sized: false,
             grid: Grid::new(
                 size,
                 f32::from(config.icon_size),
@@ -459,6 +500,9 @@ impl Desktop {
             hovers: 0,
             launched: Vec::new(),
             config_writes: 0,
+            launchers: HashMap::new(),
+            allowed,
+            asking: None,
             wheel: 0.0,
         }
     }
@@ -704,6 +748,7 @@ impl Desktop {
             }
             Message::Resized(size) if size.width > 1.0 && size.height > 1.0 => {
                 self.size = size;
+                self.sized = true;
                 return self.relayout();
             }
             Message::Resized(_) => {}
@@ -721,7 +766,7 @@ impl Desktop {
                     self.renaming = None;
                 }
                 let laid = self.relayout();
-                return Task::batch([laid, self.after_read()]);
+                return Task::batch([laid, self.after_read(), self.read_launchers()]);
             }
             Message::Changed => return self.read_folder(),
             Message::ConfigChanged if self.config_writes == 0 => return self.read_config(),
@@ -831,6 +876,13 @@ impl Desktop {
             Message::Dnd(event) => return self.dnd_event(event),
             Message::Closed(id) => self.popup_closed(id),
             Message::Spring(hover) => return self.spring(hover),
+            Message::Launchers(read) => self.take_launchers(read),
+            Message::LauncherOpened(path, launcher) => {
+                return self.launcher_opened(path, launcher.map(|l| *l));
+            }
+            Message::LauncherAllow => return self.answer_launcher(true),
+            Message::LauncherCancel => return self.answer_launcher(false),
+            Message::AllowedSaved => {}
             _ => {}
         }
         Task::none()
@@ -998,8 +1050,11 @@ impl Desktop {
             .collect()
     }
 
-    /// Writes the places when they changed.
+    /// Writes the places when they changed, once the grid is the screen's.
     fn keep_places(&mut self) -> Task<Message> {
+        if !self.sized {
+            return Task::none();
+        }
         let shape = positions::shape(&self.grid);
         let spots = self.spots();
         let changed = spots
@@ -1226,16 +1281,9 @@ impl Desktop {
         if !self.config.snap {
             return self.land_free(lead, moving, offset);
         }
+        // Dropped on the edge of the screen, or past the last cell: the nearest cell.
         let center = self.grid.icon_box(from).center() + offset;
-        let to = self.grid.slot_at(center).unwrap_or_else(|| {
-            // Dropped on the edge of the screen: the nearest cell.
-            let area = self.grid.area;
-            let inside = Point::new(
-                center.x.clamp(area.x, area.x + area.width - 1.0),
-                center.y.clamp(area.y, area.y + area.height - 1.0),
-            );
-            self.grid.slot_at(inside).unwrap_or(from)
-        });
+        let to = self.grid.nearest_slot(center);
         let slots = grid::moved(&self.grid, &self.slots, moving, lead, to);
         let shifts = vec![(0.0, 0.0); slots.len()];
         self.fix_places(slots, shifts)
@@ -1330,6 +1378,14 @@ impl Desktop {
     fn key(&mut self, key: KeyPress) -> Task<Message> {
         if self.menu.is_some() {
             return self.menu_key(key);
+        }
+        // The question about a launcher has the keys: Escape says no; allowing it takes a
+        // click, never a key typed by chance.
+        if self.asking.is_some() {
+            if key == KeyPress::Escape {
+                return self.answer_launcher(false);
+            }
+            return Task::none();
         }
         // The rename field has the keys; Escape leaves it as it was.
         if self.renaming.is_some() {
