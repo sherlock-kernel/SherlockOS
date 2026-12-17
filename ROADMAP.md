@@ -447,9 +447,13 @@ what he does. The audit and the target are `docs/design/sherlock-v2.md`.
 | SH-04 | Messages: no header per answer, code cards with colours, « Copier » and « Insérer », the writing caret, tables | Done |
 | SH-05 | Tool calls as cards, grouped, with their durations and an excerpt of what came back (bounded and masked by `sherlockd`); the consent's state as an amber card without a control | Done |
 | SH-06a | The mode « Agir » or « Expliquer » in the composer (Ctrl + Maj + E): in the second, the request goes with `"mode": "explain"`, its proxy gets `--read-only`, and the broker refuses every call and plan beyond read unasked, journaled `read-only`, the model told to explain rather than act | Done |
-| SH-06b | Mentions with « @ » (files, folders, windows, applications) in the composer | Planned |
-| SH-07 | Diffs of the files Sherlock writes, computed by `sherlockd`, unified or side by side, in the thread and the panel | Planned |
-| SH-08 | Settings (model, MCP servers, permissions), projects as cards, the setup when Claude Code is not logged in | Planned |
+| SH-06b | Mentions with « @ » in the composer: the files and folders of the conversation's folder (its project's, else home) offered as one writes, Up and Down then « Entrée » or « Tab »; a folder entered, a file written and attached as « Joindre des fichiers » does; never above that folder | Done |
+| SH-06c | Mentions with « @ » of the open windows and of the applications, given to Sherlock as data | Planned |
+| SH-07 | Diffs of the files Sherlock writes, computed by `sherlockd` (`diff.rs`: unified, 2 lines of context, bounded) and given back by `creer_fichier` and `ecrire_fichier`; their cards show them, lines added in green and taken off in salmon, in the application, Inquiry and Evidence | Done |
+| SH-07b | A diff side by side, opened from its card in the context panel | Planned |
+| SH-08a | The settings in sections: « Modèle », « Serveurs MCP » (the user's servers with their state, from `mcp.json`, managed in Control Room), « Autorisations » (what reads, what waits for the consent window), « À propos » | Done |
+| SH-08b | Projects as a grid of cards (name, folder, conversations, last change) | Planned |
+| SH-08c | The welcome as three steps when Claude Code is missing or not logged in (installed, logged in, ready), each checked from `claude auth status`'s exit code, with its button; the user logs in, never Sherlock | Done |
 | SH-09a | Sherlock in Inquiry: a panel per tab (the title bar's head, Ctrl + Maj + S) with its own field and conversation; the last command joins a question only when the user checks it | Done |
 | SH-09b | Sherlock in Inquiry: « Demander à Sherlock » on a selection, masked and removable; « Exécuter » on a one-line shell block, run only on « Lancer » | Done |
 | SH-09c | Sherlock in Inquiry: « Expliquer », « Corriger » and `#` ask in the tab's conversation, the block's command read from the fix's own answer | Done |
@@ -836,8 +840,8 @@ Control Room and « Afficher le bureau ».
 | --- | --- | --- |
 | DK-01 | ADR 0076 and the benchmark; `desktop-icons` on the background layer of the main screen, started with the session: `~/Bureau` read and watched, type icons and thumbnails, names on two lines, the grid filled from the top right with the places kept, « Ranger par » and « Aligner » in the code, click, Ctrl, Shift, lasso, keyboard with a focus ring, icons moved by hand, arrivals animated; the compositor gives it the room the bar and the dock leave | Done (#1320) |
 | DK-02 | Actions and menus: open on a double click or Enter and « Ouvrir avec », rename in place (F2) with the place kept, the trash with a toast and « Annuler » (Ctrl+Z), cut, copy and paste through the session's clipboard shared with Evidence, « Nouveau dossier » and « Nouveau document » (templates) where the menu was opened; the desktop's menu and the items' menu in popups drawn over the windows | Done (#1323) |
-| DK-03 | Drag and drop out of the desktop and into it, with Evidence, the dock and the applications; onto a folder and the trash | To do |
-| DK-04 | Control Room › Bureau: icons on or off (on by default), icon size, label size, home, trash, disks and servers on the desktop | To do |
+| DK-03 | Drag and drop out of the desktop and into it, with Evidence, the dock and the applications (`text/uri-list`, Evidence's thread); dropped back on the desktop under the pointer, from elsewhere in the cell of the drop, a move from another disk a copy; onto a folder, lit, with a toast and « Annuler », spring-loaded into Evidence; the trash through the dock | Done (#1324) |
+| DK-04 | Control Room › Bureau and `desktop.conf`, followed live: icons on or off, icon and label sizes (Ctrl + the wheel too), previews, « Ranger les icônes par », « Aligner sur la grille » (off: icons stay where dropped), hidden files; the home folder, the trash, external disks and servers beside the files, opened, taking drops, ejected or disconnected from their menu; « Réglages du bureau… » in the desktop's menu | Done (#1329) |
 | DK-05 | AirDrop and downloads landing on the desktop, when the user chooses it | To do |
 | DK-06 | « Afficher le bureau »: Super+D and a hot corner | To do |
 

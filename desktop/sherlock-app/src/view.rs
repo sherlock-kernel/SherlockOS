@@ -463,11 +463,12 @@ impl App {
     fn composer_card(&self) -> Element<'_, Message> {
         use sherlock_ui::icon::Icon;
         let waiting = self.thread.running || self.sending;
+        let mentioning = self.mention.is_some();
         let field = iced::widget::text_editor(&self.field)
             .id(FIELD)
             .placeholder(t::FIELD.get())
             .on_action(Message::Edit)
-            .key_binding(enter_sends)
+            .key_binding(move |press| composer_keys(press, mentioning))
             .size(look::TEXT_SIZE)
             .font(typography::UI)
             .height(Length::Shrink)
@@ -530,6 +531,9 @@ impl App {
         if !self.attached.is_empty() {
             inside = inside.push(self.attachments());
         }
+        if let Some(mention) = &self.mention {
+            inside = inside.push(mention_list(mention));
+        }
         let card = container(inside.push(field).push(controls))
             .padding(look::REQUEST_PADDING / 2.0)
             .width(Length::Fill)
@@ -579,20 +583,103 @@ impl std::fmt::Display for ModelChoice {
 }
 
 /// « Entrée » sends the field, « Maj + Entrée » goes to the line; every other key as in any
-/// field.
-fn enter_sends(
+/// field. While a mention's list shows (lot SH-06b), the arrows move in it and « Entrée » or
+/// « Tab » picks.
+fn composer_keys(
     press: iced::widget::text_editor::KeyPress,
+    mentioning: bool,
 ) -> Option<iced::widget::text_editor::Binding<Message>> {
     use iced::keyboard::{Key, key::Named};
     use iced::widget::text_editor::{Binding, Status};
     let focused = matches!(press.status, Status::Focused { .. });
+    if focused && mentioning && !press.modifiers.shift() {
+        match press.key {
+            Key::Named(Named::ArrowUp) => return Some(Binding::Custom(Message::MentionMove(-1))),
+            Key::Named(Named::ArrowDown) => return Some(Binding::Custom(Message::MentionMove(1))),
+            Key::Named(Named::Enter | Named::Tab) => {
+                return Some(Binding::Custom(Message::MentionPick(None)));
+            }
+            _ => {}
+        }
+    }
     if focused && press.key == Key::Named(Named::Enter) && !press.modifiers.shift() {
         return Some(Binding::Custom(Message::Send));
     }
     Binding::from_key_press(press)
 }
 
+/// The files and folders a mention offers (lot SH-06b), each with its icon, as the list's
+/// entries; the highlighted one in the green of the entry chosen; a click picks one.
+fn mention_list(mention: &crate::mention::Mention) -> Element<'_, Message> {
+    let rows = mention.entries.iter().enumerate().map(|(i, entry)| {
+        let glyph = match entry.folder {
+            true => sherlock_ui::icon::Icon::Folder,
+            false => sherlock_ui::icon::Icon::Document,
+        };
+        ui::nav_item(
+            glyph,
+            entry.written.as_str(),
+            None,
+            i == mention.selected,
+            Some(Message::MentionPick(Some(i))),
+        )
+        .into()
+    });
+    Column::with_children(rows).into()
+}
+
 impl App {
+    /// The three steps before the first request (lot SH-08c), when Claude Code is missing or
+    /// not logged in: installed, logged in, Sherlock ready. A step done has its check; the
+    /// first one left has its button (the installation page, a terminal running `claude` to log
+    /// in), then « Vérifier à nouveau ».
+    fn setup_steps(&self) -> Option<Element<'_, Message>> {
+        use crate::setup::Setup;
+        use sherlock_ui::icon::Icon;
+        let p = color::palette();
+        let done = match self.setup {
+            Setup::Missing => 0,
+            Setup::LoggedOut => 1,
+            Setup::Unknown | Setup::Ready => return None,
+        };
+        let mut list = Column::new().spacing(look::SUGGESTION_GAP + metrics::GAP_TIGHT);
+        for (index, (title, line)) in t::SETUP_STEPS.iter().enumerate() {
+            // A step done, its check; one left, its number.
+            let mark: Element<'_, Message> = match index < done {
+                true => ui::icon(Icon::Check, metrics::ICON_SIZE, p.accent_text).into(),
+                false => container(
+                    text((index + 1).to_string())
+                        .font(typography::UI_MEDIUM)
+                        .color(p.text_tertiary),
+                )
+                .center(metrics::ICON_SIZE)
+                .into(),
+            };
+            let words = column![
+                text(title.get()).font(typography::UI_MEDIUM),
+                ui::description(line.get()),
+            ]
+            .spacing(2)
+            .width(Length::Fill);
+            let mut step = row![mark, words]
+                .spacing(metrics::GAP_ICON)
+                .align_y(Alignment::Center);
+            if index == done {
+                let (label, fix) = match done {
+                    0 => (t::SETUP_INSTALL, crate::outside::Fix::Install),
+                    _ => (t::SETUP_LOGIN, crate::outside::Fix::Login),
+                };
+                step = step.push(ui::primary_button(label.get(), Some(Message::Fix(fix))));
+            }
+            list = list.push(step);
+        }
+        list = list.push(row![
+            space::horizontal(),
+            ui::secondary_button(t::SETUP_CHECK.get(), Some(Message::CheckSetup)),
+        ]);
+        Some(ui::card(list).width(Length::Fill).into())
+    }
+
     /// Nothing open (lot SH-03): his head and « Que puis-je faire pour toi ? » over the
     /// composer in the middle of the column, four suggestions from the machine under it as
     /// cards (a click puts one in the field, to send or to change; nothing is sent), then the
@@ -634,6 +721,29 @@ impl App {
                 .into()
             })
             .collect();
+        // Claude Code missing or not logged in (lot SH-08c): the steps in place of the
+        // suggestions, each with its check or its button; the user logs in, never Sherlock.
+        if let Some(steps) = self.setup_steps() {
+            return container(
+                column![
+                    svg(svg::Handle::from_memory(head.as_bytes()))
+                        .width(look::WELCOME_MARK)
+                        .height(look::WELCOME_MARK),
+                    text(t::SETUP_TITLE.get())
+                        .font(typography::TITLE)
+                        .size(look::WELCOME_SIZE),
+                    ui::description(t::SETUP_LINE.get()),
+                    Space::new().height(metrics::GAP_TIGHT),
+                    steps,
+                ]
+                .spacing(metrics::GAP_TIGHT)
+                .max_width(look::THREAD_MAX_WIDTH)
+                .align_x(Alignment::Center),
+            )
+            .padding([0.0, look::THREAD_PADDING])
+            .center(Length::Fill)
+            .into();
+        }
         let mut grid = Column::new().spacing(look::SUGGESTION_GAP);
         let mut cards = cards.into_iter();
         while let Some(first) = cards.next() {
@@ -1376,18 +1486,57 @@ impl App {
             );
         }
         form = form.push(ui::card(models).width(Length::Fill));
+        // The user's MCP servers and their state (lot SH-08a), managed in Control Room.
         form = form.push(Space::new().height(metrics::GAP_TIGHT));
-        form = form.push(
+        form = form.push(ui::section_label(t::SERVERS.get()));
+        form = form.push(ui::description(t::SERVERS_LINE.get()));
+        let mut servers = Column::new().spacing(metrics::GAP_TIGHT);
+        if self.servers.is_empty() {
+            servers = servers.push(ui::description(t::NO_SERVERS.get()));
+        }
+        for server in &self.servers {
+            servers = servers.push(
+                row![
+                    text(server.name.as_str())
+                        .font(typography::UI_MEDIUM)
+                        .width(Length::Fill),
+                    ui::description(server.state.said()),
+                ]
+                .spacing(metrics::GAP_ICON)
+                .align_y(Alignment::Center),
+            );
+        }
+        let manage = ui::secondary_button(
+            t::MORE_SETTINGS.get(),
+            Some(Message::Fix(crate::outside::Fix::Settings)),
+        );
+        servers = servers.push(
             row![
                 ui::description(t::MORE_SETTINGS_LINE.get()).width(Length::Fill),
-                ui::secondary_button(
-                    t::MORE_SETTINGS.get(),
-                    Some(Message::Fix(crate::outside::Fix::Settings))
-                ),
+                manage
             ]
             .spacing(metrics::GAP_ICON)
             .align_y(Alignment::Center),
         );
+        form = form.push(ui::card(servers).width(Length::Fill));
+        // What asks the user, and where (lot SH-08a): the consent window is the system's.
+        form = form.push(Space::new().height(metrics::GAP_TIGHT));
+        form = form.push(ui::section_label(t::PERMISSIONS.get()));
+        form = form.push(
+            ui::card(
+                column![
+                    ui::description(t::PERMISSIONS_READ.get()),
+                    ui::description(t::PERMISSIONS_ACT.get()),
+                    ui::description(t::PERMISSIONS_ALWAYS.get()),
+                ]
+                .spacing(metrics::GAP_TIGHT),
+            )
+            .width(Length::Fill),
+        );
+        // About (lot SH-08a).
+        form = form.push(Space::new().height(metrics::GAP_TIGHT));
+        form = form.push(ui::section_label(t::ABOUT.get()));
+        form = form.push(ui::description(t::about(env!("CARGO_PKG_VERSION"))));
         let form = container(form)
             .max_width(look::SETTINGS_MAX_WIDTH)
             .padding(look::THREAD_PADDING);

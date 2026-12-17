@@ -310,6 +310,23 @@ mod tests {
         app.model = Model::Default;
         let _ = app.update(Message::Settings);
         assert!(found(&app, "Réglages de Sherlock") && found(&app, "Sonnet"));
+        // Lot SH-08a: the user's MCP servers with their state, what asks the user and where,
+        // and the version.
+        assert!(found(&app, look::text::NO_SERVERS.get()));
+        use sherlock_app::servers::{Server, State};
+        let _ = app.update(Message::Servers(vec![
+            Server {
+                name: "notes".into(),
+                state: State::On,
+            },
+            Server {
+                name: "github".into(),
+                state: State::Off,
+            },
+        ]));
+        assert!(found(&app, "notes") && found(&app, look::text::SERVER_OFF.get()));
+        assert!(found(&app, look::text::PERMISSIONS_ACT.get()));
+        assert!(found(&app, &look::text::about(env!("CARGO_PKG_VERSION"))));
         capture(&mut app, "sherlock-app-settings");
         let _ = app.update(Message::Model(Model::Haiku));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "model = haiku\n");
@@ -498,6 +515,89 @@ mod tests {
         assert!(!app.explain);
     }
 
+    /// Lot SH-06b: « @ » in the field offers the files and folders of the project's folder; the
+    /// arrows move in the list, « Entrée » picks: a folder is entered, a file attached and
+    /// written in the field; « Échap » closes the list.
+    #[test]
+    fn a_mention_offers_the_projects_files_and_attaches_the_one_picked() {
+        use iced::widget::text_editor::{Action, Edit};
+        use sherlock_app::project::Edit as ProjectEdit;
+        use sherlock_conversations::projects::Project;
+        use std::sync::Arc;
+        let folder = std::env::temp_dir().join(format!("sherlock-app-at-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(folder.join("docs")).unwrap();
+        for file in [
+            "docker-compose.yml",
+            "Dockerfile",
+            "docs/install.md",
+            "README.md",
+        ] {
+            std::fs::write(folder.join(file), "x").unwrap();
+        }
+        let (mut app, _) = App::new(None, None);
+        let id = Id::new().unwrap().as_str().to_owned();
+        let project = Project {
+            id: id.clone(),
+            name: "Site".into(),
+            folder: Some(folder.display().to_string()),
+            instructions: String::new(),
+            created: 0,
+        };
+        let _ = app.update(Message::Project(ProjectEdit::Listed(Ok(vec![project]))));
+        let _ = app.update(Message::Project(ProjectEdit::Pick(Some(id))));
+        let typed = |app: &mut App, words: &str| {
+            let _ = app.update(Message::Edit(Action::Edit(Edit::Paste(Arc::new(
+                words.to_owned(),
+            )))));
+        };
+        typed(&mut app, "Pourquoi @doc");
+        let mention = app.mention.clone().expect("a list under « @doc »");
+        let written: Vec<_> = mention.entries.iter().map(|e| e.written.as_str()).collect();
+        assert_eq!(written, ["docs/", "docker-compose.yml", "Dockerfile"]);
+        assert!(found(&app, "docker-compose.yml"));
+        capture(&mut app, "sherlock-app-mention");
+        let _ = app.update(Message::Key(sherlock_app::app::Shortcut::Escape));
+        assert!(app.mention.is_none());
+        typed(&mut app, "k");
+        let _ = app.update(Message::MentionMove(1));
+        let _ = app.update(Message::MentionPick(None));
+        assert_eq!(app.composer, "Pourquoi @Dockerfile ");
+        assert_eq!(
+            app.attached,
+            [folder.join("Dockerfile").display().to_string()]
+        );
+        assert!(app.mention.is_none());
+        typed(&mut app, "et @do");
+        let _ = app.update(Message::MentionPick(Some(0)));
+        assert_eq!(app.composer, "Pourquoi @Dockerfile et @docs/");
+        let inside = app.mention.clone().expect("the folder's files offered");
+        assert_eq!(inside.entries[0].written, "docs/install.md");
+        typed(&mut app, "../");
+        assert!(app.mention.is_none(), "never above the project's folder");
+    }
+
+    /// Lot SH-08c: Claude Code missing or not logged in, the welcome is three steps, the
+    /// first left with its button; logged in, the welcome as usual.
+    #[test]
+    fn the_welcome_says_the_steps_left_before_the_first_request() {
+        use sherlock_app::setup::Setup;
+        let (mut app, _) = App::new(None, None);
+        let welcome = "Que puis-je faire pour toi\u{a0}?";
+        assert!(found(&app, welcome), "unknown: the welcome as usual");
+        let _ = app.update(Message::Setup(Setup::Missing));
+        assert!(found(&app, look::text::SETUP_INSTALL.get()));
+        assert!(!found(&app, look::text::SETUP_LOGIN.get()));
+        let _ = app.update(Message::Setup(Setup::LoggedOut));
+        assert!(found(&app, look::text::SETUP_TITLE.get()));
+        assert!(found(&app, look::text::SETUP_LOGIN.get()));
+        assert!(!found(&app, look::text::SETUP_INSTALL.get()));
+        assert!(found(&app, look::text::SETUP_CHECK.get()) && !found(&app, welcome));
+        capture(&mut app, "sherlock-app-setup");
+        let _ = app.update(Message::Setup(Setup::Ready));
+        assert!(found(&app, welcome));
+    }
+
     /// Lot SH-02: three zones. Ctrl + B folds the list away on a wide window and the header
     /// shows it again; Ctrl + Maj + P shows the context panel beside the conversation, or over
     /// it when both do not fit: the project, the plan as a checklist that follows the broker,
@@ -590,6 +690,27 @@ mod tests {
         assert!(app.thread.parts.len() == 2, "nothing was sent");
         let _ = app.update(Message::Compose(String::new()));
         capture(&mut app, "sherlock-app-code");
+    }
+
+    /// Lot SH-07: a file Sherlock writes shows its changes on its card, opened, as a diff
+    /// whose lines added and taken off are in their colours.
+    #[test]
+    fn a_file_written_shows_its_diff_on_its_card() {
+        let (mut app, _) = App::new(None, None);
+        let _ = app.update(Message::Open(Id::new().unwrap()));
+        let diff = "Fichier écrit : \"/home/toi/site/nginx.conf\"\n@@ -3,5 +3,5 @@\n server {\n     listen 80;\n-    server_name exemple.local;\n+    server_name site.local;\n     root /srv/site;\n }";
+        for event in [
+            json!({"event": "request", "text": "Change le nom du serveur en site.local", "at": 100}),
+            json!({"event": "step", "id": "a", "tool": "ecrire_fichier",
+                "summary": "{\"chemin\":\"~/site/nginx.conf\"}", "state": "waiting", "at": 100}),
+            json!({"event": "state", "id": "a", "state": "done", "at": 101, "output": diff}),
+            json!({"event": "text", "text": "C'est fait : le serveur s'appelle site.local."}),
+            json!({"event": "answer", "text": "C'est fait : le serveur s'appelle site.local."}),
+        ] {
+            let _ = app.update(Message::Event(event));
+        }
+        let _ = app.update(Message::Card(1, 0));
+        capture(&mut app, "sherlock-app-diff");
     }
 
     /// Lot SH-05: the calls of one tool that follow each other are one card with its

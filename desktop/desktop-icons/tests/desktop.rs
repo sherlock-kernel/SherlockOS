@@ -8,12 +8,14 @@ mod tests {
     use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
     use std::time::Duration;
 
+    use desktop_config::desktop::Config;
     use desktop_icons::actions;
     use desktop_icons::app::{Desktop, KeyPress, Message, Pointer, Sources};
     use desktop_icons::grid::{Arrow, Slot};
     use desktop_icons::items::Arrange;
     use desktop_icons::menu::{Action, Line};
     use desktop_icons::pictures::Found;
+    use desktop_icons::places::Place;
     use evidence::icons::AppIcon;
     use iced::widget::container;
     use iced::widget::image::Handle;
@@ -63,14 +65,20 @@ mod tests {
 
     /// A desktop showing `folder`, read and laid at `SIZE`, still (no animation).
     fn desktop(folder: &Path, positions: Option<PathBuf>) -> Desktop {
-        sherlock_ui::motion::set_thread_still(Some(true));
-        let mut desktop = Desktop::new(Sources {
+        desktop_from(Sources {
             folder: Some(folder.to_path_buf()),
             positions,
             ..Sources::default()
-        });
+        })
+    }
+
+    /// A desktop of `sources`, its folder read and laid at `SIZE`, still.
+    fn desktop_from(sources: Sources) -> Desktop {
+        sherlock_ui::motion::set_thread_still(Some(true));
+        let folder = sources.folder.clone().unwrap();
+        let mut desktop = Desktop::new(sources);
         desktop.clock = Some(Duration::from_secs(10));
-        let entries = desktop_icons::items::read(folder).unwrap();
+        let entries = desktop_icons::items::read(&folder, false).unwrap();
         let _ = desktop.update(Message::Read(0, Ok(Arc::new(entries))));
         let _ = desktop.update(Message::Resized(SIZE));
         desktop
@@ -85,10 +93,7 @@ mod tests {
     }
 
     fn icon_center(desktop: &Desktop, name: &str) -> Point {
-        desktop
-            .grid
-            .icon_box(desktop.slots[index(desktop, name)])
-            .center()
+        desktop.icon_box_of(index(desktop, name)).center()
     }
 
     fn click(desktop: &mut Desktop, at: Point, modifiers: keyboard::Modifiers) {
@@ -239,10 +244,10 @@ mod tests {
             names(&desktop),
             ["Dossier", "large.txt", "middle.txt", "small.txt"]
         );
-        assert_eq!(desktop.positions.arranged, Some(Arrange::Size));
+        assert_eq!(desktop.config.arrange, Some(Arrange::Size));
         // A new file comes in the order chosen.
         std::fs::write(folder.path.join("huge.txt"), "x".repeat(100)).unwrap();
-        let entries = desktop_icons::items::read(&folder.path).unwrap();
+        let entries = desktop_icons::items::read(&folder.path, false).unwrap();
         let _ = desktop.update(Message::Read(0, Ok(Arc::new(entries))));
         let _ = desktop.relayout();
         assert_eq!(names(&desktop)[1], "huge.txt");
@@ -250,7 +255,7 @@ mod tests {
         let from = icon_center(&desktop, "small.txt");
         let target = desktop.grid.icon_box(Slot::new(4, 3)).center();
         drag(&mut desktop, from, target);
-        assert_eq!(desktop.positions.arranged, None);
+        assert_eq!(desktop.config.arrange, None);
         let _ = desktop.align();
         let mut slots = desktop.slots.clone();
         slots.sort();
@@ -309,7 +314,7 @@ mod tests {
         sherlock_ui::motion::set_thread_still(Some(false));
         std::fs::write(folder.path.join("new.txt"), "x").unwrap();
         std::fs::remove_file(folder.path.join("a.txt")).unwrap();
-        let entries = desktop_icons::items::read(&folder.path).unwrap();
+        let entries = desktop_icons::items::read(&folder.path, false).unwrap();
         let _ = desktop.update(Message::Read(0, Ok(Arc::new(entries))));
         assert!(desktop.animating());
         assert_eq!(desktop.leaving.len(), 1);
@@ -578,7 +583,7 @@ mod tests {
         // The task renames off the interface thread: done here by hand.
         let done = actions::rename(&folder.path.join("a.txt"), "Rapport.txt");
         let _ = desktop.update(Message::Done(done));
-        let entries = desktop_icons::items::read(&folder.path).unwrap();
+        let entries = desktop_icons::items::read(&folder.path, false).unwrap();
         let _ = desktop.update(Message::Read(desktop_read(&desktop), Ok(Arc::new(entries))));
         assert_eq!(desktop.slots[index(&desktop, "Rapport.txt")], slot);
         assert_eq!(selected(&desktop), ["Rapport.txt"]);
@@ -659,7 +664,7 @@ mod tests {
         let done = actions::new_folder(&folder.path);
         let made = done.as_ref().unwrap().select[0].clone();
         let _ = desktop.update(Message::Done(done));
-        let entries = desktop_icons::items::read(&folder.path).unwrap();
+        let entries = desktop_icons::items::read(&folder.path, false).unwrap();
         let _ = desktop.update(Message::Read(desktop_read(&desktop), Ok(Arc::new(entries))));
         let i = desktop.entries.iter().position(|e| e.path == made).unwrap();
         assert_eq!(desktop.slots[i], slot);
@@ -747,6 +752,502 @@ mod tests {
                 on(color::palette().desktop.into(), both.into()),
             );
             assert!(capture(ui, &format!("desktop-icons-rename{suffix}")) > 5_000);
+        }
+        color::set_active(Theme::Dark);
+    }
+
+    // ---- Lot DK-03: drag and drop ----
+
+    /// A desktop whose clipboard's thread is a channel: the drags it starts come out of it.
+    fn linked(desktop: &mut Desktop) -> std::sync::mpsc::Receiver<evidence::dnd::Command> {
+        let (link, sent) = evidence::dnd::Link::for_tests();
+        desktop.dnd = Some(link);
+        sent
+    }
+
+    /// The files of the last drag started, by name.
+    fn dragged(sent: &std::sync::mpsc::Receiver<evidence::dnd::Command>) -> Option<Vec<String>> {
+        sent.try_iter()
+            .filter_map(|command| match command {
+                evidence::dnd::Command::Drag(paths, items) => {
+                    assert!(!items.is_empty(), "the drag shows its items");
+                    Some(paths)
+                }
+                _ => None,
+            })
+            .last()
+            .map(|paths| {
+                paths
+                    .iter()
+                    .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                    .collect()
+            })
+    }
+
+    fn press_and_move(desktop: &mut Desktop, from: Point, to: Point) {
+        let _ = desktop.update(Message::Pointer(Pointer::Moved(from)));
+        let _ = desktop.update(Message::Pointer(Pointer::Pressed(mouse::Button::Left)));
+        let _ = desktop.update(Message::Pointer(Pointer::Moved(to)));
+    }
+
+    fn dnd(desktop: &mut Desktop, event: evidence::dnd::Event) {
+        let _ = desktop.update(Message::Dnd(event));
+    }
+
+    /// Items pressed and moved past the threshold go out through Wayland, the selection whole,
+    /// the item pressed first; dropped back on the desktop, they land under the pointer, the
+    /// files untouched.
+    #[test]
+    fn a_drag_goes_out_through_wayland_and_lands_back_on_the_desktop() {
+        use evidence::dnd::{Action as Dnd, Event};
+        let folder = Folder_::new("drag-out", &["a.txt", "b.txt", "c.txt"], &[]);
+        let mut desktop = desktop(&folder.path, None);
+        let sent = linked(&mut desktop);
+        let at = icon_center(&desktop, "a.txt");
+        click(&mut desktop, at, keyboard::Modifiers::default());
+        let at = icon_center(&desktop, "c.txt");
+        click(&mut desktop, at, keyboard::Modifiers::CTRL);
+        // Pressed on b, outside the selection: b alone goes; on c, the selection, c first.
+        let b = icon_center(&desktop, "b.txt");
+        press_and_move(&mut desktop, b, b + iced::Vector::new(12.0, 0.0));
+        assert_eq!(dragged(&sent).unwrap(), ["b.txt"]);
+        dnd(&mut desktop, Event::DragEnded(false));
+        let at = icon_center(&desktop, "a.txt");
+        click(&mut desktop, at, keyboard::Modifiers::default());
+        let at = icon_center(&desktop, "c.txt");
+        click(&mut desktop, at, keyboard::Modifiers::CTRL);
+        let a = icon_center(&desktop, "a.txt");
+        press_and_move(&mut desktop, a, a + iced::Vector::new(12.0, 0.0));
+        assert_eq!(dragged(&sent).unwrap(), ["a.txt", "c.txt"]);
+        assert!(
+            desktop.press.is_none(),
+            "the compositor has the pointer now"
+        );
+        assert!(desktop.out.is_some());
+        // Over an empty cell of the desktop, then dropped there.
+        let to = Point::new(120.0, 120.0);
+        dnd(&mut desktop, Event::Over(to.x, to.y));
+        assert!(desktop.over.as_ref().unwrap().allowed);
+        assert!(desktop.over.as_ref().unwrap().target.is_none());
+        let paths = vec![folder.path.join("a.txt"), folder.path.join("c.txt")];
+        // The end of the drag may come before its drop is read.
+        dnd(&mut desktop, Event::DragEnded(true));
+        dnd(&mut desktop, Event::Dropped(to.x, to.y, Dnd::Move, paths));
+        let lead = desktop.slots[index(&desktop, "a.txt")];
+        assert_eq!(
+            Some(lead),
+            desktop.grid.slot_at(to),
+            "the item pressed lands under the pointer"
+        );
+        let c = desktop.slots[index(&desktop, "c.txt")];
+        assert_eq!(c.col, lead.col, "the group keeps its shape");
+        assert!(folder.path.join("a.txt").exists() && folder.path.join("b.txt").exists());
+        assert!(desktop.out.is_none());
+    }
+
+    /// Dragged over a folder of the desktop, files light it and go into it: moved, said in a
+    /// toast with « Annuler »; a folder is never dropped on itself. Over it long enough, it
+    /// springs open in Evidence.
+    #[test]
+    fn a_drop_on_a_folder_moves_the_files_into_it_and_it_springs_open() {
+        use evidence::dnd::{Action as Dnd, Command, Event};
+        let folder = Folder_::new("drag-folder", &["notes.txt"], &["Projets"]);
+        let mut desktop = desktop(&folder.path, None);
+        let sent = linked(&mut desktop);
+        let from = icon_center(&desktop, "notes.txt");
+        press_and_move(&mut desktop, from, from + iced::Vector::new(0.0, 20.0));
+        assert_eq!(dragged(&sent).unwrap(), ["notes.txt"]);
+        let to = icon_center(&desktop, "Projets");
+        dnd(&mut desktop, Event::Over(to.x, to.y));
+        let over = desktop.over.clone().unwrap();
+        assert_eq!(over.target, Some(folder.path.join("Projets")));
+        assert!(
+            sent.try_iter().any(|c| matches!(c, Command::Accept(true))),
+            "the drop is accepted"
+        );
+        // The spring of an earlier hover does nothing; this one opens the folder.
+        let _ = desktop.update(Message::Spring(over.hover - 1));
+        assert!(desktop.launched.is_empty());
+        let _ = desktop.update(Message::Spring(over.hover));
+        assert_eq!(desktop.launched.len(), 1);
+        assert_eq!(desktop.launched[0].id, "evidence");
+        assert_eq!(desktop.launched[0].args, [folder.path.join("Projets")]);
+        let paths = vec![folder.path.join("notes.txt")];
+        dnd(
+            &mut desktop,
+            Event::Dropped(to.x, to.y, Dnd::Move, paths.clone()),
+        );
+        let done = actions::bring(
+            actions::Bring::Move,
+            &paths,
+            &folder.path.join("Projets"),
+            false,
+            Some("Projets"),
+        );
+        let _ = desktop.update(Message::Done(done));
+        assert!(folder.path.join("Projets/notes.txt").exists());
+        let toast = desktop.toast.clone().unwrap();
+        assert!(toast.undo);
+        assert!(toast.text.contains("Projets"), "{}", toast.text);
+        // Projets dragged onto itself: no target, nothing moves into itself.
+        let from = icon_center(&desktop, "Projets");
+        press_and_move(&mut desktop, from, from + iced::Vector::new(0.0, 20.0));
+        dnd(&mut desktop, Event::Over(from.x, from.y));
+        assert!(desktop.over.as_ref().unwrap().target.is_none());
+        let inside = actions::bring(
+            actions::Bring::Move,
+            &[folder.path.join("Projets")],
+            &folder.path.join("Projets"),
+            false,
+            Some("Projets"),
+        )
+        .unwrap();
+        assert!(inside.step.is_none() && inside.said.is_none());
+    }
+
+    /// Files dragged in from another application land in the desktop's folder, in the cell
+    /// they are dropped on: copied with Ctrl, linked with Alt; undone by Ctrl+Z.
+    #[test]
+    fn files_dropped_from_elsewhere_land_where_they_are_dropped() {
+        use evidence::dnd::{Action as Dnd, Event};
+        let folder = Folder_::new("drop-in", &["a.txt"], &[]);
+        let elsewhere = Folder_::new("drop-in-source", &["photo.jpg", "plan.pdf"], &[]);
+        let mut desktop = desktop(&folder.path, None);
+        let _sent = linked(&mut desktop);
+        let to = Point::new(200.0, 250.0);
+        let cell = desktop.grid.slot_at(to).unwrap();
+        dnd(&mut desktop, Event::Over(to.x, to.y));
+        let paths = vec![
+            elsewhere.path.join("photo.jpg"),
+            elsewhere.path.join("plan.pdf"),
+        ];
+        dnd(
+            &mut desktop,
+            Event::Dropped(to.x, to.y, Dnd::Copy, paths.clone()),
+        );
+        assert_eq!(desktop.place_at, Some(cell));
+        let done = actions::bring(actions::Bring::Copy, &paths, &folder.path, false, None);
+        let _ = desktop.update(Message::Done(done));
+        let entries = desktop_icons::items::read(&folder.path, false).unwrap();
+        let _ = desktop.update(Message::Read(desktop_read(&desktop), Ok(Arc::new(entries))));
+        assert!(
+            elsewhere.path.join("photo.jpg").exists(),
+            "copied, not moved"
+        );
+        let photo = desktop.slots[index(&desktop, "photo.jpg")];
+        let plan = desktop.slots[index(&desktop, "plan.pdf")];
+        assert!(photo == cell || plan == cell, "in the cell of the drop");
+        assert_ne!(photo, plan);
+        let mut chosen = selected(&desktop);
+        chosen.sort_unstable();
+        assert_eq!(chosen, ["photo.jpg", "plan.pdf"]);
+        assert!(desktop.toast.is_none(), "they show where they land");
+        assert_eq!(desktop.history.undo.len(), 1);
+        // Linked with Alt.
+        let links = actions::bring(
+            actions::Bring::Link,
+            &[elsewhere.path.join("plan.pdf")],
+            &folder.path,
+            false,
+            None,
+        )
+        .unwrap();
+        let link = &links.select[0];
+        assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+        assert_eq!(
+            std::fs::read_link(link).unwrap(),
+            elsewhere.path.join("plan.pdf")
+        );
+    }
+
+    /// The drag in progress: the items dragged out dimmed in their cells, the folder they would
+    /// go into lit: `desktop-icons-drop`.
+    #[test]
+    fn a_drag_over_a_folder_renders() {
+        use evidence::dnd::Event;
+        let folder = sample_folder("render-drop");
+        for (which, suffix) in [(Theme::Dark, ""), (Theme::Light, "-light")] {
+            let _theme = in_theme(which);
+            let mut desktop = sample(&folder.path);
+            let _sent = linked(&mut desktop);
+            let from = icon_center(&desktop, "notes.txt");
+            press_and_move(&mut desktop, from, from + iced::Vector::new(0.0, 20.0));
+            let to = icon_center(&desktop, "Projets");
+            dnd(&mut desktop, Event::Over(to.x, to.y));
+            let ui = Simulator::with_size(
+                desktop_icons::settings(),
+                SIZE,
+                on(color::palette().desktop.into(), desktop.view_desktop()),
+            );
+            assert!(capture(ui, &format!("desktop-icons-drop{suffix}")) > 5_000);
+        }
+        color::set_active(Theme::Dark);
+    }
+
+    // ---- Lot DK-04: the settings, the places beside the files, the grid off ----
+
+    /// The settings of `desktop.conf`, as Control Room writes them and the desktop follows them.
+    fn set(desktop: &mut Desktop, change: impl FnOnce(&mut Config)) {
+        let mut config = desktop.config;
+        change(&mut config);
+        let _ = desktop.update(Message::Config(config));
+    }
+
+    /// Larger icons make larger cells; hidden files come with a new read; hidden icons leave
+    /// the wallpaper alone, and the desktop's menu then offers the settings only, « Réglages
+    /// du bureau… » opening Control Room on « Bureau ».
+    #[test]
+    fn the_settings_change_the_desktop_live() {
+        let folder = Folder_::new("settings", &["a.txt", ".cache"], &[]);
+        let mut desktop = desktop(&folder.path, None);
+        assert_eq!(names(&desktop), ["a.txt"]);
+        let cell = desktop.grid.cell;
+        set(&mut desktop, |c| {
+            c.icon_size = 96;
+            c.label_size = 14;
+        });
+        assert!(desktop.grid.cell.width > cell.width && desktop.grid.cell.height > cell.height);
+        assert_eq!(desktop.grid.icon, 96.0);
+        set(&mut desktop, |c| c.hidden = true);
+        let entries = desktop_icons::items::read(&folder.path, true).unwrap();
+        let _ = desktop.update(Message::Read(desktop_read(&desktop), Ok(Arc::new(entries))));
+        assert_eq!(
+            names(&desktop),
+            ["a.txt", ".cache"],
+            "a new item after the others"
+        );
+        set(&mut desktop, |c| c.icons = false);
+        assert!(desktop.entries.is_empty());
+        right_click(&mut desktop, Point::new(40.0, 400.0));
+        assert_eq!(
+            actions_of(&desktop),
+            [Action::Wallpaper, Action::Displays, Action::DesktopSettings]
+        );
+        let _ = desktop.update(Message::MenuPick(Action::DesktopSettings));
+        let launch = desktop.launched.last().unwrap();
+        assert_eq!(launch.id, "control-room");
+        assert_eq!(launch.args, ["--page", "desktop"]);
+        set(&mut desktop, |c| c.icons = true);
+        assert_eq!(desktop.entries.len(), 2);
+        // The desktop's own menu ends with it too.
+        right_click(&mut desktop, Point::new(40.0, 400.0));
+        assert_eq!(actions_of(&desktop).last(), Some(&Action::DesktopSettings));
+    }
+
+    /// Ctrl + the wheel: a notch up, the icons a step larger, kept in the settings; without
+    /// Ctrl the wheel does nothing.
+    #[test]
+    fn ctrl_and_the_wheel_resize_the_icons() {
+        let folder = Folder_::new("wheel", &["a.txt"], &[]);
+        let mut desktop = desktop(&folder.path, None);
+        let _ = desktop.update(Message::Pointer(Pointer::Wheel(1.0)));
+        assert_eq!(desktop.config.icon_size, 64);
+        let _ = desktop.update(Message::Modifiers(keyboard::Modifiers::CTRL));
+        let _ = desktop.update(Message::Pointer(Pointer::Wheel(1.0)));
+        assert_eq!(desktop.config.icon_size, 72);
+        assert_eq!(desktop.grid.icon, 72.0);
+        // A touchpad's small moves add up to a notch.
+        let _ = desktop.update(Message::Pointer(Pointer::Wheel(-0.5)));
+        assert_eq!(desktop.config.icon_size, 72);
+        let _ = desktop.update(Message::Pointer(Pointer::Wheel(-0.6)));
+        assert_eq!(desktop.config.icon_size, 64);
+        for _ in 0..40 {
+            let _ = desktop.update(Message::Pointer(Pointer::Wheel(-1.0)));
+        }
+        assert_eq!(desktop.config.icon_size, 32, "never below the smallest");
+    }
+
+    /// The grid off: an icon stays where it is dropped, between cells, and keeps that place in
+    /// the next session; « Aligner », or the grid on again, brings it back onto a cell.
+    #[test]
+    fn off_the_grid_an_icon_stays_where_it_is_dropped() {
+        let folder = Folder_::new("free", &["a.txt", "b.txt"], &["sub"]);
+        let places = folder.path.join("places");
+        let mut first = desktop(&folder.path, Some(places.clone()));
+        set(&mut first, |c| c.snap = false);
+        let from = icon_center(&first, "a.txt");
+        let to = from + iced::Vector::new(-157.0, 63.0);
+        drag(&mut first, from, to);
+        let a = index(&first, "a.txt");
+        let center = first.icon_box_of(a).center();
+        assert!(
+            (center.x - to.x).abs() < 0.5 && (center.y - to.y).abs() < 0.5,
+            "{center:?} where it was dropped, {to:?}"
+        );
+        assert_ne!(first.shifts[a], (0.0, 0.0), "between cells");
+        assert_eq!(first.item_at(to), Some(a), "found where it lies");
+        desktop_icons::positions::save(&places, &first.positions).unwrap();
+        // The next session reads `desktop.conf` as it starts.
+        let conf = folder.path.join("desktop.conf");
+        std::fs::write(&conf, "snap = off\n").unwrap();
+        let mut next = desktop_from(Sources {
+            folder: Some(folder.path.clone()),
+            positions: Some(places.clone()),
+            config: Some(conf),
+            ..Sources::default()
+        });
+        assert!(!next.config.snap);
+        let center = next.icon_box_of(index(&next, "a.txt")).center();
+        assert!((center.x - to.x).abs() < 0.5 && (center.y - to.y).abs() < 0.5);
+        // The grid on again: on its cell.
+        set(&mut next, |c| c.snap = true);
+        assert!(next.shifts.iter().all(|s| *s == (0.0, 0.0)));
+        let a = index(&next, "a.txt");
+        assert_eq!(next.origin_of(a), next.grid.origin(next.slots[a]));
+    }
+
+    /// The home folder and the trash first, a USB key once UDisks mounts it: they open, the
+    /// trash on Evidence's view of it; they are never renamed, copied nor put in the trash, nor
+    /// dragged out; their menu opens, ejects, tells about them.
+    #[test]
+    fn the_places_show_beside_the_files_and_never_leave() {
+        use evidence::devices::{DeviceKind, Volume};
+        let folder = Folder_::new("places", &["a.txt"], &[]);
+        let home = Folder_::new("places-home", &[], &[]);
+        let bin = evidence::trash::Trash::at(&folder.path.join(".poubelle"));
+        std::fs::create_dir_all(bin.files_dir()).unwrap();
+        let mut desktop = desktop_from(Sources {
+            folder: Some(folder.path.clone()),
+            home: Some(home.path.clone()),
+            trash: Some(bin.clone()),
+            ..Sources::default()
+        });
+        assert_eq!(desktop.entries.len(), 3);
+        assert_eq!(desktop.place(&desktop.entries[0]), Some(&Place::Home));
+        assert_eq!(
+            desktop.place(&desktop.entries[1]),
+            Some(&Place::Trash { full: false })
+        );
+        assert_eq!(desktop.entries[2].name, "a.txt");
+        // A USB key mounted: after the trash.
+        let key = Volume {
+            id: String::from("/org/freedesktop/UDisks2/block_devices/sdb1"),
+            name: String::from("CLÉ"),
+            kind: DeviceKind::UsbKey,
+            mount_point: Some(folder.path.join("media/CLÉ")),
+            size: 1 << 30,
+            free: None,
+            locked: false,
+            ejectable: true,
+        };
+        let _ = desktop.update(Message::Volumes(vec![key]));
+        assert_eq!(names(&desktop)[3], "CLÉ", "in the next free cell");
+        // The trash full: its picture changes.
+        let _ = desktop.update(Message::TrashFull(true));
+        assert_eq!(
+            desktop.place(&desktop.entries[1]),
+            Some(&Place::Trash { full: true })
+        );
+        // Opened: the trash on Evidence's own view of it.
+        let trash = desktop.icon_box_of(1).center();
+        click(&mut desktop, trash, keyboard::Modifiers::default());
+        click(&mut desktop, trash, keyboard::Modifiers::default());
+        assert_eq!(desktop.launched[0].args, ["trash:///"]);
+        // The home folder: never renamed nor put in the trash.
+        let home_at = desktop.icon_box_of(0).center();
+        click(&mut desktop, home_at, keyboard::Modifiers::default());
+        let _ = desktop.update(Message::Key(KeyPress::Rename));
+        assert!(desktop.renaming.is_none());
+        let _ = desktop.update(Message::Key(KeyPress::Copy));
+        assert!(desktop.clipboard.is_none(), "nothing copied");
+        right_click(&mut desktop, home_at);
+        assert_eq!(actions_of(&desktop), [Action::Open, Action::GetInfo]);
+        let _ = desktop.update(Message::Key(KeyPress::Escape));
+        let disk = icon_center(&desktop, "CLÉ");
+        right_click(&mut desktop, disk);
+        assert_eq!(
+            actions_of(&desktop),
+            [Action::Open, Action::Eject, Action::GetInfo]
+        );
+        let _ = desktop.update(Message::Key(KeyPress::Escape));
+        // Pressed and moved: moved on the grid, never dragged out. Later: not a double click.
+        desktop.clock = Some(Duration::from_secs(20));
+        let sent = linked(&mut desktop);
+        press_and_move(
+            &mut desktop,
+            home_at,
+            home_at + iced::Vector::new(-200.0, 0.0),
+        );
+        assert!(dragged(&sent).is_none());
+        let _ = desktop.update(Message::Pointer(Pointer::Released(mouse::Button::Left)));
+        let home_index = desktop
+            .entries
+            .iter()
+            .position(|e| desktop.place(e) == Some(&Place::Home))
+            .unwrap();
+        assert_ne!(desktop.slots[home_index].col, 0, "moved to the left");
+        // A file dragged over the trash lights it and never springs it open.
+        let a = icon_center(&desktop, "a.txt");
+        press_and_move(&mut desktop, a, a + iced::Vector::new(0.0, 20.0));
+        assert_eq!(dragged(&sent).unwrap(), ["a.txt"]);
+        let trash_index = desktop
+            .entries
+            .iter()
+            .position(|e| desktop.place(e).is_some_and(Place::is_trash))
+            .unwrap();
+        let trash = desktop.icon_box_of(trash_index).center();
+        dnd(&mut desktop, evidence::dnd::Event::Over(trash.x, trash.y));
+        let over = desktop.over.clone().unwrap();
+        assert_eq!(over.target.as_deref(), Some(bin.files_dir()));
+        let launched = desktop.launched.len();
+        let _ = desktop.update(Message::Spring(over.hover));
+        assert_eq!(
+            desktop.launched.len(),
+            launched,
+            "the trash never springs open"
+        );
+        // Hidden by the settings: gone.
+        set(&mut desktop, |c| {
+            c.home = false;
+            c.trash = false;
+            c.disks = false;
+        });
+        assert_eq!(names(&desktop), ["a.txt"]);
+    }
+
+    /// The places, larger icons and an icon off the grid drawn: `desktop-icons-places`.
+    #[test]
+    fn the_places_render() {
+        use evidence::devices::{DeviceKind, Volume};
+        let folder = sample_folder("render-places");
+        let home = Folder_::new("render-places-home", &[], &[]);
+        let bin = evidence::trash::Trash::at(&folder.path.join(".poubelle"));
+        for (which, suffix) in [(Theme::Dark, ""), (Theme::Light, "-light")] {
+            let _theme = in_theme(which);
+            let mut desktop = sample(&folder.path);
+            desktop.sources.home = Some(home.path.clone());
+            desktop.sources.trash = Some(bin.clone());
+            let _ = desktop.update(Message::Pictures(Found {
+                folders: vec![(Folder::Plain, theme_icon("folder"))],
+                places: ["user-home", "user-trash-full", "drive-removable-media-usb"]
+                    .map(|name| (name.to_owned(), theme_icon(name)))
+                    .to_vec(),
+                ..Found::default()
+            }));
+            let _ = desktop.update(Message::TrashFull(true));
+            let _ = desktop.update(Message::Volumes(vec![Volume {
+                id: String::from("/org/freedesktop/UDisks2/block_devices/sdb1"),
+                name: String::from("Clé USB"),
+                kind: DeviceKind::UsbKey,
+                mount_point: Some(folder.path.join("media")),
+                size: 1 << 30,
+                free: None,
+                locked: false,
+                ejectable: true,
+            }]));
+            set(&mut desktop, |c| {
+                c.icon_size = 80;
+                c.snap = false;
+            });
+            let from = icon_center(&desktop, "notes.txt");
+            drag(&mut desktop, from, from + iced::Vector::new(-330.0, 40.0));
+            let _ = desktop.update(Message::Pointer(Pointer::Moved(Point::ORIGIN)));
+            let ui = Simulator::with_size(
+                desktop_icons::settings(),
+                SIZE,
+                on(color::palette().desktop.into(), desktop.view_desktop()),
+            );
+            assert!(capture(ui, &format!("desktop-icons-places{suffix}")) > 5_000);
         }
         color::set_active(Theme::Dark);
     }

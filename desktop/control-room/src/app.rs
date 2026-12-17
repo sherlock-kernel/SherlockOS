@@ -397,6 +397,19 @@ pub enum Change {
     StackView(dock_config::stack::View),
     StackDisplay(dock_config::stack::Display),
     StackSort(dock_config::stack::Sort),
+    /// The desktop's icons (« Bureau », lot DK-04, `desktop.conf`): shown, their sizes (the
+    /// sliders' shares), their order, the grid, previews, hidden files, the places beside them.
+    DesktopIcons(bool),
+    DesktopIconSize(u8),
+    DesktopLabelSize(u8),
+    DesktopPreviews(bool),
+    DesktopArrange(Option<desktop_config::desktop::Arrange>),
+    DesktopSnap(bool),
+    DesktopHidden(bool),
+    DesktopHome(bool),
+    DesktopTrash(bool),
+    DesktopDisks(bool),
+    DesktopServers(bool),
     /// What the bar shows beside its icons (« Barre », lot D-26s).
     BarDate(bool),
     BarSeconds(bool),
@@ -1812,6 +1825,17 @@ pub(crate) fn file_of(change: Change) -> File {
         | Change::BarSeconds(_)
         | Change::BarPercent(_)
         | Change::BarEarbuds(_) => File::Bar,
+        Change::DesktopIcons(_)
+        | Change::DesktopIconSize(_)
+        | Change::DesktopLabelSize(_)
+        | Change::DesktopPreviews(_)
+        | Change::DesktopArrange(_)
+        | Change::DesktopSnap(_)
+        | Change::DesktopHidden(_)
+        | Change::DesktopHome(_)
+        | Change::DesktopTrash(_)
+        | Change::DesktopDisks(_)
+        | Change::DesktopServers(_) => File::Desktop,
         Change::ShowClicks(_) => File::Pointer,
         Change::LockAfter(_) | Change::LockWarning(_) => File::Lock,
         Change::DynamicLock(..) | Change::Phone(_) | Change::Sensitivity(_) => File::DynamicLock,
@@ -1867,6 +1891,22 @@ fn apply(s: &mut Settings, change: Change) {
         Change::StackView(view) => s.dock.stack.view = view,
         Change::StackDisplay(display) => s.dock.stack.display = display,
         Change::StackSort(sort) => s.dock.stack.sort = sort,
+        Change::DesktopIcons(on) => s.desktop.icons = on,
+        Change::DesktopIconSize(v) => {
+            s.desktop.icon_size = desktop_config::desktop::icon_size(from_share(v, DESKTOP_ICONS));
+        }
+        Change::DesktopLabelSize(v) => {
+            s.desktop.label_size =
+                desktop_config::desktop::label_size(from_share(v, DESKTOP_LABELS));
+        }
+        Change::DesktopPreviews(on) => s.desktop.previews = on,
+        Change::DesktopArrange(arrange) => s.desktop.arrange = arrange,
+        Change::DesktopSnap(on) => s.desktop.snap = on,
+        Change::DesktopHidden(on) => s.desktop.hidden = on,
+        Change::DesktopHome(on) => s.desktop.home = on,
+        Change::DesktopTrash(on) => s.desktop.trash = on,
+        Change::DesktopDisks(on) => s.desktop.disks = on,
+        Change::DesktopServers(on) => s.desktop.servers = on,
         Change::BarDate(on) => s.bar.show_date = on,
         Change::BarSeconds(on) => s.bar.show_seconds = on,
         Change::BarPercent(on) => s.bar.battery_percent = on,
@@ -1989,6 +2029,15 @@ impl App {
         to_share(self.settings.dock.icon_size, ICON_SIZES)
     }
 
+    /// The sliders of « Bureau » (lot DK-04).
+    pub(crate) fn desktop_icon_size(&self) -> u8 {
+        to_share(f32::from(self.settings.desktop.icon_size), DESKTOP_ICONS)
+    }
+
+    pub(crate) fn desktop_label_size(&self) -> u8 {
+        to_share(f32::from(self.settings.desktop.label_size), DESKTOP_LABELS)
+    }
+
     pub(crate) fn magnification_factor(&self) -> u8 {
         to_share(self.settings.dock.magnification_factor, FACTORS)
     }
@@ -2009,6 +2058,14 @@ impl App {
 /// The bounds of each slider.
 const ICON_SIZES: (f32, f32) = (dock::ICON_SIZE_MIN, dock::ICON_SIZE_MAX);
 const FACTORS: (f32, f32) = (dock::MAGNIFICATION_MIN, dock::MAGNIFICATION_MAX);
+const DESKTOP_ICONS: (f32, f32) = (
+    desktop_config::desktop::ICON_SIZE_MIN as f32,
+    desktop_config::desktop::ICON_SIZE_MAX as f32,
+);
+const DESKTOP_LABELS: (f32, f32) = (
+    desktop_config::desktop::LABEL_SIZE_MIN as f32,
+    desktop_config::desktop::LABEL_SIZE_MAX as f32,
+);
 const SPEEDS: (f32, f32) = (
     touchpad::SPEED_RANGE.0 as f32,
     touchpad::SPEED_RANGE.1 as f32,
@@ -2028,6 +2085,8 @@ fn is_continuous(change: Change) -> bool {
     matches!(
         change,
         Change::DockSize(_)
+            | Change::DesktopIconSize(_)
+            | Change::DesktopLabelSize(_)
             | Change::MagnificationFactor(_)
             | Change::Speed(_)
             | Change::RepeatDelay(_)
