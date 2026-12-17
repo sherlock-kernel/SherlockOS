@@ -449,7 +449,8 @@ what he does. The audit and the target are `docs/design/sherlock-v2.md`.
 | SH-06a | The mode « Agir » or « Expliquer » in the composer (Ctrl + Maj + E): in the second, the request goes with `"mode": "explain"`, its proxy gets `--read-only`, and the broker refuses every call and plan beyond read unasked, journaled `read-only`, the model told to explain rather than act | Done |
 | SH-06b | Mentions with « @ » in the composer: the files and folders of the conversation's folder (its project's, else home) offered as one writes, Up and Down then « Entrée » or « Tab »; a folder entered, a file written and attached as « Joindre des fichiers » does; never above that folder | Done |
 | SH-06c | Mentions with « @ » of the open windows and of the applications, given to Sherlock as data | Planned |
-| SH-07 | Diffs of the files Sherlock writes, computed by `sherlockd`, unified or side by side, in the thread and the panel | Planned |
+| SH-07 | Diffs of the files Sherlock writes, computed by `sherlockd` (`diff.rs`: unified, 2 lines of context, bounded) and given back by `creer_fichier` and `ecrire_fichier`; their cards show them, lines added in green and taken off in salmon, in the application, Inquiry and Evidence | Done |
+| SH-07b | A diff side by side, opened from its card in the context panel | Planned |
 | SH-08 | Settings (model, MCP servers, permissions), projects as cards, the setup when Claude Code is not logged in | Planned |
 | SH-09a | Sherlock in Inquiry: a panel per tab (the title bar's head, Ctrl + Maj + S) with its own field and conversation; the last command joins a question only when the user checks it | Done |
 | SH-09b | Sherlock in Inquiry: « Demander à Sherlock » on a selection, masked and removable; « Exécuter » on a one-line shell block, run only on « Lancer » | Done |
