@@ -941,7 +941,7 @@ impl Desktop {
         let mut tasks = Vec::new();
         if let Some(menu) = &mut self.menu {
             if menu.popup.is_none() {
-                let width = metrics::CONTEXT_MENU_WIDTH;
+                let width = metrics::context_menu_width();
                 let height = menu::height(&menu.lines);
                 let anchor = evidence::app::popup::menu_anchor(menu.at, margins);
                 if let Some(settings) = popup_settings(surface, (width, height), margins, anchor) {
@@ -1023,8 +1023,8 @@ impl Desktop {
 /// The width of a submenu's box.
 pub fn sub_width(sub: Sub) -> f32 {
     match sub {
-        Sub::OpenWith => metrics::OPEN_WITH_WIDTH,
-        _ => metrics::CONTEXT_SUBMENU_WIDTH,
+        Sub::OpenWith => metrics::open_with_width(),
+        _ => metrics::context_submenu_width(),
     }
 }
 

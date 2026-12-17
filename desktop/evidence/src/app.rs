@@ -3232,7 +3232,7 @@ impl App {
             at
         } else {
             Point::new(
-                at.x.min(self.size.width - metrics::CONTEXT_MENU_WIDTH)
+                at.x.min(self.size.width - metrics::context_menu_width())
                     .max(0.0),
                 // Above the status bar, when the menu fits there.
                 at.y.min(

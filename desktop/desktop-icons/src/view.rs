@@ -56,7 +56,7 @@ impl Desktop {
                 let lit = menu.lit == Some(i) && (menu.sub.is_none() || open == Some(i));
                 menu_line(line, lit, open == Some(i), false, i)
             });
-            let panel = ui::floating_menu(entries, metrics::CONTEXT_MENU_WIDTH);
+            let panel = ui::floating_menu(entries, metrics::context_menu_width());
             reveal(panel)
                 .opacity(opacity)
                 .scale(scale, (0.0, 0.0))

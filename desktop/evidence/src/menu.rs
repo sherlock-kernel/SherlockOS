@@ -79,8 +79,8 @@ pub struct Closing {
 /// Width of a submenu: « Ouvrir avec » is wider, for application names and the switch.
 pub fn submenu_width(sub: Option<Sub>) -> f32 {
     match sub {
-        Some(Sub::OpenWith) => metrics::OPEN_WITH_WIDTH,
-        _ => metrics::CONTEXT_SUBMENU_WIDTH,
+        Some(Sub::OpenWith) => metrics::open_with_width(),
+        _ => metrics::context_submenu_width(),
     }
 }
 
@@ -96,7 +96,7 @@ pub fn submenu_at(menu: &Menu, items: &[MenuItem], sub: &[MenuItem], window: Siz
     let edge = 2.0 * (metrics::MENU_PADDING + metrics::BORDER_WIDTH);
     let y = menu.at.y + App::menu_height(&items[..entry]) - edge;
     let width = submenu_width(menu.submenu);
-    let right = menu.at.x + metrics::CONTEXT_MENU_WIDTH + metrics::SUBMENU_GAP;
+    let right = menu.at.x + metrics::context_menu_width() + metrics::SUBMENU_GAP;
     let x = if right + width <= window.width {
         right
     } else {
@@ -150,12 +150,12 @@ mod tests {
         let at = submenu_at(&menu, &items, &sub, window);
         assert_eq!(
             at.x,
-            100.0 + metrics::CONTEXT_MENU_WIDTH + metrics::SUBMENU_GAP
+            100.0 + metrics::context_menu_width() + metrics::SUBMENU_GAP
         );
         // Level with its entry, the third: below a separator and an entry.
         let edge = 2.0 * (metrics::MENU_PADDING + metrics::BORDER_WIDTH);
         assert_eq!(at.y, 100.0 + App::menu_height(&items[..2]) - edge);
-        menu.at.x = 1300.0 - metrics::CONTEXT_MENU_WIDTH;
+        menu.at.x = 1300.0 - metrics::context_menu_width();
         let at = submenu_at(&menu, &items, &sub, window);
         assert!(
             at.x + submenu_width(menu.submenu) <= menu.at.x,
