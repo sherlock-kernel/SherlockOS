@@ -468,7 +468,18 @@ the rows and the veil are in place.
 
 Each item of the list is known by its section and its title (and its rank among the results of
 the same title), so a result is followed from one query to the next. An opening starts at rest:
-an empty search, the panel at its height, the selection on the first row. Frames are asked for
+an empty search, the panel at its height, every row in its slot and the veil under the selected
+row from the first frame, as Spotlight and Raycast open (lot Q-320). While the panel is hidden,
+opening or closing, whatever changes in its list is at its place at once (`list_settles`): the
+panel's own motion shows it, Sherlock's panel included, which opens at its height and takes the
+height of its conversation at once. A late batch of results for the same search (the sources
+rebuilt once the panel is open, the files walked) keeps the selected result selected wherever it
+now is, unless the selection is on the first row, which stays the best match's; a result still
+at its place stays as it is, and the veil is under its row at every frame. Only the arrows slide
+the veil. Before lot Q-320 an opening forgot the rows' places and put the veil at the list's
+top, on the first section's label: the first batch after the opening made every row arrive
+again and the veil come down to its row, and a late batch moved the selection to whichever
+result took its rank, the veil sliding there when the results were fewer. Frames are asked for
 while a row, the panel or the selection moves, never at rest. In software (the panel's own
 surface, see Surface) the surface takes its new height at once: a panel growing animates, a
 panel shrinking is cut to its new height at once.
@@ -796,6 +807,14 @@ RUST_LOG=launcher=debug cargo run -p launcher
   `cargo test -p launcher --test motion -- --ignored board`) draws each transition, Sherlock's
   panel and the closing at 0, 16, 33, 66, 100 and 200 ms, in both themes, in
   `target/tmp/launcher-motion.png`;
+- the selection already on its row (`tests/selection_motion.rs`, lot Q-320), frame by frame
+  from 0 to 600 ms: a resident launcher's openings (the first and one after a selection moved
+  and a closing) with the veil under the first row below « Récents », nothing arriving and the
+  panel at its height from the first frame, then the sources rebuilt with the same results
+  changing nothing; late batches (a row inserted above the selection, a section above it, the
+  selected result gone, a new best match while the first row is selected) keeping the selected
+  result and the veil under it at every frame; the arrows sliding the veil, at once with reduced
+  motion; Sherlock's panel opened from a hidden launcher at its height;
 - sources (`tests/sources.rs`): the order of the sections (applications, system, settings,
   files, Sherlock last; the calculator first), an empty query showing nothing; an application
   started kept in a temporary recents' file, then shown alone under « Récents » on an empty query

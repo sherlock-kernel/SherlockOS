@@ -170,6 +170,13 @@ pub type Reload = Arc<dyn Fn() -> Sources + Send + Sync>;
 #[derive(Clone)]
 pub struct Reloaded(Arc<Mutex<Option<Sources>>>);
 
+impl Reloaded {
+    /// `sources`, as the reload of a resident launcher hands them (and the tests).
+    pub fn new(sources: Sources) -> Self {
+        Self(Arc::new(Mutex::new(Some(sources))))
+    }
+}
+
 /// A result's actions, open (lot A-46): the results they replace, and the one selected.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Opened {
@@ -554,6 +561,12 @@ impl Launcher {
     /// (`motion::stagger`); the panel's height follows; the selection veil goes with the
     /// selected row.
     fn place(&mut self, now: Duration) {
+        // Hidden, opening or closing: the list is at its place at once, the panel's own motion
+        // shows it (lot Q-320).
+        if self.list_settles(now) {
+            self.settle_list();
+            return;
+        }
         let items = self.items();
         let selected = self.selected_item(&items);
         let before = std::mem::take(&mut self.places);
@@ -576,8 +589,7 @@ impl Launcher {
             };
             self.places.push(place);
         }
-        let height = self.height();
-        toward(&mut self.drawn, look::LIST_SPRING, now, height);
+        self.follow_height(now);
         let Some((key, top)) = selected else {
             return;
         };
@@ -658,12 +670,41 @@ impl Launcher {
             .map_or(Pose::REST, |key| self.pose(key))
     }
 
-    /// Everything at its place at once: the panel opens on an empty search.
+    /// Everything at its place at once, as the panel opens: each item at rest in its slot,
+    /// the panel at its height, the veil under the selected row (lot Q-320). Before, the places
+    /// were forgotten and the veil put at the list's top, on the first section's label: the
+    /// first batch of results after the opening (the sources rebuilt, the files walked) made
+    /// every row arrive again and the veil come down to its row.
     fn settle_list(&mut self) {
-        self.places.clear();
+        let items = self.items();
+        self.places = items
+            .iter()
+            .map(|(key, top, _)| Place {
+                key: key.clone(),
+                top: *top,
+                arrives: None,
+            })
+            .collect();
         self.drawn = still(self.height());
-        self.highlight = veil_at(0.0);
+        let top = self.selected_item(&items).map_or(0.0, |(_, top)| top);
+        self.highlight = veil_at(top);
         self.veil_with = None;
+    }
+
+    /// Whether what changes in the list is at its place at once: while the panel is hidden,
+    /// opening or closing, its own motion shows the list, which never moves inside it.
+    fn list_settles(&self, now: Duration) -> bool {
+        !self.shown() || !self.presence.is_done(now, look::OPEN_PRECISION)
+    }
+
+    /// The panel heads for its height: at once while the list settles (`list_settles`).
+    fn follow_height(&mut self, now: Duration) {
+        let height = self.height();
+        if self.list_settles(now) {
+            self.drawn = still(height);
+        } else {
+            toward(&mut self.drawn, look::LIST_SPRING, now, height);
+        }
     }
 
     /// The time of the clock, never before the last event's.
@@ -980,11 +1021,7 @@ impl Launcher {
             }
             Message::Refresh => {
                 let before = self.height();
-                self.selected = self.selected.min(self.hits().count().saturating_sub(1));
-                let task = self.search(before);
-                self.selected = self.selected.min(self.hits().count().saturating_sub(1));
-                self.slide_selection();
-                return task;
+                return self.search(before);
             }
             Message::Key(Key::Down) => {
                 let last = self.hits().count().saturating_sub(1);
@@ -1006,8 +1043,15 @@ impl Launcher {
     }
 
     /// Asks the sources again for the query; the panel follows the number of rows, `before`
-    /// being its height as drawn.
+    /// being its height as drawn. The selected result stays selected wherever the new results
+    /// put it, unless it is the first row, which stays the best match's (lot Q-320): a late
+    /// batch (the files walked, the sources rebuilt) never moves the selection to another
+    /// result. A new query starts from the first row.
     fn search(&mut self, before: f32) -> Task<Message> {
+        let kept = (self.selected > 0)
+            .then(|| self.selected_item(&self.items()))
+            .flatten()
+            .map(|(key, _)| key);
         self.actions = None;
         self.sections = source::search(
             &self.sources,
@@ -1018,6 +1062,15 @@ impl Launcher {
         if self.sections.is_empty() && self.query.trim().is_empty() {
             self.sections = self.idle_sections();
         }
+        let items = self.items();
+        let found = kept.and_then(|kept| {
+            items.iter().find_map(|(key, _, kind)| match kind {
+                Kind::Hit(index) if *key == kept => Some(*index),
+                _ => None,
+            })
+        });
+        self.selected =
+            found.unwrap_or_else(|| self.selected.min(self.hits().count().saturating_sub(1)));
         self.armed = None;
         self.copied = None;
         let now = self.clock();
@@ -1094,11 +1147,10 @@ impl Launcher {
         self.relaid(before)
     }
 
-    /// The rows changed: they slide to their places, the panel follows its new height.
+    /// The rows changed: they arrive in their places, the panel follows its new height.
     fn relaid(&mut self, before: f32) -> Task<Message> {
         let now = self.clock();
         self.place(now);
-        self.slide_selection();
         if self.height() != before {
             return self.resize();
         }
@@ -1183,10 +1235,7 @@ impl Launcher {
         };
         self.sources = sources;
         let before = self.height();
-        self.selected = self.selected.min(self.hits().count().saturating_sub(1));
         let task = self.search(before);
-        self.selected = self.selected.min(self.hits().count().saturating_sub(1));
-        self.slide_selection();
         Task::batch([task, Task::perform(walked, |_| Message::Refresh)])
     }
 
@@ -1224,7 +1273,7 @@ impl Launcher {
             && let Some(reload) = self.reload.clone()
         {
             return Task::perform(async move { reload() }, |sources| {
-                Message::Reloaded(Reloaded(Arc::new(Mutex::new(Some(sources)))))
+                Message::Reloaded(Reloaded::new(sources))
             });
         }
         if !(self.closing && done) {
@@ -1452,9 +1501,9 @@ impl Launcher {
         // The state is read again as the panel follows it: nothing of a former opening shows.
         self.published = sherlock_state::State::Rest;
         self.actions = None;
+        // Opened with the panel: at its height at once.
         let now = self.clock();
-        let height = self.height();
-        toward(&mut self.drawn, look::LIST_SPRING, now, height);
+        self.follow_height(now);
         // Whether Sherlock shows there, read off the interface thread each time; his model
         // then, once, only when he does.
         let presences = self.presences.clone();
@@ -1521,9 +1570,7 @@ impl Launcher {
         let rest = self.listening(false);
         let searched = self.search(before);
         let now = self.clock();
-        let height = self.height();
-        toward(&mut self.drawn, look::LIST_SPRING, now, height);
-        self.slide_selection();
+        self.follow_height(now);
         Task::batch([searched, self.resize(), rest, operation::focus(QUERY)])
     }
 
