@@ -105,7 +105,7 @@ impl Bar {
         let (layout, _) = self.keyboard_layouts()?.current()?;
         let p = color::palette();
         let code = ui::body(strings::top_bar::keyboard_code(layout))
-            .font(typography::UI_SEMIBOLD)
+            .font(typography::ui_semibold())
             .color(p.text_secondary);
         let open = self.keyboard_menu_open();
         let button = panels::bar_button(container(code), open, Some(Message::ToggleKeyboardMenu));

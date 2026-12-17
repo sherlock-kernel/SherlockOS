@@ -93,7 +93,9 @@ pub mod screen {
     /// The date, above the time. Both take the regular weight of Inter: iced 0.14 draws the
     /// variable font at its default instance only, and a thin or medium weight falls back to
     /// another font of the system.
-    pub const DATE_SIZE: f32 = 20.0;
+    pub fn date_size() -> f32 {
+        crate::typography::scaled(20.0)
+    }
     /// The height of a line of text, times its size: iced's, the text centred in it. The
     /// compositor draws the date and the time at the same place until the first image (lot
     /// I-05c).
@@ -104,7 +106,9 @@ pub mod screen {
         fit(height, 0.1, 64.0, 112.0)
     }
     pub const BUBBLE_GAP: f32 = 14.0;
-    pub const NAME_SIZE: f32 = 17.0;
+    pub fn name_size() -> f32 {
+        crate::typography::scaled(17.0)
+    }
     pub const NAME_GAP: f32 = 14.0;
 
     /// The password pill: width, height (fully round ends), the room of each icon button
@@ -114,15 +118,21 @@ pub mod screen {
     pub const FIELD_RADIUS: f32 = FIELD_HEIGHT / 2.0;
     pub const FIELD_BUTTON: f32 = 28.0;
     pub const FIELD_ICON: f32 = 16.0;
-    pub const FIELD_TEXT_SIZE: f32 = 14.0;
+    pub fn field_text_size() -> f32 {
+        crate::typography::scaled(14.0)
+    }
     /// The line under the pill: the error, or « Verr. Maj activé » (`caps_lock`).
-    pub const HINT_SIZE: f32 = 13.0;
+    pub fn hint_size() -> f32 {
+        crate::typography::scaled(13.0)
+    }
     pub const HINT_GAP: f32 = 10.0;
 
     /// The machine buttons: a round glass button and its label, side by side.
     pub const MACHINE_BUTTON: f32 = 40.0;
     pub const MACHINE_ICON: f32 = 18.0;
-    pub const MACHINE_LABEL_SIZE: f32 = 12.0;
+    pub fn machine_label_size() -> f32 {
+        crate::typography::scaled(12.0)
+    }
     pub const MACHINE_GAP: f32 = 28.0;
     /// Room under the machine buttons, and between the pill and them.
     pub fn bottom(height: f32) -> f32 {
@@ -136,7 +146,9 @@ pub mod screen {
     /// and the battery, its icons, its text, the gap between them and the margin from the
     /// corner of the screen.
     pub const STATUS_ICON: f32 = 16.0;
-    pub const STATUS_TEXT_SIZE: f32 = 12.0;
+    pub fn status_text_size() -> f32 {
+        crate::typography::scaled(12.0)
+    }
     pub const STATUS_GAP: f32 = 16.0;
     pub const STATUS_MARGIN: f32 = 24.0;
 
@@ -351,11 +363,11 @@ mod tests {
             let clock = screen::clock_size(height);
             assert!((64.0..=132.0).contains(&clock));
             let used = screen::top(height)
-                + screen::DATE_SIZE
+                + screen::date_size()
                 + clock
                 + screen::bubble(height)
                 + screen::BUBBLE_GAP
-                + screen::NAME_SIZE
+                + screen::name_size()
                 + screen::NAME_GAP
                 + screen::FIELD_HEIGHT
                 + screen::machine_gap(height)

@@ -189,7 +189,7 @@ impl Quick {
             Some(Message::ShowDevices(false)),
         );
         let title = text(words::BLUETOOTH.get())
-            .font(typography::TITLE)
+            .font(typography::title())
             .size(panels::title_size());
         let switch: Option<fn(bool) -> Message> = read.map(|_| switch_bluetooth as fn(bool) -> _);
         let head = row![
@@ -214,8 +214,8 @@ impl Quick {
         if let Some(failed) = self.failed(Service::Bluetooth) {
             page = page.push(
                 text(failed)
-                    .font(typography::UI)
-                    .size(typography::SMALL_SIZE)
+                    .font(typography::ui())
+                    .size(typography::small_size())
                     .style(panels::error_text),
             );
         }
@@ -317,7 +317,7 @@ impl Quick {
             Asked::Show(code) => (words::type_code(name), code, false),
         };
         let code = text(code.as_str())
-            .font(typography::TITLE)
+            .font(typography::title())
             .size(panels::code_size());
         let card = column![ui::body(line), code].spacing(panels::CARD_GAP);
         let mut buttons = row![].spacing(metrics::GAP_INLINE / 2.0);

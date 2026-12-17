@@ -1052,7 +1052,7 @@ impl Lock {
                     ui::date(self.clock.weekday, self.clock.day, self.clock.month)
                         .unwrap_or_default()
                 )
-                .size(ui::DATE_SIZE)
+                .size(ui::date_size())
                 .color(fade(colors.text, self.presence(0))),
                 text(strings::clock(self.clock.hour, self.clock.minute))
                     .size(ui::clock_size(height))
@@ -1117,7 +1117,7 @@ impl Lock {
     fn rescue_view(&self, id: window::Id, colors: &Colors) -> Element<'_, Message> {
         let mut page = column![
             text(ui::RESCUE.get())
-                .size(ui::NAME_SIZE)
+                .size(ui::name_size())
                 .color(colors.secondary)
         ]
         .align_x(Alignment::Center)
@@ -1126,10 +1126,10 @@ impl Lock {
             page = page
                 .push(
                     text(self.shown.as_str())
-                        .size(ui::NAME_SIZE)
+                        .size(ui::name_size())
                         .font(Font {
                             weight: iced::font::Weight::Semibold,
-                            ..typography::UI
+                            ..typography::ui()
                         })
                         .color(colors.text),
                 )
@@ -1202,7 +1202,7 @@ impl Lock {
                         .then_some(|typed| Message::Typed(Secret::new(typed))),
                 )
                 .on_submit(Message::Submit)
-                .size(ui::FIELD_TEXT_SIZE)
+                .size(ui::field_text_size())
                 .padding(Padding::default().left(ui::FIELD_RADIUS - 4.0))
                 .style(move |_, _| text_input::Style {
                     background: Background::Color(IcedColor::TRANSPARENT),
@@ -1283,14 +1283,14 @@ impl Lock {
             },
         };
         if words.is_empty() && self.caps_lock.on() {
-            return container(caps_lock::hint(ui::HINT_SIZE, colors.secondary))
-                .height(ui::HINT_SIZE * typography::LINE_HEIGHT)
+            return container(caps_lock::hint(ui::hint_size(), colors.secondary))
+                .height(ui::hint_size() * typography::LINE_HEIGHT)
                 .align_y(Alignment::Center)
                 .into();
         }
         text(words)
-            .size(ui::HINT_SIZE)
-            .height(ui::HINT_SIZE * typography::LINE_HEIGHT)
+            .size(ui::hint_size())
+            .height(ui::hint_size() * typography::LINE_HEIGHT)
             .color(colors.error)
             .into()
     }
@@ -1364,7 +1364,7 @@ impl Lock {
         column![
             component::pressable(round, true),
             text(label)
-                .size(ui::MACHINE_LABEL_SIZE)
+                .size(ui::machine_label_size())
                 .color(fade(colors.secondary, presence)),
         ]
         .spacing(6)

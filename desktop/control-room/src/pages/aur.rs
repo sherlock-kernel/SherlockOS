@@ -188,7 +188,7 @@ impl App {
                     &package.installed,
                     &package.version,
                 ))
-                .font(typography::UI_MEDIUM)
+                .font(typography::ui_medium())
                 .width(Length::Fill),
             );
         if package.maintainer_changed() {
@@ -211,7 +211,7 @@ impl App {
                 false => color::palette().text_secondary,
             };
             ui::body(note)
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(colour)
                 .into()
         });
@@ -245,12 +245,12 @@ impl App {
     fn aur_diff<'a>(&self, package: &Package, lines: &'a [(Kind, String)]) -> Element<'a, Message> {
         let drawn = lines.iter().take(SHOWN_LINES).map(|(kind, line)| {
             let font = match kind {
-                Kind::File => typography::CODE_BOLD,
-                _ => typography::CODE,
+                Kind::File => typography::code_bold(),
+                _ => typography::code(),
             };
             text(line.as_str())
                 .font(font)
-                .size(typography::CODE_SMALL_SIZE)
+                .size(typography::code_small_size())
                 .color(tint(*kind))
                 .wrapping(text::Wrapping::WordOrGlyph)
                 .into()
@@ -267,7 +267,7 @@ impl App {
             let note = t::aur_diff_cut(&path.display().to_string());
             column = column.push(
                 ui::body(note)
-                    .size(typography::SMALL_SIZE)
+                    .size(typography::small_size())
                     .color(color::palette().text_secondary),
             );
         }

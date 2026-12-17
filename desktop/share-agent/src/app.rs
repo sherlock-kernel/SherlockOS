@@ -446,8 +446,8 @@ impl Sheet {
                 ..container::Style::default()
             });
         let title = text(title)
-            .font(typography::TITLE)
-            .size(typography::TITLE_SMALL_SIZE)
+            .font(typography::title())
+            .size(typography::title_small_size())
             .align_x(Alignment::Center)
             .width(Length::Fill);
         let mut content = column![container(disc).center_x(Length::Fill), title]
@@ -483,8 +483,8 @@ impl Sheet {
             .align_x(Alignment::Center);
         let title = |words: String| {
             text(words)
-                .font(typography::TITLE)
-                .size(typography::TITLE_SMALL_SIZE)
+                .font(typography::title())
+                .size(typography::title_small_size())
                 .align_x(Alignment::Center)
                 .width(Length::Fill)
         };
@@ -639,8 +639,8 @@ pub fn view_warm_up<'a>() -> Element<'a, Message> {
     let content = row![
         ui::icon(Icon::Download, look::GLYPH, p.accent_text),
         text(texts::CONFIRM_TITLE.get())
-            .font(typography::TITLE)
-            .size(typography::TITLE_SMALL_SIZE),
+            .font(typography::title())
+            .size(typography::title_small_size()),
         ui::description(texts::ACCEPT.get()),
     ];
     shadowed(content, 0.0, Elevation::Flat).into()

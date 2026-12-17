@@ -16,7 +16,9 @@ pub const TILE: f32 = 44.0;
 pub const THUMBNAIL_RADIUS: f32 = 6.0;
 /// The footer: its height and text size.
 pub const FOOTER_HEIGHT: f32 = 36.0;
-pub const FOOTER_SIZE: f32 = 11.5;
+pub fn footer_size() -> f32 {
+    crate::typography::scaled(11.5)
+}
 /// The pin and remove buttons of the selected row: their side and icon.
 pub const ACTION: f32 = 26.0;
 pub const ACTION_ICON: f32 = 14.0;

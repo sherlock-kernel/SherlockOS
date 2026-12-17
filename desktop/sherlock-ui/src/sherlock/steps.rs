@@ -31,14 +31,20 @@ pub const MARK_BOX: f32 = 18.0;
 pub const MARK: f32 = 14.0;
 /// The ring of a planned step not started yet.
 pub const RING: f32 = 9.0;
-pub const TEXT_SIZE: f32 = 13.0;
-pub const WORD_SIZE: f32 = 11.5;
+pub fn text_size() -> f32 {
+    crate::typography::scaled(13.0)
+}
+pub fn word_size() -> f32 {
+    crate::typography::scaled(11.5)
+}
 /// A line that waits for the consent: the opacity of its amber background, as on the board.
 pub const WAITING_TINT: f32 = 0.10;
 /// The pill of a line that waits.
 pub const PILL_RADIUS: f32 = 10.0;
 /// The sentence under a line that waits: its size, and its room under the line (lot A-35).
-pub const NOTE_SIZE: f32 = 12.0;
+pub fn note_size() -> f32 {
+    crate::typography::scaled(12.0)
+}
 pub const NOTE_PADDING: f32 = 8.0;
 /// The block of the lines: its padding, the gap between lines, its radius, a waiting line's.
 pub const BLOCK_PADDING: f32 = 4.0;
@@ -364,7 +370,7 @@ mod view {
         let mut shown = row![
             container(mark).center(super::MARK_BOX),
             crate::ellipsis::ellipsis(line.text.as_str())
-                .size(super::TEXT_SIZE)
+                .size(super::text_size())
                 .color(tint)
                 .width(Length::Fill),
         ]
@@ -376,7 +382,7 @@ mod view {
                 shown = shown.push(
                     container(
                         text(word)
-                            .size(super::WORD_SIZE)
+                            .size(super::word_size())
                             .color(p.text_on_accent)
                             .font(crate::typography::ui_semibold()),
                     )
@@ -388,7 +394,7 @@ mod view {
                     State::Failed | State::Refused => p.salmon_text,
                     _ => p.text_tertiary,
                 };
-                shown = shown.push(text(word).size(super::WORD_SIZE).color(word_tint));
+                shown = shown.push(text(word).size(super::word_size()).color(word_tint));
             }
         }
         let shown = container(shown)
@@ -402,7 +408,7 @@ mod view {
                 shown,
                 container(
                     text(super::text::WAITING_LINE.get())
-                        .size(super::NOTE_SIZE)
+                        .size(super::note_size())
                         .color(p.text_secondary)
                         .wrapping(text::Wrapping::WordOrGlyph),
                 )

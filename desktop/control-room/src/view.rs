@@ -109,7 +109,7 @@ impl App {
         );
         let line = line
             .push(badge)
-            .push(ui::body(t::APP_NAME).font(typography::UI_SEMIBOLD))
+            .push(ui::body(t::APP_NAME).font(typography::ui_semibold()))
             .push(ui::ellipsis(self.page.name()).color(color::palette().text_tertiary))
             .push(space::horizontal())
             .push(controls);
@@ -228,7 +228,7 @@ impl App {
             spans.push(
                 span(&name[mark.clone()])
                     .color(p.accent_text)
-                    .font(typography::UI_SEMIBOLD),
+                    .font(typography::ui_semibold()),
             );
             at = mark.end;
         }
@@ -236,20 +236,21 @@ impl App {
         // A name too long for the sidebar is cut with « … », without its highlight.
         let room = cr::SIDEBAR_WIDTH - 2.0 * (cr::SIDEBAR_PADDING.1 + metrics::NAV_ITEM_PADDING);
         let fits =
-            sherlock_ui::ellipsis::width(name, typography::UI_MEDIUM, typography::UI_SIZE) <= room;
+            sherlock_ui::ellipsis::width(name, typography::ui_medium(), typography::ui_size())
+                <= room;
         let title: Element<'a, Message> = match fits {
             true => rich_text(spans)
-                .font(typography::UI_MEDIUM)
-                .size(typography::UI_SIZE)
+                .font(typography::ui_medium())
+                .size(typography::ui_size())
                 .color(p.text_primary)
                 .into(),
             false => ui::ellipsis(name)
-                .font(typography::UI_MEDIUM)
+                .font(typography::ui_medium())
                 .color(p.text_primary)
                 .into(),
         };
         let detail = ui::ellipsis(page.name())
-            .size(typography::SMALL_SIZE)
+            .size(typography::small_size())
             .color(p.text_secondary);
         let lines = column![title, detail].spacing(metrics::GAP_TIGHT);
         ui::picture_choice(
@@ -300,7 +301,7 @@ impl App {
             let titles = column![
                 ui::title(page.name()),
                 ui::body(page.about())
-                    .size(cr::SUBTITLE_SIZE)
+                    .size(cr::subtitle_size())
                     .color(color::palette().text_secondary),
             ]
             .spacing(cr::TITLE_GAP)
@@ -362,7 +363,7 @@ impl App {
         );
         row![
             ui::body(label)
-                .font(typography::UI_MEDIUM)
+                .font(typography::ui_medium())
                 .width(Length::Fill),
             ui::body(value).color(color::palette().text_secondary),
             copy,
@@ -382,8 +383,8 @@ impl App {
         if let Some(title) = title {
             column = column.push(
                 ui::body(title)
-                    .size(typography::CARD_TITLE_SIZE)
-                    .font(typography::UI_SEMIBOLD),
+                    .size(typography::card_title_size())
+                    .font(typography::ui_semibold()),
             );
         }
         for (i, line) in rows.into_iter().enumerate() {
@@ -405,8 +406,8 @@ impl App {
         let title = row![
             leading_icon(icon),
             ui::body(title)
-                .size(typography::CARD_TITLE_SIZE)
-                .font(typography::UI_SEMIBOLD),
+                .size(typography::card_title_size())
+                .font(typography::ui_semibold()),
         ]
         .spacing(metrics::GAP_ICON);
         let mut column = Column::new().push(title);
@@ -445,9 +446,9 @@ impl App {
                 false => t::LOCKED_FILE.get().into(),
             };
         let label = column![
-            ui::body(name).font(typography::UI_MEDIUM),
+            ui::body(name).font(typography::ui_medium()),
             ui::body(help)
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(color::palette().text_secondary),
         ]
         .width(Length::Fill);

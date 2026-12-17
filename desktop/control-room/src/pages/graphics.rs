@@ -148,10 +148,10 @@ fn gpu_line(gpu: &Gpu) -> Element<'_, Message> {
         false => screens.join(", "),
     });
     let line = ellipsis(parts.join(" · "))
-        .size(typography::SMALL_SIZE)
+        .size(typography::small_size())
         .color(p.text_secondary);
     container(column![
-        ellipsis(gpu.name.as_str()).font(typography::UI_MEDIUM),
+        ellipsis(gpu.name.as_str()).font(typography::ui_medium()),
         line
     ])
     .width(Length::Fill)

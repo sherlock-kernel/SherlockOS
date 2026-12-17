@@ -204,7 +204,7 @@ pub fn fan_targets(names: &[&str], footer: &str) -> Vec<iced::Rectangle> {
         width - (dock::FAN_HALF - dock::FAN_ICON / 2.0 - dock::fan_offset(from_bottom, rows))
     };
     let mut targets = Vec::with_capacity(rows + 1);
-    let label = ellipsis::width(footer, typography::UI, typography::UI_SIZE);
+    let label = ellipsis::width(footer, typography::ui(), typography::ui_size());
     let button = label + 2.0 * metrics::BUTTON_PADDING;
     let end = right(rows.saturating_sub(1)).min(width);
     targets.push(iced::Rectangle::new(
@@ -212,7 +212,7 @@ pub fn fan_targets(names: &[&str], footer: &str) -> Vec<iced::Rectangle> {
         iced::Size::new(button, metrics::BUTTON_HEIGHT),
     ));
     for (from_bottom, name) in names.iter().enumerate() {
-        let text = ellipsis::width(name, typography::UI, dock::LABEL_SIZE);
+        let text = ellipsis::width(name, typography::ui(), dock::label_size());
         let pill = (text + 2.0 * dock::LABEL_PADDING.1).min(dock::FAN_LABEL_MAX);
         let span = pill + dock::FAN_LABEL_GAP + dock::FAN_ICON;
         let from_top = rows - 1 - from_bottom;

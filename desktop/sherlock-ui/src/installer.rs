@@ -20,15 +20,21 @@ pub const QUESTION_PORTION: u16 = 6;
 pub const SHERLOCK_WIDTH: f32 = 380.0;
 pub const SHERLOCK_HEIGHT: f32 = 480.0;
 pub const STAGE_PADDING: f32 = 32.0;
-pub const SAYING_SIZE: f32 = 15.0;
+pub fn saying_size() -> f32 {
+    crate::typography::scaled(15.0)
+}
 pub const SAYING_PADDING: [f32; 2] = [12.0, 18.0];
 pub const SAYING_RADIUS: f32 = 18.0;
 pub const SAYING_MAX_WIDTH: f32 = 380.0;
 
 /// The question: its padding, title, text and the gaps between them.
 pub const QUESTION_PADDING: [f32; 2] = [56.0, 56.0];
-pub const TITLE_SIZE: f32 = 34.0;
-pub const INTRO_SIZE: f32 = 15.0;
+pub fn title_size() -> f32 {
+    crate::typography::scaled(34.0)
+}
+pub fn intro_size() -> f32 {
+    crate::typography::scaled(15.0)
+}
 pub const TEXT_GAP: f32 = 10.0;
 pub const CONTENT_GAP: f32 = 28.0;
 pub const ROW_GAP: f32 = 10.0;
@@ -38,7 +44,9 @@ pub const CHOICE_HEIGHT: f32 = 60.0;
 pub const CHOICE_RADIUS: f32 = 16.0;
 pub const CHOICE_PADDING: [f32; 2] = [10.0, 18.0];
 pub const CHOICE_ICON: f32 = 22.0;
-pub const CHOICE_TITLE_SIZE: f32 = 15.0;
+pub fn choice_title_size() -> f32 {
+    crate::typography::scaled(15.0)
+}
 /// The list of the keyboards scrolls past this height.
 pub const LIST_MAX_HEIGHT: f32 = 330.0;
 
@@ -48,10 +56,14 @@ pub const DISK_BAR_RADIUS: f32 = 7.0;
 pub const DISK_BAR_GAP: f32 = 2.0;
 pub const LEGEND_DOT: f32 = 9.0;
 pub const LEGEND_GAP: f32 = 14.0;
-pub const LEGEND_SIZE: f32 = 12.0;
+pub fn legend_size() -> f32 {
+    crate::typography::scaled(12.0)
+}
 
 /// The recovery key of an encrypted disk, on the last page.
-pub const RECOVERY_KEY_SIZE: f32 = 20.0;
+pub fn recovery_key_size() -> f32 {
+    crate::typography::scaled(20.0)
+}
 /// The key is shown this many groups of six digits to a line (two lines of four): on one line
 /// it is wider than its box.
 pub const RECOVERY_KEY_GROUPS_PER_LINE: usize = 4;
@@ -89,7 +101,7 @@ mod tests {
     #[test]
     fn the_recovery_key_fits_its_box_on_the_narrowest_card() {
         // A monospace advance of 0.6 em, as a safe upper bound.
-        let advance = 0.6 * RECOVERY_KEY_SIZE;
+        let advance = 0.6 * recovery_key_size();
         for screen_width in [1280.0_f32, 1366.0, 1920.0] {
             let card = CARD_MAX_WIDTH.min(screen_width - 2.0 * CARD_MARGIN);
             let question =
@@ -109,9 +121,9 @@ mod tests {
         for (width, height) in [(1366.0_f32, 768.0_f32), (1280.0, 720.0)] {
             let card_height = CARD_MAX_HEIGHT.min(height - 2.0 * CARD_MARGIN);
             let used = 2.0 * QUESTION_PADDING[0]
-                + TITLE_SIZE * 1.3
+                + title_size() * 1.3
                 + TEXT_GAP
-                + INTRO_SIZE * 1.4
+                + intro_size() * 1.4
                 + CONTENT_GAP
                 + 4.0 * (CHOICE_HEIGHT + ROW_GAP)
                 + CONTENT_GAP

@@ -1485,7 +1485,7 @@ impl Quick {
             Some(Message::ShowNetworks(false)),
         );
         let title = text(words::WIFI.get())
-            .font(typography::TITLE)
+            .font(typography::title())
             .size(panels::title_size())
             .line_height(LineHeight::Relative(typography::LINE_HEIGHT));
         let switch: Option<fn(bool) -> Message> = wifi.map(|_| switch_wifi as fn(bool) -> _);
@@ -1541,8 +1541,8 @@ impl Quick {
         if let Some(failed) = self.failed(Service::Wifi) {
             page = page.push(
                 text(failed)
-                    .font(typography::UI)
-                    .size(typography::SMALL_SIZE)
+                    .font(typography::ui())
+                    .size(typography::small_size())
                     .line_height(LineHeight::Relative(typography::LINE_HEIGHT))
                     .style(panels::error_text),
             );
@@ -1647,14 +1647,14 @@ impl Quick {
         {
             lines = lines.push(
                 text(words::WRONG_PASSWORD.get())
-                    .font(typography::UI)
-                    .size(typography::SMALL_SIZE)
+                    .font(typography::ui())
+                    .size(typography::small_size())
                     .line_height(LineHeight::Relative(typography::LINE_HEIGHT))
                     .style(panels::error_text),
             );
         } else if self.caps_lock.on() {
             let tint = color::palette().text_secondary;
-            lines = lines.push(caps_lock::hint(typography::SMALL_SIZE, tint));
+            lines = lines.push(caps_lock::hint(typography::small_size(), tint));
         }
         container(lines)
             .padding(Padding {
@@ -1756,13 +1756,13 @@ fn address_line(address: &str) -> Element<'_, Message> {
     );
     let line = row![
         text(words::IP_ADDRESS.get())
-            .font(typography::UI)
-            .size(typography::SMALL_SIZE)
+            .font(typography::ui())
+            .size(typography::small_size())
             .color(p.text_secondary),
         space::horizontal(),
         text(address)
-            .font(typography::UI)
-            .size(typography::SMALL_SIZE)
+            .font(typography::ui())
+            .size(typography::small_size())
             .color(p.text_secondary),
         copy,
     ]
@@ -1786,16 +1786,16 @@ fn group<'a>(
 ) -> Element<'a, Message> {
     let mut head = row![
         text(label)
-            .font(typography::UI)
-            .size(typography::SMALL_SIZE)
+            .font(typography::ui())
+            .size(typography::small_size())
             .line_height(LineHeight::Relative(typography::LINE_HEIGHT))
             .style(panels::secondary_text)
     ];
     if let Some(note) = note {
         head = head.push(space::horizontal()).push(
             text(note)
-                .font(typography::UI)
-                .size(typography::SMALL_SIZE)
+                .font(typography::ui())
+                .size(typography::small_size())
                 .line_height(LineHeight::Relative(typography::LINE_HEIGHT))
                 .style(panels::weekday_text),
         );

@@ -145,11 +145,11 @@ impl App {
             .align_y(Alignment::Center)
             .into(),
             () if view.all_good() => ui::body(t::RECO_ALL_GOOD.get())
-                .font(typography::UI_MEDIUM)
+                .font(typography::ui_medium())
                 .into(),
             () if view.found().next().is_none() => ui::body(t::RECO_NOTHING.get()).into(),
             () => ui::body(t::reco_pending(view.pending()))
-                .font(typography::UI_MEDIUM)
+                .font(typography::ui_medium())
                 .into(),
         };
         let head = row![summary, space::horizontal(), refresh]
@@ -185,7 +185,7 @@ impl App {
                     // beside them says.
                     let status = container(
                         ui::body(label.get())
-                            .font(typography::UI_MEDIUM)
+                            .font(typography::ui_medium())
                             .color(tint),
                     )
                     .width(STATUS_WIDTH);

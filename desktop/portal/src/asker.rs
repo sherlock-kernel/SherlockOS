@@ -294,8 +294,8 @@ impl Sheet {
                 ..container::Style::default()
             });
         let title = text(self.title())
-            .font(typography::TITLE)
-            .size(typography::TITLE_SMALL_SIZE)
+            .font(typography::title())
+            .size(typography::title_small_size())
             .align_x(Alignment::Center)
             .width(Length::Fill);
         let mut head = column![title]
@@ -449,8 +449,8 @@ pub fn run(request: Request) -> Result<(), Error> {
         })
         .settings(iced::Settings {
             fonts: typography::FONTS.map(std::borrow::Cow::Borrowed).to_vec(),
-            default_font: typography::UI,
-            default_text_size: typography::UI_SIZE.into(),
+            default_font: typography::ui(),
+            default_text_size: typography::ui_size().into(),
             ..iced::Settings::default()
         })
         .wl_settings(ExWlSettings {
@@ -472,8 +472,8 @@ mod tests {
     fn settings() -> iced::Settings {
         iced::Settings {
             fonts: typography::FONTS.map(std::borrow::Cow::Borrowed).to_vec(),
-            default_font: typography::UI,
-            default_text_size: typography::UI_SIZE.into(),
+            default_font: typography::ui(),
+            default_text_size: typography::ui_size().into(),
             ..iced::Settings::default()
         }
     }

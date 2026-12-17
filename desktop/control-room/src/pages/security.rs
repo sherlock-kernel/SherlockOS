@@ -121,7 +121,7 @@ impl App {
                     None,
                 ),
             };
-        let state = ui::body(value).font(typography::UI_MEDIUM);
+        let state = ui::body(value).font(typography::ui_medium());
         let control: Element<'_, Message> = match control {
             Some(button) => row![state, button]
                 .spacing(metrics::GAP_ROW)
@@ -144,7 +144,7 @@ impl App {
                 Tpm::NeedsSecureBoot => (t::TPM_PASSWORD_ASKED, t::TPM_NEEDS_SECURE_BOOT_HELP),
                 Tpm::NoChip => (t::TPM_PASSWORD_ASKED, t::TPM_NO_CHIP_HELP),
             };
-            let state = ui::body(value.get()).font(typography::UI_MEDIUM);
+            let state = ui::body(value.get()).font(typography::ui_medium());
             let control: Element<'_, Message> = match tpm(status) {
                 Tpm::Sealed => row![
                     state,
@@ -180,7 +180,7 @@ impl App {
                 rows.push(line);
             }
             let reminder = ui::body(t::RECOVERY_KEY_HELP.get())
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(color::palette().text_secondary);
             rows.push(column![reminder].into());
             cards.push(self.card(Some(t::TPM_CARD.get()), rows));

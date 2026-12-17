@@ -142,9 +142,12 @@ impl App {
             false => what.get(),
         });
         let line = ellipsis(parts.join(" · "))
-            .size(typography::SMALL_SIZE)
+            .size(typography::small_size())
             .color(if failed { p.salmon } else { p.text_secondary });
-        let texts = column![ellipsis(c.name.as_str()).font(typography::UI_MEDIUM), line];
+        let texts = column![
+            ellipsis(c.name.as_str()).font(typography::ui_medium()),
+            line
+        ];
         let action = match c.state.running() {
             true => t::STOP,
             false => t::START,

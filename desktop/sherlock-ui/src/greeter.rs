@@ -14,7 +14,9 @@ use crate::motion::{self, Spring};
 /// macOS): the name of the selected user, then, when there are several, a discreet row of small
 /// pills, one per user and « Autre… » last. A single user: only the name.
 pub const CHIP_HEIGHT: f32 = 24.0;
-pub const CHIP_TEXT_SIZE: f32 = 12.0;
+pub fn chip_text_size() -> f32 {
+    crate::typography::scaled(12.0)
+}
 pub const CHIP_PADDING: f32 = 10.0;
 /// A pill never grows wider than this: a longer name ends with « … ».
 pub const CHIP_MAX_WIDTH: f32 = 120.0;
@@ -38,7 +40,9 @@ pub const LOOK_AT_USER: Duration = Duration::from_millis(1200);
 /// The choice of the session under the pill: a segmented control of glass, discreet.
 pub const SEGMENT_WIDTH: f32 = 96.0;
 pub const SEGMENT_HEIGHT: f32 = 26.0;
-pub const SEGMENT_TEXT_SIZE: f32 = 12.0;
+pub fn segment_text_size() -> f32 {
+    crate::typography::scaled(12.0)
+}
 pub const SEGMENT_PADDING: f32 = 2.0;
 pub const SESSION_GAP: f32 = 12.0;
 /// The thumb slides between the segments on this spring.
@@ -46,7 +50,9 @@ pub const SEGMENT_SPRING: Spring = motion::TOGGLE_SPRING;
 /// A disabled segment is this opaque.
 pub const DISABLED_OPACITY: f32 = 0.4;
 /// The line of the other sessions under the control.
-pub const OTHERS_TEXT_SIZE: f32 = 12.0;
+pub fn others_text_size() -> f32 {
+    crate::typography::scaled(12.0)
+}
 pub const OTHERS_GAP: f32 = 6.0;
 /// The gap between two sessions of that list.
 pub const OTHERS_ROW_GAP: f32 = 20.0;
@@ -158,17 +164,17 @@ mod tests {
         // The four reference screens, by their logical height.
         for height in [768.0, 1080.0, 1067.0, 2160.0] {
             let used = screen::top(height)
-                + screen::DATE_SIZE
+                + screen::date_size()
                 + screen::clock_size(height)
                 + screen::bubble(height)
                 + screen::BUBBLE_GAP
-                + screen::NAME_SIZE
+                + screen::name_size()
                 + CHIPS_GAP
                 + CHIP_HEIGHT
                 + screen::NAME_GAP
                 + screen::FIELD_HEIGHT
                 + screen::HINT_GAP
-                + screen::HINT_SIZE
+                + screen::hint_size()
                 + SESSION_GAP
                 + SEGMENT_HEIGHT
                 + screen::machine_gap(height)
@@ -180,7 +186,7 @@ mod tests {
 
     #[test]
     fn the_back_button_is_no_taller_than_the_name() {
-        const { assert!(BACK_BUTTON <= screen::NAME_SIZE * screen::LINE_HEIGHT) };
+        assert!(BACK_BUTTON <= screen::name_size() * screen::LINE_HEIGHT);
         const { assert!(BACK_ICON < BACK_BUTTON) };
     }
 

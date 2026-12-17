@@ -83,10 +83,10 @@ pub fn name<'a, Message: 'a>(
     tint: IcedColor,
 ) -> Element<'a, Message> {
     text(shown)
-        .size(ui::NAME_SIZE)
+        .size(ui::name_size())
         .font(Font {
             weight: iced::font::Weight::Semibold,
-            ..typography::UI
+            ..typography::ui()
         })
         .color(tint)
         .into()
@@ -100,7 +100,7 @@ pub fn field_point(diameter: f32, between: f32) -> Point {
         diameter / 2.0,
         diameter
             + ui::BUBBLE_GAP
-            + ui::NAME_SIZE
+            + ui::name_size()
             + between
             + ui::NAME_GAP
             + ui::FIELD_HEIGHT / 2.0
@@ -226,10 +226,10 @@ pub fn status_line<'a, Message: 'a>(
     let mut line = iced::widget::row![
         network,
         text(status.layout.clone())
-            .size(ui::STATUS_TEXT_SIZE)
+            .size(ui::status_text_size())
             .font(Font {
                 weight: iced::font::Weight::Semibold,
-                ..typography::UI
+                ..typography::ui()
             })
             .color(tint),
     ]

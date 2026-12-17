@@ -15,7 +15,9 @@ use crate::sherlock_app::{self as look, text as t};
 use crate::{color, theme, typography};
 
 /// The launcher's words, compact: their size and the gap between their blocks.
-pub const COMPACT_SIZE: f32 = 14.0;
+pub fn compact_size() -> f32 {
+    crate::typography::scaled(14.0)
+}
 pub const COMPACT_SPACING: f32 = 6.0;
 
 /// What a program does with Sherlock's words: open a link, copy a code block (`None` when it
@@ -73,8 +75,8 @@ pub fn settings(compact: bool) -> Settings {
         link_color: p.blue_light.into(),
     };
     let (size, spacing) = match compact {
-        true => (COMPACT_SIZE, COMPACT_SPACING),
-        false => (look::TEXT_SIZE, look::MARKDOWN_SPACING),
+        true => (compact_size(), COMPACT_SPACING),
+        false => (look::text_size(), look::MARKDOWN_SPACING),
     };
     let mut settings = Settings::with_text_size(size, style);
     settings.code_size = typography::code_size().into();
@@ -142,7 +144,7 @@ impl<'a, M: Actions + Clone + 'a> markdown::Viewer<'a, M> for Viewer<M> {
         let quiet = |label: &'static str, message: M| {
             button(
                 text(label)
-                    .size(look::ACTION_SIZE)
+                    .size(look::action_size())
                     .color(color::palette().text_secondary),
             )
             .padding([2.0, look::ACTION_PADDING])
@@ -160,10 +162,10 @@ impl<'a, M: Actions + Clone + 'a> markdown::Viewer<'a, M> for Viewer<M> {
             let words = crate::confirm::swap(
                 crate::confirm::words(
                     t::COPY.get(),
-                    look::ACTION_SIZE,
+                    look::action_size(),
                     color::palette().text_secondary,
                 ),
-                crate::confirm::done_label(crate::confirm::COPIED.get(), look::ACTION_SIZE),
+                crate::confirm::done_label(crate::confirm::COPIED.get(), look::action_size()),
             );
             crate::confirm::said(crate::component::pressable(
                 button(words)
@@ -177,7 +179,7 @@ impl<'a, M: Actions + Clone + 'a> markdown::Viewer<'a, M> for Viewer<M> {
             row![
                 text(language)
                     .font(typography::code())
-                    .size(look::ACTION_SIZE)
+                    .size(look::action_size())
                     .color(color::palette().text_tertiary),
                 space::horizontal(),
             ]

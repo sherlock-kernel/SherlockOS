@@ -17,7 +17,9 @@ pub const PICTOGRAM_HEIGHT: f32 = 64.0;
 /// From the top of the card to the top of the pictogram, and from it to the label.
 pub const PICTOGRAM_TOP: f32 = 22.0;
 pub const LABEL_TOP: f32 = 98.0;
-pub const LABEL_SIZE: f32 = 13.0;
+pub fn label_size() -> f32 {
+    crate::typography::scaled(13.0)
+}
 pub const LABEL_LINE: f32 = 17.0;
 /// The mark of the current projection, top right of its card: a disc and its check.
 pub const CURRENT: f32 = 18.0;
@@ -25,9 +27,13 @@ pub const CURRENT_INSET: f32 = 10.0;
 /// The panel: its padding, radius, title, and the line of Do not disturb under the cards.
 pub const PADDING: f32 = 22.0;
 pub const RADIUS: f32 = crate::metrics::PANEL_RADIUS;
-pub const TITLE_SIZE: f32 = 17.0;
+pub fn title_size() -> f32 {
+    crate::typography::scaled(17.0)
+}
 pub const TITLE_HEIGHT: f32 = 26.0;
-pub const OPTION_SIZE: f32 = 12.0;
+pub fn option_size() -> f32 {
+    crate::typography::scaled(12.0)
+}
 pub const OPTION_HEIGHT: f32 = 22.0;
 pub const GAP: f32 = 16.0;
 /// A card under the pointer, the selected one: how much they are lit.
@@ -64,7 +70,9 @@ pub const BUBBLE_HEIGHT: f32 = 56.0;
 pub const BUBBLE_TOP: f32 = 24.0;
 pub const BUBBLE_RADIUS: f32 = 16.0;
 pub const BUBBLE_ICON: f32 = 28.0;
-pub const BUBBLE_TEXT_SIZE: f32 = 13.0;
+pub fn bubble_text_size() -> f32 {
+    crate::typography::scaled(13.0)
+}
 pub const BUBBLE_BUTTON_WIDTH: f32 = 92.0;
 pub const BUBBLE_BUTTON_HEIGHT: f32 = 30.0;
 pub const BUBBLE_STAYS: Duration = Duration::from_secs(6);

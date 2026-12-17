@@ -249,7 +249,7 @@ impl App {
         let text: Element<'_, Message> = match plan {
             None => busy_line(t::MODULE_PLANNING),
             _ => ui::body(lines.join("\n"))
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(match refused {
                     true => p.salmon,
                     false => p.text_secondary,

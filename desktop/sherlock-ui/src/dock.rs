@@ -29,7 +29,9 @@ pub const DOT_GAP: f32 = 3.0;
 pub const LABEL_GAP: f32 = 7.0;
 pub const LABEL_PADDING: (f32, f32) = (3.0, 10.0);
 pub const LABEL_RADIUS: f32 = 8.0;
-pub const LABEL_SIZE: f32 = 12.0;
+pub fn label_size() -> f32 {
+    crate::typography::scaled(12.0)
+}
 /// Room for the label beside the icons of a dock on the left or right edge.
 pub const LABEL_SIDE_ROOM: f32 = 200.0;
 /// Separator before the open applications that are not pinned (board, before « Réglages »): its
