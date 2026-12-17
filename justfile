@@ -119,6 +119,10 @@ esctest output="":
     mv "$partial/tree" "$output"
     echo "downloaded: $output"
 
+# Synthesizes SherlockOS's sound theme (lot PZ-12) in target/sounds/sherlockos
+sounds output="target/sounds":
+    cargo run --release -p desktop-config --bin sound-theme -- {{ quote(output) }}
+
 # Generates the cursor themes sherlockos and sherlockos-light from the SVGs of assets/cursors
 cursors output="target/cursors":
     cargo run --release -p cursor-theme --features render -- build assets/cursors {{ quote(output) }}

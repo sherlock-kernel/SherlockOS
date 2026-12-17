@@ -578,6 +578,8 @@ impl State {
         let Some(jobs) = &self.capture.jobs else {
             return;
         };
+        // The shutter, if the desktop's sounds are on (lot PZ-12).
+        let _ = desktop_config::sounds::play(desktop_config::sounds::Event::Screenshot);
         let scale = output
             .as_ref()
             .map_or(1.0, |o| o.current_scale().fractional_scale());

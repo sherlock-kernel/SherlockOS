@@ -758,6 +758,27 @@ pub mod texts {
     pub const CURSOR_THEME_HELP: Tr = Tr("cr-cursor-theme-help");
     pub const CURSOR_THEME_WORDS: Tr = Tr("cr-cursor-theme-words");
     pub const CURSOR_THEME_HOUSE: Tr = Tr("cr-cursor-theme-house");
+    // Lot PZ-12: the desktop's sounds.
+    pub const DESKTOP_SOUNDS: Tr = Tr("cr-desktop-sounds");
+    pub const DESKTOP_SOUNDS_HELP: Tr = Tr("cr-desktop-sounds-help");
+    pub const DESKTOP_SOUNDS_WORDS: Tr = Tr("cr-desktop-sounds-words");
+    pub const SOUND_THEME: Tr = Tr("cr-sound-theme");
+    pub const SOUND_THEME_HELP: Tr = Tr("cr-sound-theme-help");
+    pub const SOUND_THEME_WORDS: Tr = Tr("cr-sound-theme-words");
+    pub const SOUND_THEME_HOUSE: Tr = Tr("cr-sound-theme-house");
+    pub const SOUND_TRY: Tr = Tr("cr-sound-try");
+    pub const SOUND_NOTIFICATION: Tr = Tr("cr-sound-notification");
+    pub const SOUND_NOTIFICATION_HELP: Tr = Tr("cr-sound-notification-help");
+    pub const SOUND_NOTIFICATION_WORDS: Tr = Tr("cr-sound-notification-words");
+    pub const SOUND_VOLUME: Tr = Tr("cr-sound-volume");
+    pub const SOUND_VOLUME_HELP: Tr = Tr("cr-sound-volume-help");
+    pub const SOUND_VOLUME_WORDS: Tr = Tr("cr-sound-volume-words");
+    pub const SOUND_SCREENSHOT: Tr = Tr("cr-sound-screenshot");
+    pub const SOUND_SCREENSHOT_HELP: Tr = Tr("cr-sound-screenshot-help");
+    pub const SOUND_SCREENSHOT_WORDS: Tr = Tr("cr-sound-screenshot-words");
+    pub const SOUND_TRASH: Tr = Tr("cr-sound-trash");
+    pub const SOUND_TRASH_HELP: Tr = Tr("cr-sound-trash-help");
+    pub const SOUND_TRASH_WORDS: Tr = Tr("cr-sound-trash-words");
     pub const GESTURES: Tr = Tr("cr-gestures");
     pub const TAP_AND_DRAG: Tr = Tr("cr-tap-and-drag");
     pub const TAP_AND_DRAG_HELP: Tr = Tr("cr-tap-and-drag-help");

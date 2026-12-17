@@ -98,6 +98,8 @@ pub struct Notification {
     pub timeout: Option<Duration>,
     /// Stays after one of its actions was invoked (`resident` hint).
     pub resident: bool,
+    /// Asks for no sound (`suppress-sound` hint): the desktop's is not played (lot PZ-12).
+    pub silent: bool,
     /// The `desktop-entry` hint: the desktop file id of the application, without `.desktop`
     /// (`org.mozilla.firefox`). A click brings its window forward by it, or starts it (lot
     /// Q-286). Only letters, digits, `.`, `-` and `_`: anything else is dropped.
@@ -148,6 +150,7 @@ impl Notification {
             urgency,
             timeout,
             resident: hint::<bool>(hints, "resident").unwrap_or(false),
+            silent: hint::<bool>(hints, "suppress-sound").unwrap_or(false),
             desktop_entry: desktop_entry_hint(hints),
             progress: progress_hint(hints),
             received: SystemTime::now(),

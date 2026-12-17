@@ -105,11 +105,24 @@ pub struct Core {
     /// Finds the application of each notification (lot Q-292). A lock of its own: desktop
     /// files are read under it, never under the state's.
     origins: Mutex<Resolver>,
+    /// Plays the desktop's sound of a new notification (lot PZ-12): the daemon's core only,
+    /// never one of the tests.
+    sounds: bool,
 }
 
 impl Core {
+    /// The daemon's core: as `new`, and it plays the sound of a new notification when
+    /// `sounds.conf` says so (lot PZ-12).
+    pub fn with_sounds(sink: Sink, dnd: Option<Follower>) -> Arc<Self> {
+        Self::make(sink, dnd, true)
+    }
+
     /// A core that sends its events to `sink` and reads Do not disturb from `dnd`.
     pub fn new(sink: Sink, dnd: Option<Follower>) -> Arc<Self> {
+        Self::make(sink, dnd, false)
+    }
+
+    fn make(sink: Sink, dnd: Option<Follower>, sounds: bool) -> Arc<Self> {
         Arc::new(Self {
             state: Mutex::new(State {
                 dnd,
@@ -120,6 +133,7 @@ impl Core {
             bus: OnceLock::new(),
             bring: OnceLock::new(),
             origins: Mutex::new(Resolver::system()),
+            sounds,
         })
     }
 
@@ -222,6 +236,12 @@ impl Core {
             // Do not disturb: the history only, and closed at once.
             None if hidden => state.dropped.push((id, note.sender.clone())),
             None => {
+                // The desktop's sound of a new notification, if the settings say so (lot
+                // PZ-12): never in Do not disturb, nor when it asks for none.
+                if !note.silent && self.sounds {
+                    let _ =
+                        desktop_config::sounds::play(desktop_config::sounds::Event::Notification);
+                }
                 state.open.push(Open {
                     note,
                     shown: false,

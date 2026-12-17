@@ -91,6 +91,50 @@ To check a running session: `journalctl --user -b -u pipewire` no longer has `RT
 `ps -eLo comm,cls,rtprio | grep data-loop` shows PipeWire's `data-loop` threads in class `FF`
 with a priority.
 
+## The desktop's sounds (lot PZ-12)
+
+« Son » › « Sons du bureau » turns them on: off by default, so the desktop stays as silent as it
+was. Then « Thème sonore » chooses SherlockOS's or any installed freedesktop sound theme
+(« Écouter » plays its notification sound once), and each event can be turned off. Everything
+is in `$XDG_CONFIG_HOME/sherlockos/sounds.conf` (`desktop_config::sounds`):
+
+```text
+enabled = true
+# sherlockos (by default), freedesktop, or another installed theme
+theme = sherlockos
+notification = true
+volume = true
+screenshot = true
+trash = true
+```
+
+| Event | Who plays it | Names looked up |
+| --- | --- | --- |
+| A notification shown (not in Do not disturb, not with the `suppress-sound` hint) | the notification daemon | `message-new-instant`, `dialog-information`, `bell` |
+| The volume changed with its keys (not when muted), after the change | the compositor's media keys | `audio-volume-change` |
+| A screenshot taken | the compositor (`capture.rs`, `hand_over`) | `screen-capture`, `camera-shutter` |
+| The trash emptied | Evidence | `trash-empty` |
+
+`desktop_config::sounds::play` reads the file at each sound, so a change counts at once, in
+every program, with no restart. It finds the file as the freedesktop sound theme specification
+says: the theme, the themes its `index.theme` inherits, then `freedesktop`; in
+`$XDG_DATA_HOME/sounds` then `sounds` in each of `$XDG_DATA_DIRS`; in `stereo`, `.oga`, `.ogg`
+or `.wav`. It plays the file with `pw-play` (PipeWire), else `paplay`, in a process of its own
+that a thread reaps, so the program that asks never waits.
+
+**SherlockOS's theme** is synthesized, with nothing recorded (`desktop_config::sounds::synth`,
+`sound-theme <dir>`, `just sounds`):
+
+- a chime of two notes a fifth apart (E6 then B6) for a notification;
+- a drop gliding up for the volume;
+- two muffled clicks for the shutter;
+- a rustle of paper for the trash.
+
+Each is under 0.6 s, at half the full scale at most, and fades in and out. They are 48 kHz,
+16-bit stereo WAV files. The package build writes the theme in `target/sounds/sherlockos`, and
+`sherlockos-themes` installs it in `/usr/share/sounds/sherlockos`. Its `index.theme` inherits
+`freedesktop`.
+
 ## Checking it
 
 `LC_ALL=C pactl subscribe` prints `Event 'change' on source #N` each time a source changes;

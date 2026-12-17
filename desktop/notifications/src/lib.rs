@@ -79,7 +79,7 @@ pub fn settings() -> Settings {
 pub fn run() -> Result<Outcome, Error> {
     let (sink, inbox) = Inbox::new();
     let dnd = notifications_config::path().map(notifications_config::Follower::new);
-    let core = core::Core::new(sink, dnd);
+    let core = core::Core::with_sounds(sink, dnd);
     // A click takes the user to the application (lot Q-286).
     core.set_bring(Box::new(bring::in_session));
     let builder = zbus::blocking::connection::Builder::session()?;

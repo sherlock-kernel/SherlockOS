@@ -117,6 +117,8 @@ build() {
     assets/wallpapers target/wallpapers
   cargo run --frozen --release -p icon-theme --features render --bin icon-sizes -- \
     assets/icons/source target/icons/sherlockos
+  # SherlockOS's sound theme (lot PZ-12, docs/sound.md), synthesized: nothing recorded.
+  cargo run --frozen --release -p desktop-config --bin sound-theme -- target/sounds
 }
 
 # Installs programs of the release build into /usr/lib/sherlockos.
@@ -288,7 +290,7 @@ package_sherlockos-portal() {
 }
 
 package_sherlockos-themes() {
-  pkgdesc='Icon and cursor themes of SherlockOS, and the tool that gives its colors to GTK and Qt'
+  pkgdesc='Icon, cursor and sound themes of SherlockOS, and the tool that gives its colors to GTK and Qt'
   depends=(libgcc glibc gsettings-desktop-schemas)
   cd "sherlockos-$pkgver"
   _install_programs toolkit-theme
@@ -296,6 +298,9 @@ package_sherlockos-themes() {
   install -d "$pkgdir/usr/share/icons"
   cp -a --no-preserve=ownership target/cursors/sherlockos target/cursors/sherlockos-light \
     "$pkgdir/usr/share/icons/"
+  # The sound theme (lot PZ-12), which inherits freedesktop's.
+  install -d "$pkgdir/usr/share/sounds"
+  cp -r --no-preserve=ownership target/sounds/sherlockos "$pkgdir/usr/share/sounds/"
   # The icon theme, which the session's programs look in first (lot UI-13), made by build()
   # (lot UI-13d: its sizes are not committed).
   cp -r --no-preserve=ownership target/icons/sherlockos "$pkgdir/usr/share/icons/SherlockOS"

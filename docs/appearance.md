@@ -101,7 +101,7 @@ The owner found the desktop too little customisable (17 December 2026). Before l
 | « Verrouillage » (`lock.conf`) | Delay and warning; `background` takes a picture of the lock screen, with no control yet |
 | « Utilisateurs » | The account's picture and name |
 | « Pavé tactile et souris » (`pointer.conf`) | Show the clicks; the pointer's size and theme (lot PZ-09) |
-| Fixed | Fonts and text sizes (`sherlock_ui::typography`), window corners, glass and blur, animation speed, icon theme (GTK's or Plasma's is read, none chosen), sounds, focus follows click only |
+| Fixed | Fonts and text sizes (`sherlock_ui::typography`), window corners, glass and blur, animation speed, icon theme (GTK's or Plasma's is read, none chosen), focus follows click only |
 
 **What the best desktops offer (December 2026).**
 
@@ -162,6 +162,10 @@ A click applies one: its settings are written where they already are (`Accent`,
 every process follows them live and an update has nothing to migrate. « Annuler » then brings
 back each of them as it was, until another setting is changed. The allure whose settings are
 the current ones is ringed. `control-room/src/allures.rs`.
+
+**Sounds (lot PZ-12).** « Son » › « Sons du bureau »: off by default; SherlockOS's sound theme
+or an installed one, and the notification, the volume keys, the screenshot and the trash each
+on or off, in `sounds.conf`, read again at each sound. See `docs/sound.md`.
 
 **The pointer (lot PZ-09).** « Pavé tactile et souris » › « Pointeur » takes « Taille du
 pointeur » (24 to 64) and « Thème du pointeur » (SherlockOS's, which follows the light and dark

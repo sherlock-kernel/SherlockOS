@@ -872,7 +872,7 @@ Room's search, kept in its program's settings file, and keeps today's look by de
 | PZ-09 | Pointer: size (24 to 64) and theme (SherlockOS's or an installed Xcursor theme); the compositor, XWayland, GTK and Qt follow live | Done (#1350) |
 | PZ-10 | « Allures »: looks that set several of these at once (accent, wallpaper, corners, glass, dock, text), as Plasma's global themes, previewed, applied and undone in one click | Done (#1351) |
 | PZ-11 | Icon theme for the applications: SherlockOS's or an installed freedesktop theme, for the dock, the launcher, Evidence and GTK (`icon-theme`) | Planned |
-| PZ-12 | Sounds: a sound theme (SherlockOS's, freedesktop's), the desktop's sounds on or off (notification, volume keys, screenshot, trash) | Planned |
+| PZ-12 | Sounds: a sound theme (SherlockOS's, freedesktop's), the desktop's sounds on or off (notification, volume keys, screenshot, trash) | Done (#1352) |
 
 ## Beyond the first beta
 

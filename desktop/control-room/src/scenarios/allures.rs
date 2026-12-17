@@ -1,6 +1,7 @@
 //! « Allures » (lot PZ-10): a look applied in one click writes the accent, the wallpaper, the
 //! windows' look, the dock and the bar's glass in their files, beside what the user wrote there;
-//! « Annuler » brings back every one of them. Capture: `allures-wide-dark`.
+//! « Annuler » brings back every one of them. Capture: `allures-wide-dark`. With them, the
+//! desktop's sounds of lot PZ-12 (`sounds-pz12-wide-dark`).
 
 use appearance_config::{AccentChoice, Corners};
 use dock_config::bar::BarGlass;
@@ -112,4 +113,55 @@ fn an_allure_is_applied_and_undone_in_one_click() {
             "{query}"
         );
     }
+}
+
+/// Lot PZ-12: « Sons du bureau » on « Son », off by default; turned on, a theme chosen and an
+/// event turned off, written in `sounds.conf` beside the user's lines; found by search.
+#[test]
+fn the_desktop_sounds_are_chosen_on_the_sound_page() {
+    use desktop_config::sounds::Event;
+    let (_tmp, mut app) = bench_with("sounds-pz12", &[("sherlockos/sounds.conf", "# mine\n")]);
+    let _ = app.update(Message::Go(Page::Sound));
+    assert!(!app.settings.sounds.enabled);
+    {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 2400.0));
+        for shown in [
+            t::DESKTOP_SOUNDS.get(),
+            t::SOUND_THEME.get(),
+            t::SOUND_TRY.get(),
+            t::SOUND_NOTIFICATION.get(),
+            t::SOUND_TRASH.get(),
+        ] {
+            assert!(ui.find(shown).is_ok(), "{shown}");
+        }
+    }
+    let freedesktop = crate::app::intern_name("freedesktop");
+    for change in [
+        Change::DesktopSounds(true),
+        Change::SoundTheme(Some(freedesktop)),
+        Change::SoundEvent(Event::Volume, false),
+    ] {
+        let _ = app.update(Message::Set(change));
+    }
+    let _ = app.flush();
+    app.finish_writes();
+    let text = fs::read_to_string(&app.paths.sounds).expect("sounds.conf");
+    assert_eq!(
+        text,
+        "# mine\nenabled = true\ntheme = freedesktop\nvolume = false\n"
+    );
+    let read = Settings::load(&app.paths).0;
+    assert!(read.sounds.plays(Event::Notification) && !read.sounds.plays(Event::Volume));
+    app.settle();
+    capture(&app, "sounds-pz12-wide-dark", SIZES[0].0);
+    for (query, setting) in [
+        ("sons du bureau", Setting::DesktopSounds),
+        ("thème sonore", Setting::SoundTheme),
+        ("son capture", Setting::SoundEvent(Event::Screenshot)),
+        ("son corbeille", Setting::SoundEvent(Event::Trash)),
+    ] {
+        let hits = crate::search::search(query);
+        assert!(hits.iter().any(|h| h.setting == setting), "{query}");
+    }
+    assert_eq!(Setting::SoundTheme.file(), Some(File::Sounds));
 }

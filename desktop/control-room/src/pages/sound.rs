@@ -1,10 +1,11 @@
 //! The Sound page: the output and the microphone to use, each with its volume, and whether the
-//! applications may change the microphone's level (lot Q-296).
+//! applications may change the microphone's level (lot Q-296); the desktop's sounds, their
+//! theme and each event (lot PZ-12, `sounds.conf`).
 
-use iced::Element;
-use iced::widget::{Column, container};
+use iced::widget::{Column, container, row};
+use iced::{Alignment, Element};
 use sherlock_ui::component as ui;
-use sherlock_ui::control_room::texts as t;
+use sherlock_ui::control_room::{self as cr, texts as t};
 use sherlock_ui::metrics;
 use system_services::audio::Device;
 
@@ -12,6 +13,7 @@ use desktop_config::earbuds::CallMicrophone;
 
 use crate::app::{self, App, Message, Sound};
 use crate::search::Setting;
+use crate::settings::File;
 use crate::sound::{Change, Side};
 
 impl App {
@@ -24,14 +26,101 @@ impl App {
                     _ => t::SOUND_UNAVAILABLE,
                 };
                 let note = container(ui::description(note)).padding([metrics::GAP_ICON, 0.0]);
-                return vec![self.card(None, vec![note.into()])];
+                return vec![
+                    self.card(None, vec![note.into()]),
+                    self.desktop_sounds(width),
+                ];
             }
         };
         vec![
             self.side(width, Device::Output, &audio.output),
             self.side(width, Device::Microphone, &audio.input),
             self.call_microphone(width, &audio.input),
+            self.desktop_sounds(width),
         ]
+    }
+
+    /// « Sons du bureau » (lot PZ-12): on or off (off by default, the desktop as it was), the
+    /// theme and « Écouter », then each event, waiting for the sounds to be on.
+    fn desktop_sounds(&self, width: f32) -> Element<'_, Message> {
+        use desktop_config::sounds::Event;
+        let sounds = &self.settings.sounds;
+        let on = ui::toggle(
+            sounds.enabled,
+            self.enabled(File::Sounds, |on| {
+                Message::Set(app::Change::DesktopSounds(on))
+            }),
+        );
+        let mut themes: Vec<SoundChoice> = std::iter::once(SoundChoice(None))
+            .chain(
+                installed_sound_themes()
+                    .iter()
+                    .map(|name| SoundChoice(Some(app::intern_name(name)))),
+            )
+            .collect();
+        let chosen = SoundChoice(sounds.theme.as_deref().map(app::intern_name));
+        if !themes.contains(&chosen) {
+            themes.push(chosen);
+        }
+        let can = self.can_change(File::Sounds);
+        let menu: Element<'_, Message> = match can {
+            true => self.dropdown(
+                themes,
+                Some(chosen),
+                |choice| Message::Set(app::Change::SoundTheme(choice.0)),
+                cr::DELAY_WIDTH,
+            ),
+            false => ui::description(chosen.to_string()).into(),
+        };
+        let listen = ui::secondary_button(t::SOUND_TRY.get(), Some(Message::TrySound));
+        let theme = row![listen, menu]
+            .spacing(metrics::GAP_ICON)
+            .align_y(Alignment::Center);
+        let mut rows = vec![
+            self.row(
+                Setting::DesktopSounds,
+                width,
+                t::DESKTOP_SOUNDS_HELP.get(),
+                on.into(),
+                false,
+            ),
+            self.row(
+                Setting::SoundTheme,
+                width,
+                t::SOUND_THEME_HELP.get(),
+                theme.into(),
+                false,
+            ),
+        ];
+        for event in Event::ALL {
+            let (help, change): (_, fn(bool) -> Message) = match event {
+                Event::Notification => (t::SOUND_NOTIFICATION_HELP, |on| {
+                    Message::Set(app::Change::SoundEvent(Event::Notification, on))
+                }),
+                Event::Volume => (t::SOUND_VOLUME_HELP, |on| {
+                    Message::Set(app::Change::SoundEvent(Event::Volume, on))
+                }),
+                Event::Screenshot => (t::SOUND_SCREENSHOT_HELP, |on| {
+                    Message::Set(app::Change::SoundEvent(Event::Screenshot, on))
+                }),
+                Event::Trash => (t::SOUND_TRASH_HELP, |on| {
+                    Message::Set(app::Change::SoundEvent(Event::Trash, on))
+                }),
+            };
+            let toggle = ui::toggle(
+                *sounds.event(event),
+                self.enabled(File::Sounds, change)
+                    .filter(|_| sounds.enabled),
+            );
+            rows.push(self.row(
+                Setting::SoundEvent(event),
+                width,
+                help.get(),
+                toggle.into(),
+                false,
+            ));
+        }
+        self.card(None, rows)
     }
 
     /// « Micro pour les appels » (ADR 0073, lot EB-06): the computer's microphone, which keeps
@@ -132,4 +221,25 @@ impl App {
         }
         self.card(Some(title.get()), rows)
     }
+}
+
+/// A sound theme in the dropdown: SherlockOS's (`None`) or an installed one (lot PZ-12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SoundChoice(pub Option<&'static str>);
+
+impl std::fmt::Display for SoundChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0.unwrap_or(t::SOUND_THEME_HOUSE.get()))
+    }
+}
+
+/// The sound themes installed but SherlockOS's, read once.
+fn installed_sound_themes() -> &'static [String] {
+    static FOUND: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    FOUND.get_or_init(|| {
+        let dirs = desktop_config::sounds::sound_dirs(|key| std::env::var_os(key));
+        let mut names = desktop_config::sounds::installed_themes(&dirs);
+        names.retain(|name| name != desktop_config::sounds::HOUSE_THEME);
+        names
+    })
 }
