@@ -93,7 +93,8 @@ impl App {
                 Row::new()
                     .push(self.tag_marks(entry))
                     .push(
-                        ellipsis(crate::pathbar::visible(&entry.name)).font(typography::UI_MEDIUM),
+                        ellipsis(crate::pathbar::visible(&entry.name))
+                            .font(typography::ui_medium()),
                     )
                     .spacing(metrics::GAP_ICON)
                     .align_y(Alignment::Center),

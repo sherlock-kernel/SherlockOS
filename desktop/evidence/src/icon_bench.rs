@@ -136,8 +136,8 @@ fn measure_type_icons() {
     app.settle();
     let settings = Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     let mut ui = simulator::Simulator::with_size(settings, (1366.0, 768.0), app.view());

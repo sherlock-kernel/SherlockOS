@@ -35,7 +35,7 @@ fn title(job: &Job) -> String {
 
 fn small<'a>(content: impl Into<String>, tint: color::Color) -> Element<'a, Message> {
     ui::body(content.into())
-        .size(typography::SMALL_SIZE)
+        .size(typography::small_size())
         .color(tint)
         .wrapping(iced::widget::text::Wrapping::None)
         .into()
@@ -67,7 +67,7 @@ impl App {
     fn transfers_panel(&self) -> Element<'_, Message> {
         let finished = self.queue.jobs.iter().any(Job::finished);
         let header = row![
-            ui::body(t::TRANSFERS.get()).font(typography::UI_SEMIBOLD),
+            ui::body(t::TRANSFERS.get()).font(typography::ui_semibold()),
             space::horizontal(),
         ]
         .push(finished.then(|| {
@@ -144,7 +144,7 @@ fn transfer_row(job: &Job) -> Element<'_, Message> {
     if let State::Failed(error) = &job.state {
         rows = rows.push(
             ui::body(error.as_str())
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(palette.salmon_text),
         );
     }

@@ -253,7 +253,7 @@ impl App {
         let p = color::palette();
         let head = row![
             text(t::SHERLOCK_TITLE.get())
-                .font(typography::UI_SEMIBOLD)
+                .font(typography::ui_semibold())
                 .color(p.text_primary),
             space::horizontal(),
             ui::icon_button(
@@ -322,13 +322,13 @@ impl App {
         if let Some(why) = &panel.failed {
             composer = composer.push(
                 text(sherlock_app::app::notice(why).get())
-                    .size(typography::SMALL_SIZE)
+                    .size(typography::small_size())
                     .color(p.amber_text),
             );
         }
         composer = composer.push(
             text(t::SHERLOCK_CONSENT.get())
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(p.text_tertiary),
         );
         Some(

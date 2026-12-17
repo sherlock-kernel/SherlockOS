@@ -58,3 +58,16 @@ fn the_text_size_and_fonts_follow_what_is_set_and_give_the_tokens_by_default() {
     set_monospace_family(None);
     assert_eq!(scale(), 1.0);
 }
+
+/// A monospace family is measured: the bundled JetBrains Mono, loaded, gives its own 0.6, the
+/// advance `code_advance` gives for the house font (not called here, where the other test
+/// changes the families).
+#[test]
+fn the_advance_of_the_monospace_font_is_measured() {
+    iced_renderer::graphics::text::font_system()
+        .write()
+        .unwrap()
+        .load_font(std::borrow::Cow::Borrowed(FONTS[2]));
+    let measured = advance_of(CODE_FAMILY).expect("a measure");
+    assert!((measured - 0.6).abs() < 0.01, "{measured}");
+}

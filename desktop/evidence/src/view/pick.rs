@@ -41,7 +41,7 @@ fn send(message: PickMessage) -> Message {
 impl App {
     /// The title bar's text in the picker: its title, and who asks.
     pub(super) fn pick_title(&self, picking: &Picking) -> Row<'_, Message> {
-        let mut line = row![ui::body(picking.title()).font(typography::UI_SEMIBOLD)]
+        let mut line = row![ui::body(picking.title()).font(typography::ui_semibold())]
             .spacing(metrics::GAP_ICON)
             .align_y(Alignment::Center);
         if let Some(app) = file_chooser::short_app_name(&picking.request.app_id) {
@@ -175,8 +175,8 @@ impl App {
         .spacing(metrics::BUTTON_STACK_GAP);
         let card = column![
             ui::body(t::already_exists(&crate::pathbar::visible(&name)))
-                .font(typography::UI_SEMIBOLD)
-                .size(typography::CARD_TITLE_SIZE),
+                .font(typography::ui_semibold())
+                .size(typography::card_title_size()),
             ui::description(t::PICK_REPLACE_DETAIL),
             actions,
         ]

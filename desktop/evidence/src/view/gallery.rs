@@ -30,7 +30,7 @@ impl App {
                     Preview::Info => self.entry_picture(entry, more::GALLERY_ICON),
                 };
                 let name = row![
-                    ellipsis(crate::pathbar::visible(&entry.name)).font(typography::UI_SEMIBOLD)
+                    ellipsis(crate::pathbar::visible(&entry.name)).font(typography::ui_semibold())
                 ]
                 .push(self.tag_marks(entry))
                 .spacing(metrics::GAP_ICON)

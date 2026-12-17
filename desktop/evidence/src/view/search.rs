@@ -53,7 +53,7 @@ impl App {
             if wide {
                 line = line.push(
                     text(t::SENTENCE_READ.get())
-                        .size(typography::SMALL_SIZE)
+                        .size(typography::small_size())
                         .color(color::palette().text_tertiary)
                         .wrapping(text::Wrapping::None),
                 );
