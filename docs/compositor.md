@@ -1192,7 +1192,10 @@ the window itself and answers (`consent.rs`):
   object per line: `{"id", "tool", "level": "action" | "destructive", "arguments"}` asked,
   `{"id", "decision": "granted" | "denied"}` answered. A malformed line, a line past 8 KiB, a
   level that is not one of the two closes the connection. Four requests wait per connection,
-  sixteen in all: more are refused at once.
+  sixteen in all: more are refused at once. Each request queued writes `consent asked` (`consent
+  asked: a plan`) in the log, which the user's journey waits for. `sherlockd`, on its side,
+  recognises the compositor, not dumpable, by its name and by the Wayland socket it serves beside
+  this one, never by its `/proc/<pid>/exe`, closed to the user's processes (lot Q-319, ADR 0031).
 - **Drawn in front of everything**, the overlay layer, the screenshot tool and the clicks
   included: a scrim over each screen, and in its middle a panel of glass (lot A-21b; the blur
   behind it, its shadow, the continuous corners; nearly opaque, so that nothing behind reads

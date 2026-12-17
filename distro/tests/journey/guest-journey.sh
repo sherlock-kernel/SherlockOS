@@ -337,6 +337,50 @@ else
     shot lock-failed
 fi
 
+# Sherlock's consent window, one round trip against the real compositor (lot Q-319): Sherlock asks
+# to put a file of Documents in the trash, as Evidence's panel does, the window shows, Enter grants
+# it, the file goes. The compositor is not dumpable (Q-293), and sherlockd, which named it by its
+# /proc/<pid>/exe, refused every action « Action impossible » without asking anything.
+consent_check() {
+    local name=journey-consent.txt file out err proxy trashed
+    # Sherlock's tool and its argument, by their French names.
+    # check-language: allow-next-line
+    local tool=mettre_a_la_corbeille argument=chemin
+    if [[ -z "$documents" ]]; then
+        fail "no Documents folder: Sherlock's consent window not tried"
+        return
+    fi
+    file="$documents/$name"
+    trashed="$home/.local/share/Trash/files/$name"
+    as_user sh -c 'printf "consent\n" >"$1"' sh "$file"
+    out=$(mktemp)
+    err=$(mktemp)
+    mark=$(lines)
+    printf '%s\n' \
+        '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"journey","version":"1"}}}' \
+        "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"$tool\",\"arguments\":{\"$argument\":\"$file\"}}}" |
+        as_user timeout 120 sherlockd --proxy >"$out" 2>"$err" &
+    proxy=$!
+    if wait_log "$mark" 'consent asked' 60; then
+        sleep 2
+        shot consent
+        press ret
+    else
+        fail "Sherlock's consent window did not show within 60 s"
+    fi
+    wait "$proxy"
+    say "sherlockd --proxy: $(grep '"id":2' "$out" | head -c 400)"
+    grep -E 'consent|ERROR' "$err" | tail -n 5 | sed 's/^/journey: sherlockd: /'
+    if [[ ! -e "$file" && -f "$trashed" ]]; then
+        say "Sherlock put $name in the trash once the window granted it"
+    else
+        fail "Sherlock's call through the consent window did not put $name in the trash"
+        since "$mark" | grep -E 'consent' | tail -n 5 | sed 's/^/journey: session.log: /'
+    fi
+    rm -f "$out" "$err"
+}
+consent_check
+
 # The applications of the menu, started as the launcher and the dock start them (docs/launcher.md):
 # their Exec with the session's environment, the field codes given the file or dropped, a terminal
 # for Terminal=true. Each must show a window within 45 s, and a process of it must still live 5 s
