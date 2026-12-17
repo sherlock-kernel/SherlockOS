@@ -48,7 +48,9 @@ Every color, size, duration and text is in `sherlock_ui::lock::screen`.
   rest has fixed logical sizes, which the screen's scale multiplies. Tried on 1366 × 768,
   1920 × 1080, 2560 × 1600 at 1.5 and 3840 × 2160 at 2.
 - **Background** (lot D-25b), in this order: `background = /absolute/path` in
-  `~/.config/sherlockos/lock.conf` (`desktop_config::lock`), shown as is; else the pictures of
+  `~/.config/sherlockos/lock.conf` (`desktop_config::lock`), shown as is, chosen in Control
+  Room › Apparence › « Écran de verrouillage » (lot PZ-03; an empty value is the default, and
+  the compositor reads its curtain again, off its loop, when the key changes); else the pictures of
   the lock given by the author, `assets/lock/lock-dark.jpg` and `lock-light.jpg` (a desk seen
   from above, the middle left free for the time and the bubble), which `just install-session`
   puts in `/usr/local/share/sherlockos/lock/` and which are looked for in the data folders of

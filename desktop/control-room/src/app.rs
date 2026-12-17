@@ -378,14 +378,46 @@ pub enum Sound {
     Unavailable,
 }
 
+/// What a picture is chosen for (lot PZ-03).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PictureFor {
+    Wallpaper,
+    Lock,
+}
+
+/// `path`, kept for the life of the program, so that a change can name it and stay `Copy`:
+/// each path the user chooses is kept once.
+pub(crate) fn intern(path: std::path::PathBuf) -> &'static std::path::Path {
+    static KEPT: std::sync::Mutex<Vec<&'static std::path::Path>> =
+        std::sync::Mutex::new(Vec::new());
+    let mut kept = KEPT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(found) = kept.iter().find(|p| **p == path.as_path()) {
+        return found;
+    }
+    let leaked: &'static std::path::Path = Box::leak(path.into_boxed_path());
+    kept.push(leaked);
+    leaked
+}
+
 /// A setting changed by the interface.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Change {
     Mode(Mode),
+    /// The accent colour (lot PZ-01), and the colour drawn from the wallpaper.
+    Accent(appearance_config::AccentChoice),
+    WallpaperAccent(appearance_config::Rgb),
     LightFrom(Hour),
     DarkFrom(Hour),
     Wallpaper(&'static str),
     FollowTheme(bool),
+    /// An image of the user's shown, kept first in the picker; one taken out of it; how the
+    /// wallpaper fills the screen; the lock screen's own picture (lot PZ-03).
+    OwnImage(&'static std::path::Path),
+    ForgetOwn(&'static std::path::Path),
+    Fit(desktop_config::wallpaper::Mode),
+    LockPicture(Option<&'static std::path::Path>),
     DockSize(u8),
     Magnification(bool),
     MagnificationFactor(u8),
@@ -505,6 +537,11 @@ pub enum Message {
     Theme(Theme),
     Window(WindowAction),
     Thumbnails(Arc<thumbnails::Loaded>),
+    /// The thumbnails of the user's images (lot PZ-03).
+    OwnThumbnails(Arc<Vec<thumbnails::Own>>),
+    /// Asks the file chooser for a picture, for the wallpaper or the lock screen; its answer.
+    Choose(PictureFor),
+    Chosen(PictureFor, Option<std::path::PathBuf>),
     /// The changes written, from off the interface thread.
     Written(Arc<Written>),
     Set(Change),
@@ -659,6 +696,10 @@ pub struct App {
     /// The folded sidebar, over the page in a narrow window.
     pub(crate) sidebar: Slide,
     pub(crate) thumbnails: HashMap<&'static str, image::Handle>,
+    /// The accent colour of each installed wallpaper (lot PZ-01), from its thumbnail.
+    pub(crate) wallpaper_accents: HashMap<&'static str, appearance_config::Rgb>,
+    /// The thumbnails of the user's images and their accents (lot PZ-03).
+    pub(crate) own_thumbnails: HashMap<std::path::PathBuf, (image::Handle, appearance_config::Rgb)>,
     /// The installed wallpapers, once found off the interface thread.
     pub(crate) installed: Option<Vec<&'static wallpapers::Wallpaper>>,
     pub(crate) sound: Sound,
@@ -787,6 +828,8 @@ impl App {
             spotlight: None,
             sidebar: Slide::at_rest(false),
             thumbnails: HashMap::new(),
+            wallpaper_accents: HashMap::new(),
+            own_thumbnails: HashMap::new(),
             installed: None,
             sound: Sound::Loading,
             bluetooth: crate::bluetooth::State::default(),
@@ -837,6 +880,7 @@ impl App {
         let load = Task::perform(async move { thumbnails::load(&dirs) }, |found| {
             Message::Thumbnails(Arc::new(found))
         });
+        let load = Task::batch([load, app.load_own()]);
         app.microphone_guard = guard::enabled(&app.guard_file());
         let pactl = app.pactl();
         let audio = Task::perform(async move { sound::read(&pactl) }, Message::Audio);
@@ -1395,7 +1439,55 @@ impl App {
                         (t.id, image::Handle::from_rgba(t.width, t.height, pixels))
                     })
                     .collect();
+                self.wallpaper_accents =
+                    found.thumbnails.iter().map(|t| (t.id, t.accent)).collect();
+                // « Celle du fond d'écran » chosen elsewhere, or before the colours were known.
+                if let Some(change) = self.wallpaper_accent_change() {
+                    return self.update(Message::Set(change));
+                }
             }
+            Message::OwnThumbnails(found) => {
+                self.own_thumbnails = found
+                    .iter()
+                    .map(|t| {
+                        let handle = image::Handle::from_rgba(t.width, t.height, t.pixels.clone());
+                        (t.path.clone(), (handle, t.accent))
+                    })
+                    .collect();
+                if let Some(change) = self.wallpaper_accent_change() {
+                    return self.update(Message::Set(change));
+                }
+            }
+            Message::Choose(pick) => {
+                let title = match pick {
+                    PictureFor::Wallpaper => texts::ADD_IMAGE_TITLE.get(),
+                    PictureFor::Lock => texts::LOCK_PICTURE_TITLE.get(),
+                };
+                return Task::perform(
+                    async move {
+                        let bus = crate::users::portal_bus(None).await.ok()?;
+                        crate::users::choose_image(&bus, title, texts::IMAGES.get())
+                            .await
+                            .inspect_err(|error| tracing::warn!(?error, "no file chooser"))
+                            .ok()
+                            .flatten()
+                    },
+                    move |chosen| Message::Chosen(pick, chosen),
+                );
+            }
+            Message::Chosen(pick, Some(path)) => {
+                let path = intern(path);
+                let change = match pick {
+                    PictureFor::Wallpaper => Change::OwnImage(path),
+                    PictureFor::Lock => Change::LockPicture(Some(path)),
+                };
+                let set = self.update(Message::Set(change));
+                return match pick {
+                    PictureFor::Wallpaper => Task::batch([set, self.load_own()]),
+                    PictureFor::Lock => set,
+                };
+            }
+            Message::Chosen(_, None) => {}
             Message::Set(change) => {
                 // The dynamic lock turned on with no phone chosen takes the first paired one.
                 let change = match change {
@@ -1411,6 +1503,11 @@ impl App {
                 // Shown at once; written from the file as it is on the disk when it is written.
                 apply(&mut self.settings, change);
                 self.pending.push(change);
+                // The accent of the wallpaper follows it (lot PZ-01).
+                if let Some(follow) = self.wallpaper_accent_change() {
+                    apply(&mut self.settings, follow);
+                    self.pending.push(follow);
+                }
                 if is_continuous(change) {
                     self.save_at = Some(Instant::now() + cr::SAVE_DELAY);
                 } else {
@@ -1810,13 +1907,20 @@ fn follow_screens() -> impl iced::futures::Stream<Item = displays::Event> {
 pub(crate) fn file_of(change: Change) -> File {
     match change {
         Change::Mode(_)
+        | Change::Accent(_)
+        | Change::WallpaperAccent(_)
         | Change::LightFrom(_)
         | Change::DarkFrom(_)
         | Change::ReduceMotion(_)
         | Change::ReduceTransparency(_)
         | Change::IncreaseContrast(_)
         | Change::Effects(_) => File::Appearance,
-        Change::Wallpaper(_) | Change::FollowTheme(_) => File::Wallpaper,
+        Change::Wallpaper(_)
+        | Change::FollowTheme(_)
+        | Change::OwnImage(_)
+        | Change::ForgetOwn(_)
+        | Change::Fit(_) => File::Wallpaper,
+        Change::LockPicture(_) => File::Lock,
         Change::DockSize(_)
         | Change::Magnification(_)
         | Change::MagnificationFactor(_)
@@ -1874,6 +1978,8 @@ fn apply(s: &mut Settings, change: Change) {
     let time = |Hour(minutes): Hour| TimeOfDay::new(minutes / 60 % 24, minutes % 60, 0);
     match change {
         Change::Mode(mode) => s.appearance.mode = mode,
+        Change::Accent(accent) => s.appearance.accent = accent,
+        Change::WallpaperAccent(rgb) => s.appearance.wallpaper_accent = Some(rgb),
         Change::LightFrom(hour) => {
             if let Some(t) = time(hour).filter(|t| *t != s.appearance.dark_from) {
                 s.appearance.light_from = t;
@@ -1889,6 +1995,10 @@ fn apply(s: &mut Settings, change: Change) {
             s.wallpaper.path = None;
         }
         Change::FollowTheme(on) => s.wallpaper.follow_theme = on,
+        Change::OwnImage(path) => s.wallpaper.show_own(path),
+        Change::ForgetOwn(path) => s.wallpaper.forget_own(path),
+        Change::Fit(mode) => s.wallpaper.mode = mode,
+        Change::LockPicture(path) => s.lock.background = path.map(std::path::Path::to_owned),
         Change::DockSize(v) => s.dock.icon_size = from_share(v, ICON_SIZES).round(),
         Change::Magnification(on) => s.dock.magnification = on,
         Change::MagnificationFactor(v) => {
@@ -2030,6 +2140,40 @@ fn apply(s: &mut Settings, change: Change) {
 
 impl App {
     /// The id of the wallpaper chosen in the collection, `None` for an image of the user's.
+    /// The colour of the wallpaper shown, when the accent is the wallpaper's and the file does
+    /// not hold it yet (lot PZ-01). An image of the user's keeps the colour drawn before.
+    pub(crate) fn wallpaper_accent_change(&self) -> Option<Change> {
+        let appearance = &self.settings.appearance;
+        if appearance.accent != appearance_config::AccentChoice::Wallpaper {
+            return None;
+        }
+        let rgb = self.shown_wallpaper_accent()?;
+        (appearance.wallpaper_accent != Some(rgb)).then_some(Change::WallpaperAccent(rgb))
+    }
+
+    /// The accent drawn from the wallpaper shown, the user's image or the collection's, once
+    /// its thumbnail is read.
+    pub(crate) fn shown_wallpaper_accent(&self) -> Option<appearance_config::Rgb> {
+        match &self.settings.wallpaper.path {
+            Some(path) => self.own_thumbnails.get(path).map(|(_, rgb)| *rgb),
+            None => self.wallpaper_accents.get(self.wallpaper()?).copied(),
+        }
+    }
+
+    /// Reads the thumbnails of the user's images off the interface thread (lot PZ-03).
+    pub(crate) fn load_own(&self) -> Task<Message> {
+        let mut own = self.settings.wallpaper.own.clone();
+        // The image shown, kept out of the list (a path with the separator), still has one.
+        if let Some(path) = &self.settings.wallpaper.path
+            && !own.contains(path)
+        {
+            own.push(path.clone());
+        }
+        Task::perform(async move { thumbnails::own(&own) }, |found| {
+            Message::OwnThumbnails(Arc::new(found))
+        })
+    }
+
     pub(crate) fn wallpaper(&self) -> Option<&str> {
         let config = &self.settings.wallpaper;
         match config.path {

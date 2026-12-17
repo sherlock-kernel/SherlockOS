@@ -14,6 +14,8 @@ pub struct Thumbnail {
     pub width: u32,
     pub height: u32,
     pub pixels: Vec<u8>,
+    /// The accent colour drawn from it (lot PZ-01), for « Celle du fond d'écran ».
+    pub accent: appearance_config::Rgb,
 }
 
 /// The wallpapers of the collection that are installed in `dirs`, in the picker's order.
@@ -65,11 +67,14 @@ fn read(id: &'static str, folder: &Path) -> Result<Thumbnail, image::ImageError>
     let picture = sherlock_ui::photo::decode(reader, image::Limits::default())?.to_rgba8();
     let (width, height) = size();
     let small = image::imageops::thumbnail(&picture, width, height);
+    let pixels = small.into_raw();
+    let accent = appearance_config::Rgb::of(sherlock_ui::color::accent_from_pixels(&pixels));
     Ok(Thumbnail {
         id,
         width,
         height,
-        pixels: small.into_raw(),
+        pixels,
+        accent,
     })
 }
 
@@ -80,4 +85,62 @@ pub fn size() -> (u32, u32) {
         width as u32,
         (width * WALLPAPER_TILE.1 / WALLPAPER_TILE.0) as u32,
     )
+}
+
+/// The thumbnail of an image of the user's (lot PZ-03): its path, its pixels and its accent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Own {
+    pub path: PathBuf,
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Vec<u8>,
+    pub accent: appearance_config::Rgb,
+}
+
+/// The thumbnails of the user's images, off the interface thread; one that cannot be read is
+/// left out and goes to the log. The image comes from the user: a regular file of `MAX_FILE`
+/// bytes at most, decoded with bounded sides and memory, the bounds of the lock screen's
+/// picture (`desktop_config::lock_background`).
+pub fn own(paths: &[PathBuf]) -> Vec<Own> {
+    paths
+        .iter()
+        .filter_map(|path| match read_own(path) {
+            Ok(own) => Some(own),
+            Err(error) => {
+                tracing::warn!(%error, path = %path.display(), "no thumbnail of an own image");
+                None
+            }
+        })
+        .collect()
+}
+
+/// The bounds of a picture of the user's, those of the lock screen's.
+const MAX_FILE: u64 = 64 * 1024 * 1024;
+const MAX_SIDE: u32 = 16_384;
+const MAX_ALLOC: u64 = 256 * 1024 * 1024;
+
+fn read_own(path: &Path) -> Result<Own, image::ImageError> {
+    let meta = std::fs::metadata(path)?;
+    if !meta.is_file() || meta.len() > MAX_FILE {
+        return Err(std::io::Error::other("not a picture file of a sensible size").into());
+    }
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
+    limits.max_alloc = Some(MAX_ALLOC);
+    let reader = image::ImageReader::open(path)?.with_guessed_format()?;
+    let (width, height) = size();
+    // Filled as `cover` shows it, as the tiles of the collection.
+    let picture = sherlock_ui::photo::decode(reader, limits)?
+        .resize_to_fill(width, height, image::imageops::FilterType::Triangle)
+        .to_rgba8();
+    let pixels = picture.into_raw();
+    let accent = appearance_config::Rgb::of(sherlock_ui::color::accent_from_pixels(&pixels));
+    Ok(Own {
+        path: path.to_owned(),
+        width,
+        height,
+        pixels,
+        accent,
+    })
 }

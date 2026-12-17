@@ -11,6 +11,8 @@
 //! path = /home/me/Images/wall.png
 //! # cover (default), contain or center.
 //! mode = cover
+//! # The images of the user's offered in Control Room's picker (lot PZ-03), most recent first.
+//! own = /home/me/Images/wall.png;/home/me/Images/sea.jpg
 //! ```
 
 use sherlock_ui::wallpapers::{self, ThemeVariant};
@@ -86,7 +88,16 @@ pub struct Config {
     /// The wallpaper changes with the theme, to its pendant when it has one.
     pub follow_theme: bool,
     pub mode: Mode,
+    /// The images of the user's offered in Control Room's picker (lot PZ-03), most recent
+    /// first, `MAX_OWN` at most. Only Control Room reads it: what shows is `path`.
+    pub own: Vec<PathBuf>,
 }
+
+/// The images of the user's the picker keeps.
+pub const MAX_OWN: usize = 12;
+
+/// Separates the images of `own`: a path holding it cannot be kept in the list.
+pub const OWN_SEPARATOR: char = ';';
 
 impl Default for Config {
     fn default() -> Self {
@@ -95,6 +106,7 @@ impl Default for Config {
             wallpaper: None,
             follow_theme: true,
             mode: Mode::default(),
+            own: Vec::new(),
         }
     }
 }
@@ -159,6 +171,14 @@ impl Config {
                     .map_err(|_| format!("expected true or false, not {value:?}"))?;
             }
             "mode" => self.mode = value.parse()?,
+            "own" => {
+                self.own = value
+                    .split(OWN_SEPARATOR)
+                    .filter(|p| p.starts_with('/'))
+                    .map(PathBuf::from)
+                    .take(MAX_OWN)
+                    .collect();
+            }
             key => return Err(format!("unknown key {key:?}")),
         }
         Ok(())
@@ -185,14 +205,37 @@ impl Config {
     }
 
     /// Each key and its value as written in the file; an absent one is an empty value.
-    fn values(&self) -> [(&'static str, String); 4] {
+    fn values(&self) -> [(&'static str, String); 5] {
         let path = self.path.as_ref().map(|p| p.display().to_string());
+        let own: Vec<String> = self.own.iter().map(|p| p.display().to_string()).collect();
         [
             ("wallpaper", self.wallpaper.clone().unwrap_or_default()),
             ("follow-theme", self.follow_theme.to_string()),
             ("path", path.unwrap_or_default()),
             ("mode", self.mode.to_string()),
+            ("own", own.join(&OWN_SEPARATOR.to_string())),
         ]
+    }
+
+    /// Shows the user's image `image`, kept first among the own images (lot PZ-03). A path
+    /// that the list cannot hold (with the separator, or relative) is shown without being kept.
+    pub fn show_own(&mut self, image: &Path) {
+        self.path = Some(image.to_owned());
+        let text = image.to_string_lossy();
+        if !image.is_absolute() || text.contains(OWN_SEPARATOR) {
+            return;
+        }
+        self.own.retain(|p| p != image);
+        self.own.insert(0, image.to_owned());
+        self.own.truncate(MAX_OWN);
+    }
+
+    /// Takes `image` out of the own images; shown, the collection's wallpaper comes back.
+    pub fn forget_own(&mut self, image: &Path) {
+        self.own.retain(|p| p != image);
+        if self.path.as_deref() == Some(image) {
+            self.path = None;
+        }
     }
 
     /// `text`, the file as it is, with the keys whose value changed set again; everything
@@ -555,5 +598,41 @@ mod tests {
             dirs(env(&[("HOME", "/home/u"), (DIR_VAR, "target/wallpapers")])).len(),
             3
         );
+    }
+
+    /// Lot PZ-03: the user's images, kept most recent first, bounded, and taken away.
+    #[test]
+    fn own_images_are_kept_in_the_picker() {
+        let mut config = Config::default();
+        config.show_own(Path::new("/walls/sea.jpg"));
+        config.show_own(Path::new("/walls/hill.png"));
+        assert_eq!(config.path.as_deref(), Some(Path::new("/walls/hill.png")));
+        // Shown again: first, not twice.
+        config.show_own(Path::new("/walls/sea.jpg"));
+        let own: Vec<_> = config.own.iter().map(|p| p.to_str().unwrap()).collect();
+        assert_eq!(own, ["/walls/sea.jpg", "/walls/hill.png"]);
+        let text = config.write_into("# mine\n");
+        assert_eq!(
+            text,
+            "# mine\npath = /walls/sea.jpg\nown = /walls/sea.jpg;/walls/hill.png\n"
+        );
+        assert_eq!(Config::parse(&text).unwrap().own, config.own);
+        // A path the list cannot hold is shown, not kept.
+        config.show_own(Path::new("/walls/a;b.png"));
+        assert_eq!(config.path.as_deref(), Some(Path::new("/walls/a;b.png")));
+        assert_eq!(config.own.len(), 2);
+        // Bounded, the oldest going.
+        for i in 0..20 {
+            config.show_own(&PathBuf::from(format!("/walls/{i}.png")));
+        }
+        assert_eq!(config.own.len(), MAX_OWN);
+        assert_eq!(config.own[0], Path::new("/walls/19.png"));
+        // Taken away while shown: the collection comes back.
+        config.forget_own(Path::new("/walls/19.png"));
+        assert_eq!(config.path, None);
+        assert!(!config.own.iter().any(|p| p == Path::new("/walls/19.png")));
+        // Relative paths in the file are left out.
+        let read = Config::parse("own = walls/x.png;/walls/y.png").unwrap();
+        assert_eq!(read.own, [PathBuf::from("/walls/y.png")]);
     }
 }

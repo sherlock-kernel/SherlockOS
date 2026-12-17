@@ -2433,6 +2433,8 @@ follow-theme = true
 path = /home/me/Images/wall.png
 # cover (default), contain or center.
 mode = cover
+# The user's pictures Control Room offers (lot PZ-03): the compositor shows only `path`.
+own = /home/me/Images/wall.png;/home/me/Images/sea.jpg
 ```
 
 - Without a file, or without `path` and `wallpaper`: the default pair, which follows the theme.
