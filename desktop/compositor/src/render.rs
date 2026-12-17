@@ -821,6 +821,7 @@ fn screen_items(
         });
     }
     animating |= state.workspaces_sliding(now);
+    animating |= state.desktop_sliding(now);
     // Mission Control draws the windows of its own (lot D-33).
     let overview = mission_control::push_items(&mut items, state, (output, view), now);
     animating |= overview.unwrap_or(false);

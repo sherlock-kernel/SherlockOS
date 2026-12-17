@@ -410,6 +410,8 @@ pub enum Change {
     DesktopTrash(bool),
     DesktopDisks(bool),
     DesktopServers(bool),
+    /// The corner that shows the desktop (lot DK-06).
+    DesktopHotCorner(desktop_config::desktop::HotCorner),
     /// What the bar shows beside its icons (« Barre », lot D-26s).
     BarDate(bool),
     BarSeconds(bool),
@@ -1835,7 +1837,8 @@ pub(crate) fn file_of(change: Change) -> File {
         | Change::DesktopHome(_)
         | Change::DesktopTrash(_)
         | Change::DesktopDisks(_)
-        | Change::DesktopServers(_) => File::Desktop,
+        | Change::DesktopServers(_)
+        | Change::DesktopHotCorner(_) => File::Desktop,
         Change::ShowClicks(_) => File::Pointer,
         Change::LockAfter(_) | Change::LockWarning(_) => File::Lock,
         Change::DynamicLock(..) | Change::Phone(_) | Change::Sensitivity(_) => File::DynamicLock,
@@ -1907,6 +1910,7 @@ fn apply(s: &mut Settings, change: Change) {
         Change::DesktopTrash(on) => s.desktop.trash = on,
         Change::DesktopDisks(on) => s.desktop.disks = on,
         Change::DesktopServers(on) => s.desktop.servers = on,
+        Change::DesktopHotCorner(corner) => s.desktop.corner = corner,
         Change::BarDate(on) => s.bar.show_date = on,
         Change::BarSeconds(on) => s.bar.show_seconds = on,
         Change::BarPercent(on) => s.bar.battery_percent = on,

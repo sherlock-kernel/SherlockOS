@@ -151,6 +151,9 @@ enum Shortcut {
     GameMode,
     /// Comma: opens Control Room, as Cmd + , opens the settings on macOS (lot Q-31).
     Settings,
+    /// D: the windows go aside and the desktop shows, or they come back, as Windows' Win + D
+    /// (lot DK-06).
+    ShowDesktop,
     /// Super + V: the clipboard history (lot D-42).
     ClipboardHistory,
     /// F4 alone: opens or closes the applications view (lot D-41), as on macOS.
@@ -212,6 +215,7 @@ impl Shortcut {
                 | Self::Launcher
                 | Self::Sherlock
                 | Self::Settings
+                | Self::ShowDesktop
                 | Self::ClipboardHistory
                 | Self::Applications
                 | Self::ScreenshotTool
@@ -299,6 +303,7 @@ impl Shortcut {
             Keysym::space => Some(Self::Launcher),
             Keysym::s => Some(Self::Sherlock),
             Keysym::comma => Some(Self::Settings),
+            Keysym::d => Some(Self::ShowDesktop),
             Keysym::g => Some(Self::GameMode),
             Keysym::v => Some(Self::ClipboardHistory),
             Keysym::l => Some(Self::Lock),
@@ -863,7 +868,9 @@ impl State {
     /// (lots D-24k, D-24l).
     fn popup_hit(&self, pos: Point<f64, Logical>) -> Option<Hit> {
         let now = self.now();
-        let shown = |w: &&Window| self.is_visible(w) && self.minimize_progress(w, now).is_none();
+        let shown = |w: &&Window| {
+            self.is_visible(w) && self.minimize_progress(w, now).is_none() && !self.is_aside(w)
+        };
         for window in self.space.elements().rev().filter(shown) {
             let Some(loc) = self
                 .space
@@ -896,6 +903,7 @@ impl State {
         let shown = |w: &&Window| {
             self.is_visible(w)
                 && self.minimize_progress(w, now).is_none()
+                && !self.is_aside(w)
                 && (crate::has_buffer(w) || is_override_redirect(w))
         };
         for window in self.space.elements().rev().filter(shown) {
@@ -1214,6 +1222,10 @@ impl State {
                 self.start_settings();
                 return;
             }
+            Shortcut::ShowDesktop => {
+                self.toggle_desktop();
+                return;
+            }
             Shortcut::ClipboardHistory => {
                 self.start_clipboard_panel();
                 return;
@@ -1393,6 +1405,16 @@ impl State {
         // A button of the card of a window that does not answer lights (lot UX-16b).
         if !self.is_locked() {
             self.unresponsive_motion(location);
+        }
+        // The hot corner shows the desktop (lot DK-06); a file dragged there too, to be dropped
+        // on it, as on macOS; not a window being moved, nor in the views that hold the pointer.
+        if !self.is_locked()
+            && !self.gesture_active()
+            && !self.consent_shown()
+            && !self.projection_open()
+            && !self.picking_area()
+        {
+            self.hot_corner_motion(location);
         }
         let under = if self.is_locked() {
             self.lock_hit(location)

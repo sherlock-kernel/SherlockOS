@@ -69,8 +69,8 @@ takes, and in which lot.
 
 | | macOS | Windows 11 | GNOME (DING) | KDE (Folder View) | SherlockOS |
 | --- | --- | --- | --- | --- | --- |
-| Shortcut | Cmd+F3, Fn+F11 | Win+D, Win+M | Super+D (some setups) | Meta+D (Peek at Desktop) | Super+D: the windows slide off, the same keys bring them back (DK-06) |
-| Pointer | Hot corner « Bureau », a click on the wallpaper (Sonoma) | The sliver at the right end of the taskbar | None by default | Screen edges | A hot corner, bottom right by default (DK-06) |
+| Shortcut | Cmd+F3, Fn+F11: the windows pushed to the screen's edges | Win+D: every window minimized, Win+D again restores them; Win+M minimizes only | Super+D (some setups) | Meta+D (Peek at Desktop) | Super+D: the windows slide off the sides, the same keys bring them back (DK-06) |
+| Pointer | Hot corner « Bureau » (none by default), a click on the wallpaper (Sonoma) | The sliver at the right end of the taskbar, bottom right | None by default | Screen edges | A hot corner, bottom right by default, any corner or none in Control Room (DK-06) |
 | Gesture | Spread with thumb and three fingers | Four fingers down | None | None | Not in these lots |
 
 ### Settings
@@ -305,6 +305,33 @@ A place opens, takes files dropped on it, can be moved on the grid and selected 
 it is never renamed, copied, cut, sent nor put in the trash, nor dragged out of the desktop. Its
 menu is « Ouvrir », « Éjecter » or « Se déconnecter », « Lire les informations ».
 
+## Showing the desktop (lot DK-06)
+
+**Benchmark.** Windows' Win + D minimizes every window and the same keys restore them; its
+« Afficher le bureau » is the sliver at the bottom right of the taskbar. macOS's « Afficher le
+bureau » (F11, or a hot corner when chosen) pushes the windows to the screen's edges, keeping
+their places, and brings them back the same way or when a window is chosen. SherlockOS takes
+the gesture of each: Super + D as Windows, a corner at the bottom right as Windows' sliver, and
+the windows moved aside as macOS does, not minimized, so that each comes back to its place,
+size and order without going through the dock.
+
+- **Super + D**, or the pointer pushed into the **hot corner**: the windows of the active
+  workspace slide off the screens, each to the side it is nearer (the snap spring), and leave
+  the keyboard; the desktop and its icons are free to click and to drop on. A file dragged to
+  the corner shows the desktop too, to be dropped there, as on macOS.
+- **Again** (Super + D, or the corner after the pointer left it): they slide back, and the
+  keyboard goes to the window that had it.
+- **A window brought to the front** meanwhile (the dock, a click on a preview, a window that
+  opens) and **Mission Control** bring them all back, as on macOS.
+- The windows are not moved for the clients: they are drawn shifted (`State::workspace_shift`)
+  and take no click while aside, so no application is told to move or to resize.
+- Control Room › « Bureau » › « Afficher le bureau » › « Coin actif »: bottom right by default,
+  any other corner, or none (`hot-corner` in `desktop.conf`, read by the compositor every 2 s).
+  The keyboard page lists Super + D. The game mode and the lock screen take neither.
+
+The code is `desktop/compositor/src/show_desktop.rs` (`docs/compositor.md`, "Showing the
+desktop").
+
 ## Accessibility
 
 - Every action of the pointer has its keys: the arrows, Home, End, Ctrl+A, type-select, Escape
@@ -347,6 +374,11 @@ menu is « Ouvrir », « Éjecter » or « Se déconnecter », « Lire les infor
   references, as Control Room's `control-room-desktop-*`. `desktop/desktop-config/src/desktop.rs`: the file's
   defaults, a write that keeps the other keys, sizes kept to their steps.
   `desktop/control-room/src/search.rs`: the page and its settings found.
+- `desktop/compositor/tests/show_desktop.rs` (DK-06): Super + D moves the windows aside, none
+  takes a click, the keyboard leaves them, and again brings them back where they were with the
+  keyboard; a window activated or Mission Control brings them back; the hot corner triggers
+  once per visit, and never when it is off. `src/show_desktop.rs`: the side each window goes
+  to, the corner's last pixels.
 - `desktop/compositor/tests/window_menus.rs`,
   `a_desktop_menu_over_a_window_is_drawn_in_front_and_takes_the_click`.
 - `desktop/compositor/tests/headless.rs`, `a_neutral_surface_mapped_first_leaves_the_bars_zone`:

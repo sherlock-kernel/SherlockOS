@@ -83,6 +83,44 @@ impl Arrange {
     }
 }
 
+/// The corner of the screen that shows the desktop when the pointer reaches it (lot DK-06), as
+/// macOS's « Coins actifs » and the sliver at the end of Windows' taskbar.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum HotCorner {
+    None,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    /// Where Windows puts « Afficher le bureau », away from the bar and the dock's middle.
+    #[default]
+    BottomRight,
+}
+
+impl HotCorner {
+    pub const ALL: [Self; 5] = [
+        Self::None,
+        Self::TopLeft,
+        Self::TopRight,
+        Self::BottomLeft,
+        Self::BottomRight,
+    ];
+
+    /// The word of the file.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::TopLeft => "top-left",
+            Self::TopRight => "top-right",
+            Self::BottomLeft => "bottom-left",
+            Self::BottomRight => "bottom-right",
+        }
+    }
+
+    pub fn parse(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.word() == word.trim())
+    }
+}
+
 /// The desktop's icons.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Config {
@@ -106,6 +144,8 @@ pub struct Config {
     pub trash: bool,
     pub disks: bool,
     pub servers: bool,
+    /// The corner that shows the desktop (lot DK-06).
+    pub corner: HotCorner,
 }
 
 impl Default for Config {
@@ -122,6 +162,7 @@ impl Default for Config {
             trash: true,
             disks: true,
             servers: true,
+            corner: HotCorner::BottomRight,
         }
     }
 }
@@ -190,6 +231,13 @@ impl Config {
                 "trash" => switch(value).map(|on| config.trash = on),
                 "disks" => switch(value).map(|on| config.disks = on),
                 "servers" => switch(value).map(|on| config.servers = on),
+                "hot-corner" => HotCorner::parse(value)
+                    .map(|c| config.corner = c)
+                    .ok_or_else(|| {
+                        format!(
+                            "expected none, top-left, top-right, bottom-left or bottom-right, not {value:?}"
+                        )
+                    }),
                 key => Err(format!("unknown key {key:?}")),
             });
             if let Err(reason) = taken {
@@ -211,7 +259,7 @@ impl Config {
         }
     }
 
-    fn values(&self) -> [(&'static str, String); 11] {
+    fn values(&self) -> [(&'static str, String); 12] {
         [
             ("icons", word(self.icons)),
             ("icon-size", self.icon_size.to_string()),
@@ -227,6 +275,7 @@ impl Config {
             ("trash", word(self.trash)),
             ("disks", word(self.disks)),
             ("servers", word(self.servers)),
+            ("hot-corner", self.corner.word().to_owned()),
         ]
     }
 
@@ -274,6 +323,7 @@ mod tests {
         assert!(config.home && config.trash && config.disks && config.servers);
         assert!(!config.hidden);
         assert_eq!(config.arrange, None);
+        assert_eq!(config.corner, HotCorner::BottomRight);
         assert_eq!(Config::parse_lenient("# nothing\n").0, config);
         let mine = Config {
             icons: false,
@@ -287,6 +337,7 @@ mod tests {
             trash: false,
             disks: false,
             servers: false,
+            corner: HotCorner::TopLeft,
         };
         let written = mine.write_into("# mine\nicons = on\n");
         assert!(written.starts_with("# mine\nicons = off\n"), "{written}");

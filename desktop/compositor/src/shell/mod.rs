@@ -402,7 +402,9 @@ impl State {
         let width = screen.and_then(|o| self.space.output_geometry(&o));
         let width = width.map_or(0.0, |g| f64::from(g.size.w));
         let active = model.active_index();
-        self.shell.slide.shift(now, index, active, width)
+        let shift = self.shell.slide.shift(now, index, active, width)?;
+        // Aside while the desktop is shown (lot DK-06).
+        Some(shift + self.desktop_shift(window, now))
     }
 
     /// The workspaces are sliding at `now`.

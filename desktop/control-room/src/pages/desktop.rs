@@ -4,7 +4,7 @@
 //! `desktop.conf`, which the desktop follows live; it writes « Ranger par » there too, from its
 //! own menu, as the Finder's View Options and its desktop share one setting.
 
-use desktop_config::desktop::Arrange;
+use desktop_config::desktop::{Arrange, HotCorner};
 use iced::Element;
 use sherlock_ui::component as ui;
 use sherlock_ui::control_room::{self as cr, texts as t};
@@ -37,6 +37,22 @@ impl std::fmt::Display for ArrangeChoice {
             Some(Arrange::Kind) => desktop::ARRANGE_KIND.get(),
             Some(Arrange::Date) => desktop::ARRANGE_DATE.get(),
             Some(Arrange::Size) => desktop::ARRANGE_SIZE.get(),
+        })
+    }
+}
+
+/// A corner in the menu, by its words (lot DK-06).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CornerChoice(pub HotCorner);
+
+impl std::fmt::Display for CornerChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self.0 {
+            HotCorner::None => t::DESKTOP_CORNER_NONE.get(),
+            HotCorner::TopLeft => t::DESKTOP_CORNER_TOP_LEFT.get(),
+            HotCorner::TopRight => t::DESKTOP_CORNER_TOP_RIGHT.get(),
+            HotCorner::BottomLeft => t::DESKTOP_CORNER_BOTTOM_LEFT.get(),
+            HotCorner::BottomRight => t::DESKTOP_CORNER_BOTTOM_RIGHT.get(),
         })
     }
 }
@@ -158,11 +174,29 @@ impl App {
                 false,
             ),
         ];
+        // « Afficher le bureau » (lot DK-06): the windows aside whether the icons show or not.
+        let corner: Element<'_, Message> = match can {
+            true => self.dropdown(
+                HotCorner::ALL.map(CornerChoice).to_vec(),
+                Some(CornerChoice(config.corner)),
+                |choice| Message::Set(Change::DesktopHotCorner(choice.0)),
+                cr::DELAY_WIDTH,
+            ),
+            false => ui::description(CornerChoice(config.corner).to_string()).into(),
+        };
+        let show = vec![self.row(
+            Setting::DesktopHotCorner,
+            width,
+            t::DESKTOP_HOT_CORNER_HELP.get(),
+            corner,
+            false,
+        )];
         vec![
             self.card(None, main),
             self.card(Some(t::DESKTOP_ICONS_CARD.get()), sizes),
             self.card(Some(t::DESKTOP_LAYOUT_CARD.get()), layout),
             self.card(Some(t::DESKTOP_ITEMS_CARD.get()), items),
+            self.card(Some(t::DESKTOP_SHOW_CARD.get()), show),
         ]
     }
 }
