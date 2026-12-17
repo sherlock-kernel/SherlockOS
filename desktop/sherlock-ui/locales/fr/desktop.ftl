@@ -14,11 +14,15 @@ desktop-align = Aligner
 desktop-show-in-evidence = Afficher dans Evidence
 desktop-change-wallpaper = Changer le fond d'écran…
 desktop-display-settings = Réglages d'affichage…
+desktop-settings = Réglages du bureau…
 desktop-select-all = Tout sélectionner
 
 # Le menu des éléments.
 desktop-no-application = Aucune application
 desktop-get-info = Lire les informations
+
+# Les lieux affichés à côté des fichiers (lot DK-04).
+desktop-home = Dossier personnel
 
 # Ce qui est fait, au bas de l'écran, avec « Annuler ».
 desktop-trashed = { $count ->

@@ -54,7 +54,7 @@ fn machine() -> (Wifi, Vec<Saved>) {
     station.auto = false;
     let saved = ordered(vec![
         station,
-        kept("Bureau", 5, 100, true),
+        kept("Travail", 5, 100, true),
         kept("Maison", 0, 900, true),
         phone,
     ]);
@@ -91,7 +91,7 @@ fn the_saved_networks_are_apart_around_and_all_listed() {
         "Livebox-4F2A",
         "eduroam",
         "Réseaux enregistrés",
-        "Bureau",
+        "Travail",
         "Téléphone de Camille",
     ];
     let tops: Vec<f32> = order.iter().map(|text| top(&mut ui, text)).collect();
@@ -194,7 +194,7 @@ fn a_saved_network_opens_on_its_settings_and_asks_before_it_is_forgotten() {
     let open = |app: &mut App, ssid: &str| {
         let _ = app.update(Message::Network(Change::Open(format!("/c/{ssid}"))));
     };
-    open(&mut app, "Bureau");
+    open(&mut app, "Travail");
     {
         let mut ui = simulator(&app, SIZES[0].0);
         for text in [
@@ -229,14 +229,14 @@ fn a_saved_network_opens_on_its_settings_and_asks_before_it_is_forgotten() {
     assert!(app.network.opened.is_none() && app.network.opened_at.is_none());
 
     // « Oublier ce réseau » asks first; « Annuler » forgets nothing.
-    open(&mut app, "Bureau");
+    open(&mut app, "Travail");
     let _ = app.update(Message::Network(Change::AskForget(String::from(
-        "/c/Bureau",
+        "/c/Travail",
     ))));
     {
         let mut ui = simulator(&app, SIZES[0].0);
         assert!(
-            ui.find("Oublier Bureau\u{a0}? Tu devras saisir à nouveau son mot de passe.")
+            ui.find("Oublier Travail\u{a0}? Tu devras saisir à nouveau son mot de passe.")
                 .is_ok()
         );
         assert!(ui.find("Annuler").is_ok());
@@ -247,22 +247,22 @@ fn a_saved_network_opens_on_its_settings_and_asks_before_it_is_forgotten() {
     assert!(app.network.forgetting.is_none() && !app.network.busy);
     // Confirmed: the page waits for NetworkManager, then reads the list again.
     let _ = app.update(Message::Network(Change::AskForget(String::from(
-        "/c/Bureau",
+        "/c/Travail",
     ))));
     let _ = app.update(Message::Network(Change::ConfirmForget(true)));
     assert!(app.network.busy && app.network.forgetting.is_none());
     let _ = app.update(Message::Network(Change::Changed(
-        String::from("/c/Bureau"),
+        String::from("/c/Travail"),
         Ok(()),
     )));
     assert!(!app.network.busy);
     // The list read again without it: what was open on it is closed.
     let (_, saved) = machine();
-    let left: Vec<Saved> = saved.into_iter().filter(|s| s.ssid != "Bureau").collect();
+    let left: Vec<Saved> = saved.into_iter().filter(|s| s.ssid != "Travail").collect();
     let _ = app.update(Message::Network(Change::Saved(Ok(left))));
     assert!(app.network.opened.is_none());
     let mut ui = simulator(&app, SIZES[0].0);
-    assert!(ui.find("Bureau").is_err());
+    assert!(ui.find("Travail").is_err());
 }
 
 #[test]
@@ -307,7 +307,7 @@ fn a_password_shows_only_once_read_and_does_not_stay() {
     // Shown again, then another network opened, or the page left and opened again: hidden.
     let show = || Change::PasswordRead(home.clone(), Ok(Some(Secret::new(typed.to_owned()))));
     let _ = app.update(Message::Network(show()));
-    let _ = app.update(Message::Network(Change::Open(String::from("/c/Bureau"))));
+    let _ = app.update(Message::Network(Change::Open(String::from("/c/Travail"))));
     assert!(app.network.shown.is_none());
     let _ = app.update(Message::Network(Change::Open(home.clone())));
     let _ = app.update(Message::Network(show()));
@@ -316,11 +316,11 @@ fn a_password_shows_only_once_read_and_does_not_stay() {
     assert!(app.network.shown.is_none());
     let _ = app.update(Message::Go(Page::Network));
     // A password that comes for a network closed meanwhile is not shown.
-    let _ = app.update(Message::Network(Change::Open(String::from("/c/Bureau"))));
+    let _ = app.update(Message::Network(Change::Open(String::from("/c/Travail"))));
     let _ = app.update(Message::Network(show()));
     assert!(app.network.shown.is_none());
     // No password kept: said.
-    let none = Change::PasswordRead(String::from("/c/Bureau"), Ok(None));
+    let none = Change::PasswordRead(String::from("/c/Travail"), Ok(None));
     let _ = app.update(Message::Network(none));
     let mut ui = simulator(&app, SIZES[0].0);
     assert!(
@@ -362,7 +362,7 @@ fn captures_of_the_saved_networks() {
         let (_tmp, mut app) = page("network-captures");
         // The office's network, out of reach and first of the list, opened on its settings
         // with its password shown.
-        let office = String::from("/c/Bureau");
+        let office = String::from("/c/Travail");
         let _ = app.update(Message::Network(Change::Open(office.clone())));
         let password = Secret::new(String::from("vacances-2026"));
         let shown = Change::PasswordRead(office, Ok(Some(password)));

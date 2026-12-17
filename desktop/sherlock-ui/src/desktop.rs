@@ -75,6 +75,10 @@ pub mod text {
     pub const SHOW_IN_EVIDENCE: Tr = Tr("desktop-show-in-evidence");
     pub const CHANGE_WALLPAPER: Tr = Tr("desktop-change-wallpaper");
     pub const DISPLAY_SETTINGS: Tr = Tr("desktop-display-settings");
+    /// Control Room's « Bureau » page, last in the desktop's menu (lot DK-04).
+    pub const DESKTOP_SETTINGS: Tr = Tr("desktop-settings");
+    /// The home folder among the places shown on the desktop (lot DK-04).
+    pub const HOME: Tr = Tr("desktop-home");
     pub const SELECT_ALL: Tr = Tr("desktop-select-all");
     pub const NO_APPLICATION: Tr = Tr("desktop-no-application");
     pub const GET_INFO: Tr = Tr("desktop-get-info");
