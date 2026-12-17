@@ -349,7 +349,7 @@ reduced off the interface thread. The user's pictures come first (lot PZ-03): «
 image… » asks the file chooser of the portal (`users::choose_image`, as the account's
 picture), the picture is shown (`path`) and kept first in `own` (twelve at most, a path
 holding `;` shown but not kept); its thumbnail is read off the interface thread, bounded as
-the lock screen's picture (`lock_background::MAX_FILE`, `MAX_SIDE`, `MAX_ALLOC`), and gives
+the lock screen's picture (64 MiB, 16 384 pixels a side, 256 MiB decoded), and gives
 its colour to « Celle du fond d'écran ». « Retirer de la liste » takes the one shown out, the
 collection's coming back. « Remplissage » writes `mode` (« Remplir », « Ajuster »,
 « Centrer »). « Écran de verrouillage » writes `background` in `lock.conf`, or empties it with

@@ -98,9 +98,9 @@ pub struct Own {
 }
 
 /// The thumbnails of the user's images, off the interface thread; one that cannot be read is
-/// left out and goes to the log. The image comes from the user: a regular file of
-/// `lock_background::MAX_FILE` bytes at most, decoded with bounded sides and memory, as the
-/// lock screen's picture.
+/// left out and goes to the log. The image comes from the user: a regular file of `MAX_FILE`
+/// bytes at most, decoded with bounded sides and memory, the bounds of the lock screen's
+/// picture (`desktop_config::lock_background`).
 pub fn own(paths: &[PathBuf]) -> Vec<Own> {
     paths
         .iter()
@@ -114,8 +114,12 @@ pub fn own(paths: &[PathBuf]) -> Vec<Own> {
         .collect()
 }
 
+/// The bounds of a picture of the user's, those of the lock screen's.
+const MAX_FILE: u64 = 64 * 1024 * 1024;
+const MAX_SIDE: u32 = 16_384;
+const MAX_ALLOC: u64 = 256 * 1024 * 1024;
+
 fn read_own(path: &Path) -> Result<Own, image::ImageError> {
-    use desktop_config::lock_background::{MAX_ALLOC, MAX_FILE, MAX_SIDE};
     let meta = std::fs::metadata(path)?;
     if !meta.is_file() || meta.len() > MAX_FILE {
         return Err(std::io::Error::other("not a picture file of a sensible size").into());
