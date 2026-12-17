@@ -338,6 +338,43 @@ mod tests {
             surface
         }
 
+        /// The desktop's icons (lot DK-02): the background layer, over the whole screen, and a
+        /// menu of theirs, 240 × 300 at (`x`, `y`), as `desktop-icons` opens one.
+        fn desktop_menu(&mut self, (x, y): (i32, i32)) -> (WlSurface, WlSurface) {
+            let qh = self.queue.handle();
+            let surface = self.bind::<WlCompositor>().create_surface(&qh, ());
+            let desktop = self.bind::<ZwlrLayerShellV1>().get_layer_surface(
+                &surface,
+                None,
+                Layer::Background,
+                "desktop".into(),
+                &qh,
+                (),
+            );
+            desktop.set_anchor(Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right);
+            let before = self.seen.configures;
+            surface.commit();
+            self.run_until("the desktop configure", |h| h.seen.configures > before);
+            self.draw(&surface, SCREEN, DOCK_COLOR);
+            self.settle();
+            let wm_base = self.bind::<XdgWmBase>();
+            let positioner = wm_base.create_positioner(&qh, ());
+            positioner.set_size(240, 300);
+            positioner.set_anchor_rect(x, y, 1, 1);
+            positioner.set_anchor(PopupAnchor::TopLeft);
+            positioner.set_gravity(Gravity::BottomRight);
+            let menu = self.bind::<WlCompositor>().create_surface(&qh, ());
+            let xdg = wm_base.get_xdg_surface(&menu, &qh, ());
+            let popup = xdg.get_popup(None, &positioner, &qh, ());
+            desktop.get_popup(&popup);
+            let before = self.seen.configures;
+            menu.commit();
+            self.run_until("the desktop menu configure", |h| h.seen.configures > before);
+            self.draw(&menu, (240, 300), MENU_COLOR);
+            self.settle();
+            (surface, menu)
+        }
+
         /// A window of 600 × 500 and its xdg_surface.
         fn window(&mut self) -> (WlSurface, XdgSurface) {
             self.window_sized((600, 500))
@@ -538,6 +575,33 @@ mod tests {
             pixel(at)
         );
         assert!(near(pixel(beside), DOCK_COLOR), "{:?}", pixel(beside));
+    }
+
+    /// Lot DK-02: the menu of the desktop's icons, a surface under every window, is drawn in
+    /// front of the window it crosses and takes the click there, as the Finder's menu on the
+    /// desktop; the window stays in front of the desktop itself.
+    #[test]
+    fn a_desktop_menu_over_a_window_is_drawn_in_front_and_takes_the_click() {
+        let mut h = Harness::start();
+        let (window, _xdg) = h.window();
+        let shown = h.state.focused_window().unwrap();
+        let area = h.state.space.element_geometry(&shown).unwrap();
+        // Opened just left of the window, it runs over it.
+        let (x, y) = (area.loc.x - 100, area.loc.y + 50);
+        let (desktop, menu) = h.desktop_menu((x, y));
+        let drawn = h.drawn();
+        assert!(
+            position(&drawn, &menu) < position(&drawn, &window),
+            "the window is in front of the desktop's menu: {drawn:?}"
+        );
+        assert!(position(&drawn, &window) < position(&drawn, &desktop));
+        let at: Point<f64, Logical> = (f64::from(x + 200), f64::from(y + 100)).into();
+        assert!(area.to_f64().contains(at));
+        h.state.pointer_motion(at, 10);
+        h.state.pointer_button(BTN_RIGHT, ButtonState::Pressed, 11);
+        h.state.pointer_button(BTN_RIGHT, ButtonState::Released, 12);
+        h.run_until("the press", |h| !h.seen.pressed.is_empty());
+        assert_eq!(h.seen.pressed, vec![Some(menu.id().protocol_id())]);
     }
 
     /// `target/tmp` of the workspace, where the tests write what is to be looked at.

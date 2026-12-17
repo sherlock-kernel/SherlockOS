@@ -1219,6 +1219,12 @@ Nothing blinks.
 
 ## Start
 
+`evidence <folder>` opens on the folder; `evidence <file>` on its folder, the file selected (an
+archive is extracted beside itself, lot E-28). `evidence --select <path>` shows any item, a
+folder too, selected in its folder, and `evidence --properties <path>` opens its « Propriétés »
+sheet as well: the desktop's « Afficher dans Evidence » and « Lire les informations » (lot
+DK-02, `docs/desktop.md`).
+
 Lot E-01, after Evidence took more than 10 s to show its window in the author's session.
 
 - **Nothing on D-Bus before the window.** UDisks2 used to be reached while the application

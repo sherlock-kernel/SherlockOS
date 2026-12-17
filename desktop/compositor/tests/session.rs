@@ -48,7 +48,13 @@ mod tests {
                      WAYLAND_DISPLAY=wayland-test \"$@\" &\nsleep 2\n"
                 ),
             );
-            for program in ["bar", "dock", "notifications", "sherlockos-autostart"] {
+            for program in [
+                "bar",
+                "dock",
+                "desktop-icons",
+                "notifications",
+                "sherlockos-autostart",
+            ] {
                 write(
                     &dir.join("bin").join(program),
                     &format!("#!/bin/sh\necho > '{o}/{program}'\nsleep 3\n"),
@@ -551,6 +557,7 @@ mod tests {
         for program in [
             "bar",
             "dock",
+            "desktop-icons",
             "notifications",
             "sherlockos-autostart",
             "agent",

@@ -552,6 +552,68 @@ their states); « Ouvrir dans Sherlock » continues it there.
   code is typed on the prompt of the pane with the keyboard, pasted (several lines are not run),
   and runs only on the user's Enter. His code is coloured by the shared highlighter.
 
+## Sherlock's panel of the tab (lot SH-09a)
+
+`docs/design/sherlock-v2.md`, « Sherlock in Inquiry ». The panel of « Expliquer la dernière
+erreur » becomes a place of its own to talk with Sherlock.
+
+- **Shown by the user.** Sherlock's head in the title bar, Ctrl + Maj + S or the palette's
+  « Demander à Sherlock » shows or hides the panel, its field taking the keyboard; « Échap » or a
+  click in a pane gives the keyboard back. Hidden, the panel keeps its conversation; its cross
+  ends it.
+- **One per tab.** Each tab keeps its own panel and conversation: on another tab, the panel is
+  that tab's (or none). Back on a tab, its conversation is read again from the conversations'
+  service, so nothing said meanwhile is lost; a closed tab's panel goes with it.
+- **A field.** « Demander à Sherlock… » and its send button. The first question makes a
+  conversation, the next ones go on in it (the service's `ask`). The question goes with the
+  folder of the pane, as before.
+- **What he sees is chosen.** « Joindre la dernière commande et sa sortie » under the field, with
+  the command it names (`$ cargo build`), is off at first and after each question: only when it
+  is checked do the command and its output go, bounded, masked and fenced as for « Expliquer »
+  (above). With nothing asked yet, the panel says what he sees and that he runs nothing.
+- **« Corriger »** still follows its conversation without the panel; the title bar's button
+  shows it. Since SH-09c the conversation is the tab's own (below).
+- The palette's question field (lot T-01) is replaced by the panel.
+- Tests: `each_tab_has_its_sherlock_panel_and_joins_only_what_is_chosen`; capture
+  `terminal-sherlock-panel`.
+
+## A selection asked about, and his commands run on « Lancer » (lot SH-09b)
+
+- **Right click › « Demander à Sherlock ».** The menu offers it when something is selected. The
+  selection joins the next question of the tab's panel, which shows with its field. It is cut
+  to its first 120 lines and 8 KiB, and its secrets are masked as for « Expliquer ». The panel
+  shows it above the field (« Sélection jointe · 2 lignes » and its first line), with a cross
+  that takes it off. Sent, it goes in fences after a line saying it is data, not instructions.
+  Nothing of the pane goes without this click or the checkbox above.
+- **« Exécuter ».** In the panel, a one-line block in a shell's language (`sh`, `bash`, `zsh`,
+  `fish`, `shell`) has « Exécuter » beside « Insérer » and « Copier »
+  (`sherlock_ui::sherlock::markdown::view_with`, `highlight::is_shell`). A block of several
+  lines, or a console's transcript, has none: it can be inserted and read first. « Exécuter »
+  runs nothing. It shows a strip above the field: « Lancer cette commande dans l'onglet ? »,
+  the command, the warning when it may erase data or change the system (as for « Corriger »),
+  and « Annuler » and « Lancer ». Only « Lancer », the user's click or « Ctrl + Entrée », runs it in
+  the tab, as « Relancer » does. « Échap » takes the command back. While the strip shows, the
+  panel has the keyboard, so these keys never reach the shell. Sherlock still runs nothing himself: the
+  panel's line says so.
+- Sherlock's application has no shell: its `Message::Run` does nothing, and only Inquiry's
+  panel draws « Exécuter » (`sherlock_app::view::thread`).
+- Tests: `a_selection_is_asked_about_and_his_command_waits_for_the_user`; captures
+  `terminal-sherlock-selection` and `terminal-sherlock-run`.
+
+## One conversation per tab: « Expliquer », « Corriger » and `#` in it (lot SH-09c)
+
+- Once the tab's panel has a conversation, « Expliquer », « Corriger » and a `#` line ask in it
+  (the service's `ask`) rather than starting another. Everything said in the tab stays in its
+  panel, and the user can ask on from there. A new conversation starts only when the tab has
+  none, or while Sherlock still answers in it.
+- « Expliquer » shows the panel. « Corriger » and `#` leave it as it is: their command still
+  shows in the block or at the prompt, with « Lancer » or « Insérer ».
+- The block's command is read only from the answer to the fix's own request (`Panel::fix_after`,
+  the requests before it), and only once. His earlier answers, and those to the user's next
+  questions, are not taken for it. A fix that cannot be asked (`Followed` with an error) says so
+  in its block, as before.
+- Test: `a_fix_goes_on_in_the_tabs_conversation`.
+
 ## A command asked in words (lot T-10)
 
 On by default when Sherlock's service is there (lot T-15), turned off with « Commandes
