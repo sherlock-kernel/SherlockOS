@@ -22,7 +22,7 @@ fn send(message: HostMessage) -> Message {
 fn labelled<'a>(label: &'a str, value: &'a str, field: HostField) -> Element<'a, Message> {
     column![
         ui::body(label)
-            .size(typography::SMALL_SIZE)
+            .size(typography::small_size())
             .color(color::palette().text_secondary),
         ui::text_field(label, value, None)
             .on_input(move |text| send(HostMessage::Input(field, text)))
@@ -36,7 +36,7 @@ impl App {
     pub(crate) fn host_sheet<'a>(&'a self, sheet: &'a HostSheet) -> Element<'a, Message> {
         let name = column![
             ui::body(t::HOST_NAME.get())
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(color::palette().text_secondary),
             ui::text_field(t::HOST_NAME.get(), &sheet.name, None)
                 .id(HOST_NAME_FIELD)
@@ -46,8 +46,8 @@ impl App {
         .spacing(metrics::GAP_TIGHT);
         let mut card = column![
             ui::body(t::host_edit_title(&sheet.title))
-                .font(typography::UI_SEMIBOLD)
-                .size(typography::CARD_TITLE_SIZE),
+                .font(typography::ui_semibold())
+                .size(typography::card_title_size()),
             ui::description(t::HOST_EDIT_HINT),
             name,
             labelled(t::HOST_GROUP.get(), &sheet.group, HostField::Group),
@@ -95,8 +95,8 @@ impl App {
                         .width(Length::FillPortion(2)),
                         container(
                             ui::ellipsis(mark.path.clone())
-                                .font(typography::CODE)
-                                .size(typography::CODE_SMALL_SIZE)
+                                .font(typography::code())
+                                .size(typography::code_small_size())
                                 .color(color::palette().text_tertiary),
                         )
                         .width(Length::FillPortion(3)),
@@ -137,8 +137,8 @@ impl App {
     pub(crate) fn remove_host_dialog<'a>(&'a self, host: &'a SavedHost) -> Element<'a, Message> {
         let card = column![
             ui::body(t::host_remove_question(&host.name))
-                .font(typography::UI_SEMIBOLD)
-                .size(typography::CARD_TITLE_SIZE),
+                .font(typography::ui_semibold())
+                .size(typography::card_title_size()),
             ui::description(t::HOST_REMOVE_DETAIL),
             row![
                 space::horizontal(),

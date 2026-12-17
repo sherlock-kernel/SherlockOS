@@ -58,8 +58,8 @@ pub fn settings() -> iced::Settings {
             .chain(typography::CODE_FACES)
             .map(std::borrow::Cow::Borrowed)
             .collect(),
-        default_font: typography::UI,
-        default_text_size: typography::UI_SIZE.into(),
+        default_font: typography::ui(),
+        default_text_size: typography::ui_size().into(),
         ..iced::Settings::default()
     }
 }

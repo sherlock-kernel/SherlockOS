@@ -292,6 +292,8 @@ pub struct App {
     pub tabs: Vec<Tab>,
     pub active: usize,
     next: PaneId,
+    /// The size of the cells' text, at the text size as designed: Ctrl + plus and minus move
+    /// it, `shown_size` gives it at the text size of « Apparence » (lot PZ-06).
     pub font_size: f32,
     /// What the first pane runs (`-e`), and where.
     launch: Launch,
@@ -365,6 +367,12 @@ const FIRST_SIZE: GridSize = GridSize {
 };
 
 impl App {
+    /// The size the cells' text is drawn at: the zoom of Ctrl + plus and minus, at the text size
+    /// chosen on « Apparence » (lot PZ-06).
+    pub fn shown_size(&self) -> f32 {
+        sherlock_ui::typography::scaled(self.font_size)
+    }
+
     /// The window; its first pane comes with the channel of the panes (`Message::Ready`).
     pub fn new(launch: Launch, client: Option<Client>) -> Self {
         Self {
@@ -753,7 +761,7 @@ impl App {
             }
         };
         let size = self.focused().map_or(FIRST_SIZE, Pane::size);
-        let cell = crate::grid::cell_size(self.font_size);
+        let cell = crate::grid::cell_size(self.shown_size());
         let id = self.next;
         self.next += 1;
         match Pane::spawn(id, &launch, size, cell, notes) {
@@ -1875,7 +1883,7 @@ impl App {
             return;
         };
         let size = self.focused().map_or(FIRST_SIZE, Pane::size);
-        let cell = crate::grid::cell_size(self.font_size);
+        let cell = crate::grid::cell_size(self.shown_size());
         let id = self.next;
         self.next += 1;
         match Pane::spawn(id, launch, size, cell, notes) {

@@ -185,7 +185,7 @@ fn bookmark_chips(server: &ServerRow) -> Element<'static, Message> {
     if more > 0 {
         line = line.push(
             ui::body(t::bookmarks_more(more))
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(color::palette().text_tertiary),
         );
     }
@@ -230,10 +230,10 @@ fn server_card(server: ServerRow, chosen: bool, marked: bool) -> Element<'static
         .center(look::SERVER_MARK)
         .style(look::server_mark(tint));
     let names = column![
-        ui::ellipsis(server.name.clone()).font(typography::UI_SEMIBOLD),
+        ui::ellipsis(server.name.clone()).font(typography::ui_semibold()),
         ui::ellipsis(server.target.display())
-            .font(typography::CODE)
-            .size(typography::CODE_SMALL_SIZE)
+            .font(typography::code())
+            .size(typography::code_small_size())
             .color(p.text_secondary),
     ]
     .spacing(2.0)
@@ -264,7 +264,7 @@ fn server_card(server: ServerRow, chosen: bool, marked: bool) -> Element<'static
                 .height(look::SERVER_DOT)
                 .style(look::server_dot(p.accent)),
             ui::body(t::SERVERS_CONNECTED.get())
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(p.text_secondary),
             space::horizontal(),
             ui::secondary_button(
@@ -280,7 +280,7 @@ fn server_card(server: ServerRow, chosen: bool, marked: bool) -> Element<'static
         .align_y(Alignment::Center)
         .into(),
         None => ui::body(t::NOT_CONNECTED.get())
-            .size(typography::SMALL_SIZE)
+            .size(typography::small_size())
             .color(p.text_tertiary)
             .into(),
     };

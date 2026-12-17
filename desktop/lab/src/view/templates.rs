@@ -45,7 +45,7 @@ impl App {
         let projects = &self.projects;
         let free = projects.making.is_none();
         let mut texts = column![
-            ui::body(template.name).font(typography::UI_SEMIBOLD),
+            ui::body(template.name).font(typography::ui_semibold()),
             ui::description(template.line),
         ]
         .spacing(2)
@@ -53,7 +53,7 @@ impl App {
         if let Some(image) = template.image {
             texts = texts.push(
                 ui::ellipsis(t::template_image(image))
-                    .size(typography::SMALL_SIZE)
+                    .size(typography::small_size())
                     .color(p.text_tertiary),
             );
         }
@@ -145,7 +145,7 @@ impl App {
                 &form.parent.join(&form.name).display().to_string(),
             )),
         };
-        let title = ui::body(template.name).font(typography::UI_SEMIBOLD);
+        let title = ui::body(template.name).font(typography::ui_semibold());
         Some(
             ui::card(column![title, line, said].spacing(metrics::GAP_ICON))
                 .width(Length::Fill)
@@ -185,10 +185,10 @@ impl App {
         .wrap()
         .vertical_spacing(metrics::GAP_ICON);
         let mut lines = column![
-            ui::body(t::project_made(&made.name)).font(typography::UI_SEMIBOLD),
+            ui::body(t::project_made(&made.name)).font(typography::ui_semibold()),
             ui::ellipsis(made.folder.display().to_string())
-                .font(typography::CODE)
-                .size(typography::SMALL_SIZE),
+                .font(typography::code())
+                .size(typography::small_size()),
             ui::description(git),
             buttons,
         ]

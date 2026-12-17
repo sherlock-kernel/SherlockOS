@@ -33,13 +33,13 @@ impl App {
             let mut content = Column::new().spacing(look::PAGE_GAP);
             let mut project = match &tools.folder {
                 None => column![
-                    ui::body(t::NO_PROJECT.get()).font(typography::UI_SEMIBOLD),
+                    ui::body(t::NO_PROJECT.get()).font(typography::ui_semibold()),
                     ui::description(t::NO_PROJECT_LINE.get()),
                 ],
                 Some(folder) => column![
                     ui::ellipsis(folder.display().to_string())
-                        .font(typography::CODE)
-                        .size(typography::SMALL_SIZE)
+                        .font(typography::code())
+                        .size(typography::small_size())
                 ],
             }
             .spacing(metrics::GAP_TIGHT);
@@ -93,7 +93,7 @@ impl App {
             Pinned::Version { version, file } => t::tool_pinned(version, file),
             Pinned::Unreadable(file) => t::tool_unreadable(file),
         };
-        let mut name = row![ui::body(tool.name()).font(typography::UI_SEMIBOLD)]
+        let mut name = row![ui::body(tool.name()).font(typography::ui_semibold())]
             .spacing(metrics::GAP_ICON)
             .align_y(Alignment::Center);
         let pinned = matches!(tool_row.pinned, Pinned::Version { .. });
@@ -186,7 +186,7 @@ fn run_view(run: &Run) -> Element<'_, Message> {
         Some(End::Missing) => (manager_missing(run.tool).to_owned(), true),
         Some(End::Cancelled) => (t::INSTALL_CANCELLED.get().to_owned(), false),
     };
-    let mut title = ui::body(said).font(typography::UI_SEMIBOLD);
+    let mut title = ui::body(said).font(typography::ui_semibold());
     if failed {
         title = title.color(p.salmon_text);
     }
@@ -204,10 +204,10 @@ fn run_view(run: &Run) -> Element<'_, Message> {
         .collect::<Vec<_>>()
         .join("\n");
     let output = text(shown)
-        .font(typography::CODE)
-        .size(typography::CODE_SMALL_SIZE)
+        .font(typography::code())
+        .size(typography::code_small_size())
         .line_height(text::LineHeight::Absolute(
-            typography::CODE_LINE_HEIGHT.into(),
+            typography::code_line_height().into(),
         ))
         .color(p.text_code);
     let (vertical, horizontal) = metrics::CODE_BLOCK_PADDING;
