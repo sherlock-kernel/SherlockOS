@@ -871,7 +871,7 @@ Room's search, kept in its program's settings file, and keeps today's look by de
 | PZ-08 | Dock: the recent applications shown or not, the open applications' dots on or off, minimise into the application's icon; size, magnification, edge and hiding stay on « Dock » | Done (#1349) |
 | PZ-09 | Pointer: size (24 to 64) and theme (SherlockOS's or an installed Xcursor theme); the compositor, XWayland, GTK and Qt follow live | Done (#1350) |
 | PZ-10 | « Allures »: looks that set several of these at once (accent, wallpaper, corners, glass, dock, text), as Plasma's global themes, previewed, applied and undone in one click | Done (#1351) |
-| PZ-11 | Icon theme for the applications: SherlockOS's or an installed freedesktop theme, for the dock, the launcher, Evidence and GTK (`icon-theme`) | Done |
+| PZ-11 | Icon theme for the applications: SherlockOS's or an installed freedesktop theme, for the dock, the launcher, Evidence and GTK (`icon-theme`) | Done (#1353) |
 | PZ-12 | Sounds: a sound theme (SherlockOS's, freedesktop's), the desktop's sounds on or off (notification, volume keys, screenshot, trash) | Done (#1352) |
 
 ## Beyond the first beta
