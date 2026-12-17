@@ -93,6 +93,31 @@ pub mod text {
     pub fn copied(count: usize, name: &str) -> String {
         crate::t!("desktop-copied", count = count, name = name)
     }
+    /// Items dropped on a folder of the desktop (lot DK-03).
+    pub fn moved_into(count: usize, name: &str, folder: &str) -> String {
+        crate::t!(
+            "desktop-moved-into",
+            count = count,
+            name = name,
+            folder = folder
+        )
+    }
+    pub fn copied_into(count: usize, name: &str, folder: &str) -> String {
+        crate::t!(
+            "desktop-copied-into",
+            count = count,
+            name = name,
+            folder = folder
+        )
+    }
+    pub fn linked_into(count: usize, name: &str, folder: &str) -> String {
+        crate::t!(
+            "desktop-linked-into",
+            count = count,
+            name = name,
+            folder = folder
+        )
+    }
     /// Items copied or cut to the clipboard.
     pub fn items_copied(count: usize) -> String {
         crate::t!("desktop-items-copied", count = count)
@@ -210,6 +235,20 @@ mod styles {
         container::Style {
             border: Border {
                 color: palette().focus_ring.into(),
+                width: metrics::FOCUS_RING_WIDTH,
+                radius: BACKDROP_RADIUS.into(),
+            },
+            ..container::Style::default()
+        }
+    }
+
+    /// A folder the dragged files would go into (lot DK-03): lit as a selected item, ringed
+    /// with the accent, as the Finder darkens it.
+    pub fn drop_target(_: &Theme) -> container::Style {
+        container::Style {
+            background: Some(Background::Color(SELECTED_BACKDROP.into())),
+            border: Border {
+                color: palette().blue.into(),
                 width: metrics::FOCUS_RING_WIDTH,
                 radius: BACKDROP_RADIUS.into(),
             },

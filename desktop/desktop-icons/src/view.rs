@@ -78,6 +78,9 @@ impl Desktop {
     /// The whole surface: the items, those moved with the pointer, the lasso.
     pub fn view_desktop(&self) -> Element<'_, Message> {
         let offset = self.drag_offset();
+        // Dragged out through Wayland: left behind, dimmed, while the drag lasts (lot DK-03).
+        let out = self.out.as_ref().filter(|o| !o.ended);
+        let target = self.over.as_ref().and_then(|o| o.target.as_ref());
         let mut layers: Vec<Element<'_, Message>> =
             vec![space().width(Length::Fill).height(Length::Fill).into()];
         // Those leaving first, under the others.
@@ -90,6 +93,7 @@ impl Desktop {
                 false,
                 false,
                 false,
+                false,
                 pose.opacity,
                 pose.offset,
                 Vector::ZERO,
@@ -97,7 +101,8 @@ impl Desktop {
         }
         // The items at rest, then those that show their whole name over their neighbours.
         let shown = self.shown_items();
-        let open = |i: usize| self.selection.contains(i) || self.hovered == Some(i);
+        let lit = |i: usize| target.is_some_and(|t| self.entries[i].path == *t);
+        let open = |i: usize| self.selection.contains(i) || self.hovered == Some(i) || lit(i);
         for pass in [false, true] {
             for &i in shown.iter().filter(|&&i| open(i) == pass) {
                 let entry = &self.entries[i];
@@ -108,7 +113,8 @@ impl Desktop {
                     }
                     None => (1.0, 0.0),
                 };
-                let moving = offset.is_some() && self.selection.contains(i);
+                let moving = offset.is_some() && self.selection.contains(i)
+                    || out.is_some_and(|o| o.paths.contains(&entry.path));
                 let opacity = if moving {
                     opacity * LEFT_BEHIND
                 } else {
@@ -120,6 +126,7 @@ impl Desktop {
                     self.selection.contains(i),
                     self.hovered == Some(i),
                     self.keyboard && self.selection.cursor() == Some(i),
+                    lit(i),
                     opacity,
                     rise,
                     Vector::ZERO,
@@ -130,7 +137,9 @@ impl Desktop {
         if let Some(offset) = offset {
             for i in self.selection.iter() {
                 if let (Some(entry), Some(slot)) = (self.entries.get(i), self.slots.get(i)) {
-                    layers.push(self.placed(entry, *slot, true, false, false, 0.9, 0.0, offset));
+                    layers.push(
+                        self.placed(entry, *slot, true, false, false, false, 0.9, 0.0, offset),
+                    );
                 }
             }
         }
@@ -158,12 +167,13 @@ impl Desktop {
         selected: bool,
         hovered: bool,
         ring: bool,
+        target: bool,
         opacity: f32,
         rise: f32,
         offset: Vector,
     ) -> Element<'a, Message> {
         let origin = self.grid.origin(slot) + offset;
-        let tile = self.tile(entry, slot, selected, hovered, ring);
+        let tile = self.tile(entry, slot, selected, hovered, ring, target);
         let tile = reveal(tile).opacity(opacity).offset(0.0, rise);
         pin(tile).position(Point::new(origin.x, origin.y)).into()
     }
@@ -176,11 +186,15 @@ impl Desktop {
         selected: bool,
         hovered: bool,
         ring: bool,
+        target: bool,
     ) -> Element<'a, Message> {
         let icon = self.grid.icon;
         let side = icon + 2.0 * tokens::ICON_PADDING;
         let picture = container(self.picture(entry, icon)).center(side);
-        let picture: Element<'a, Message> = if selected || hovered {
+        // The folder the dragged files would go into.
+        let picture: Element<'a, Message> = if target {
+            container(picture).style(tokens::drop_target).into()
+        } else if selected || hovered {
             container(picture).style(tokens::backdrop(selected)).into()
         } else {
             picture.into()

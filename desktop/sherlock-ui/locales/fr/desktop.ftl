@@ -33,6 +33,18 @@ desktop-copied = { $count ->
     [one] « { $name } » copié sur le bureau.
    *[other] { $count } éléments copiés sur le bureau.
 }
+desktop-moved-into = { $count ->
+    [one] « { $name } » déplacé dans « { $folder } ».
+   *[other] { $count } éléments déplacés dans « { $folder } ».
+}
+desktop-copied-into = { $count ->
+    [one] « { $name } » copié dans « { $folder } ».
+   *[other] { $count } éléments copiés dans « { $folder } ».
+}
+desktop-linked-into = { $count ->
+    [one] Lien vers « { $name } » créé dans « { $folder } ».
+   *[other] { $count } liens créés dans « { $folder } ».
+}
 desktop-items-copied = { $count ->
     [one] Élément copié. Colle-le avec Ctrl+V.
    *[other] { $count } éléments copiés. Colle-les avec Ctrl+V.

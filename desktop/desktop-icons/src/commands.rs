@@ -48,7 +48,7 @@ pub struct Launch {
 }
 
 impl Launch {
-    fn new(id: &str, program: impl Into<OsString>, args: Vec<OsString>) -> Self {
+    pub(crate) fn new(id: &str, program: impl Into<OsString>, args: Vec<OsString>) -> Self {
         Self {
             id: id.to_owned(),
             program: program.into(),
@@ -302,12 +302,22 @@ impl Desktop {
             self.positions.rename(from, to);
             save = self.save();
         }
-        // A new item goes where the menu was opened, as on macOS.
+        // A new item goes where the menu was opened, files dropped where they were dropped,
+        // as on macOS: the free cells nearest to it, the others staying (lot DK-03).
         if let Some(slot) = self.place_at.take() {
             let shape = crate::positions::shape(&self.grid);
+            let grid = self.grid;
+            let mut taken = vec![false; grid.count()];
+            for (entry, cell) in self.entries.iter().zip(&self.slots) {
+                if grid.holds(*cell) && !done.select.contains(&entry.path) {
+                    taken[grid.order(*cell)] = true;
+                }
+            }
             for path in &done.select {
-                if let Some(name) = path.file_name() {
-                    self.positions.put(&shape, name, slot);
+                let free = crate::grid::nearest_free(&grid, &taken, grid.clamp(slot));
+                if let (Some(name), Some(free)) = (path.file_name(), free) {
+                    taken[grid.order(free)] = true;
+                    self.positions.put(&shape, name, free);
                 }
             }
         }
@@ -405,11 +415,7 @@ impl Desktop {
             DndEvent::Pasted(Some((mode, paths))) => return self.paste_files(mode, paths),
             DndEvent::Pasted(None) => return self.paste_own(),
             DndEvent::Clipboard(files) => self.session_files = files,
-            // Drag and drop comes with lot DK-03.
-            DndEvent::Over(..)
-            | DndEvent::Left
-            | DndEvent::Dropped(..)
-            | DndEvent::DragEnded(_) => {}
+            drag => return self.drag_event(drag),
         }
         Task::none()
     }
