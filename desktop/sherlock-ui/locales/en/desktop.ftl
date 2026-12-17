@@ -62,3 +62,10 @@ desktop-undo = Undo
 desktop-failed = Not possible: { $reason }
 desktop-no-trash = This disk has no trash: nothing was deleted.
 desktop-open-failed = “{ $name }” could not be opened.
+
+# A launcher (.desktop) never allowed, before it runs (lot Q-318).
+desktop-launcher-title = Open “{ $name }”?
+desktop-launcher-body = This launcher has never been allowed. Only open it if you know where it comes from. It will run:
+desktop-launcher-allow = Allow and Open
+desktop-launcher-cancel = Cancel
+desktop-allow-launching = Allow Launching

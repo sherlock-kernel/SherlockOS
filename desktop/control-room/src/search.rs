@@ -349,6 +349,11 @@ pub enum Setting {
     Glass,
     Blur,
     FocusFollows,
+    /// The slideshow, its interval and order; the light theme's own picture (lot PZ-04).
+    Slideshow,
+    SlideshowInterval,
+    Shuffle,
+    LightPicture,
     FollowTheme,
     /// « Bureau » (lot DK-04).
     DesktopIcons,
@@ -489,7 +494,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 179] = [
+    pub const ALL: [Self; 183] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -529,6 +534,10 @@ impl Setting {
         Self::Glass,
         Self::Blur,
         Self::FocusFollows,
+        Self::Slideshow,
+        Self::SlideshowInterval,
+        Self::Shuffle,
+        Self::LightPicture,
         Self::FollowTheme,
         Self::DesktopIcons,
         Self::DesktopIconSize,
@@ -724,6 +733,14 @@ impl Setting {
                 Appearance,
                 t::FOCUS_FOLLOWS.get(),
                 t::FOCUS_FOLLOWS_WORDS.get(),
+            ),
+            Self::Slideshow => (Appearance, t::SLIDESHOW.get(), t::SLIDESHOW_WORDS.get()),
+            Self::SlideshowInterval => (Appearance, t::INTERVAL.get(), t::INTERVAL_WORDS.get()),
+            Self::Shuffle => (Appearance, t::SHUFFLE.get(), t::SHUFFLE_WORDS.get()),
+            Self::LightPicture => (
+                Appearance,
+                t::LIGHT_PICTURE.get(),
+                t::LIGHT_PICTURE_WORDS.get(),
             ),
             Self::LockPicture => (
                 Appearance,

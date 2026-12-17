@@ -9,10 +9,10 @@ use sherlock_ui::component as ui;
 use sherlock_ui::control_room::{self as cr, texts as t};
 use sherlock_ui::{color, metrics, theme, typography, wallpapers};
 
-use crate::app::{App, Change, Message, PictureFor, hours, intern};
+use crate::app::{App, Change, Every, Message, PictureFor, hours, intern};
 use crate::search::{Page, Setting};
 use crate::settings::File;
-use desktop_config::wallpaper::Mode as Fit;
+use desktop_config::wallpaper::{Interval, Mode as Fit, Slideshow};
 
 impl App {
     pub(crate) fn appearance(&self, width: f32) -> Vec<Element<'_, Message>> {
@@ -71,6 +71,10 @@ impl App {
         let wallpaper_rows = vec![
             self.wallpapers(width),
             self.own_images(width),
+            self.light_picture(width),
+            self.slideshow(width),
+            self.interval(width),
+            self.shuffle(width),
             self.fit(width),
             self.row(
                 Setting::FollowTheme,
@@ -158,6 +162,118 @@ impl App {
             width,
             t::OWN_IMAGES_HELP.get(),
             buttons.into(),
+            false,
+        )
+    }
+
+    /// « Pour le thème clair » (lot PZ-04): a picture of the user's for the day beside the one
+    /// shown, `path-light`; offered once an own picture shows.
+    fn light_picture(&self, width: f32) -> Element<'_, Message> {
+        let wallpaper = &self.settings.wallpaper;
+        let can = self.can_change(File::Wallpaper) && wallpaper.path.is_some();
+        let help: std::borrow::Cow<'_, str> = match &wallpaper.path_light {
+            None => t::LIGHT_PICTURE_SAME.get().into(),
+            Some(path) => {
+                let name = path
+                    .file_name()
+                    .unwrap_or(path.as_os_str())
+                    .to_string_lossy();
+                format!("{} {name}", t::LIGHT_PICTURE_OWN.get()).into()
+            }
+        };
+        let mut buttons = Row::new()
+            .spacing(metrics::GAP_ICON)
+            .push(ui::secondary_button(
+                t::LIGHT_PICTURE_CHOOSE.get(),
+                can.then_some(Message::Choose(PictureFor::Light)),
+            ));
+        if wallpaper.path_light.is_some() {
+            buttons = buttons.push(ui::secondary_button(
+                t::LIGHT_PICTURE_RESET.get(),
+                can.then_some(Message::Set(Change::LightPicture(None))),
+            ));
+        }
+        self.row(Setting::LightPicture, width, help, buttons.into(), false)
+    }
+
+    /// « Faire défiler » (lot PZ-04): no slideshow, the collection, or a folder of the user's,
+    /// chosen through the file chooser.
+    fn slideshow(&self, width: f32) -> Element<'_, Message> {
+        let slideshow = &self.settings.wallpaper.slideshow;
+        let can = self.can_change(File::Wallpaper);
+        let choices = [
+            (
+                t::SLIDESHOW_OFF,
+                matches!(slideshow, Slideshow::Off),
+                Message::Set(Change::SlideshowOff),
+            ),
+            (
+                t::SLIDESHOW_COLLECTION,
+                matches!(slideshow, Slideshow::Collection),
+                Message::Set(Change::SlideshowCollection),
+            ),
+            (
+                t::SLIDESHOW_FOLDER,
+                matches!(slideshow, Slideshow::Folder(_)),
+                Message::Choose(PictureFor::Folder),
+            ),
+        ]
+        .map(|(label, on, message)| (label, on, can.then_some(message)));
+        let mut control = column![ui::segmented(choices.to_vec())].spacing(metrics::GAP_TIGHT);
+        let help: std::borrow::Cow<'_, str> = match slideshow {
+            Slideshow::Folder(dir) => {
+                let name = dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy();
+                control = control.push(ui::secondary_button(
+                    t::SLIDESHOW_CHOOSE.get(),
+                    can.then_some(Message::Choose(PictureFor::Folder)),
+                ));
+                format!("{} {name}", t::SLIDESHOW_FROM.get()).into()
+            }
+            _ => t::SLIDESHOW_HELP.get().into(),
+        };
+        self.row(Setting::Slideshow, width, help, control.into(), true)
+    }
+
+    /// « Changer d'image » (lot PZ-04): 5 minutes to a day, or at each session; offered while
+    /// a slideshow runs.
+    fn interval(&self, width: f32) -> Element<'_, Message> {
+        let wallpaper = &self.settings.wallpaper;
+        let chosen = Every(wallpaper.interval);
+        let can = self.can_change(File::Wallpaper) && wallpaper.slideshow != Slideshow::Off;
+        let control = if can {
+            let mut choices: Vec<Every> = Interval::OFFERED.into_iter().map(Every).collect();
+            if !choices.contains(&chosen) {
+                choices.insert(0, chosen);
+            }
+            self.dropdown(
+                choices,
+                Some(chosen),
+                |every: Every| Message::Set(Change::Interval(every.0)),
+                cr::INTERVAL_WIDTH,
+            )
+        } else {
+            ui::description(chosen.to_string()).into()
+        };
+        self.row(
+            Setting::SlideshowInterval,
+            width,
+            t::INTERVAL_HELP.get(),
+            control,
+            false,
+        )
+    }
+
+    /// « Ordre aléatoire » (lot PZ-04).
+    fn shuffle(&self, width: f32) -> Element<'_, Message> {
+        let wallpaper = &self.settings.wallpaper;
+        let on_change: Option<fn(bool) -> Message> = (self.can_change(File::Wallpaper)
+            && wallpaper.slideshow != Slideshow::Off)
+            .then_some(|on| Message::Set(Change::Shuffle(on)));
+        self.row(
+            Setting::Shuffle,
+            width,
+            t::SHUFFLE_HELP.get(),
+            ui::toggle(wallpaper.shuffle, on_change).into(),
             false,
         )
     }

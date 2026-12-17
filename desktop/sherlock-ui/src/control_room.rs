@@ -38,6 +38,8 @@ pub const CONTROL_WIDTH: f32 = 300.0;
 pub const SLIDER_WIDTH: f32 = 220.0;
 /// Width of the dropdown menus of hours.
 pub const HOUR_WIDTH: f32 = 110.0;
+/// Width of the menu of a slideshow's interval (lot PZ-04): « À chaque ouverture de session ».
+pub const INTERVAL_WIDTH: f32 = 260.0;
 /// Below this width of the page, a control goes under its label.
 pub const STACK_WIDTH: f32 = 560.0;
 
@@ -649,12 +651,37 @@ pub mod texts {
     pub const FOCUS_FOLLOWS: Tr = Tr("cr-focus-follows");
     pub const FOCUS_FOLLOWS_HELP: Tr = Tr("cr-focus-follows-help");
     pub const FOCUS_FOLLOWS_WORDS: Tr = Tr("cr-focus-follows-words");
-    pub const SPEED: Tr = Tr("cr-speed");
-    pub const SPEED_HELP: Tr = Tr("cr-speed-help");
+    pub const ANIM_SPEED: Tr = Tr("cr-anim-speed");
+    pub const ANIM_SPEED_HELP: Tr = Tr("cr-anim-speed-help");
     pub const ANIM_SPEED_WORDS: Tr = Tr("cr-anim-speed-words");
     pub const ANIM_SPEED_SLOW: Tr = Tr("cr-anim-speed-slow");
     pub const ANIM_SPEED_NORMAL: Tr = Tr("cr-anim-speed-normal");
     pub const ANIM_SPEED_FAST: Tr = Tr("cr-anim-speed-fast");
+    pub const SLIDESHOW: Tr = Tr("cr-slideshow");
+    pub const SLIDESHOW_HELP: Tr = Tr("cr-slideshow-help");
+    pub const SLIDESHOW_WORDS: Tr = Tr("cr-slideshow-words");
+    pub const SLIDESHOW_OFF: Tr = Tr("cr-slideshow-off");
+    pub const SLIDESHOW_COLLECTION: Tr = Tr("cr-slideshow-collection");
+    pub const SLIDESHOW_FOLDER: Tr = Tr("cr-slideshow-folder");
+    pub const SLIDESHOW_CHOOSE: Tr = Tr("cr-slideshow-choose");
+    pub const SLIDESHOW_TITLE: Tr = Tr("cr-slideshow-title");
+    pub const SLIDESHOW_FROM: Tr = Tr("cr-slideshow-from");
+    pub const INTERVAL: Tr = Tr("cr-interval");
+    pub const INTERVAL_HELP: Tr = Tr("cr-interval-help");
+    pub const INTERVAL_WORDS: Tr = Tr("cr-interval-words");
+    pub const EVERY_HOUR: Tr = Tr("cr-every-hour");
+    pub const EVERY_DAY: Tr = Tr("cr-every-day");
+    pub const EVERY_LOGIN: Tr = Tr("cr-every-login");
+    pub const SHUFFLE: Tr = Tr("cr-shuffle");
+    pub const SHUFFLE_HELP: Tr = Tr("cr-shuffle-help");
+    pub const SHUFFLE_WORDS: Tr = Tr("cr-shuffle-words");
+    pub const LIGHT_PICTURE: Tr = Tr("cr-light-picture");
+    pub const LIGHT_PICTURE_SAME: Tr = Tr("cr-light-picture-same");
+    pub const LIGHT_PICTURE_OWN: Tr = Tr("cr-light-picture-own");
+    pub const LIGHT_PICTURE_CHOOSE: Tr = Tr("cr-light-picture-choose");
+    pub const LIGHT_PICTURE_RESET: Tr = Tr("cr-light-picture-reset");
+    pub const LIGHT_PICTURE_TITLE: Tr = Tr("cr-light-picture-title");
+    pub const LIGHT_PICTURE_WORDS: Tr = Tr("cr-light-picture-words");
     pub const NO_WALLPAPER: Tr = Tr("cr-no-wallpaper");
     /// The accent colour (lot PZ-01), its names, and the other pages of the section.
     pub const ACCENT: Tr = Tr("cr-accent");
@@ -704,8 +731,8 @@ pub mod texts {
     pub const SCROLL_AND_SPEED: Tr = Tr("cr-scroll-and-speed");
     pub const NATURAL_SCROLL: Tr = Tr("cr-natural-scroll");
     pub const NATURAL_SCROLL_HELP: Tr = Tr("cr-natural-scroll-help");
-    pub const ANIM_SPEED: Tr = Tr("cr-anim-speed");
-    pub const ANIM_SPEED_HELP: Tr = Tr("cr-anim-speed-help");
+    pub const SPEED: Tr = Tr("cr-speed");
+    pub const SPEED_HELP: Tr = Tr("cr-speed-help");
     pub const TYPING: Tr = Tr("cr-typing");
     pub const TYPING_HELP: Tr = Tr("cr-typing-help");
     pub const POINTER: Tr = Tr("cr-pointer");
@@ -2052,6 +2079,18 @@ pub mod texts {
     /// The failure without a sentence of its own: where its journal is.
     pub fn module_failed(unit: &str) -> String {
         crate::t!("cr-module-failed", unit = unit)
+    }
+
+    /// How often a slideshow changes picture (lot PZ-04), `None` at each session: « Toutes les
+    /// 15 minutes », « Toutes les heures », « Toutes les 3 heures », « Chaque jour ».
+    pub fn every(minutes: Option<u32>) -> String {
+        match minutes {
+            None => EVERY_LOGIN.get().to_owned(),
+            Some(1440) => EVERY_DAY.get().to_owned(),
+            Some(60) => EVERY_HOUR.get().to_owned(),
+            Some(m) if m % 60 == 0 => crate::t!("cr-every-hours", hours = m / 60),
+            Some(m) => crate::t!("cr-every-minutes", minutes = m),
+        }
     }
 
     /// Hour of the day as the menus show it: « 07:30 ».

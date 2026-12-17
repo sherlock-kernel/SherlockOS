@@ -12,7 +12,9 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use desktop_config::wallpaper::{self as config, Choice, Config, Mode, Variant};
+use desktop_config::wallpaper::{
+    self as config, Choice, Config, Interval, Mode, Slideshow, Variant,
+};
 use sherlock_ui::{
     color,
     motion::{Fade, THEME_FADE},
@@ -90,6 +92,13 @@ pub struct Wallpaper {
     loading: HashSet<PathBuf>,
     failed: HashSet<PathBuf>,
     sender: Option<Sender<Decoded>>,
+    /// The interval of the slideshow under way, and its slot shown (lot PZ-04).
+    slideshow: Option<Interval>,
+    slot: u64,
+    /// This session's number, counted once, the first time a slideshow changes at each session.
+    session: Option<u64>,
+    /// The time, in seconds since 1970, that the tests set; the clock's otherwise.
+    now: Option<i64>,
 }
 
 impl Wallpaper {
@@ -142,11 +151,46 @@ impl Wallpaper {
         }
     }
 
-    /// Reads the settings file again if it changed, appeared or went away.
+    /// Reads the settings file again if it changed, appeared or went away, or when the
+    /// slideshow's interval is over (lot PZ-04): the next picture crossfades in.
     pub fn check(&mut self) {
         let stamp = self.file.as_deref().and_then(stamp);
-        if stamp != self.stamp {
+        let next = match self.slideshow {
+            Some(interval @ Interval::Minutes(_)) => {
+                let timing = Config {
+                    interval,
+                    ..Config::default()
+                };
+                timing.slot(self.epoch(), 0) != self.slot
+            }
+            _ => false,
+        };
+        if stamp != self.stamp || next {
             self.reload();
+        }
+    }
+
+    fn epoch(&self) -> i64 {
+        self.now.unwrap_or_else(config::epoch_now)
+    }
+
+    /// The slot of the slideshow of `setting` now: the intervals since 1970, or this
+    /// session's number, counted in the state folder the first time it is needed.
+    fn slot_of(&mut self, setting: &Config) -> u64 {
+        match (&setting.slideshow, setting.interval) {
+            (Slideshow::Off, _) => 0,
+            (_, Interval::Login) => *self.session.get_or_insert_with(|| {
+                let file = config::sessions_file(|key| std::env::var_os(key));
+                match file.map(|f| config::count_session(&f)) {
+                    Some(Ok(n)) => n,
+                    Some(Err(err)) => {
+                        tracing::warn!("wallpaper: cannot count the session: {err}");
+                        0
+                    }
+                    None => 0,
+                }
+            }),
+            (_, Interval::Minutes(_)) => setting.slot(self.epoch(), 0),
         }
     }
 
@@ -172,7 +216,9 @@ impl Wallpaper {
             None => Config::default(),
         };
         self.mode = setting.mode;
-        let source = resolve(setting.choice(self.theme), &self.dirs);
+        self.slot = self.slot_of(&setting);
+        self.slideshow = (setting.slideshow != Slideshow::Off).then_some(setting.interval);
+        let source = resolve(setting.shown(self.theme, &self.dirs, self.slot), &self.dirs);
         if source == self.source && self.generation > 0 {
             return;
         }
@@ -717,6 +763,57 @@ mod tests {
             image: Ok(image::RgbaImage::new(1, 1)),
         });
         assert!(w.decoded.is_empty());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Lot PZ-04: a slideshow shows its picture of the moment, and the next one when its
+    /// interval is over; at each session, the session's number picks it.
+    #[test]
+    fn the_slideshow_moves_on_when_its_interval_is_over() {
+        let dir = temp_dir("slideshow");
+        let file = dir.join("wallpaper.conf");
+        let pictures = dir.join("pictures");
+        fs::create_dir_all(&pictures).unwrap();
+        for name in ["a.png", "b.png", "c.jpg"] {
+            fs::write(pictures.join(name), b"").unwrap();
+        }
+        fs::write(
+            &file,
+            format!("slideshow = {}\ninterval = 5\n", pictures.display()),
+        )
+        .unwrap();
+        let mut w = Wallpaper {
+            file: Some(file.clone()),
+            now: Some(1_800_000_000),
+            ..Wallpaper::default()
+        };
+        w.reload();
+        let names = ["a.png", "b.png", "c.jpg"];
+        let at = |slot: u64| Source::File(pictures.join(names[(slot % 3) as usize]));
+        assert_eq!(w.source, at(w.slot));
+        assert_eq!(w.slideshow, Some(Interval::Minutes(5)));
+        let first = w.generation;
+        // Nothing changed: the same picture.
+        w.check();
+        assert_eq!(w.generation, first);
+        // The interval is over: the next picture, a new generation to fade to.
+        w.now = Some(1_800_000_000 + 300);
+        w.check();
+        assert_eq!(w.generation, first + 1);
+        assert_eq!(w.source, at(w.slot));
+        // At each session: this session's number, counted once.
+        fs::write(
+            &file,
+            format!("slideshow = {}\ninterval = login\n", pictures.display()),
+        )
+        .unwrap();
+        w.session = Some(4);
+        w.check();
+        assert_eq!((w.slot, w.source.clone()), (4, at(4)));
+        // Off: the wallpaper chosen again, no more slideshow.
+        fs::write(&file, "wallpaper = ring\n").unwrap();
+        w.check();
+        assert_eq!(w.slideshow, None);
         fs::remove_dir_all(&dir).unwrap();
     }
 }
