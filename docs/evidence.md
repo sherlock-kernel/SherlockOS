@@ -324,10 +324,22 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
 - « Demander à Sherlock » (lot A-32), a submenu under « Ouvrir avec » on a selection: « Expliquer
   ce fichier », « Résumer » (when a document is selected: pdf, txt, md, rtf, doc, docx, odt, epub,
   html, ods, odp), « Ranger ce dossier » (one folder), « Renommer la sélection », « Convertir… »
-  (files), « Trouver les doublons ». Each opens Sherlock's panel with the request written in its
-  field and the paths named in it (`sherlock_ui::ask::About`, `src/ask.rs`); nothing is read or
-  changed by Evidence, and nothing is done before the user sends the request and accepts the plan
-  in the consent window (`docs/sherlock-everywhere.md`).
+  (files), « Trouver les doublons ». Each opens Sherlock's panel beside the files with the
+  request written in its field and the paths named in it (`sherlock_ui::ask::About`,
+  `src/ask.rs`); nothing is read or changed by Evidence, and nothing is done before the user
+  sends the request and accepts the plan in the consent window (`docs/sherlock-everywhere.md`).
+- Sherlock's panel (lot SH-10, `src/sherlock.rs`), at the right edge in the preview's place
+  (the preview comes back when it closes), shown and hidden by Ctrl+Maj+S or opened by an entry of « Demander à Sherlock ». It says what it is about (the
+  selection, else the folder open: « 2 éléments : a, b »), offers as chips the quick actions that
+  fit the selection of now, each writing its request in the field to read or change, and sends
+  it to the conversations' service (`docs/sherlock-conversations.md`) as a conversation of its
+  own, the selected files attached. The conversation is drawn as in Sherlock's application
+  (`sherlock_app::view::thread`): his words, his calls as cards with their result, a file he
+  wrote with its diff. He reads the files with his own tools, and anything he changes waits for
+  the consent window of the system: no button in the panel accepts anything (ADRs 0031, 0058).
+  The next requests go on in the same conversation; closing the panel forgets it, still in
+  Sherlock's list. Tested against a fake `sherlockd`
+  (`sherlock_s_panel_asks_about_the_selection_and_shows_his_answer`).
 - Context menu as on the design board. « Ouvrir avec » lists the installed applications that open the
   file's type (from their `.desktop` files, with their icon, the default first and checked),
   then « Terminal, dans ce dossier », « Ouvrir dans un bac à sable » for one file when the sandboxes'

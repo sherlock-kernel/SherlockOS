@@ -127,6 +127,22 @@ evidence-ask-tidy = Ranger ce dossier
 evidence-ask-rename = Renommer la sélection
 evidence-ask-convert = Convertir…
 evidence-ask-duplicates = Trouver les doublons
+evidence-sherlock-title = Sherlock
+evidence-sherlock-close = Fermer le panneau de Sherlock
+evidence-sherlock-toggle = Sherlock
+evidence-sherlock-nothing = Rien de sélectionné : Sherlock parlera du dossier ouvert.
+evidence-sherlock-about = { $count ->
+    [one] 1 élément
+   *[other] { $count } éléments
+} : { $names }{ $others ->
+    [0] { "" }
+   *[other] { " " }et { $others } autres
+}
+evidence-sherlock-empty = Une action rapide, ou ta question sur ces fichiers.
+evidence-sherlock-line = Les fichiers choisis sont joints à ta demande. Sherlock les lit avec ses propres outils ; tout ce qu'il change attend ton accord dans la fenêtre du système.
+evidence-sherlock-field = Demande à Sherlock…
+evidence-sherlock-send = Envoyer
+evidence-sherlock-consent = Chaque modification attend ton accord dans la fenêtre du système.
 evidence-default-app = Application par défaut
 evidence-terminal-here = Terminal, dans ce dossier
 evidence-open-in-sandbox = Ouvrir dans un bac à sable

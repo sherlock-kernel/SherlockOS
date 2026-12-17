@@ -156,6 +156,10 @@ impl App {
             let panel = if level < 1.0 { panel.clip(true) } else { panel };
             body = body.push(vline()).push(panel);
         }
+        // Sherlock's panel, at the right edge (lot SH-10).
+        if let Some(panel) = self.sherlock_view() {
+            body = body.push(vline()).push(panel);
+        }
         let body = container(body.height(Length::Fill))
             .width(Length::Fill)
             .height(Length::Fill)

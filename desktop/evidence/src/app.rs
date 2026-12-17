@@ -519,6 +519,8 @@ impl std::hash::Hash for MenubarStart {
 pub enum Message {
     /// The menus in the bar: served, or an entry clicked there (lot D-36c).
     MenuBar(crate::menubar::Event),
+    /// Sherlock's panel beside the files (lot SH-10).
+    Sherlock(crate::sherlock::Msg),
     Go(Location),
     Back,
     Forward,
@@ -776,8 +778,9 @@ pub struct App {
     lasso_frame: Option<Instant>,
     pub(crate) sort: Sort,
     pub(crate) show_hidden: bool,
-    /// The launcher's service, where « Demander à Sherlock » goes (lot A-32).
-    pub(crate) sherlock_socket: Option<PathBuf>,
+    /// Sherlock's panel beside the files and the conversations' service it asks (lot SH-10).
+    pub(crate) sherlock_panel: Option<crate::sherlock::Panel>,
+    pub(crate) sherlock_client: Option<sherlock_conversations::client::Client>,
     pub(crate) show_preview: bool,
     /// The preview sliding in or out (lot E-08), and the file that remembers it.
     pub(crate) preview_slide: Option<Fade>,
@@ -982,7 +985,8 @@ impl App {
             lasso_frame: None,
             sort: Sort::default(),
             show_hidden: false,
-            sherlock_socket: sherlock_ui::ask::session_socket(),
+            sherlock_panel: None,
+            sherlock_client: sherlock_app::conversations::client(),
             show_preview: true,
             preview_slide: None,
             prefs: None,
@@ -1264,8 +1268,17 @@ impl App {
             _ => Subscription::none(),
         };
         Subscription::batch([
-            closed, events, frames, folder, devices, appearance, menubar, network, mounts,
+            closed,
+            events,
+            frames,
+            folder,
+            devices,
+            appearance,
+            menubar,
+            network,
+            mounts,
             ssh_hosts,
+            self.sherlock_subscription(),
         ])
     }
 
@@ -1335,12 +1348,20 @@ impl App {
     /// The panes and columns the window's width leaves room for (lot E-05).
     pub fn panes(&self) -> crate::layout::Panes {
         // The columns show the preview in their last column (lot E-13b): no pane beside.
-        let preview =
-            self.show_preview && !matches!(self.view_mode, ViewMode::Columns | ViewMode::Gallery);
+        // Sherlock's panel takes the preview's place, and its width (lot SH-10).
+        let sherlock = self.sherlock_panel.is_some();
+        let preview = self.show_preview
+            && !sherlock
+            && !matches!(self.view_mode, ViewMode::Columns | ViewMode::Gallery);
+        let width = if sherlock {
+            self.size.width - crate::sherlock::WIDTH
+        } else {
+            self.size.width
+        };
         if self.dual() {
-            return crate::layout::Panes::dual(self.size.width);
+            return crate::layout::Panes::dual(width);
         }
-        crate::layout::Panes::at(self.size.width, preview, self.preview_pinned)
+        crate::layout::Panes::at(width, preview, self.preview_pinned)
     }
 
     pub fn can_go_back(&self) -> bool {
@@ -1614,6 +1635,7 @@ impl App {
 
     fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::Sherlock(msg) => return self.sherlock(msg),
             Message::MenuBar(crate::menubar::Event::Ready(menubar)) => self.menubar = Some(menubar),
             Message::MenuBar(crate::menubar::Event::Click(action)) => {
                 use crate::menubar::Action;
@@ -3549,6 +3571,8 @@ impl App {
                 ("g", true) => self.run(Command::GoToFolder),
                 // As in the Finder (Cmd+K).
                 ("k", false) => self.run(Command::ConnectServer),
+                // As in Inquiry (lot SH-10).
+                ("s", true) => self.update(Message::Sherlock(crate::sherlock::Msg::Toggle)),
                 ("k", true) => self.run(Command::ShowServers),
                 _ => Task::none(),
             },
@@ -3632,13 +3656,11 @@ impl App {
                 return self.open_properties();
             }
             Command::ToggleTag(color) => return self.toggle_tag(color),
-            // The paths go to Sherlock's panel, written in his field, not sent: he reads them
-            // only through his own tools, after the user sends the request and the consent
-            // window allows them.
+            // The request goes to Sherlock's panel beside the files (lot SH-10), written in its
+            // field, not sent: he reads the paths only through his own tools, after the user
+            // sends it, and changes nothing without the consent window.
             Command::AskSherlock(about) if !in_trash && !selected.is_empty() => {
-                if let Some(request) = about.request(&selected) {
-                    sherlock_ui::ask::ask_at(self.sherlock_socket.clone(), request);
-                }
+                return self.sherlock(crate::sherlock::Msg::Quick(about));
             }
             Command::CopyPath if !selected.is_empty() => {
                 let paths: Vec<String> = selected.iter().map(|p| p.display().to_string()).collect();

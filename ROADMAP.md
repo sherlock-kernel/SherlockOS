@@ -457,7 +457,7 @@ what he does. The audit and the target are `docs/design/sherlock-v2.md`.
 | SH-09a | Sherlock in Inquiry: a panel per tab (the title bar's head, Ctrl + Maj + S) with its own field and conversation; the last command joins a question only when the user checks it | Done |
 | SH-09b | Sherlock in Inquiry: « Demander à Sherlock » on a selection, masked and removable; « Exécuter » on a one-line shell block, run only on « Lancer » | Done |
 | SH-09c | Sherlock in Inquiry: « Expliquer », « Corriger » and `#` ask in the tab's conversation, the block's command read from the fix's own answer | Done |
-| SH-10 | Sherlock in Evidence: a panel on the selection, quick actions with their previews, writes through the consent window | Planned |
+| SH-10 | Sherlock in Evidence: a panel on the selection, quick actions with their previews, writes through the consent window | Done |
 | SH-11 | Evidence's search in sentences, turned by Sherlock into the search's own filters, shown | Planned |
 
 ## J5 and J6: our own base
