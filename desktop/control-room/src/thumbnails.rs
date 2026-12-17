@@ -86,3 +86,57 @@ pub fn size() -> (u32, u32) {
         (width * WALLPAPER_TILE.1 / WALLPAPER_TILE.0) as u32,
     )
 }
+
+/// The thumbnail of an image of the user's (lot PZ-03): its path, its pixels and its accent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Own {
+    pub path: PathBuf,
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Vec<u8>,
+    pub accent: appearance_config::Rgb,
+}
+
+/// The thumbnails of the user's images, off the interface thread; one that cannot be read is
+/// left out and goes to the log. The image comes from the user: a regular file of
+/// `lock_background::MAX_FILE` bytes at most, decoded with bounded sides and memory, as the
+/// lock screen's picture.
+pub fn own(paths: &[PathBuf]) -> Vec<Own> {
+    paths
+        .iter()
+        .filter_map(|path| match read_own(path) {
+            Ok(own) => Some(own),
+            Err(error) => {
+                tracing::warn!(%error, path = %path.display(), "no thumbnail of an own image");
+                None
+            }
+        })
+        .collect()
+}
+
+fn read_own(path: &Path) -> Result<Own, image::ImageError> {
+    use desktop_config::lock_background::{MAX_ALLOC, MAX_FILE, MAX_SIDE};
+    let meta = std::fs::metadata(path)?;
+    if !meta.is_file() || meta.len() > MAX_FILE {
+        return Err(std::io::Error::other("not a picture file of a sensible size").into());
+    }
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
+    limits.max_alloc = Some(MAX_ALLOC);
+    let reader = image::ImageReader::open(path)?.with_guessed_format()?;
+    let (width, height) = size();
+    // Filled as `cover` shows it, as the tiles of the collection.
+    let picture = sherlock_ui::photo::decode(reader, limits)?
+        .resize_to_fill(width, height, image::imageops::FilterType::Triangle)
+        .to_rgba8();
+    let pixels = picture.into_raw();
+    let accent = appearance_config::Rgb::of(sherlock_ui::color::accent_from_pixels(&pixels));
+    Ok(Own {
+        path: path.to_owned(),
+        width,
+        height,
+        pixels,
+        accent,
+    })
+}

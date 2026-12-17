@@ -606,8 +606,26 @@ pub mod texts {
     pub const WALLPAPER: Tr = Tr("cr-wallpaper");
     pub const FOLLOW_THEME: Tr = Tr("cr-follow-theme");
     pub const FOLLOW_THEME_HELP: Tr = Tr("cr-follow-theme-help");
-    pub const OWN_IMAGE: Tr = Tr("cr-own-image");
-    pub const OWN_IMAGE_HELP: Tr = Tr("cr-own-image-help");
+    /// The user's images, the fit, the lock screen's picture (lot PZ-03).
+    pub const OWN_IMAGES: Tr = Tr("cr-own-images");
+    pub const OWN_IMAGES_HELP: Tr = Tr("cr-own-images-help");
+    pub const OWN_IMAGES_WORDS: Tr = Tr("cr-own-images-words");
+    pub const ADD_IMAGE: Tr = Tr("cr-add-image");
+    pub const ADD_IMAGE_TITLE: Tr = Tr("cr-add-image-title");
+    pub const FORGET_IMAGE: Tr = Tr("cr-forget-image");
+    pub const FIT: Tr = Tr("cr-fit");
+    pub const FIT_HELP: Tr = Tr("cr-fit-help");
+    pub const FIT_WORDS: Tr = Tr("cr-fit-words");
+    pub const FIT_COVER: Tr = Tr("cr-fit-cover");
+    pub const FIT_CONTAIN: Tr = Tr("cr-fit-contain");
+    pub const FIT_CENTER: Tr = Tr("cr-fit-center");
+    pub const LOCK_PICTURE: Tr = Tr("cr-lock-picture");
+    pub const LOCK_PICTURE_DESKTOP: Tr = Tr("cr-lock-picture-desktop");
+    pub const LOCK_PICTURE_OWN: Tr = Tr("cr-lock-picture-own");
+    pub const LOCK_PICTURE_CHOOSE: Tr = Tr("cr-lock-picture-choose");
+    pub const LOCK_PICTURE_RESET: Tr = Tr("cr-lock-picture-reset");
+    pub const LOCK_PICTURE_TITLE: Tr = Tr("cr-lock-picture-title");
+    pub const LOCK_PICTURE_WORDS: Tr = Tr("cr-lock-picture-words");
     pub const NO_WALLPAPER: Tr = Tr("cr-no-wallpaper");
     /// The accent colour (lot PZ-01), its names, and the other pages of the section.
     pub const ACCENT: Tr = Tr("cr-accent");

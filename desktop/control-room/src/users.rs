@@ -640,7 +640,7 @@ async fn action_bus(address: Option<&str>) -> Result<Connection, Failure> {
 }
 
 /// The session bus, where the desktop's portal is; no time limit: the user chooses a file.
-async fn portal_bus(address: Option<&str>) -> Result<Connection, Failure> {
+pub(crate) async fn portal_bus(address: Option<&str>) -> Result<Connection, Failure> {
     let bus = match address {
         Some(address) => zbus::connection::Builder::address(address)?.build().await,
         None => Connection::session().await,

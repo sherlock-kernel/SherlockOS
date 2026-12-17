@@ -340,6 +340,10 @@ pub enum Setting {
     /// The accent colour (lot PZ-01).
     Accent,
     Wallpaper,
+    /// The user's images, the fit, the lock screen's picture (lot PZ-03).
+    OwnWallpaper,
+    WallpaperFit,
+    LockPicture,
     FollowTheme,
     /// « Bureau » (lot DK-04).
     DesktopIcons,
@@ -478,7 +482,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 171] = [
+    pub const ALL: [Self; 174] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -511,6 +515,9 @@ impl Setting {
         Self::DarkFrom,
         Self::Accent,
         Self::Wallpaper,
+        Self::OwnWallpaper,
+        Self::WallpaperFit,
+        Self::LockPicture,
         Self::FollowTheme,
         Self::DesktopIcons,
         Self::DesktopIconSize,
@@ -696,6 +703,13 @@ impl Setting {
             Self::DarkFrom => (Appearance, t::DARK_FROM.get(), t::HOURS_WORDS.get()),
             Self::Accent => (Appearance, t::ACCENT.get(), t::ACCENT_WORDS.get()),
             Self::Wallpaper => (Appearance, t::WALLPAPER.get(), t::WALLPAPER_WORDS.get()),
+            Self::OwnWallpaper => (Appearance, t::OWN_IMAGES.get(), t::OWN_IMAGES_WORDS.get()),
+            Self::WallpaperFit => (Appearance, t::FIT.get(), t::FIT_WORDS.get()),
+            Self::LockPicture => (
+                Appearance,
+                t::LOCK_PICTURE.get(),
+                t::LOCK_PICTURE_WORDS.get(),
+            ),
             Self::FollowTheme => (Appearance, t::FOLLOW_THEME.get(), t::WALLPAPER_WORDS.get()),
             Self::DesktopIcons => (Desktop, t::DESKTOP_ICONS.get(), t::DESKTOP_WORDS.get()),
             Self::DesktopIconSize => (Desktop, t::DESKTOP_ICON_SIZE.get(), t::DESKTOP_WORDS.get()),
@@ -980,6 +994,7 @@ impl Setting {
         let file = match self.page() {
             Page::Appearance => match self {
                 Self::Theme | Self::LightFrom | Self::DarkFrom | Self::Accent => File::Appearance,
+                Self::LockPicture => File::Lock,
                 _ => File::Wallpaper,
             },
             Page::Dock => File::Dock,

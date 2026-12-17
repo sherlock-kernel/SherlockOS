@@ -3322,3 +3322,125 @@ fn captures_of_an_accent_colour() {
         assert!(path.exists(), "{}", path.display());
     }
 }
+
+/// Lot PZ-03: the user's pictures in the picker, chosen through the file chooser, kept, taken
+/// out; « Remplissage »; the lock screen's own picture; their colour for the accent.
+#[test]
+fn own_pictures_the_fit_and_the_lock_screen_picture() {
+    use crate::app::PictureFor;
+    use appearance_config::AccentChoice;
+    use desktop_config::wallpaper::Mode as Fit;
+    let (_, dirs) = wallpapers();
+    let found = Arc::new(thumbnails::load(dirs));
+    let (tmp, mut app) = bench("own-pictures", dirs.clone());
+    let _ = app.update(Message::Thumbnails(found));
+    // Two pictures of the user's: an orange sunset, a green field; and a file that is not one.
+    let sunset = tmp.0.join("sunset.png");
+    let field = tmp.0.join("field.jpg");
+    let broken = tmp.0.join("broken.png");
+    image::RgbImage::from_pixel(320, 180, image::Rgb([0xE0, 0x70, 0x20]))
+        .save(&sunset)
+        .expect("sunset");
+    image::RgbImage::from_pixel(320, 180, image::Rgb([0x30, 0xA0, 0x40]))
+        .save(&field)
+        .expect("field");
+    fs::write(&broken, b"not a picture").expect("broken");
+    assert!(thumbnails::own(std::slice::from_ref(&broken)).is_empty());
+    // « Ajouter une image… » asks the file chooser.
+    let messages: Vec<Message> = {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 2200.0));
+        assert!(ui.find(t::OWN_IMAGES.get()).is_ok());
+        assert!(ui.find(t::LOCK_PICTURE_DESKTOP.get()).is_ok());
+        ui.click(t::ADD_IMAGE.get()).expect("add a picture");
+        ui.into_messages().collect()
+    };
+    assert!(matches!(
+        messages.as_slice(),
+        [Message::Choose(PictureFor::Wallpaper)]
+    ));
+    // Its answers: shown, kept first; the accent of the wallpaper takes their colour.
+    let _ = app.update(Message::Set(Change::Accent(AccentChoice::Wallpaper)));
+    for picture in [&field, &sunset] {
+        let _ = app.update(Message::Chosen(
+            PictureFor::Wallpaper,
+            Some(picture.clone()),
+        ));
+    }
+    let own = Arc::new(thumbnails::own(&app.settings.wallpaper.own));
+    assert_eq!(own.len(), 2);
+    let _ = app.update(Message::OwnThumbnails(own));
+    app.finish_writes();
+    let text = fs::read_to_string(&app.paths.wallpaper).expect("file");
+    let (sunset_text, field_text) = (sunset.display(), field.display());
+    assert!(text.contains(&format!("path = {sunset_text}\n")), "{text}");
+    assert!(
+        text.contains(&format!("own = {sunset_text};{field_text}\n")),
+        "{text}"
+    );
+    let accent = Settings::load(&app.paths).0.appearance.accent_fill();
+    let hue = color::hue(accent.expect("the sunset's colour")).expect("a hue");
+    assert!((15.0..=35.0).contains(&hue), "{hue}");
+    {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 2200.0));
+        assert!(ui.find("sunset.png").is_ok() && ui.find("field.jpg").is_ok());
+        assert!(ui.find(t::FORGET_IMAGE.get()).is_ok());
+    }
+    capture(&app, "appearance-own-pictures", (cr::WINDOW.0, 1400.0));
+    // Another one of them, by its tile; then the collection's comes back once it is removed.
+    let field_static = crate::app::intern(field.clone());
+    let _ = app.update(Message::Set(Change::OwnImage(field_static)));
+    assert_eq!(
+        app.settings.wallpaper.path.as_deref(),
+        Some(field.as_path())
+    );
+    let _ = app.update(Message::Set(Change::ForgetOwn(field_static)));
+    app.finish_writes();
+    let read = Settings::load(&app.paths).0.wallpaper;
+    assert_eq!(read.path, None);
+    assert_eq!(read.own, std::slice::from_ref(&sunset));
+    // « Remplissage ».
+    let _ = app.update(Message::Set(Change::Fit(Fit::Contain)));
+    app.finish_writes();
+    let text = fs::read_to_string(&app.paths.wallpaper).expect("file");
+    assert!(text.contains("mode = contain\n"), "{text}");
+    // The lock screen's own picture, then the wallpaper blurred again.
+    let _ = app.update(Message::Chosen(PictureFor::Lock, Some(field.clone())));
+    app.finish_writes();
+    let text = fs::read_to_string(&app.paths.lock).expect("lock");
+    assert_eq!(text, format!("background = {field_text}\n"));
+    {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 2200.0));
+        assert!(
+            ui.find(format!("{} field.jpg", t::LOCK_PICTURE_OWN.get()))
+                .is_ok()
+        );
+        ui.click(t::LOCK_PICTURE_RESET.get())
+            .expect("like the desktop");
+        for message in ui.into_messages().collect::<Vec<_>>() {
+            let _ = app.update(message);
+        }
+    }
+    app.finish_writes();
+    assert_eq!(Settings::load(&app.paths).0.lock.background, None);
+    // Cancelled in the file chooser: nothing.
+    let before = app.settings.clone();
+    let _ = app.update(Message::Chosen(PictureFor::Lock, None));
+    assert_eq!(app.settings, before);
+    // The search finds them by what they are for.
+    for (query, setting) in [
+        ("ajouter image", Setting::OwnWallpaper),
+        ("photo", Setting::OwnWallpaper),
+        ("mes images", Setting::OwnWallpaper),
+        ("remplissage", Setting::WallpaperFit),
+        ("ajuster", Setting::WallpaperFit),
+        ("ecran de verrouillage image", Setting::LockPicture),
+        ("photo verrouillage", Setting::LockPicture),
+    ] {
+        let hits = crate::search::search(query);
+        assert!(hits.iter().any(|h| h.setting == setting), "{query}");
+    }
+    assert_eq!(Setting::LockPicture.file(), Some(File::Lock));
+    // A file that cannot be written leaves its buttons disabled.
+    app.locked.push(File::Wallpaper);
+    assert!(app.message(Change::Fit(Fit::Center)).is_none());
+}

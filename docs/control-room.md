@@ -138,6 +138,8 @@ parcel for « SherlockOS », « Arch Linux » and « Applications », the chip f
 | « Écrans » | Arrangement (dragged), resolution, refresh, scale (100 to 200 %), rotation, main screen, on or off | `$XDG_CONFIG_HOME/sherlockos/displays.conf`, per screen (EDID), written by the compositor | « Compositor », « through `wlr-output-management` (ADR 0025) » |
 | « Apparence » | Theme: Sombre, Clair, Auto, and the hours of Auto (half-hour steps) | `$XDG_CONFIG_HOME/appearance/appearance.conf` | « Every program (`appearance-config`) » |
 | « Apparence » | « Couleur d'accentuation »: eight colours or the wallpaper's (lot PZ-01, `docs/appearance.md`); « Personnaliser aussi » leads to « Bureau », « Dock », « Barre », « Accessibilité » and « Utilisateurs » | `$XDG_CONFIG_HOME/appearance/appearance.conf` (`Accent`, `AccentColor`) | « Every program (`appearance-config`) », « live » |
+| « Apparence » | The user's pictures (« Ajouter une image… », « Retirer de la liste »), « Remplissage » (lot PZ-03) | `$XDG_CONFIG_HOME/sherlockos/wallpaper.conf` (`path`, `own`, `mode`) | « Compositor » |
+| « Apparence » | « Écran de verrouillage »: SherlockOS's picture or one of the user's (lot PZ-03) | `$XDG_CONFIG_HOME/sherlockos/lock.conf` (`background`) | « The lock screen », « the compositor's curtain, live » |
 | « Apparence » | Wallpaper among the installed ones, « Suivre le thème » | `$XDG_CONFIG_HOME/sherlockos/wallpaper.conf` | « Compositor » |
 | « Bureau » | Icons on the desktop or not, their size (Ctrl + the wheel on the desktop too) and their text's, previews, « Ranger les icônes par », « Aligner sur la grille », hidden files, the home folder, the trash, the disks and the servers on the desktop (lot DK-04, `docs/desktop.md`) | `$XDG_CONFIG_HOME/sherlockos/desktop.conf` (`icons`, `icon-size`, `label-size`, `previews`, `arrange`, `snap`, `hidden`, `home`, `trash`, `disks`, `servers`) | « Desktop », « live » |
 | « Dock » | Size, magnification and its strength, hiding, edge (on « Apparence » until D-26l); Sherlock in the dock; the downloads stack in the dock, how it opens (fan, grid, list, automatic), shows (its files stacked or the folder) and sorts | `$XDG_CONFIG_HOME/dock/dock.conf` (`IconSize`… `ShowSherlock`, `Stack`, `StackView`, `StackDisplay`, `StackSort`) | « Dock », « live » |
@@ -343,8 +345,15 @@ view and the dock read (`docs/games.md`).
 
 The wallpaper picker shows the wallpapers of the collection (`sherlock_ui::wallpapers`) found in
 the wallpaper folders (`desktop_config::wallpaper::dirs`), from the smallest variant of each,
-reduced off the interface thread. An image of the user's (`path`) is named above the picker;
-choosing a wallpaper replaces it.
+reduced off the interface thread. The user's pictures come first (lot PZ-03): « Ajouter une
+image… » asks the file chooser of the portal (`users::choose_image`, as the account's
+picture), the picture is shown (`path`) and kept first in `own` (twelve at most, a path
+holding `;` shown but not kept); its thumbnail is read off the interface thread, bounded as
+the lock screen's picture (`lock_background::MAX_FILE`, `MAX_SIDE`, `MAX_ALLOC`), and gives
+its colour to « Celle du fond d'écran ». « Retirer de la liste » takes the one shown out, the
+collection's coming back. « Remplissage » writes `mode` (« Remplir », « Ajuster »,
+« Centrer »). « Écran de verrouillage » writes `background` in `lock.conf`, or empties it with
+« Celle de SherlockOS ».
 
 ### Bluetooth (D-26o)
 
