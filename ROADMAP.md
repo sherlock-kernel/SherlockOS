@@ -846,6 +846,28 @@ Control Room and « Afficher le bureau ».
 | DK-05 | AirDrop and downloads landing on the desktop, when the owner chooses it (Control Room › Bureau › « Ce qui arrive »: share-agent receives into the desktop folder, Firefox's profiles told by `user.js`), new items marked by a dot of the accent until selected, a ring as they land | Done (#1332) |
 | DK-06 | « Afficher le bureau »: Super + D and a hot corner (bottom right by default, any corner or none in Control Room › Bureau) slide the windows of the workspace aside, each to its nearer side, and back with the keyboard; a window activated or Mission Control brings them back | Done (#1334) |
 
+## Personalisation
+
+The look of the desktop chosen by its owner, at the level of macOS Sequoia, Windows 11,
+KDE Plasma 6 and GNOME 47: the audit of what existed, the benchmark and the order of the lots
+are in `docs/appearance.md` (« Personalisation »). Each setting is live, found by Control
+Room's search, kept in its program's settings file, and keeps today's look by default.
+
+| ID | Item | State |
+| --- | --- | --- |
+| PZ-01 | The accent colour: eight colours and the wallpaper's (drawn from its thumbnail), in every shell program and the compositor, live (`Accent`, `AccentColor` of `appearance.conf`); the green untouched by default; « Personnaliser aussi » on « Apparence » leads to « Bureau », « Dock », « Barre », « Accessibilité » and « Utilisateurs » (picture and name) | In review |
+| PZ-02 | The accent in the applications of others: the GTK 3 and 4 themes, libadwaita (GNOME's `accent-color`), the qt5ct and qt6ct palettes and the KDE colour schemes written again by `toolkit-theme follow` when the accent changes | Planned |
+| PZ-03 | Own wallpapers: « Ajouter une image… » and « Ajouter un dossier… » through the file chooser portal, their thumbnails in the picker beside the collection (and their accent), « Remplissage » (« Remplir », « Ajuster », « Centrer », the file's `mode`); the lock screen's own picture (`lock.conf`'s `background`) chosen the same way | Planned |
+| PZ-04 | A wallpaper that changes: a folder or the collection as a slideshow, its interval (5 minutes to a day, or at each login), shuffled or not, crossfaded by the compositor; own day and night pairs that follow the theme | Planned |
+| PZ-05 | Windows: corner radius (square to round), glass transparency and blur strength, animation speed (slow, normal, fast) beside « Réduire les animations », focus follows the pointer; the compositor and the shell follow live | Planned |
+| PZ-06 | Text: interface size (90 to 130 %), the interface font and the monospace font among the installed ones, for the shell (sherlock-ui's typography made live) and GTK and Qt (`text-scaling-factor`, `font-name`, `monospace-font-name`) | Planned |
+| PZ-07 | Bar: 24-hour or 12-hour clock, the status icons shown (Wi-Fi, Bluetooth, sound, battery, Sherlock, notification area), its glass (translucent, tinted, opaque) | Planned |
+| PZ-08 | Dock: the recent applications shown or not, the open applications' dots on or off, minimise into the application's icon; size, magnification, edge and hiding stay on « Dock » | Planned |
+| PZ-09 | Pointer: size (24 to 64) and theme (SherlockOS's or an installed Xcursor theme); the compositor, XWayland, GTK and Qt follow live | Planned |
+| PZ-10 | « Allures »: looks that set several of these at once (accent, wallpaper, corners, glass, dock, text), as Plasma's global themes, previewed, applied and undone in one click | Planned |
+| PZ-11 | Icon theme for the applications: SherlockOS's or an installed freedesktop theme, for the dock, the launcher, Evidence and GTK (`icon-theme`) | Planned |
+| PZ-12 | Sounds: a sound theme (SherlockOS's, freedesktop's), the desktop's sounds on or off (notification, volume keys, screenshot, trash) | Planned |
+
 ## Beyond the first beta
 
 - **Local AI.** Sherlock running on the machine, on the NPU or the GPU: offline and private.

@@ -337,6 +337,8 @@ pub enum Setting {
     Theme,
     LightFrom,
     DarkFrom,
+    /// The accent colour (lot PZ-01).
+    Accent,
     Wallpaper,
     FollowTheme,
     /// « Bureau » (lot DK-04).
@@ -476,7 +478,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 170] = [
+    pub const ALL: [Self; 171] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -507,6 +509,7 @@ impl Setting {
         Self::Theme,
         Self::LightFrom,
         Self::DarkFrom,
+        Self::Accent,
         Self::Wallpaper,
         Self::FollowTheme,
         Self::DesktopIcons,
@@ -691,6 +694,7 @@ impl Setting {
             Self::Theme => (Appearance, t::THEME.get(), t::THEME_WORDS.get()),
             Self::LightFrom => (Appearance, t::LIGHT_FROM.get(), t::HOURS_WORDS.get()),
             Self::DarkFrom => (Appearance, t::DARK_FROM.get(), t::HOURS_WORDS.get()),
+            Self::Accent => (Appearance, t::ACCENT.get(), t::ACCENT_WORDS.get()),
             Self::Wallpaper => (Appearance, t::WALLPAPER.get(), t::WALLPAPER_WORDS.get()),
             Self::FollowTheme => (Appearance, t::FOLLOW_THEME.get(), t::WALLPAPER_WORDS.get()),
             Self::DesktopIcons => (Desktop, t::DESKTOP_ICONS.get(), t::DESKTOP_WORDS.get()),
@@ -975,7 +979,7 @@ impl Setting {
     pub fn file(self) -> Option<File> {
         let file = match self.page() {
             Page::Appearance => match self {
-                Self::Theme | Self::LightFrom | Self::DarkFrom => File::Appearance,
+                Self::Theme | Self::LightFrom | Self::DarkFrom | Self::Accent => File::Appearance,
                 _ => File::Wallpaper,
             },
             Page::Dock => File::Dock,

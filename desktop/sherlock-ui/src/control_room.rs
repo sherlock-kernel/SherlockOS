@@ -609,6 +609,24 @@ pub mod texts {
     pub const OWN_IMAGE: Tr = Tr("cr-own-image");
     pub const OWN_IMAGE_HELP: Tr = Tr("cr-own-image-help");
     pub const NO_WALLPAPER: Tr = Tr("cr-no-wallpaper");
+    /// The accent colour (lot PZ-01), its names, and the other pages of the section.
+    pub const ACCENT: Tr = Tr("cr-accent");
+    pub const ACCENT_HELP: Tr = Tr("cr-accent-help");
+    pub const ACCENT_WORDS: Tr = Tr("cr-accent-words");
+    pub const ACCENT_GREEN: Tr = Tr("cr-accent-green");
+    pub const ACCENT_BLUE: Tr = Tr("cr-accent-blue");
+    pub const ACCENT_PURPLE: Tr = Tr("cr-accent-purple");
+    pub const ACCENT_PINK: Tr = Tr("cr-accent-pink");
+    pub const ACCENT_RED: Tr = Tr("cr-accent-red");
+    pub const ACCENT_ORANGE: Tr = Tr("cr-accent-orange");
+    pub const ACCENT_YELLOW: Tr = Tr("cr-accent-yellow");
+    pub const ACCENT_GRAPHITE: Tr = Tr("cr-accent-graphite");
+    pub const ACCENT_WALLPAPER: Tr = Tr("cr-accent-wallpaper");
+    pub const ACCENT_WALLPAPER_HELP: Tr = Tr("cr-accent-wallpaper-help");
+    pub const MORE_LOOKS: Tr = Tr("cr-more-looks");
+    pub const MORE_LOOKS_HELP: Tr = Tr("cr-more-looks-help");
+    pub const MORE_MOTION: Tr = Tr("cr-more-motion");
+    pub const MORE_PICTURE: Tr = Tr("cr-more-picture");
     pub const DOCK: Tr = Tr("cr-dock");
     pub const DOCK_SIZE: Tr = Tr("cr-dock-size");
     pub const DOCK_SIZE_HELP: Tr = Tr("cr-dock-size-help");

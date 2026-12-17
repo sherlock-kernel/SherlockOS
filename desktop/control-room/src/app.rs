@@ -382,6 +382,9 @@ pub enum Sound {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Change {
     Mode(Mode),
+    /// The accent colour (lot PZ-01), and the colour drawn from the wallpaper.
+    Accent(appearance_config::AccentChoice),
+    WallpaperAccent(appearance_config::Rgb),
     LightFrom(Hour),
     DarkFrom(Hour),
     Wallpaper(&'static str),
@@ -659,6 +662,8 @@ pub struct App {
     /// The folded sidebar, over the page in a narrow window.
     pub(crate) sidebar: Slide,
     pub(crate) thumbnails: HashMap<&'static str, image::Handle>,
+    /// The accent colour of each installed wallpaper (lot PZ-01), from its thumbnail.
+    pub(crate) wallpaper_accents: HashMap<&'static str, appearance_config::Rgb>,
     /// The installed wallpapers, once found off the interface thread.
     pub(crate) installed: Option<Vec<&'static wallpapers::Wallpaper>>,
     pub(crate) sound: Sound,
@@ -787,6 +792,7 @@ impl App {
             spotlight: None,
             sidebar: Slide::at_rest(false),
             thumbnails: HashMap::new(),
+            wallpaper_accents: HashMap::new(),
             installed: None,
             sound: Sound::Loading,
             bluetooth: crate::bluetooth::State::default(),
@@ -1395,6 +1401,12 @@ impl App {
                         (t.id, image::Handle::from_rgba(t.width, t.height, pixels))
                     })
                     .collect();
+                self.wallpaper_accents =
+                    found.thumbnails.iter().map(|t| (t.id, t.accent)).collect();
+                // « Celle du fond d'écran » chosen elsewhere, or before the colours were known.
+                if let Some(change) = self.wallpaper_accent_change() {
+                    return self.update(Message::Set(change));
+                }
             }
             Message::Set(change) => {
                 // The dynamic lock turned on with no phone chosen takes the first paired one.
@@ -1411,6 +1423,11 @@ impl App {
                 // Shown at once; written from the file as it is on the disk when it is written.
                 apply(&mut self.settings, change);
                 self.pending.push(change);
+                // The accent of the wallpaper follows it (lot PZ-01).
+                if let Some(follow) = self.wallpaper_accent_change() {
+                    apply(&mut self.settings, follow);
+                    self.pending.push(follow);
+                }
                 if is_continuous(change) {
                     self.save_at = Some(Instant::now() + cr::SAVE_DELAY);
                 } else {
@@ -1810,6 +1827,8 @@ fn follow_screens() -> impl iced::futures::Stream<Item = displays::Event> {
 pub(crate) fn file_of(change: Change) -> File {
     match change {
         Change::Mode(_)
+        | Change::Accent(_)
+        | Change::WallpaperAccent(_)
         | Change::LightFrom(_)
         | Change::DarkFrom(_)
         | Change::ReduceMotion(_)
@@ -1874,6 +1893,8 @@ fn apply(s: &mut Settings, change: Change) {
     let time = |Hour(minutes): Hour| TimeOfDay::new(minutes / 60 % 24, minutes % 60, 0);
     match change {
         Change::Mode(mode) => s.appearance.mode = mode,
+        Change::Accent(accent) => s.appearance.accent = accent,
+        Change::WallpaperAccent(rgb) => s.appearance.wallpaper_accent = Some(rgb),
         Change::LightFrom(hour) => {
             if let Some(t) = time(hour).filter(|t| *t != s.appearance.dark_from) {
                 s.appearance.light_from = t;
@@ -2030,6 +2051,17 @@ fn apply(s: &mut Settings, change: Change) {
 
 impl App {
     /// The id of the wallpaper chosen in the collection, `None` for an image of the user's.
+    /// The colour of the wallpaper shown, when the accent is the wallpaper's and the file does
+    /// not hold it yet (lot PZ-01). An image of the user's keeps the colour drawn before.
+    pub(crate) fn wallpaper_accent_change(&self) -> Option<Change> {
+        let appearance = &self.settings.appearance;
+        if appearance.accent != appearance_config::AccentChoice::Wallpaper {
+            return None;
+        }
+        let rgb = *self.wallpaper_accents.get(self.wallpaper()?)?;
+        (appearance.wallpaper_accent != Some(rgb)).then_some(Change::WallpaperAccent(rgb))
+    }
+
     pub(crate) fn wallpaper(&self) -> Option<&str> {
         let config = &self.settings.wallpaper;
         match config.path {

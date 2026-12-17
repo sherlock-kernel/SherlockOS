@@ -3204,3 +3204,121 @@ fn the_bluetooth_page_names_the_phone_the_dynamic_lock_watches() {
     let mut ui = simulator(&app, SIZES[0].0);
     assert!(ui.find(plain.as_str()).is_ok(), "the other phone");
 }
+
+/// Lot PZ-01: « Couleur d'accentuation » on « Apparence », written as `Accent` in
+/// `appearance.conf`; « Celle du fond d'écran » writes the colour drawn from the wallpaper's
+/// thumbnail, and follows the wallpaper when it changes; the other pages of the look one
+/// click away; the search finds it.
+#[test]
+fn the_accent_colour_is_chosen_and_follows_the_wallpaper() {
+    use appearance_config::{Accent, AccentChoice, Rgb};
+    let (_, dirs) = wallpapers();
+    let found = Arc::new(thumbnails::load(dirs));
+    let (_tmp, mut app) = bench("accent", dirs.clone());
+    let _ = app.update(Message::Thumbnails(found.clone()));
+    let colour_of = |id: &str| {
+        found
+            .thumbnails
+            .iter()
+            .find(|t| t.id == id)
+            .map(|t| t.accent)
+            .expect("thumbnail")
+    };
+    // The green by default, which the file does not need to say.
+    assert_eq!(
+        app.settings.appearance.accent,
+        AccentChoice::Preset(Accent::Green)
+    );
+    {
+        let mut ui = simulator(&app, cr::WINDOW);
+        assert!(ui.find(t::ACCENT.get()).is_ok());
+        assert!(ui.find(t::ACCENT_GREEN.get()).is_ok(), "the green is named");
+        assert!(ui.find(t::MORE_LOOKS.get()).is_ok());
+    }
+    let _ = app.update(Message::Set(Change::Accent(AccentChoice::Preset(
+        Accent::Blue,
+    ))));
+    app.finish_writes();
+    let text = fs::read_to_string(&app.paths.appearance).expect("file");
+    assert_eq!(text, "[Appearance]\nAccent=blue\n");
+    // The wallpaper's: its colour comes with it, from the thumbnail of the one shown.
+    let _ = app.update(Message::Set(Change::Accent(AccentChoice::Wallpaper)));
+    app.finish_writes();
+    let first = colour_of(sherlock_ui::wallpapers::DEFAULT);
+    let text = fs::read_to_string(&app.paths.appearance).expect("file");
+    assert_eq!(
+        text,
+        format!("[Appearance]\nAccent=wallpaper\nAccentColor={first}\n")
+    );
+    {
+        let mut ui = simulator(&app, cr::WINDOW);
+        assert!(ui.find(t::ACCENT_WALLPAPER_HELP.get()).is_ok());
+    }
+    // Another wallpaper, another colour, without touching the accent.
+    let _ = app.update(Message::Set(Change::Wallpaper("lagoon")));
+    app.finish_writes();
+    let lagoon = colour_of("lagoon");
+    let (read, _) = Settings::load(&app.paths);
+    assert_eq!(read.appearance.accent, AccentChoice::Wallpaper);
+    assert_eq!(read.appearance.wallpaper_accent, Some(lagoon));
+    assert_eq!(read.appearance.accent_fill(), Some(lagoon.color()));
+    // Each wallpaper of the collection gives a colour a night blue text reads on.
+    for thumbnail in &found.thumbnails {
+        let fill = thumbnail.accent.color();
+        assert!(color::DEEPEST.contrast(fill) >= 4.5, "{}", thumbnail.id);
+    }
+    // Back to a colour of the list: the wallpaper's stays written, for next time.
+    let _ = app.update(Message::Set(Change::Accent(AccentChoice::Preset(
+        Accent::Graphite,
+    ))));
+    let _ = app.update(Message::Set(Change::Wallpaper("aurora")));
+    app.finish_writes();
+    let (read, _) = Settings::load(&app.paths);
+    assert_eq!(
+        read.appearance.accent,
+        AccentChoice::Preset(Accent::Graphite)
+    );
+    assert_eq!(read.appearance.wallpaper_accent, Some(lagoon));
+    assert_ne!(Rgb::of(Accent::Graphite.fill()), lagoon);
+    // The other pages of the look, one click away, at the foot of the page.
+    let messages: Vec<Message> = {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 1600.0));
+        ui.click(t::MORE_PICTURE.get()).expect("picture and name");
+        ui.into_messages().collect()
+    };
+    assert!(matches!(messages.as_slice(), [Message::Go(Page::Users)]));
+    // The search finds it by its name and what it colours.
+    for query in ["accent", "couleur d'accentuation", "surlignage"] {
+        let hits = crate::search::search(query);
+        assert!(hits.iter().any(|h| h.setting == Setting::Accent), "{query}");
+    }
+    // A file that cannot be written leaves the colours disabled.
+    app.locked.push(File::Appearance);
+    assert!(
+        app.message(Change::Accent(AccentChoice::Preset(Accent::Red)))
+            .is_none()
+    );
+}
+
+/// Lot PZ-01: the page with another accent, in both themes, for the eyes: the swatch ringed,
+/// the toggles and the theme's segment in that colour.
+#[test]
+fn captures_of_an_accent_colour() {
+    use appearance_config::{Accent, AccentChoice};
+    let (_, dirs) = wallpapers();
+    let found = Arc::new(thumbnails::load(dirs));
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = in_theme(which);
+        let (_tmp, mut app) = bench("capture-accent", dirs.clone());
+        let _ = app.update(Message::Thumbnails(found.clone()));
+        let _ = app.update(Message::Set(Change::Accent(AccentChoice::Preset(
+            Accent::Purple,
+        ))));
+        app.settle();
+        // As the file's follower does it in the real program.
+        app.settings.appearance.apply_accent();
+        let path = capture(&app, &format!("appearance-accent-{theme_name}"), cr::WINDOW);
+        color::set_accent(None);
+        assert!(path.exists(), "{}", path.display());
+    }
+}

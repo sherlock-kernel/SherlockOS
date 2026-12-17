@@ -12,10 +12,14 @@
 //! ReduceTransparency=false
 //! Effects=full
 //! IncreaseContrast=false
+//! Accent=green
+//! AccentColor=#7FB2E5
 //! ```
 //!
-//! The last four are the Accessibility page of Control Room (lot D-26p): every program that
-//! follows the file applies them to itself (`Accessibility::apply`), live.
+//! `ReduceMotion` to `IncreaseContrast` are the Accessibility page of Control Room (lot D-26p):
+//! every program that follows the file applies them to itself (`Accessibility::apply`), live.
+//! `Accent` is the accent colour (lot PZ-01): a preset, or `wallpaper`, the colour Control Room
+//! drew from the wallpaper and wrote in `AccentColor`; applied the same way (`apply_accent`).
 //!
 //! Every key is optional. A value that cannot be read gives the default and a `Problem` that
 //! the caller logs: a bad file never stops a program. See `docs/appearance.md`.
@@ -37,6 +41,76 @@ const REDUCE_MOTION: &str = "ReduceMotion";
 const REDUCE_TRANSPARENCY: &str = "ReduceTransparency";
 const EFFECTS: &str = "Effects";
 const INCREASE_CONTRAST: &str = "IncreaseContrast";
+const ACCENT: &str = "Accent";
+const ACCENT_COLOR: &str = "AccentColor";
+
+pub use sherlock_ui::color::Accent;
+
+/// The accent colour of the file (lot PZ-01).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AccentChoice {
+    /// One of the colours offered; the green by default.
+    Preset(Accent),
+    /// The colour of the wallpaper, as `AccentColor` says.
+    Wallpaper,
+}
+
+impl Default for AccentChoice {
+    fn default() -> Self {
+        Self::Preset(Accent::Green)
+    }
+}
+
+impl AccentChoice {
+    /// The word written in the file.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Preset(accent) => accent.key(),
+            Self::Wallpaper => "wallpaper",
+        }
+    }
+
+    fn parse(value: &str) -> Option<Self> {
+        if value == "wallpaper" {
+            return Some(Self::Wallpaper);
+        }
+        Accent::ALL
+            .into_iter()
+            .find(|a| a.key() == value)
+            .map(Self::Preset)
+    }
+}
+
+/// An opaque colour of the file, `#RRGGBB`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Rgb(pub [u8; 3]);
+
+impl Rgb {
+    pub fn parse(text: &str) -> Option<Self> {
+        let hex = text.trim().strip_prefix('#')?;
+        if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
+        Some(Self([byte(0)?, byte(2)?, byte(4)?]))
+    }
+
+    pub fn color(self) -> sherlock_ui::color::Color {
+        let [r, g, b] = self.0;
+        sherlock_ui::color::Color::rgb(r, g, b)
+    }
+
+    pub fn of(color: sherlock_ui::color::Color) -> Self {
+        Self([color.r, color.g, color.b])
+    }
+}
+
+impl fmt::Display for Rgb {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let [r, g, b] = self.0;
+        write!(f, "#{r:02X}{g:02X}{b:02X}")
+    }
+}
 
 pub use sherlock_ui::motion::Effects;
 
@@ -219,6 +293,9 @@ pub struct AppearanceConfig {
     pub light_from: TimeOfDay,
     pub dark_from: TimeOfDay,
     pub accessibility: Accessibility,
+    /// The accent colour (lot PZ-01), and the one drawn from the wallpaper last.
+    pub accent: AccentChoice,
+    pub wallpaper_accent: Option<Rgb>,
 }
 
 impl Default for AppearanceConfig {
@@ -228,6 +305,8 @@ impl Default for AppearanceConfig {
             light_from: TimeOfDay(7 * 3600),
             dark_from: TimeOfDay(19 * 3600),
             accessibility: Accessibility::default(),
+            accent: AccentChoice::default(),
+            wallpaper_accent: None,
         }
     }
 }
@@ -277,6 +356,18 @@ impl AppearanceConfig {
                     None => problems.push(problem(EFFECTS, value, "one of full, reduced, none")),
                 },
                 DARK_FROM => read_time(DARK_FROM, value, &mut config.dark_from, &mut problems),
+                ACCENT => match AccentChoice::parse(value) {
+                    Some(accent) => config.accent = accent,
+                    None => problems.push(problem(
+                        ACCENT,
+                        value,
+                        "one of green, blue, purple, pink, red, orange, yellow, graphite, wallpaper",
+                    )),
+                },
+                ACCENT_COLOR => match Rgb::parse(value) {
+                    Some(rgb) => config.wallpaper_accent = Some(rgb),
+                    None => problems.push(problem(ACCENT_COLOR, value, "a colour such as #7FB2E5")),
+                },
                 _ => {}
             }
         }
@@ -320,15 +411,40 @@ impl AppearanceConfig {
                 (REDUCE_TRANSPARENCY, a.reduce_transparency.to_string()),
                 (EFFECTS, a.effects.key().to_owned()),
                 (INCREASE_CONTRAST, a.increase_contrast.to_string()),
+                (ACCENT, c.accent.key().to_owned()),
+                // Kept when another colour is chosen: the wallpaper's comes back as it was.
+                (
+                    ACCENT_COLOR,
+                    c.wallpaper_accent
+                        .map(|rgb| rgb.to_string())
+                        .unwrap_or_default(),
+                ),
             ]
         };
         let mut text = text.to_owned();
         for ((key, value), (_, before)) in values(self).into_iter().zip(values(&read)) {
-            if value != before {
+            if value != before && !value.is_empty() {
                 text = set(&text, key, &value);
             }
         }
         text
+    }
+
+    /// The fill of the accent to show, `None` for the green: the wallpaper's colour while it
+    /// has none yet is the green too.
+    pub fn accent_fill(&self) -> Option<sherlock_ui::color::Color> {
+        match self.accent {
+            AccentChoice::Preset(Accent::Green) => None,
+            AccentChoice::Preset(accent) => Some(accent.fill()),
+            AccentChoice::Wallpaper => self.wallpaper_accent.map(Rgb::color),
+        }
+    }
+
+    /// Makes the accent of these settings the whole process's: sherlock-ui's palette reads it
+    /// at once. `follow` calls it each time the file changes it, `theme_now` before the first
+    /// frame.
+    pub fn apply_accent(&self) {
+        sherlock_ui::color::set_accent(self.accent_fill());
     }
 
     /// The theme at `now`, and the time of day of the next switch of the automatic mode;
@@ -412,7 +528,8 @@ fn read_time(key: &'static str, value: &str, slot: &mut TimeOfDay, problems: &mu
 
 /// The theme of the file at `path` now, read once: a program makes it active before its first
 /// frame, then follows the file (`follow_themes`), so that a light session never shows a dark
-/// frame at start. What cannot be read gives the default and goes to the log.
+/// frame at start. Its accent colour is applied to the process at once, for the same reason
+/// (lot PZ-01). What cannot be read gives the default and goes to the log.
 pub fn theme_now(path: &Path) -> Theme {
     let config = match AppearanceConfig::load(path) {
         Ok((config, problems)) => {
@@ -426,6 +543,7 @@ pub fn theme_now(path: &Path) -> Theme {
             AppearanceConfig::default()
         }
     };
+    config.apply_accent();
     match TimeOfDay::at(epoch_now()) {
         Ok(now) => config.theme_at(now).0,
         Err(error) => {
@@ -490,6 +608,8 @@ mod tests {
                 effects: Effects::Reduced,
                 increase_contrast: true,
             },
+            accent: AccentChoice::Wallpaper,
+            wallpaper_accent: Some(Rgb([0x7F, 0xB2, 0xE5])),
         };
         let (read, problems) = AppearanceConfig::parse(&config.write_into(""));
         assert!(problems.is_empty(), "{problems:?}");
@@ -678,5 +798,51 @@ mod tests {
         let evening = 1_792_864_800;
         assert_eq!(TimeOfDay::at(evening).unwrap(), at(20, 0, 0));
         assert_eq!(seven.next_after(evening).unwrap(), 1_792_908_000);
+    }
+
+    /// Lot PZ-01: the accent, a preset or the wallpaper's colour, read, written and applied.
+    #[test]
+    fn the_accent_is_read_written_and_applied() {
+        let (config, problems) = AppearanceConfig::parse("[Appearance]\nAccent=blue\n");
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(config.accent, AccentChoice::Preset(Accent::Blue));
+        assert_eq!(config.accent_fill(), Some(Accent::Blue.fill()));
+        // The default is the green, which leaves the palettes as they are.
+        let (config, _) = AppearanceConfig::parse("");
+        assert_eq!(config.accent, AccentChoice::Preset(Accent::Green));
+        assert_eq!(config.accent_fill(), None);
+        // The wallpaper's colour, or the green while Control Room has not drawn it yet.
+        let text = "[Appearance]\nAccent=wallpaper\nAccentColor=#e89cc4\n";
+        let (config, problems) = AppearanceConfig::parse(text);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(config.accent_fill(), Some(Accent::Pink.fill()));
+        let (config, _) = AppearanceConfig::parse("[Appearance]\nAccent=wallpaper\n");
+        assert_eq!(config.accent_fill(), None);
+        // What cannot be read is said, and the default kept.
+        let (config, problems) =
+            AppearanceConfig::parse("[Appearance]\nAccent=teal\nAccentColor=#12345\n");
+        assert_eq!(config.accent, AccentChoice::default());
+        assert_eq!(config.wallpaper_accent, None);
+        let keys: Vec<_> = problems.iter().map(|p| p.key).collect();
+        assert_eq!(keys, [ACCENT, ACCENT_COLOR]);
+        assert_eq!(Rgb::parse("#+12345"), None);
+        // Written as one key; the wallpaper's colour stays when another is chosen.
+        let mut config = AppearanceConfig {
+            accent: AccentChoice::Preset(Accent::Orange),
+            ..AppearanceConfig::default()
+        };
+        assert_eq!(config.write_into(""), "[Appearance]\nAccent=orange\n");
+        config.accent = AccentChoice::Wallpaper;
+        config.wallpaper_accent = Some(Rgb([0xEE, 0xA8, 0x6A]));
+        let text = config.write_into("[Appearance]\nAccent=orange\n");
+        assert_eq!(
+            text,
+            "[Appearance]\nAccent=wallpaper\nAccentColor=#EEA86A\n"
+        );
+        config.accent = AccentChoice::Preset(Accent::Green);
+        assert_eq!(
+            config.write_into(&text),
+            "[Appearance]\nAccent=green\nAccentColor=#EEA86A\n"
+        );
     }
 }

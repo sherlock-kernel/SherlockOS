@@ -14,6 +14,8 @@ pub struct Thumbnail {
     pub width: u32,
     pub height: u32,
     pub pixels: Vec<u8>,
+    /// The accent colour drawn from it (lot PZ-01), for « Celle du fond d'écran ».
+    pub accent: appearance_config::Rgb,
 }
 
 /// The wallpapers of the collection that are installed in `dirs`, in the picker's order.
@@ -65,11 +67,14 @@ fn read(id: &'static str, folder: &Path) -> Result<Thumbnail, image::ImageError>
     let picture = sherlock_ui::photo::decode(reader, image::Limits::default())?.to_rgba8();
     let (width, height) = size();
     let small = image::imageops::thumbnail(&picture, width, height);
+    let pixels = small.into_raw();
+    let accent = appearance_config::Rgb::of(sherlock_ui::color::accent_from_pixels(&pixels));
     Ok(Thumbnail {
         id,
         width,
         height,
-        pixels: small.into_raw(),
+        pixels,
+        accent,
     })
 }
 
