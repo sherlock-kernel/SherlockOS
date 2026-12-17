@@ -13,6 +13,7 @@ pub mod markdown;
 pub mod mention;
 pub mod outside;
 pub mod project;
+pub mod servers;
 pub mod shell;
 pub mod thread;
 pub mod view;

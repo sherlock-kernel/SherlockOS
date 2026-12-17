@@ -93,6 +93,18 @@ sherlock-app-model-haiku = Haiku
 sherlock-app-model-haiku-line = The fastest, for simple questions.
 sherlock-app-more-settings = Open in Control Room
 sherlock-app-more-settings-line = Sherlock's alerts, presences, memory and MCP servers.
+sherlock-app-servers = MCP servers
+sherlock-app-servers-line = The tools you added to Sherlock, besides his own.
+sherlock-app-no-servers = No server added.
+sherlock-app-server-on = On
+sherlock-app-server-off = Off
+sherlock-app-server-address = By address, not started
+sherlock-app-permissions = Permissions
+sherlock-app-permissions-read = Sherlock reads without asking: files of the allowed folders, the system's state, logs.
+sherlock-app-permissions-act = Every change waits for your consent in the system's window, never in this one. Explain mode only reads.
+sherlock-app-permissions-always = What you chose to always allow is taken back in Control Room.
+sherlock-app-about = About
+sherlock-app-about-line = Sherlock { $version }. He answers with Claude Code, logged in to your account; he never logs in in your place.
 sherlock-app-no-settings = Sherlock's setting could not be saved.
 
 # The layout of lot SH-02: the list folded, the context panel and its sections.

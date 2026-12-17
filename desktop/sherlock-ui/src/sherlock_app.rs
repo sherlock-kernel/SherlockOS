@@ -242,6 +242,22 @@ pub mod text {
     ];
     pub const MORE_SETTINGS: Tr = Tr("sherlock-app-more-settings");
     pub const MORE_SETTINGS_LINE: Tr = Tr("sherlock-app-more-settings-line");
+    pub const SERVERS: Tr = Tr("sherlock-app-servers");
+    pub const SERVERS_LINE: Tr = Tr("sherlock-app-servers-line");
+    pub const NO_SERVERS: Tr = Tr("sherlock-app-no-servers");
+    pub const SERVER_ON: Tr = Tr("sherlock-app-server-on");
+    pub const SERVER_OFF: Tr = Tr("sherlock-app-server-off");
+    pub const SERVER_ADDRESS: Tr = Tr("sherlock-app-server-address");
+    pub const PERMISSIONS: Tr = Tr("sherlock-app-permissions");
+    pub const PERMISSIONS_READ: Tr = Tr("sherlock-app-permissions-read");
+    pub const PERMISSIONS_ACT: Tr = Tr("sherlock-app-permissions-act");
+    pub const PERMISSIONS_ALWAYS: Tr = Tr("sherlock-app-permissions-always");
+    pub const ABOUT: Tr = Tr("sherlock-app-about");
+
+    /// « Sherlock 0.4.0 … »: the version and what answers (lot SH-08a).
+    pub fn about(version: &str) -> String {
+        crate::t!("sherlock-app-about-line", version = version)
+    }
     pub const NO_SETTINGS: Tr = Tr("sherlock-app-no-settings");
     pub const FOLD: Tr = Tr("sherlock-app-fold");
     /// The layout of lot SH-02: the list folded or shown, the context panel and its sections.
