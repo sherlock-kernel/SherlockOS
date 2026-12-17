@@ -68,6 +68,11 @@ they were, byte for byte: nothing moves for whoever keeps it.
   program reads that colour and never decodes the wallpaper. An image of the user's keeps the
   colour drawn before (its thumbnail comes with lot PZ-03).
 
+- **The applications of others (lot PZ-02).** `toolkit-theme follow` writes the GTK 3 and 4
+  themes, the libadwaita colours, the qt5ct and qt6ct palettes and the KDE schemes again with
+  the accent, has GTK and Qt read them again, and sets GNOME's `accent-color` to the nearest of
+  its own (reset for the green): see « The accent colour » in `docs/third-party-theming.md`.
+
 Tests: `color::accent` (every accent legible in both themes, the green untouched, the palettes
 kept, the hue of a sky, a sunset, a red astride 0°, a grey picture), `appearance-config`
 (read, written with the other keys kept, followed live), and Control Room's

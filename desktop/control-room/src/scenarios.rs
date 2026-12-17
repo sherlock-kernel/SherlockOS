@@ -3287,8 +3287,15 @@ fn the_accent_colour_is_chosen_and_follows_the_wallpaper() {
         ui.into_messages().collect()
     };
     assert!(matches!(messages.as_slice(), [Message::Go(Page::Users)]));
-    // The search finds it by its name and what it colours.
-    for query in ["accent", "couleur d'accentuation", "surlignage"] {
+    // The search finds it by its name and what it colours, the applications of others
+    // included (lot PZ-02).
+    for query in [
+        "accent",
+        "couleur d'accentuation",
+        "surlignage",
+        "gtk",
+        "kde",
+    ] {
         let hits = crate::search::search(query);
         assert!(hits.iter().any(|h| h.setting == Setting::Accent), "{query}");
     }
