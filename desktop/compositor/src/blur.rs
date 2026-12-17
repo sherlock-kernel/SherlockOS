@@ -115,6 +115,8 @@ struct Cache {
     /// The area and the region, as drawn at the last frame.
     shape: RefCell<Shape>,
     used: Cell<bool>,
+    /// The strength it was blurred with (lot PZ-05): another one computes it again.
+    offset: Cell<f32>,
 }
 
 /// An area in the frame, and the region inside it.
@@ -240,11 +242,18 @@ impl Painter {
                 textures: RefCell::default(),
                 shape: RefCell::default(),
                 used: Cell::new(false),
+                offset: Cell::new(tokens::offset()),
             })
         });
         cache.used.set(true);
         let mode = self.mode();
         let shape = (area, rects.clone());
+        // « Flou » changed on « Apparence » (lot PZ-05): blurred again with the new strength.
+        if cache.offset.get() != tokens::offset() {
+            cache.offset.set(tokens::offset());
+            cache.stale.set(true);
+            bump(cache);
+        }
         if *cache.shape.borrow() != shape {
             let resized = cache.shape.borrow().0.size != area.size;
             *cache.shape.borrow_mut() = shape;
@@ -470,7 +479,7 @@ impl Passes {
                 gl.BindTexture(ffi::TEXTURE_2D, texture);
                 gl.UseProgram(pass.program);
                 gl.Uniform1i(pass.tex, 0);
-                let half = 0.5 * tokens::OFFSET;
+                let half = 0.5 * tokens::offset();
                 gl.Uniform2f(pass.half_texel, half / fw as f32, half / fh as f32);
                 gl.DrawArrays(ffi::TRIANGLES, 0, 3);
             };

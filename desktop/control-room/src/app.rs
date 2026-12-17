@@ -520,6 +520,12 @@ pub enum Change {
     CallMicrophone(desktop_config::earbuds::CallMicrophone),
     MainCard(MainCardChoice),
     ReduceMotion(bool),
+    /// The look of the windows (lot PZ-05).
+    Corners(appearance_config::Corners),
+    Glass(appearance_config::Glass),
+    Blur(appearance_config::BlurStrength),
+    AnimSpeed(appearance_config::Speed),
+    FocusFollows(bool),
     ReduceTransparency(bool),
     IncreaseContrast(bool),
     Effects(appearance_config::Effects),
@@ -1943,6 +1949,11 @@ pub(crate) fn file_of(change: Change) -> File {
         | Change::LightFrom(_)
         | Change::DarkFrom(_)
         | Change::ReduceMotion(_)
+        | Change::Corners(_)
+        | Change::Glass(_)
+        | Change::Blur(_)
+        | Change::AnimSpeed(_)
+        | Change::FocusFollows(_)
         | Change::ReduceTransparency(_)
         | Change::IncreaseContrast(_)
         | Change::Effects(_) => File::Appearance,
@@ -2182,6 +2193,11 @@ fn apply(s: &mut Settings, change: Change) {
         Change::ClipboardKeep(on) => s.clipboard.keep_on_disk = on,
         Change::MainCard(MainCardChoice(main)) => s.graphics.main_card = main,
         Change::ReduceMotion(on) => s.appearance.accessibility.reduce_motion = on,
+        Change::Corners(corners) => s.appearance.look.corners = corners,
+        Change::Glass(glass) => s.appearance.look.glass = glass,
+        Change::Blur(blur) => s.appearance.look.blur = blur,
+        Change::AnimSpeed(speed) => s.appearance.look.speed = speed,
+        Change::FocusFollows(on) => s.appearance.look.focus_follows_pointer = on,
         Change::ReduceTransparency(on) => s.appearance.accessibility.reduce_transparency = on,
         Change::IncreaseContrast(on) => s.appearance.accessibility.increase_contrast = on,
         Change::Effects(effects) => s.appearance.accessibility.effects = effects,

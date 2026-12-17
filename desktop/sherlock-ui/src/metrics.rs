@@ -55,8 +55,28 @@ pub const MENU_HEADER_PADDING: (f32, f32, f32) = (6.0, 8.0, 8.0);
 
 // Windows and panels.
 
-/// Radius of a window.
+/// Radius of a window, by default.
 pub const WINDOW_RADIUS: f32 = 16.0;
+
+/// The radius of the windows chosen on « Apparence » (lot PZ-05), as the bits of an `f32`.
+static WINDOW_RADIUS_NOW: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(WINDOW_RADIUS.to_bits());
+
+/// Sets the radius of the windows for the whole process: the compositor reads it at each frame.
+pub fn set_window_radius(radius: f32) {
+    let radius = if radius.is_finite() {
+        radius.clamp(0.0, 32.0)
+    } else {
+        WINDOW_RADIUS
+    };
+    WINDOW_RADIUS_NOW.store(radius.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The radius of the windows of the moment: `WINDOW_RADIUS` unless the appearance file says
+/// otherwise (lot PZ-05).
+pub fn window_radius() -> f32 {
+    f32::from_bits(WINDOW_RADIUS_NOW.load(std::sync::atomic::Ordering::Relaxed))
+}
 /// Height of the title bar.
 pub const TITLE_BAR_HEIGHT: f32 = 40.0;
 /// Window button (minimize, maximize, close): width and height.
