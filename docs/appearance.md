@@ -149,6 +149,20 @@ ouvertes » (on) and « Réduire dans l'icône de l'application » (on). The fir
 to every process with the look of the windows (`appearance_config::minimize_into_icon`): the
 compositor turns the genie into the scale effect when it is off. See `docs/dock.md`.
 
+**Allures (lot PZ-10).** « Apparence » › « Allures » shows five looks, each as a miniature of
+the desktop (its wallpaper, the bar in its glass, a window with its corners and a button in its
+accent, the dock): « SherlockOS » (the desktop as designed, every setting at its default),
+« Aurore » (blue, aurora, rounder corners, strong blur), « Lanterne » (orange, the rainy street,
+frosted glass, tinted bar), « Crépuscule » (purple, the last train, rounder corners, frosted
+glass, slower animations, tinted bar) and « Graphite » (graphite, the ring, small corners,
+solid glass, light blur, faster animations, a smaller dock without magnification, opaque bar).
+A click applies one: its settings are written where they already are (`Accent`,
+`WindowCorners`, `Glass`, `Blur`, `AnimationSpeed` of `appearance.conf`, the wallpaper of
+`wallpaper.conf`, `IconSize` and `Magnification` of `dock.conf`, `Glass` of `bar.conf`), so
+every process follows them live and an update has nothing to migrate. « Annuler » then brings
+back each of them as it was, until another setting is changed. The allure whose settings are
+the current ones is ringed. `control-room/src/allures.rs`.
+
 **The pointer (lot PZ-09).** « Pavé tactile et souris » › « Pointeur » takes « Taille du
 pointeur » (24 to 64) and « Thème du pointeur » (SherlockOS's, which follows the light and dark
 themes, or an installed Xcursor theme), `cursor-size` and `cursor-theme` of `pointer.conf`. The

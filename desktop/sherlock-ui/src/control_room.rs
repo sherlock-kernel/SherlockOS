@@ -48,6 +48,8 @@ pub const STACK_WIDTH: f32 = 560.0;
 /// the gap between the ring and the picture.
 pub const WALLPAPER_TILE: (f32, f32) = (128.0, 72.0);
 pub const WALLPAPER_TILE_MAX: f32 = 176.0;
+/// The smallest miniature of an allure (lot PZ-10): the five on one line of a wide window.
+pub const ALLURE_TILE_MIN: f32 = 112.0;
 pub const WALLPAPER_RADIUS: f32 = 10.0;
 pub const WALLPAPER_GAP: f32 = 12.0;
 pub const WALLPAPER_RING: f32 = 2.0;
@@ -699,6 +701,16 @@ pub mod texts {
     pub const ACCENT_WALLPAPER_HELP: Tr = Tr("cr-accent-wallpaper-help");
     pub const MORE_LOOKS: Tr = Tr("cr-more-looks");
     pub const MORE_LOOKS_HELP: Tr = Tr("cr-more-looks-help");
+    // Lot PZ-10: the allures.
+    pub const ALLURES: Tr = Tr("cr-allures");
+    pub const ALLURES_HELP: Tr = Tr("cr-allures-help");
+    pub const ALLURES_WORDS: Tr = Tr("cr-allures-words");
+    pub const ALLURE_UNDO: Tr = Tr("cr-allure-undo");
+    pub const ALLURE_SHERLOCKOS: Tr = Tr("cr-allure-sherlockos");
+    pub const ALLURE_AURORA: Tr = Tr("cr-allure-aurora");
+    pub const ALLURE_LANTERN: Tr = Tr("cr-allure-lantern");
+    pub const ALLURE_DUSK: Tr = Tr("cr-allure-dusk");
+    pub const ALLURE_GRAPHITE: Tr = Tr("cr-allure-graphite");
     pub const MORE_MOTION: Tr = Tr("cr-more-motion");
     pub const MORE_PICTURE: Tr = Tr("cr-more-picture");
     pub const DOCK: Tr = Tr("cr-dock");

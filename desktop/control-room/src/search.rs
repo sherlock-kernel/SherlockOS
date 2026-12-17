@@ -407,6 +407,8 @@ pub enum Setting {
     /// The pointer's size and theme (lot PZ-09).
     CursorSize,
     CursorTheme,
+    /// The looks that set several settings at once (lot PZ-10).
+    Allures,
     TapAndDrag,
     DragLock,
     SwipeDown,
@@ -510,7 +512,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 196] = [
+    pub const ALL: [Self; 197] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -603,6 +605,7 @@ impl Setting {
         Self::ShowClicks,
         Self::CursorSize,
         Self::CursorTheme,
+        Self::Allures,
         Self::TapAndDrag,
         Self::DragLock,
         Self::SwipeDown,
@@ -861,6 +864,7 @@ impl Setting {
             Self::Speed => (Touchpad, t::SPEED.get(), t::POINTER_WORDS.get()),
             Self::Typing => (Touchpad, t::TYPING.get(), t::TOUCHPAD_WORDS.get()),
             Self::ShowClicks => (Touchpad, t::SHOW_CLICKS.get(), t::POINTER_WORDS.get()),
+            Self::Allures => (Appearance, t::ALLURES.get(), t::ALLURES_WORDS.get()),
             Self::CursorSize => (Touchpad, t::CURSOR_SIZE.get(), t::CURSOR_SIZE_WORDS.get()),
             Self::CursorTheme => (Touchpad, t::CURSOR_THEME.get(), t::CURSOR_THEME_WORDS.get()),
             Self::TapAndDrag => (Touchpad, t::TAP_AND_DRAG.get(), t::GESTURE_WORDS.get()),
@@ -1092,7 +1096,8 @@ impl Setting {
                 | Self::WindowCorners
                 | Self::Glass
                 | Self::Blur
-                | Self::FocusFollows => File::Appearance,
+                | Self::FocusFollows
+                | Self::Allures => File::Appearance,
                 Self::LockPicture => File::Lock,
                 _ => File::Wallpaper,
             },
