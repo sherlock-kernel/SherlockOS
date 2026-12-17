@@ -7,8 +7,9 @@
 //! - `uninstall` takes them away and puts the backups back;
 //! - `apply [dark|light]` switches the session to a theme, that of the appearance file by
 //!   default;
-//! - `follow` does it at start, then at every change of the appearance file: the SherlockOS
-//!   session runs it.
+//! - `follow` does it at start, then at every change of the appearance file, and writes the
+//!   files again with the accent colour when it changes (lot PZ-02): the SherlockOS session
+//!   runs it.
 //!
 //! See `docs/third-party-theming.md`.
 
@@ -17,7 +18,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::mpsc;
 
-use sherlock_ui::color::Theme;
+use appearance_config::{AppearanceConfig, Event};
+use sherlock_ui::color::{Color, Theme};
 use toolkit_theme::{apply, install};
 use tracing_subscriber::EnvFilter;
 
@@ -52,7 +54,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             Ok(())
         }
         ["install"] => {
-            let mut files = install::files(&layout);
+            let mut files = install::files(&layout, accent()?);
             let program = std::fs::read(std::env::current_exe()?)?;
             files.push(install::File {
                 path: layout.program(),
@@ -63,27 +65,73 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         ["uninstall"] => report(&install::uninstall(&layout, &install::stamp())?),
         ["apply"] => {
-            apply::apply(&layout, appearance_theme()?);
+            let theme = appearance_theme()?;
+            apply::recolor(&layout, theme, accent()?);
+            apply::apply(&layout, theme);
             Ok(())
         }
         ["apply", "dark"] => {
+            apply::recolor(&layout, Theme::Dark, accent()?);
             apply::apply(&layout, Theme::Dark);
             Ok(())
         }
         ["apply", "light"] => {
+            apply::recolor(&layout, Theme::Light, accent()?);
             apply::apply(&layout, Theme::Light);
             Ok(())
         }
         ["follow"] => {
             let path = appearance_config::path().ok_or("no path for the appearance file")?;
-            let (send, themes) = mpsc::channel();
-            appearance_config::follow_themes(path, move |theme| send.send(theme).is_ok())?;
-            for theme in themes {
-                apply::apply(&layout, theme);
+            // The accent comes before the theme at start and at each change of it: the theme
+            // of the moment is the file's until the first one comes.
+            let mut theme = appearance_config::theme_now(&path);
+            let (send, changes) = mpsc::channel();
+            appearance_config::follow(path, move |event| match event {
+                Event::Theme(theme) => send.send(Change::Theme(theme)).is_ok(),
+                Event::Accent(fill) => send.send(Change::Accent(fill)).is_ok(),
+                Event::Accessibility(_) => true,
+                Event::Problem(problem) => {
+                    tracing::warn!(%problem, "appearance file");
+                    true
+                }
+                Event::Error(error) => {
+                    tracing::warn!(%error, "appearance file");
+                    true
+                }
+            })?;
+            for change in changes {
+                match change {
+                    Change::Theme(new) => {
+                        theme = new;
+                        apply::apply(&layout, theme);
+                    }
+                    Change::Accent(fill) => {
+                        for path in apply::recolor(&layout, theme, fill) {
+                            tracing::info!(path = %path.display(), "written with the accent");
+                        }
+                    }
+                }
             }
             Err("the appearance file is no longer followed".into())
         }
         _ => Err(USAGE.into()),
+    }
+}
+
+/// What `follow` acts on.
+enum Change {
+    Theme(Theme),
+    /// The fill of the accent colour, `None` for the green (lot PZ-02).
+    Accent(Option<Color>),
+}
+
+/// The accent colour of the appearance file now, `None` for the green.
+fn accent() -> Result<Option<Color>, Box<dyn std::error::Error>> {
+    let path = appearance_config::path().ok_or("no path for the appearance file")?;
+    match AppearanceConfig::load(&path) {
+        Ok((config, _)) => Ok(config.accent_fill()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
     }
 }
 

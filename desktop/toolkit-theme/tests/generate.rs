@@ -153,15 +153,15 @@ fn variables(text: &str) -> BTreeMap<String, Color> {
 #[test]
 fn the_stylesheets_parse_and_define_every_named_color() {
     for theme in Theme::ALL {
-        let named: BTreeMap<String, Color> = gtk::named_colors(theme)
+        let named: BTreeMap<String, Color> = gtk::named_colors(theme, None)
             .into_iter()
             .map(|(n, c)| (n.to_owned(), c))
             .collect();
         for version in [Gtk::V3, Gtk::V4] {
-            let sheet = gtk::stylesheet(gtk::builtin_base(version, theme), theme);
+            let sheet = gtk::stylesheet(gtk::builtin_base(version, theme), theme, None);
             assert_same(&parse_css(&sheet), &named);
         }
-        let adw = gtk::libadwaita(theme);
+        let adw = gtk::libadwaita(theme, None);
         let defines = parse_css(&adw[..adw.find(":root").must()]);
         assert_same(&defines, &named);
         let vars: BTreeMap<String, Color> = variables(&adw)
@@ -178,7 +178,7 @@ fn the_named_colors_are_those_of_the_palettes() {
         (Theme::Dark, &Palette::DARK),
         (Theme::Light, &Palette::LIGHT),
     ] {
-        let named: BTreeMap<_, _> = gtk::named_colors(theme).into_iter().collect();
+        let named: BTreeMap<_, _> = gtk::named_colors(theme, None).into_iter().collect();
         assert_eq!(named["window_bg_color"], p.window);
         assert_eq!(named["window_fg_color"], p.text_primary);
         assert_eq!(named["headerbar_bg_color"], p.title_bar);
@@ -213,7 +213,7 @@ fn the_qtct_palettes_have_every_role() {
     for theme in Theme::ALL {
         let p = theme.palette();
         for count in [qt::QT5_ROLES, qt::QT6_ROLES] {
-            let text = qt::qtct_palette(theme, count);
+            let text = qt::qtct_palette(theme, None, count);
             let mut lines = text.lines();
             assert_eq!(lines.next(), Some("[ColorScheme]"));
             for key in ["active_colors=", "disabled_colors=", "inactive_colors="] {
@@ -247,7 +247,7 @@ fn the_qtct_palettes_have_every_role() {
 fn the_kde_schemes_are_well_formed() {
     for theme in Theme::ALL {
         let p = theme.palette();
-        let text = qt::kde_colors(theme);
+        let text = qt::kde_colors(theme, None);
         let mut groups: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
         let mut group = String::new();
         for line in text.lines().filter(|l| !l.is_empty()) {
@@ -363,7 +363,7 @@ fn the_shown_names_are_those_of_sherlock_ui() {
             "\nGtkTheme={}\n",
             toolkit_theme::gtk_theme_name(theme)
         )));
-        let kde = qt::kde_colors(theme);
+        let kde = qt::kde_colors(theme, None);
         assert!(kde.contains(&format!("\nName={shown}\n")), "{kde}");
         assert!(kde.contains(&format!("\nName[en]={shown_en}\n")), "{kde}");
         for line in index.lines().chain(kde.lines()) {
@@ -372,4 +372,91 @@ fn the_shown_names_are_those_of_sherlock_ui() {
             }
         }
     }
+}
+
+/// The value of `key` in a group of a KDE scheme, as `Color`.
+fn kde_value(text: &str, group: &str, key: &str) -> Color {
+    let mut inside = false;
+    for line in text.lines() {
+        if line.starts_with('[') {
+            inside = line == format!("[{group}]");
+        } else if inside && let Some(value) = line.strip_prefix(&format!("{key}=")) {
+            let c: Vec<u8> = value.split(',').map(|v| v.parse().must()).collect();
+            return Color::rgb(c[0], c[1], c[2]);
+        }
+    }
+    panic!("no {key} in {group}");
+}
+
+#[test]
+fn the_accent_colours_every_toolkit() {
+    use sherlock_ui::color::Accent;
+    for accent in Accent::ALL.into_iter().filter(|a| *a != Accent::Green) {
+        let fill = Some(accent.fill());
+        for theme in Theme::ALL {
+            let p = theme.palette().accented(accent.fill(), theme);
+            assert_eq!(toolkit_theme::palette(theme, fill), p);
+            // GTK and libadwaita: the fills, the texts, the selection.
+            let named: BTreeMap<_, _> = gtk::named_colors(theme, fill).into_iter().collect();
+            assert_eq!(named["accent_bg_color"], accent.fill(), "{accent:?}");
+            assert_eq!(named["accent_color"], p.accent_text);
+            assert_eq!(named["success_bg_color"], accent.fill());
+            assert_eq!(named["theme_selected_bg_color"], selection(&p));
+            let sheet = gtk::stylesheet(gtk::builtin_base(Gtk::V4, theme), theme, fill);
+            assert!(sheet.contains(&format!("@define-color accent_bg_color {};", css(p.accent))));
+            let adw = gtk::libadwaita(theme, fill);
+            assert!(adw.contains(&format!("--accent-bg-color: {};", css(p.accent))));
+            // Qt: Highlight and Accent.
+            let text = qt::qtct_palette(theme, fill, qt::QT6_ROLES);
+            let active = text.lines().nth(1).must();
+            let roles: Vec<&str> = active.split(", ").collect();
+            let hex = |c: Color| format!("#ff{:02x}{:02x}{:02x}", c.r, c.g, c.b);
+            assert!(roles[12].ends_with(&hex(selection(&p))[3..]), "{accent:?}");
+            assert!(roles[21].ends_with(&hex(accent.fill())[3..]), "{accent:?}");
+            // KDE: the positive and active texts, the focus.
+            let kde = qt::kde_colors(theme, fill);
+            assert_eq!(
+                kde_value(&kde, "Colors:View", "ForegroundActive"),
+                p.accent_text
+            );
+            assert_eq!(
+                kde_value(&kde, "Colors:View", "DecorationFocus"),
+                p.focus_ring
+            );
+            assert_eq!(
+                kde_value(&kde, "Colors:Selection", "BackgroundNormal"),
+                selection(&p)
+            );
+        }
+    }
+    // The green, the default: the files as they were before the accent.
+    for theme in Theme::ALL {
+        assert_eq!(toolkit_theme::palette(theme, None), *theme.palette());
+    }
+}
+
+#[test]
+fn gnome_takes_the_nearest_of_its_accents() {
+    use sherlock_ui::color::Accent;
+    use toolkit_theme::apply::gnome_accent;
+    let names: Vec<_> = Accent::ALL
+        .iter()
+        .map(|a| gnome_accent(Some(a.fill())).must())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "green", "blue", "purple", "pink", "red", "orange", "yellow", "slate"
+        ]
+    );
+    // The green leaves GNOME's own default; a wallpaper's sea gives teal, a grey slate.
+    assert_eq!(gnome_accent(None), None);
+    assert_eq!(
+        gnome_accent(Some(Color::rgb(0x6A, 0xC8, 0xD8))),
+        Some("teal")
+    );
+    assert_eq!(
+        gnome_accent(Some(Color::rgb(0x90, 0x90, 0x90))),
+        Some("slate")
+    );
 }
