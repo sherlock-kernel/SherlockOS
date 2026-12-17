@@ -529,6 +529,10 @@ pub enum Message {
     RightClick(Option<usize>),
     Sort(Column),
     Search(String),
+    /// Enter in the search (lot SH-11): a sentence read as the tokens it names, else the
+    /// selection opened; then back to the sentence as typed.
+    SearchSubmit,
+    SearchAsTyped,
     Run(Command),
     Submenu(Option<Sub>),
     CloseMenu,
@@ -799,6 +803,8 @@ pub struct App {
     /// The search's tokens, what the walk through the subfolders found, how to stop it, and
     /// the token whose menu is open (lot E-15).
     pub(crate) filters: crate::filter::Filters,
+    /// The sentence read as tokens, and the tokens before it (lot SH-11).
+    pub(crate) understood: Option<(String, crate::filter::Filters)>,
     deep: Option<Vec<Entry>>,
     deep_stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     deep_generation: u64,
@@ -998,6 +1004,7 @@ impl App {
             strip_offset: 0.0,
             unfolded: disclose::Unfolded::new(),
             filters: crate::filter::Filters::default(),
+            understood: None,
             deep: None,
             deep_stop: std::sync::Arc::default(),
             deep_generation: 0,
@@ -1760,7 +1767,10 @@ impl App {
                 self.sort = self.sort.toggle(column);
                 self.refilter();
             }
+            Message::SearchSubmit => return self.read_sentence(),
+            Message::SearchAsTyped => return self.search_as_typed(),
             Message::Search(text) => {
+                self.understood = None;
                 self.search = text;
                 self.refilter();
                 if self.filters.scope == crate::filter::Scope::Subfolders {

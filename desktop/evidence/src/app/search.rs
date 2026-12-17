@@ -178,8 +178,31 @@ impl App {
         }
     }
 
+    /// Enter in the search (lot SH-11): a sentence that names tokens becomes them, the words
+    /// left the name searched; any other search opens the selection, as before.
+    pub(super) fn read_sentence(&mut self) -> Task<Message> {
+        let Some(reading) = crate::sentence::read(&self.search) else {
+            return self.run(Command::Open);
+        };
+        let sentence = std::mem::replace(&mut self.search, reading.needle.clone());
+        self.understood = Some((sentence, self.filters.clone()));
+        self.filters = reading.applied(&self.filters);
+        self.filters_changed()
+    }
+
+    /// The sentence back as typed, and the tokens as they were.
+    pub(super) fn search_as_typed(&mut self) -> Task<Message> {
+        let Some((sentence, filters)) = self.understood.take() else {
+            return Task::none();
+        };
+        self.search = sentence;
+        self.filters = filters;
+        self.filters_changed()
+    }
+
     /// Forgets the tokens and stops the walk: another folder opens, or Escape.
     pub(super) fn clear_filters(&mut self) {
+        self.understood = None;
         self.deep_stop.store(true, Ordering::Relaxed);
         self.deep = None;
         self.filters = crate::filter::Filters::default();

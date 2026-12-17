@@ -534,6 +534,16 @@ otherwise, its dates and numbers in the region's formats. Its texts are in
   looked at, 12 levels, 2000 results and 5 s at most, links never followed, hidden items only
   when shown; a new letter stops the walk still running and starts another. Escape, or
   another folder, forgets the search and its tokens.
+- The search in sentences (lot SH-11, `src/sentence.rs`): Enter in the search reads what was
+  typed, word by word, French or English, as these tokens: « les photos de vacances partout »
+  is « Type : Images », « Sous-dossiers aussi » and the name « vacances »; « grosses vidéos du
+  mois » is « Vidéos », « 30 derniers jours », « Plus de 100 Mo ». The words that name no token, less
+  the linking ones, are the name searched. Read on the machine without the model: at once, the
+  same sentence giving the same tokens, nothing sent anywhere. The tokens light as if chosen
+  in their menus; beside them, « Ta phrase, en filtres » and « Chercher tel quel », which puts
+  the sentence and the tokens of before back. A search that names no token (a name alone)
+  stays as typed, and Enter opens the selection as before. Tested by
+  `a_sentence_in_the_search_becomes_its_tokens`, with captures.
 - « Présentation » (lot E-15b): a toolbar button, after the views, opens a menu of « Trier
   par » (the columns, as the background's menu), « Grouper par » and « Vue ». Grouped by kind
   (the « Type » token's kinds, folders first, then « Autres »), by date (« Aujourd'hui »,

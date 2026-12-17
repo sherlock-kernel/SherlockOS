@@ -2,16 +2,19 @@
 //! « Date » and « Taille », each opening its menu, where the search looks, and a way to
 //! forget them all.
 
-use iced::widget::{Row, column, container, space};
+use iced::widget::{Row, column, container, space, text};
 use iced::{Alignment, Element, Length};
 
 use sherlock_ui::component as ui;
 use sherlock_ui::evidence as more;
-use sherlock_ui::metrics;
 use sherlock_ui::texts::evidence as t;
+use sherlock_ui::{color, metrics, typography};
 
 use crate::app::{App, Message, Token};
 use crate::filter::Scope;
+
+/// The window's width from which the line says that a sentence became the tokens.
+const SENTENCE_SAID_FROM: f32 = 1000.0;
 
 impl App {
     pub(super) fn filter_bar(&self) -> Element<'_, Message> {
@@ -35,11 +38,30 @@ impl App {
                 Some(Message::TokenMenu(token)),
             ));
         }
-        if filters.any() {
+        // Narrow, a sentence read leaves « Effacer » to « Chercher tel quel » and Escape.
+        let wide = self.size.width >= SENTENCE_SAID_FROM;
+        if filters.any() && (wide || self.understood.is_none()) {
             line = line.push(ui::chip(
                 t::FILTER_CLEAR,
                 false,
                 Some(Message::ClearFilters),
+            ));
+        }
+        // A sentence read as these tokens (lot SH-11): said where the line has room, and
+        // undone.
+        if self.understood.is_some() {
+            if wide {
+                line = line.push(
+                    text(t::SENTENCE_READ.get())
+                        .size(typography::SMALL_SIZE)
+                        .color(color::palette().text_tertiary)
+                        .wrapping(text::Wrapping::None),
+                );
+            }
+            line = line.push(ui::chip(
+                t::SENTENCE_AS_TYPED,
+                false,
+                Some(Message::SearchAsTyped),
             ));
         }
         let scope = ui::segmented(vec![
