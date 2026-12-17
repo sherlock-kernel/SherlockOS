@@ -58,7 +58,7 @@ impl Compositor {
     fn ask(&self, request: &Value) -> Result<Value, String> {
         let unreachable = || String::from("le compositeur est injoignable");
         let mut stream = UnixStream::connect(&self.path).map_err(|_| unreachable())?;
-        if !peer_is(&stream, self.peer.as_deref()) {
+        if !peer_is(&stream, &self.path, self.peer.as_deref()) {
             tracing::error!(path = ?self.path, "windows socket held by another program");
             return Err(unreachable());
         }

@@ -268,6 +268,13 @@ Not made non-dumpable, on purpose:
   are public, the package can be read by root.
 - Their `/proc/<pid>/*` files belong to root: tools of the user (`ps -o`, system monitors) see
   less of them, as of `sudo`.
+- Their executable (`/proc/<pid>/exe`), their environment, their maps and their descriptors are
+  closed to the user's processes (`PTRACE_MODE_READ`); their name (`comm`), `status`, `stat` and
+  `cmdline` stay readable. What named one of them by its executable took it for another program:
+  `sherlockd` refused every action of Sherlock, the compositor's consent socket seen as held by
+  another program (lot Q-319, ADR 0031's amendment). A program of the session recognises them
+  by their name and by the socket they serve, never by `/proc/<pid>/exe`; the journey makes a
+  consent round trip against the real compositor.
 - Tested: `system_services::private_memory`'s tests (a child made private, its memory refused to
   its own parent); the boot test of an installed system (`ptrace_scope` 0, the login screen and
   its compositor not dumpable, their files mode 711); the user's journey (while locked, the lock
