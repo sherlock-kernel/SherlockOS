@@ -51,7 +51,7 @@ pub fn menu_anchor(at: Point, margins: Padding) -> Rect {
 /// with the entry, or its last one when flipped up.
 pub fn submenu_anchor(parent: Padding, row_top: f32, sub: Padding) -> Rect {
     let row_left = parent.left;
-    let row_right = parent.left + metrics::CONTEXT_MENU_WIDTH;
+    let row_right = parent.left + metrics::context_menu_width();
     let gap = metrics::SUBMENU_GAP;
     let top = parent.top + row_top - metrics::MENU_PADDING - metrics::BORDER_WIDTH - sub.top;
     let bottom = parent.top
@@ -151,7 +151,7 @@ impl App {
         };
         if self.popups.menu.is_none() {
             let height = Self::menu_height(&items);
-            let width = metrics::CONTEXT_MENU_WIDTH;
+            let width = metrics::context_menu_width();
             let anchor = menu_anchor(menu.at, margins);
             if let (Some(size), Some(rect)) = (popup_size(width, height, margins), extent(anchor)) {
                 let settings = IcedNewPopupSettings::new(main, size, position(anchor), rect)
@@ -234,7 +234,7 @@ impl App {
                 let rows = self.folded.items.len() as f32;
                 let height = rows * metrics::MENU_ITEM_HEIGHT
                     + 2.0 * (metrics::MENU_PADDING + metrics::BORDER_WIDTH);
-                let width = metrics::CONTEXT_SUBMENU_WIDTH;
+                let width = metrics::context_submenu_width();
                 let at = Point::new(self.folded.x, crate::view::folded_top());
                 let anchor = menu_anchor(at, margins);
                 let (Some(size), Some(rect)) = (popup_size(width, height, margins), extent(anchor))
@@ -413,7 +413,7 @@ mod tests {
         let m = Padding::new(20.0);
         let (x, y, w, _) = submenu_anchor(m, 100.0, m);
         // On the right: the submenu box starts a gap after the menu's right edge.
-        let menu_right = m.left + metrics::CONTEXT_MENU_WIDTH;
+        let menu_right = m.left + metrics::context_menu_width();
         assert_eq!(
             (x + w as i32) as f32 + m.left,
             (menu_right + metrics::SUBMENU_GAP).round()

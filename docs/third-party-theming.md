@@ -116,6 +116,22 @@ were, byte for byte. When the accent changes, `toolkit-theme follow`:
 
 `install` writes the files with the accent of the moment; `generate` with the green.
 
+### The text (lot PZ-06)
+
+The text's size and fonts of `appearance.conf` (`TextSize`, `InterfaceFont`, `MonospaceFont`,
+see « Text » in `docs/appearance.md`) go to the applications of others too. When they change,
+`toolkit-theme follow` (`apply::text`):
+
+- sets `text-scaling-factor`, `font-name` (the family at 11 points, GNOME's size) and
+  `monospace-font-name` (at 10) of `org.gnome.desktop.interface`, in the session's database
+  only; GTK 3 and GTK 4 follow at once. At the text as designed, each key is reset: GTK keeps
+  its own fonts, as before;
+- writes `general` and `fixed` in the `[Fonts]` of the qt5ct and qt6ct settings that `install`
+  wrote, every other line kept: the family chosen (Qt's `Sans Serif` and `Monospace` for the
+  house ones) at 10 points times the text size, as `QFont::toString` writes it. At the text as
+  designed, both keys are taken away. qt5ct and qt6ct read their settings again, as for the
+  palette.
+
 `toolkit-theme apply [dark|light]` does the same once, the accent of the file included.
 
 The window buttons come from a default, not from the session: `sherlockos-themes` installs

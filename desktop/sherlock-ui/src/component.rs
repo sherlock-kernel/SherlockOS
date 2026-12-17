@@ -869,7 +869,9 @@ pub fn nav_item_with<'a, Message: Clone + 'a>(
     } else {
         typography::ui()
     };
-    let mut line = row![picture.into(), body(label).font(font)]
+    // One line: a larger text (lot PZ-06) never wraps over the next entry.
+    let label = body(label).font(font).wrapping(text::Wrapping::None);
+    let mut line = row![picture.into(), label]
         .spacing(metrics::GAP_ICON)
         .align_y(Alignment::Center)
         .height(Length::Fill);

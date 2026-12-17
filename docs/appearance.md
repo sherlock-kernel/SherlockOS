@@ -157,11 +157,11 @@ compositor turns the genie into the scale effect when it is off. See `docs/dock.
 the desktop (its wallpaper, the bar in its glass, a window with its corners and a button in its
 accent, the dock): « SherlockOS » (the desktop as designed, every setting at its default),
 « Aurore » (blue, aurora, rounder corners, strong blur), « Lanterne » (orange, the rainy street,
-frosted glass, tinted bar), « Crépuscule » (purple, the last train, rounder corners, frosted
+frosted glass, tinted bar, text at 110 %), « Crépuscule » (purple, the last train, rounder corners, frosted
 glass, slower animations, tinted bar) and « Graphite » (graphite, the ring, small corners,
-solid glass, light blur, faster animations, a smaller dock without magnification, opaque bar).
+solid glass, light blur, faster animations, text at 90 %, a smaller dock without magnification, opaque bar).
 A click applies one: its settings are written where they already are (`Accent`,
-`WindowCorners`, `Glass`, `Blur`, `AnimationSpeed` of `appearance.conf`, the wallpaper of
+`WindowCorners`, `Glass`, `Blur`, `AnimationSpeed`, `TextSize` of `appearance.conf`, the wallpaper of
 `wallpaper.conf`, `IconSize` and `Magnification` of `dock.conf`, `Glass` of `bar.conf`), so
 every process follows them live and an update has nothing to migrate. « Annuler » then brings
 back each of them as it was, until another setting is changed. The allure whose settings are
@@ -180,6 +180,20 @@ A family chosen for the interface is the titles' too, so that the interface read
 as on GNOME and Plasma; with the house one, titles keep Space Grotesk. A family is found among
 the installed fonts, as iced's text engine loads them; one that is missing falls back, as any
 text, to the fonts that have its characters.
+
+« Apparence » › « Texte » offers « Taille du texte » (90, 100, 110, 125 and 150 %, as macOS,
+GNOME and Windows offer them), « Police de l'interface » and « Police à chasse fixe »: the house
+font first, then the families of the installed fonts, monospaced or not, read from iced's font
+database (`typography::installed_families`, the house fonts and the fonts of icons and emoji left
+out). A family named in the file but no longer installed stays shown as chosen. Found by search
+(« taille du texte », « agrandir », « police », « chasse fixe »). The allures set the size
+(« Lanterne » 110 %, « Graphite » 90 %, the others 100 %), and « Annuler » brings it back; they
+leave the fonts. GTK and Qt follow (« The text » in `docs/third-party-theming.md`).
+
+At 150 %, the captures `control-room-large-text-*` and `evidence-large-text*` keep the layouts
+checked, with a test each that nothing overflows its window. An entry of a side navigation stays
+on one line, and the context menus and their submenus (`metrics::context_menu_width()`…) widen
+with the text, so their entries keep their whole labels.
 
 The lots: PZ-06a, the live source in sherlock-ui and `appearance.conf`'s keys; PZ-06b to PZ-06e,
 the call sites, program by program, each keeping today's look at the defaults; PZ-06f, « Texte »

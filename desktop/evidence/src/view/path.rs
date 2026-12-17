@@ -288,7 +288,7 @@ impl App {
             let go = live.then(|| Message::Go(location.clone()));
             ui::menu_item_with(Some(icon), label.as_str(), Trailing::None, go).into()
         });
-        let menu = ui::floating_menu(rows, metrics::CONTEXT_SUBMENU_WIDTH);
+        let menu = ui::floating_menu(rows, metrics::context_submenu_width());
         let slide = (1.0 - level) * more::COMPLETION_SLIDE;
         reveal(menu).opacity(level).offset(0.0, -slide).into()
     }

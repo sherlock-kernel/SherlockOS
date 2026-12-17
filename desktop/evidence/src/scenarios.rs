@@ -395,7 +395,7 @@ fn right_click_menu_is_driven_by_the_keyboard() {
     bench.send(Message::RightClick(None));
     let menu = bench.app.menu.clone().expect("menu open");
     assert!(!menu.on_selection);
-    assert!(menu.at.x + metrics::CONTEXT_MENU_WIDTH <= bench.app.size.width);
+    assert!(menu.at.x + metrics::context_menu_width() <= bench.app.size.width);
 }
 
 /// A folder like the mock-up's: a git repository with a modified file, a new one and an
@@ -544,7 +544,7 @@ fn window_renders_headless() {
     check(menu.at.x, menu.at.y, &main_items, "menu");
     let sub_at = crate::menu::submenu_at(&menu, &main_items, &sub_items, app.size);
     assert!(
-        sub_at.x >= menu.at.x + metrics::CONTEXT_MENU_WIDTH,
+        sub_at.x >= menu.at.x + metrics::context_menu_width(),
         "submenu overlaps the menu"
     );
     check(sub_at.x, sub_at.y, &sub_items, "submenu");
@@ -2152,7 +2152,7 @@ fn many_applications_and_long_names_stay_readable() {
     let items = bench.app.menu_items(true);
     let sub = bench.app.submenu_items(crate::app::Sub::OpenWith);
     let at = crate::menu::submenu_at(&menu, &items, &sub, bench.app.size);
-    assert!(at.x + metrics::OPEN_WITH_WIDTH <= width && at.x < menu.at.x);
+    assert!(at.x + metrics::open_with_width() <= width && at.x < menu.at.x);
     assert!(at.y >= 0.0 && at.y + App::menu_height(&sub) <= height);
     assert!(menu.at.y + App::menu_height(&items) <= height);
     capture_at(&bench.app, "evidence-open-with-small", (width, height));
@@ -3371,7 +3371,7 @@ fn the_menu_popup_is_clear_around_the_menu() {
     let margins = Elevation::Menu.margins();
     let height = App::menu_height(&bench.app.menu_items(menu.on_selection));
     let size = (
-        (metrics::CONTEXT_MENU_WIDTH + margins.left + margins.right).ceil(),
+        (metrics::context_menu_width() + margins.left + margins.right).ceil(),
         (height + margins.top + margins.bottom).ceil(),
     );
     let settings = Settings {
@@ -4362,7 +4362,7 @@ fn the_sidebar_and_the_popups_ask_for_the_blur() {
     let view = bench.app.popup_view(popup).expect("its view");
     let mut ui = simulator::Simulator::with_size(settings.clone(), (400.0, 400.0), view);
     let menu = ui.find(BlurredGlass).expect("the menu's glass");
-    assert!(menu.width >= metrics::CONTEXT_MENU_WIDTH);
+    assert!(menu.width >= metrics::context_menu_width());
     drop(ui);
     bench.press(Named::Escape);
     bench.app.settle();
@@ -6211,4 +6211,45 @@ fn a_saved_server_is_changed_starred_and_removed_from_evidence() {
     assert!(bench.app.remote.hosts.iter().all(|h| h.alias != "nas"));
     let ssh = fs::read_to_string(places.ssh_dir.join("sherlockos-hosts")).unwrap_or_default();
     assert!(!ssh.contains("nas.lan"));
+}
+
+/// Lot PZ-06: at the largest text size offered, 150 %, the window keeps its layout: the
+/// sidebar, the path bar, the columns and the menu. In a process of its own, where the text
+/// size is the process's. Captures: `evidence-large-text`, `evidence-large-text-menu`.
+#[test]
+fn the_window_keeps_its_layout_at_the_largest_text() {
+    let output = std::process::Command::new(std::env::current_exe().expect("test binary"))
+        .args([
+            "--exact",
+            "scenarios::captures_at_the_largest_text",
+            "--ignored",
+        ])
+        .env("SHERLOCKOS_LARGEST_TEXT", "1")
+        .output()
+        .expect("the child test");
+    let text = String::from_utf8_lossy(&output.stdout);
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}\n{errors}");
+    // A misspelt name would run nothing and succeed.
+    assert!(text.contains("1 passed"), "{text}");
+}
+
+#[test]
+#[ignore = "run by the_window_keeps_its_layout_at_the_largest_text, in a process of its own"]
+fn captures_at_the_largest_text() {
+    if std::env::var_os("SHERLOCKOS_LARGEST_TEXT").is_none() {
+        println!("skipped: run by its parent test");
+        return;
+    }
+    sherlock_ui::typography::set_scale(1.5);
+    let _theme = crate::testing::in_theme(Theme::Dark);
+    let mut bench = bench_with_files("large-text", 4);
+    click_with(&mut bench, "a.txt", Modifiers::empty());
+    bench.app.settle();
+    capture(&bench.app, "evidence-large-text");
+    // On a.txt, still selected: the panel shows no path, whose folder changes from run to run.
+    bench.send(Message::Cursor(iced::Point::new(520.0, 230.0)));
+    bench.send(Message::RightClick(Some(1)));
+    bench.app.settle();
+    capture(&bench.app, "evidence-large-text-menu");
 }

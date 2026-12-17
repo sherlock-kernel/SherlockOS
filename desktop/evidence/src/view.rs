@@ -1622,7 +1622,7 @@ impl App {
                 let lit = menu.submenu.is_none() && menu.highlight == Some(i);
                 self.menu_entry(*item, lit, menu.submenu, true)
             });
-            let main = ui::floating_menu(entries, metrics::CONTEXT_MENU_WIDTH);
+            let main = ui::floating_menu(entries, metrics::context_menu_width());
             reveal(main)
                 .opacity(opacity)
                 .scale(scale, (0.0, 0.0))

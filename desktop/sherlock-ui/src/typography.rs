@@ -131,6 +131,56 @@ mod fonts {
     pub fn code_bold() -> Font {
         font(super::code_family(), Weight::Bold)
     }
+    /// The families of the installed fonts the text engine draws with, sorted and each once:
+    /// the proportional ones and the monospaced ones, to choose on « Apparence » (lot PZ-06).
+    /// The house families, and the fonts of icons and emoji, are left out. Read from iced's
+    /// font database, which loads the system's fonts at its start: a font installed later
+    /// shows at the next start of the program.
+    pub fn installed_families() -> (Vec<String>, Vec<String>) {
+        let mut system = iced_renderer::graphics::text::font_system()
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let faces = system
+            .raw()
+            .db()
+            .faces()
+            .filter_map(|face| Some((face.families.first()?.0.clone(), face.monospaced)))
+            .collect::<Vec<_>>();
+        drop(system);
+        families_of(faces)
+    }
+
+    /// `installed_families` from the faces' family names and whether each is monospaced. A
+    /// family with monospaced faces and others is offered in both lists.
+    pub fn families_of(faces: Vec<(String, bool)>) -> (Vec<String>, Vec<String>) {
+        let house = [
+            super::UI_FAMILY,
+            super::TITLE_FAMILY,
+            super::CODE_FAMILY,
+            "Inter",
+        ];
+        let symbols = ["Emoji", "Icons", "Symbol", "Awesome", "Glyphs", "Iced"];
+        let (mut proportional, mut monospaced) = (Vec::new(), Vec::new());
+        for (family, mono) in faces {
+            if house.contains(&family.as_str())
+                || symbols.iter().any(|s| family.contains(s))
+                || family.starts_with('.')
+                || family.is_empty()
+            {
+                continue;
+            }
+            if mono {
+                monospaced.push(family);
+            } else {
+                proportional.push(family);
+            }
+        }
+        for list in [&mut proportional, &mut monospaced] {
+            list.sort_by_key(|f| f.to_lowercase());
+            list.dedup();
+        }
+        (proportional, monospaced)
+    }
 
     /// The advance of a glyph of the monospace family of the moment, in em: what a grid of
     /// cells is laid on (the terminal, lot PZ-06). JetBrains Mono's, 0.6, for the house one;

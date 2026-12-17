@@ -1,6 +1,7 @@
 //! « Allures » (lot PZ-10): looks that set several settings at once, as Plasma's global themes:
 //! the accent colour, the wallpaper, the corners, the glass and the blur of the windows, the
-//! speed of the animations, the dock's size and magnification, and the bar's glass. Each is
+//! speed of the animations, the size of the text (lot PZ-06), the dock's size and magnification,
+//! and the bar's glass. Each is
 //! previewed by a miniature of the desktop on « Apparence », applied in one click, and undone in
 //! one click (`App::undo_allure`), back to the settings it replaced.
 //!
@@ -9,7 +10,7 @@
 //! to migrate, and the processes that follow those files follow it live. « SherlockOS » is the
 //! desktop as designed: the defaults of every one of these settings.
 
-use appearance_config::{Accent, AccentChoice, BlurStrength, Corners, Glass, Speed};
+use appearance_config::{Accent, AccentChoice, BlurStrength, Corners, Glass, Speed, TextSize};
 use dock_config::bar::BarGlass;
 use sherlock_ui::control_room::texts as t;
 use sherlock_ui::i18n::Tr;
@@ -25,12 +26,12 @@ pub enum Allure {
     SherlockOs,
     /// The aurora, blue, the glass at its clearest and the blur strong, the corners rounder.
     Aurora,
-    /// The lamps of the rainy street: orange, frosted glass, the bar tinted.
+    /// The lamps of the rainy street: orange, frosted glass, the bar tinted, the text larger.
     Lantern,
     /// The station at dusk: purple, rounder corners, slower animations.
     Dusk,
-    /// Sober and quick: graphite, small corners, solid glass, a smaller dock without
-    /// magnification, an opaque bar.
+    /// Sober and quick: graphite, small corners, solid glass, smaller text, a smaller dock
+    /// without magnification, an opaque bar.
     Graphite,
 }
 
@@ -44,6 +45,8 @@ pub struct Values {
     pub glass: Glass,
     pub blur: BlurStrength,
     pub speed: Speed,
+    /// The size of the text, in percent (lot PZ-06).
+    pub text_size: u16,
     /// The side of a dock icon at rest.
     pub dock_size: f32,
     pub magnification: bool,
@@ -80,6 +83,7 @@ impl Allure {
             glass: Glass::Clear,
             blur: BlurStrength::Normal,
             speed: Speed::Normal,
+            text_size: 100,
             dock_size: metrics::DOCK_ICON,
             magnification: true,
             bar_glass: BarGlass::Translucent,
@@ -97,6 +101,7 @@ impl Allure {
                 accent: Accent::Orange,
                 wallpaper: "rain-trail",
                 glass: Glass::Frosted,
+                text_size: 110,
                 bar_glass: BarGlass::Tinted,
                 ..designed
             },
@@ -116,6 +121,7 @@ impl Allure {
                 glass: Glass::Solid,
                 blur: BlurStrength::Light,
                 speed: Speed::Fast,
+                text_size: 90,
                 dock_size: 44.0,
                 magnification: false,
                 bar_glass: BarGlass::Opaque,
@@ -133,6 +139,7 @@ impl Allure {
             Change::Glass(v.glass),
             Change::Blur(v.blur),
             Change::AnimSpeed(v.speed),
+            Change::TextSize(text_size(v.text_size)),
             Change::DockSize(crate::app::dock_share(v.dock_size)),
             Change::Magnification(v.magnification),
             Change::BarGlass(v.bar_glass),
@@ -164,11 +171,17 @@ impl Allure {
             && look.glass == v.glass
             && look.blur == v.blur
             && look.speed == v.speed
+            && settings.appearance.text.size == text_size(v.text_size)
             && crate::app::dock_share(settings.dock.icon_size)
                 == crate::app::dock_share(v.dock_size)
             && settings.dock.magnification == v.magnification
             && settings.bar.glass == v.bar_glass
     }
+}
+
+/// The text size of `percent`, one of those offered.
+fn text_size(percent: u16) -> TextSize {
+    TextSize::new(percent).unwrap_or_default()
 }
 
 /// The look of the bar's glass, for the miniature: as the bar draws it.
@@ -207,6 +220,7 @@ pub fn undo_of(settings: &Settings) -> Vec<Change> {
         Change::Glass(look.glass),
         Change::Blur(look.blur),
         Change::AnimSpeed(look.speed),
+        Change::TextSize(settings.appearance.text.size),
         Change::DockSize(crate::app::dock_share(settings.dock.icon_size)),
         Change::Magnification(settings.dock.magnification),
         Change::BarGlass(settings.bar.glass),

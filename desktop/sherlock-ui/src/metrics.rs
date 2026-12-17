@@ -178,12 +178,19 @@ pub const LIST_SLIDE: f32 = 8.0;
 /// Status badge: vertical and horizontal padding, radius.
 pub const BADGE_PADDING: (f32, f32) = (1.0, 8.0);
 pub const BADGE_RADIUS: f32 = 8.0;
-/// Right-click menu of a list and its submenu (Evidence mock-up).
-pub const CONTEXT_MENU_WIDTH: f32 = 236.0;
-pub const CONTEXT_SUBMENU_WIDTH: f32 = 216.0;
+/// Right-click menu of a list and its submenu (Evidence mock-up), at the text size (lot
+/// PZ-06): their entries keep their room at 150 %.
+pub fn context_menu_width() -> f32 {
+    crate::typography::scaled(236.0)
+}
+pub fn context_submenu_width() -> f32 {
+    crate::typography::scaled(216.0)
+}
 /// « Ouvrir avec » submenu: wider than the design board's, for long application names and the
 /// "always" switch; at most this many applications.
-pub const OPEN_WITH_WIDTH: f32 = 280.0;
+pub fn open_with_width() -> f32 {
+    crate::typography::scaled(280.0)
+}
 pub const OPEN_WITH_MAX: usize = 8;
 /// Height of the list of the application chooser.
 pub const CHOOSER_LIST_HEIGHT: f32 = 300.0;

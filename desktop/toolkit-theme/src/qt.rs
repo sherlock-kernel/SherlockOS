@@ -230,3 +230,111 @@ pub fn kde_colors(theme: Theme, accent: Option<Color>) -> String {
     }
     out
 }
+
+/// The point sizes Qt's fonts take at a text size of 100 %, as GNOME's: the interface's and the
+/// monospace one's (lot PZ-06).
+pub const FONT_POINTS: (f32, f32) = (10.0, 10.0);
+
+/// A font of qt5ct or qt6ct's `[Fonts]`, as `QFont::toString` writes it: the family, its
+/// point size, and the defaults of the rest (normal weight, upright). Qt 6 writes the weight
+/// on its own scale (400 for normal) and more fields; both read the first ten.
+pub fn qt_font(family: &str, points: f32, qt6: bool) -> String {
+    let points = (points * 10.0).round() / 10.0;
+    if qt6 {
+        format!("\"{family},{points},-1,5,400,0,0,0,0,0,0,0,0,0,0,1\"")
+    } else {
+        format!("\"{family},{points},-1,5,50,0,0,0,0,0\"")
+    }
+}
+
+/// `settings` with its `[Fonts]` group giving `general` and `fixed`, or without these two keys
+/// when they are `None` (the text as designed: Qt's own fonts); every other line stays.
+/// `None` when nothing changes.
+pub fn with_fonts(settings: &str, general: Option<&str>, fixed: Option<&str>) -> Option<String> {
+    let mut lines: Vec<String> = settings.lines().map(str::to_owned).collect();
+    let mut group = String::new();
+    let mut at_end = None;
+    let mut found = [false, false];
+    let wanted = [("general=", general), ("fixed=", fixed)];
+    let mut i = 0;
+    while i < lines.len() {
+        let trimmed = lines[i].trim().to_owned();
+        if trimmed.starts_with('[') {
+            group = trimmed;
+            i += 1;
+            continue;
+        }
+        if group == "[Fonts]" {
+            at_end = Some(i);
+            if let Some(k) = wanted.iter().position(|(key, _)| trimmed.starts_with(key)) {
+                match wanted[k].1 {
+                    Some(value) if !found[k] => {
+                        lines[i] = format!("{}{value}", wanted[k].0);
+                        found[k] = true;
+                    }
+                    _ => {
+                        lines.remove(i);
+                        at_end = i.checked_sub(1);
+                        continue;
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    let missing: Vec<String> = wanted
+        .iter()
+        .zip(found)
+        .filter_map(|((key, value), found)| {
+            (!found).then_some(value.map(|v| format!("{key}{v}")))?
+        })
+        .collect();
+    if !missing.is_empty() {
+        let header = lines.iter().position(|l| l.trim() == "[Fonts]");
+        match (at_end, header) {
+            (Some(at), _) => {
+                lines.splice(at + 1..at + 1, missing);
+            }
+            (None, Some(at)) => {
+                lines.splice(at + 1..at + 1, missing);
+            }
+            (None, None) => {
+                if lines.last().is_some_and(|l| !l.trim().is_empty()) {
+                    lines.push(String::new());
+                }
+                lines.push(String::from("[Fonts]"));
+                lines.extend(missing);
+            }
+        }
+    }
+    let out = lines.join("\n") + "\n";
+    (out != settings).then_some(out)
+}
+
+#[cfg(test)]
+mod font_tests {
+    use super::*;
+
+    /// Lot PZ-06: the fonts of `[Fonts]` set beside the user's lines, then taken away.
+    #[test]
+    fn the_fonts_are_set_and_taken_away_beside_the_other_lines() {
+        let settings = "[Appearance]\nstyle=Fusion\n\n[Fonts]\nother=1\n";
+        let general = qt_font("Cantarell", 12.5, false);
+        assert_eq!(general, "\"Cantarell,12.5,-1,5,50,0,0,0,0,0\"");
+        let set = with_fonts(settings, Some(&general), None).expect("a change");
+        assert_eq!(
+            set,
+            format!("[Appearance]\nstyle=Fusion\n\n[Fonts]\nother=1\ngeneral={general}\n")
+        );
+        assert_eq!(with_fonts(&set, Some(&general), None), None, "nothing new");
+        let both = with_fonts(&set, Some("\"A,10\""), Some("\"B,10\"")).unwrap();
+        assert!(both.contains("general=\"A,10\"\nfixed=\"B,10\""), "{both}");
+        assert_eq!(with_fonts(&both, None, None).unwrap(), settings);
+        // Without a group, one is made at the end.
+        assert_eq!(
+            with_fonts("[Appearance]\n", None, Some("\"B,10\"")).unwrap(),
+            "[Appearance]\n\n[Fonts]\nfixed=\"B,10\"\n"
+        );
+        assert!(qt_font("Fira Code", 10.0, true).starts_with("\"Fira Code,10,-1,5,400,"));
+    }
+}
