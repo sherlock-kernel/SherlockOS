@@ -35,9 +35,8 @@ impl Finder {
     pub fn load(home: &Path) -> Self {
         let dirs = mime_apps::Dirs::from_env(home);
         let data: Vec<PathBuf> = dirs.data().cloned().collect();
-        let theme = icon_theme::user_theme(&dirs.config_home);
         Self {
-            icons: TypeIcons::new(&data, Some(home), theme.as_deref()),
+            icons: TypeIcons::new(&data, Some(home), Some(&dirs.config_home)),
             mime: mime_apps::MimeDb::load(&dirs),
         }
     }

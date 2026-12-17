@@ -194,8 +194,20 @@ async fn start(bus: Connection) -> zbus::Result<BoxStream<'static, Event>> {
             async move { context.key_of(&sender, &path) }
         })
     };
+    // Every item again when the user chooses another icon theme (lot PZ-11).
+    let rethemed = {
+        let context = context.clone();
+        icon_theme_changes().flat_map(move |()| {
+            context.finder.refresh();
+            let keys: Vec<String> = context.known().owners.keys().cloned().collect();
+            stream::iter(keys)
+        })
+    };
     let to_read = stream::iter(listed)
-        .chain(stream::select(registered, changed.boxed()))
+        .chain(stream::select(
+            registered,
+            stream::select(changed.boxed(), rethemed.boxed()),
+        ))
         .boxed();
     let reads = {
         let context = context.clone();
@@ -228,6 +240,21 @@ async fn start(bus: Connection) -> zbus::Result<BoxStream<'static, Event>> {
     executor.spawn(gone, "tray-unregistered").detach();
     executor.spawn(left, "tray-owners").detach();
     Ok(events.boxed())
+}
+
+/// A `()` each time the icon theme chosen in Control Room changes (lot PZ-11), the one of the
+/// start left out.
+fn icon_theme_changes() -> BoxStream<'static, ()> {
+    let Some(path) = appearance_config::path() else {
+        return stream::empty().boxed();
+    };
+    let (sender, receiver) = mpsc::unbounded();
+    let follow =
+        appearance_config::follow_icon_theme(path, move |_| sender.unbounded_send(()).is_ok());
+    if let Err(error) = follow {
+        tracing::warn!(%error, "the notification area will not follow the icon theme");
+    }
+    receiver.skip(1).boxed()
 }
 
 /// What the tasks of the host share.

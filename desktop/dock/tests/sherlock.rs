@@ -46,6 +46,7 @@ fn dock_with(name: &str, text: &str, recorder: &Recorder) -> (Dock, PathBuf) {
         data_dirs: data,
         home: None,
         gtk_theme: None,
+        chosen_theme: None,
         control: Arc::new(recorder.clone()),
         applications: false,
     };

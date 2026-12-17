@@ -50,8 +50,7 @@ impl Apps {
         let home = std::env::var_os("HOME").map_or_else(PathBuf::new, PathBuf::from);
         let dirs = Dirs::from_env(&home);
         let data: Vec<PathBuf> = dirs.data().cloned().collect();
-        let theme = icon_theme::user_theme(&dirs.config_home);
-        let icons = icon_theme::session_lookup(&data, Some(&home), theme.as_deref())
+        let icons = icon_theme::session_lookup_live(&data, Some(&home), &dirs.config_home)
             .context("Applications");
         Self {
             entries: mime_apps::read_applications(&dirs, &launcher::locales()),

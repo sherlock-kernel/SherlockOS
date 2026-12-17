@@ -107,6 +107,18 @@ pub fn appearance(path: &Path) -> UnboundedReceiver<Theme> {
     receiver
 }
 
+/// The icon theme chosen in the appearance file at `path`, live (lot PZ-11).
+pub fn icon_themes(path: &Path) -> UnboundedReceiver<Option<String>> {
+    let (sender, receiver) = iced::futures::channel::mpsc::unbounded();
+    let follow = appearance_config::follow_icon_theme(path.to_path_buf(), move |theme| {
+        sender.unbounded_send(theme).is_ok()
+    });
+    if let Err(error) = follow {
+        tracing::warn!(%error, "Evidence will not follow the icon theme");
+    }
+    receiver
+}
+
 /// What the start log reports once.
 static OPENED: AtomicBool = AtomicBool::new(false);
 static LISTED: AtomicBool = AtomicBool::new(false);
@@ -624,6 +636,8 @@ pub enum Message {
     Catalog(Arc<mime_apps::Catalog>),
     /// Application icons, decoded off the interface thread.
     Icons(Arc<HashMap<String, AppIcon>>),
+    /// The icon theme chosen in Control Room (lot PZ-11), `None` for SherlockOS's.
+    IconTheme(Option<String>),
     /// Types and icons of files found (lot E-16).
     TypeIcons(type_icons::Found),
     /// Open the selection with this application (desktop id).
@@ -935,6 +949,8 @@ pub struct App {
     pub(crate) icons: Arc<HashMap<String, AppIcon>>,
     /// The icons of the files by their type, from the icon theme (lot E-16).
     pub(crate) type_icons: type_icons::Known,
+    /// The icon theme chosen in Control Room, once told (lot PZ-11).
+    icon_theme: Option<Option<String>>,
     /// The names of the tags' colours, and where they are kept (lot E-18).
     pub(crate) tag_names: crate::tags::Names,
     pub(crate) tag_names_file: Option<PathBuf>,
@@ -1087,6 +1103,7 @@ impl App {
             chooser: None,
             icons: Arc::default(),
             type_icons: type_icons::Known::default(),
+            icon_theme: None,
             tag_names: crate::tags::Names::default(),
             tag_names_file: None,
             renaming_tag: None,
@@ -1243,7 +1260,10 @@ impl App {
             Subscription::none()
         };
         let appearance = match appearance_config::path() {
-            Some(path) => Subscription::run_with(path, |path| appearance(path)).map(Message::Theme),
+            Some(path) => Subscription::batch([
+                Subscription::run_with(path.clone(), |path| appearance(path)).map(Message::Theme),
+                Subscription::run_with(path, |path| icon_themes(path)).map(Message::IconTheme),
+            ]),
             None => Subscription::none(),
         };
         let menubar = if crate::menubar::enabled() {
@@ -1952,6 +1972,16 @@ impl App {
                 );
             }
             Message::Icons(icons) => self.icons = icons,
+            // Another icon theme (lot PZ-11): the applications' icons are found again, as when
+            // they are read again; not for the one told at start.
+            Message::IconTheme(theme) => {
+                let before = self.icon_theme.replace(theme.clone());
+                if before.is_some_and(|b| b != theme)
+                    && let Some(catalog) = self.catalog.clone()
+                {
+                    return self.update(Message::Catalog(catalog));
+                }
+            }
             Message::TypeIcons(found) => self.type_icons_found(found),
             Message::OpenWithApp(id) => {
                 self.menu = None;

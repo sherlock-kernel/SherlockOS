@@ -137,6 +137,7 @@ fn sources(config: DockConfig) -> Sources {
         data_dirs: vec![data],
         home: None,
         gtk_theme: None,
+        chosen_theme: None,
         control: Arc::new(Recorder::default()),
         applications: false,
     }

@@ -114,8 +114,12 @@ impl Sources {
         });
         let gtk_theme = config_home.as_deref().and_then(icons::user_theme);
         let theme = config.icon_theme.clone().or_else(|| gtk_theme.clone());
+        // The theme chosen in Control Room, ahead of SherlockOS's (lot PZ-11).
+        let chosen_theme = config_home.as_deref().and_then(icon_theme::chosen_theme);
         let home = std::env::var_os("HOME").map(PathBuf::from);
-        let lookup = IconLookup::new(&data_dirs, home.as_deref(), theme.as_deref());
+        let themes =
+            icon_theme::SessionThemes::toolkit(theme.as_deref()).with_chosen(chosen_theme.clone());
+        let lookup = IconLookup::session(&data_dirs, home.as_deref(), &themes);
         tracing::info!(?pinned, themes = ?lookup.themes(), "dock icons");
         Self {
             catalog,
@@ -126,6 +130,7 @@ impl Sources {
             data_dirs,
             home,
             gtk_theme,
+            chosen_theme,
             control: std::sync::Arc::new(windows::Auto),
             applications: true,
         }

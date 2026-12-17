@@ -1,7 +1,8 @@
 //! « Allures » (lot PZ-10): a look applied in one click writes the accent, the wallpaper, the
 //! windows' look, the dock and the bar's glass in their files, beside what the user wrote there;
 //! « Annuler » brings back every one of them. Capture: `allures-wide-dark`. With them, the
-//! desktop's sounds of lot PZ-12 (`sounds-pz12-wide-dark`).
+//! desktop's sounds of lot PZ-12 (`sounds-pz12-wide-dark`) and the icon theme of lot PZ-11
+//! (`icon-themes-wide-dark`).
 
 use appearance_config::{AccentChoice, Corners};
 use dock_config::bar::BarGlass;
@@ -164,4 +165,121 @@ fn the_desktop_sounds_are_chosen_on_the_sound_page() {
         assert!(hits.iter().any(|h| h.setting == setting), "{query}");
     }
     assert_eq!(Setting::SoundTheme.file(), Some(File::Sounds));
+}
+
+/// An icon theme of `share/icons`, its applications' icons the `names`, each a coloured
+/// rounded square.
+fn icon_theme_fixture(share: &Path, folder: &str, name: &str, colour: &str, names: &[&str]) {
+    let dir = share.join("icons").join(folder);
+    fs::create_dir_all(dir.join("scalable/apps")).expect("theme folder");
+    let index = format!(
+        "[Icon Theme]\nName={name}\nDirectories=scalable/apps\n\
+         [scalable/apps]\nSize=64\nMinSize=8\nMaxSize=512\nType=Scalable\nContext=Applications\n"
+    );
+    fs::write(dir.join("index.theme"), index).expect("index");
+    for (i, icon) in names.iter().enumerate() {
+        let radius = 8 + 6 * i;
+        let svg = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"64\" height=\"64\">\
+             <rect x=\"4\" y=\"4\" width=\"56\" height=\"56\" rx=\"{radius}\" fill=\"{colour}\"/></svg>"
+        );
+        fs::write(dir.join(format!("scalable/apps/{icon}.svg")), svg).expect("icon");
+    }
+}
+
+/// Lot PZ-11: « Icônes des applications » on « Apparence »: SherlockOS's ringed by default,
+/// each installed theme that draws applications shown with a few of its icons; a click writes
+/// `IconTheme` beside the user's lines, SherlockOS's again writes `sherlockos`; found by search.
+#[test]
+fn the_icon_theme_is_chosen_on_the_appearance_page() {
+    let (tmp, mut app) = bench_with(
+        "icon-themes",
+        &[(
+            "appearance/appearance.conf",
+            "# mine\n[Appearance]\nTheme=dark\n",
+        )],
+    );
+    let share = tmp.0.join("share");
+    let names = [
+        "system-file-manager",
+        "utilities-terminal",
+        "firefox",
+        "accessories-text-editor",
+        "preferences-system",
+    ];
+    icon_theme_fixture(
+        &share,
+        icon_theme::sherlockos::THEME,
+        "SherlockOS",
+        "#2E7D5B",
+        &["evidence", "terminal", "control-room"],
+    );
+    icon_theme_fixture(&share, "Papirus", "Papirus", "#3B82F6", &names);
+    icon_theme_fixture(&share, "breeze", "Breeze", "#E5E7EB", &names[..4]);
+    // Places only: no applications to show, so not offered.
+    fs::create_dir_all(share.join("icons/Places")).expect("folder");
+    fs::write(
+        share.join("icons/Places/index.theme"),
+        "[Icon Theme]\nName=Places\nDirectories=p\n[p]\nSize=16\nContext=Places\n",
+    )
+    .expect("index");
+    let choices = crate::pages::appearance::icon_choices(&[share], None);
+    let shown: Vec<_> = choices
+        .iter()
+        .map(|c| (c.folder, c.name.as_str(), c.icons.len()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (None, t::ICON_THEME_HOUSE.get(), 3),
+            (Some("breeze"), "Breeze", 4),
+            (Some("Papirus"), "Papirus", 5)
+        ]
+    );
+    app.icon_choices = std::sync::OnceLock::from(Arc::new(choices));
+    let _ = app.update(Message::Go(Page::Appearance));
+    assert_eq!(app.settings.appearance.icon_theme, None);
+    let messages: Vec<Message> = {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 2400.0));
+        for shown in [t::ICON_THEME.get(), "Breeze", "Papirus"] {
+            assert!(ui.find(shown).is_ok(), "{shown}");
+        }
+        ui.click("Papirus").expect("the Papirus theme");
+        ui.into_messages().collect()
+    };
+    for message in messages {
+        let _ = app.update(message);
+    }
+    let _ = app.flush();
+    app.finish_writes();
+    assert_eq!(
+        app.settings.appearance.icon_theme.as_deref(),
+        Some("Papirus")
+    );
+    let written = fs::read_to_string(&app.paths.appearance).expect("appearance.conf");
+    assert_eq!(
+        written,
+        "# mine\n[Appearance]\nTheme=dark\nIconTheme=Papirus\n"
+    );
+    // What the session's programs read from it (lot PZ-11).
+    let config = tmp.0.join("config");
+    assert_eq!(
+        icon_theme::chosen_theme(&config).as_deref(),
+        Some("Papirus")
+    );
+    app.settle();
+    capture(&app, "icon-themes-wide-dark", SIZES[0].0);
+    let _ = app.update(Message::Set(Change::IconTheme(None)));
+    let _ = app.flush();
+    app.finish_writes();
+    let written = fs::read_to_string(&app.paths.appearance).expect("appearance.conf");
+    assert!(written.ends_with("IconTheme=sherlockos\n"), "{written}");
+    assert_eq!(icon_theme::chosen_theme(&config), None);
+    for query in ["icônes", "papirus", "thème d'icônes"] {
+        let hits = crate::search::search(query);
+        assert!(
+            hits.iter().any(|h| h.setting == Setting::IconTheme),
+            "{query}"
+        );
+    }
 }

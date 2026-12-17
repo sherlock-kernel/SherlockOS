@@ -125,6 +125,14 @@ pub fn pointer(layout: &Layout, theme: Theme) -> io::Result<()> {
     Ok(())
 }
 
+/// GTK's icon theme (`icon-theme` of `org.gnome.desktop.interface`, lot PZ-11): the one
+/// `chosen` in Control Room, or GTK's default for SherlockOS's (`None`), which only the
+/// session's own programs draw. In the session's database only; GTK 3 and GTK 4 follow at once.
+pub fn icon_theme(layout: &Layout, chosen: Option<&str>) -> io::Result<()> {
+    session_only(layout)?;
+    interface_key("icon-theme", chosen)
+}
+
 /// Refuses outside the session's database (`in_session`).
 fn session_only(layout: &Layout) -> io::Result<()> {
     if in_session(layout, std::env::var_os("DCONF_PROFILE").as_deref()) {

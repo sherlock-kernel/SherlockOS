@@ -89,9 +89,8 @@ pub fn installed(ids: &[String]) -> Vec<Choice> {
     let home = std::env::var_os("HOME").map_or_else(PathBuf::new, PathBuf::from);
     let dirs = mime_apps::Dirs::from_env(&home);
     let data: Vec<PathBuf> = dirs.data().cloned().collect();
-    let theme = icon_theme::user_theme(&dirs.config_home);
-    let icons =
-        icon_theme::session_lookup(&data, Some(&home), theme.as_deref()).context("Applications");
+    let icons = icon_theme::session_lookup_live(&data, Some(&home), &dirs.config_home)
+        .context("Applications");
     let entries = mime_apps::read_applications(&dirs, &locales());
     choices(
         ids,

@@ -14,12 +14,15 @@
 //! IncreaseContrast=false
 //! Accent=green
 //! AccentColor=#7FB2E5
+//! IconTheme=Papirus
 //! ```
 //!
 //! `ReduceMotion` to `IncreaseContrast` are the Accessibility page of Control Room (lot D-26p):
 //! every program that follows the file applies them to itself (`Accessibility::apply`), live.
 //! `Accent` is the accent colour (lot PZ-01): a preset, or `wallpaper`, the colour Control Room
 //! drew from the wallpaper and wrote in `AccentColor`; applied the same way (`apply_accent`).
+//! `IconTheme` is the icon theme of the applications (lot PZ-11): `sherlockos`, the default, or
+//! the folder name of an installed freedesktop theme, looked in first (`icon_theme`).
 //!
 //! Every key is optional. A value that cannot be read gives the default and a `Problem` that
 //! the caller logs: a bad file never stops a program. See `docs/appearance.md`.
@@ -31,7 +34,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 pub use sherlock_ui::color::Theme;
-pub use watch::{Event, follow, follow_themes};
+pub use watch::{Event, follow, follow_icon_theme, follow_themes};
 
 const GROUP: &str = "Appearance";
 const THEME: &str = "Theme";
@@ -49,6 +52,10 @@ const BLUR: &str = "Blur";
 const ANIMATION_SPEED: &str = "AnimationSpeed";
 const FOCUS_FOLLOWS_POINTER: &str = "FocusFollowsPointer";
 const MINIMIZE_EFFECT: &str = "MinimizeEffect";
+const ICON_THEME: &str = "IconTheme";
+
+/// The value of `IconTheme` for SherlockOS's own icons, the default (lot PZ-11).
+pub const HOUSE_ICON_THEME: &str = "sherlockos";
 
 /// Where a minimized window goes (lot PZ-08, « Réduire dans l'icône de l'application » on
 /// « Dock »): into its application's icon in the dock, or shrunk and faded toward the bottom of
@@ -435,7 +442,7 @@ impl fmt::Display for Problem {
 }
 
 /// The appearance settings, each with its default.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppearanceConfig {
     pub mode: Mode,
     pub light_from: TimeOfDay,
@@ -446,6 +453,8 @@ pub struct AppearanceConfig {
     pub wallpaper_accent: Option<Rgb>,
     /// The look of the windows (lot PZ-05).
     pub look: Look,
+    /// The icon theme of the applications (lot PZ-11), `None` for SherlockOS's.
+    pub icon_theme: Option<String>,
 }
 
 impl Default for AppearanceConfig {
@@ -458,6 +467,7 @@ impl Default for AppearanceConfig {
             accent: AccentChoice::default(),
             wallpaper_accent: None,
             look: Look::default(),
+            icon_theme: None,
         }
     }
 }
@@ -546,6 +556,14 @@ impl AppearanceConfig {
                     Some(effect) => config.look.minimize = effect,
                     None => problems.push(problem(MINIMIZE_EFFECT, value, "genie or scale")),
                 },
+                ICON_THEME => match icon_theme_name(value) {
+                    Some(name) => config.icon_theme = name,
+                    None => problems.push(problem(
+                        ICON_THEME,
+                        value,
+                        "sherlockos or the folder name of an installed icon theme",
+                    )),
+                },
                 ACCENT_COLOR => match Rgb::parse(value) {
                     Some(rgb) => config.wallpaper_accent = Some(rgb),
                     None => problems.push(problem(ACCENT_COLOR, value, "a colour such as #7FB2E5")),
@@ -603,6 +621,13 @@ impl AppearanceConfig {
                     c.look.focus_follows_pointer.to_string(),
                 ),
                 (MINIMIZE_EFFECT, c.look.minimize.key().to_owned()),
+                (
+                    ICON_THEME,
+                    c.icon_theme
+                        .as_deref()
+                        .unwrap_or(HOUSE_ICON_THEME)
+                        .to_owned(),
+                ),
                 // Kept when another colour is chosen: the wallpaper's comes back as it was.
                 (
                     ACCENT_COLOR,
@@ -699,6 +724,16 @@ fn set(text: &str, key: &str, value: &str) -> String {
     let mut out = lines.join("\n");
     out.push('\n');
     out
+}
+
+/// The theme a value of `IconTheme` names: `Some(None)` for SherlockOS's (`sherlockos` or
+/// nothing), `None` for what cannot name a folder of `icons` (a path, `..`).
+fn icon_theme_name(value: &str) -> Option<Option<String>> {
+    if value.is_empty() || value == HOUSE_ICON_THEME {
+        return Some(None);
+    }
+    let folder = !value.contains('/') && value != "." && value != ".." && !value.contains('\0');
+    folder.then(|| Some(value.to_owned()))
 }
 
 fn problem(key: &'static str, value: &str, expected: &str) -> Problem {
@@ -803,12 +838,34 @@ mod tests {
             accent: AccentChoice::Wallpaper,
             wallpaper_accent: Some(Rgb([0x7F, 0xB2, 0xE5])),
             look: Look::default(),
+            icon_theme: Some(String::from("Papirus")),
         };
         let (read, problems) = AppearanceConfig::parse(&config.write_into(""));
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(read, config);
         assert_eq!(config.light_from.minutes(), 6 * 60 + 30);
         assert_eq!(AppearanceConfig::default().write_into(""), "");
+    }
+
+    /// Lot PZ-11: SherlockOS's icons by default; going back to them writes `sherlockos`; a
+    /// value that is no folder name is refused.
+    #[test]
+    fn the_icon_theme_is_a_folder_name() {
+        let (read, _) = AppearanceConfig::parse("[Appearance]\nIconTheme=Papirus-Dark\n");
+        assert_eq!(read.icon_theme.as_deref(), Some("Papirus-Dark"));
+        let back = AppearanceConfig {
+            icon_theme: None,
+            ..read
+        };
+        let text = back.write_into("[Appearance]\nIconTheme=Papirus-Dark\n");
+        assert_eq!(text, "[Appearance]\nIconTheme=sherlockos\n");
+        assert_eq!(AppearanceConfig::parse(&text).0.icon_theme, None);
+        for bad in ["../../etc", "a/b", ".."] {
+            let (read, problems) =
+                AppearanceConfig::parse(&format!("[Appearance]\nIconTheme={bad}"));
+            assert_eq!(read.icon_theme, None, "{bad}");
+            assert_eq!(problems.len(), 1, "{bad}");
+        }
     }
 
     #[test]

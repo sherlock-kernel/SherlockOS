@@ -6,8 +6,8 @@
 //!
 //! The bar, the dock, the launcher, the Applications view and Evidence use it: SherlockOS's own
 //! theme alone for what the desktop draws (`sherlockos::lookup`: the file types, the places, the
-//! states), SherlockOS's then `hicolor` then the user's theme for the applications
-//! (`session_lookup`).
+//! states), the theme chosen in Control Room, SherlockOS's, `hicolor`, then GTK's theme for the
+//! applications (`session_lookup`).
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -177,6 +177,48 @@ struct Cache {
     checked: Option<Instant>,
     /// The folders listed and the times of change read: the disk accesses made.
     probes: u64,
+    /// For a lookup of the session that follows the user's choice (`session_lookup_live`).
+    follow: Option<Follow>,
+    /// The themes of the user's choice of now, when it changed since the lookup was made.
+    themes: Option<Arc<Vec<Theme>>>,
+}
+
+/// What a lookup of the session needs to follow the themes the user chooses (lot PZ-11): where
+/// to look the themes up again, the settings files that name them, and what they said last.
+#[derive(Debug, Clone)]
+struct Follow {
+    data_dirs: Vec<PathBuf>,
+    home: Option<PathBuf>,
+    config_home: PathBuf,
+    themes: SessionThemes,
+    stamps: Vec<Option<(SystemTime, u64)>>,
+    checked: Instant,
+}
+
+/// How often a lookup that follows the user's choice looks at the settings files that name the
+/// themes: four `stat` calls at most once a second.
+pub const FOLLOW: Duration = Duration::from_secs(1);
+
+impl Follow {
+    /// The files that name the themes: the appearance file, GTK's and Plasma's.
+    fn files(config_home: &Path) -> [PathBuf; 4] {
+        [
+            config_home.join("appearance").join("appearance.conf"),
+            config_home.join("gtk-3.0").join("settings.ini"),
+            config_home.join("gtk-4.0").join("settings.ini"),
+            config_home.join("kdeglobals"),
+        ]
+    }
+
+    fn stamps(config_home: &Path) -> Vec<Option<(SystemTime, u64)>> {
+        Self::files(config_home)
+            .iter()
+            .map(|file| {
+                let meta = std::fs::metadata(file).ok()?;
+                Some((meta.modified().ok()?, meta.len()))
+            })
+            .collect()
+    }
 }
 
 impl Cache {
@@ -211,6 +253,38 @@ impl Cache {
             .get(dir)
             .and_then(|(_, names)| names.as_ref())
             .is_some_and(|names| names.contains(std::ffi::OsStr::new(file)))
+    }
+
+    /// For a lookup that follows the user's choice, at most every `FOLLOW` (`force`: now):
+    /// when the settings files changed and name other themes, the themes of now replace the
+    /// ones searched, and every answer is forgotten.
+    fn follow(&mut self, context: Option<&str>, force: bool) {
+        let Some(follow) = &mut self.follow else {
+            return;
+        };
+        let now = Instant::now();
+        if !force && now.duration_since(follow.checked) < FOLLOW {
+            return;
+        }
+        follow.checked = now;
+        self.probes += 4;
+        let stamps = Follow::stamps(&follow.config_home);
+        if stamps == follow.stamps {
+            return;
+        }
+        follow.stamps = stamps;
+        let themes = SessionThemes::read(&follow.config_home);
+        if themes == follow.themes {
+            return;
+        }
+        let home = follow.home.as_deref();
+        let mut lookup = session_lookup(&follow.data_dirs, home, &themes);
+        if let Some(context) = context {
+            lookup = lookup.context(context);
+        }
+        follow.themes = themes;
+        self.themes = Some(Arc::new(lookup.themes));
+        self.answers.clear();
     }
 
     /// Once `RECHECK` has passed: forgets the listings of the folders that changed since they
@@ -332,11 +406,28 @@ impl Lookup {
         self
     }
 
+    /// A new cache, the following of the user's choice kept (`session_lookup_live`).
+    fn renew_cache(&mut self) {
+        let follow = self.cache().follow.clone();
+        self.cache = Arc::new(Mutex::new(Cache {
+            follow,
+            ..Cache::default()
+        }));
+    }
+
+    /// Looks at the settings files that name the themes now, rather than within `FOLLOW`: for
+    /// a program told that the user chose another theme (lot PZ-11), before it looks its icons
+    /// up again. Nothing for a lookup that does not follow the user's choice.
+    pub fn refresh(&self) {
+        let context = self.context.clone();
+        self.cache().follow(context.as_deref(), true);
+    }
+
     /// Only looks in the folders of this `Context` (`Applications`, `MimeTypes`…): far fewer
     /// files to try for an application icon.
     pub fn context(mut self, context: &str) -> Self {
         self.context = Some(context.to_owned());
-        self.cache = Arc::default();
+        self.renew_cache();
         self
     }
 
@@ -351,8 +442,14 @@ impl Lookup {
     }
 
     /// The themes searched, in order.
-    pub fn themes(&self) -> Vec<&str> {
-        self.themes.iter().map(|t| t.name.as_str()).collect()
+    pub fn themes(&self) -> Vec<String> {
+        let followed = self.cache().themes.clone();
+        followed
+            .as_deref()
+            .unwrap_or(&self.themes)
+            .iter()
+            .map(|t| t.name.clone())
+            .collect()
     }
 
     fn index(&self, theme: &str) -> Option<KeyFile> {
@@ -379,13 +476,16 @@ impl Lookup {
         }
         let scale = scale.max(1);
         let mut cache = self.cache();
+        cache.follow(self.context.as_deref(), false);
         cache.recheck();
         let key = (name.to_owned(), size, scale);
         if let Some(answer) = cache.answers.get(&key) {
             return answer.clone();
         }
-        let answer = self
-            .themes
+        let followed = cache.themes.clone();
+        let answer = followed
+            .as_deref()
+            .unwrap_or(&self.themes)
             .iter()
             .find_map(|theme| self.find_in_theme(&mut cache, theme, name, size, scale))
             .or_else(|| {
@@ -465,16 +565,59 @@ fn file_in(cache: &mut Cache, dir: &Path, name: &str) -> Option<PathBuf> {
         .map(|file| dir.join(file))
 }
 
-/// The lookup of the applications' icons in the session's programs: SherlockOS's theme first
-/// (lot UI-13), then `hicolor`, where an application installs its own icon, then the theme the
-/// user chose (`user`, from `user_theme`) and what it inherits, for an application whose icon
-/// only its own desktop's theme draws (Dolphin's or Kate's, in breeze), then the base folders
-/// and `pixmaps` (lot E-20). SherlockOS's `Inherits` is not followed. Only for the
-/// applications: what the desktop draws itself (file types, places, actions, states) comes from
-/// `sherlockos::lookup`, never from another theme.
-pub fn session_lookup(data_dirs: &[PathBuf], home: Option<&Path>, user: Option<&str>) -> Lookup {
-    let user = user.filter(|u| *u != sherlockos::THEME);
-    let mut lookup = Lookup::new(data_dirs, home, user).first(sherlockos::THEME);
+/// The icon themes the user chose for the applications' icons.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct SessionThemes {
+    /// The one chosen in Control Room (lot PZ-11, `IconTheme` of `appearance.conf`), looked in
+    /// before SherlockOS's: `None` for SherlockOS's own.
+    pub chosen: Option<String>,
+    /// GTK's or Plasma's (`user_theme`), looked in after `hicolor`, for an application whose
+    /// icon only its own desktop's theme draws.
+    pub toolkit: Option<String>,
+}
+
+impl SessionThemes {
+    /// Both, from the settings files under `config_home` (`$XDG_CONFIG_HOME`).
+    pub fn read(config_home: &Path) -> Self {
+        Self {
+            chosen: chosen_theme(config_home),
+            toolkit: user_theme(config_home),
+        }
+    }
+
+    /// GTK's or Plasma's theme alone, nothing chosen in Control Room.
+    pub fn toolkit(theme: Option<&str>) -> Self {
+        Self {
+            chosen: None,
+            toolkit: theme.map(str::to_owned),
+        }
+    }
+
+    /// The same toolkit theme, `chosen` in Control Room.
+    #[must_use]
+    pub fn with_chosen(mut self, chosen: Option<String>) -> Self {
+        self.chosen = chosen;
+        self
+    }
+}
+
+/// The lookup of the applications' icons in the session's programs: the theme chosen in
+/// Control Room and what it inherits (lot PZ-11), then SherlockOS's theme (lot UI-13), then
+/// `hicolor`, where an application installs its own icon, then GTK's or Plasma's theme and what
+/// it inherits, for an application whose icon only its own desktop's theme draws (Dolphin's or
+/// Kate's, in breeze), then the base folders and `pixmaps` (lot E-20). SherlockOS's `Inherits`
+/// is not followed. Only for the applications: what the desktop draws itself (file types,
+/// places, actions, states) comes from `sherlockos::lookup`, never from another theme.
+pub fn session_lookup(
+    data_dirs: &[PathBuf],
+    home: Option<&Path>,
+    themes: &SessionThemes,
+) -> Lookup {
+    let toolkit = themes
+        .toolkit
+        .as_deref()
+        .filter(|u| *u != sherlockos::THEME);
+    let mut lookup = Lookup::new(data_dirs, home, toolkit).first(sherlockos::THEME);
     if let Some(at) = lookup.themes.iter().position(|t| t.name == FALLBACK_THEME) {
         let hicolor = lookup.themes.remove(at);
         let after = usize::from(
@@ -485,7 +628,119 @@ pub fn session_lookup(data_dirs: &[PathBuf], home: Option<&Path>, user: Option<&
         );
         lookup.themes.insert(after, hicolor);
     }
+    let chosen = themes.chosen.as_deref().filter(|c| *c != sherlockos::THEME);
+    if let Some(chosen) = chosen {
+        // The chosen theme and its parents ahead, each searched once; `hicolor` stays after
+        // SherlockOS's.
+        let mut ahead: Vec<Theme> = Lookup::new(data_dirs, home, Some(chosen))
+            .themes
+            .into_iter()
+            .filter(|t| t.name != FALLBACK_THEME && t.name != sherlockos::THEME)
+            .collect();
+        lookup
+            .themes
+            .retain(|t| !ahead.iter().any(|a| a.name == t.name));
+        ahead.append(&mut lookup.themes);
+        lookup.themes = ahead;
+        lookup.cache = Arc::default();
+    }
     lookup
+}
+
+/// `session_lookup` with the themes named under `config_home` (`SessionThemes::read`), which
+/// follows them (lot PZ-11): within `FOLLOW` of a change of the appearance file or of GTK's or
+/// Plasma's settings, or at once after `Lookup::refresh`, the themes of the new choice are
+/// searched. Each program of the session looks its applications' icons up so.
+pub fn session_lookup_live(
+    data_dirs: &[PathBuf],
+    home: Option<&Path>,
+    config_home: &Path,
+) -> Lookup {
+    let stamps = Follow::stamps(config_home);
+    let themes = SessionThemes::read(config_home);
+    let lookup = session_lookup(data_dirs, home, &themes);
+    lookup.cache().follow = Some(Follow {
+        data_dirs: data_dirs.to_vec(),
+        home: home.map(Path::to_path_buf),
+        config_home: config_home.to_path_buf(),
+        themes,
+        stamps,
+        checked: Instant::now(),
+    });
+    lookup
+}
+
+/// The theme chosen in Control Room (lot PZ-11): `IconTheme` of `[Appearance]` in
+/// `config_home/appearance/appearance.conf`. `None` for SherlockOS's (`sherlockos`, nothing),
+/// and for a value that is no folder name.
+pub fn chosen_theme(config_home: &Path) -> Option<String> {
+    let file = KeyFile::read(&config_home.join("appearance").join("appearance.conf"))?;
+    file.get("Appearance", "IconTheme")
+        .filter(|t| is_inside(t) && !t.contains('/'))
+        .filter(|t| !t.eq_ignore_ascii_case("sherlockos"))
+        .map(str::to_owned)
+}
+
+/// An icon theme installed: its folder name, the `Name` of its index, and whether it draws
+/// applications (a folder of `Context=Applications`). A cursor theme has no index or no
+/// folder: it is not one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Installed {
+    pub folder: String,
+    pub name: String,
+    pub applications: bool,
+}
+
+/// The icon themes installed under `home/.icons` and the `icons` folder of each data folder,
+/// for choosing one (lot PZ-11): `Hidden` ones, `hicolor`, SherlockOS's and those without
+/// folders left out, each folder name once (the first found wins), sorted by name.
+pub fn installed_themes(data_dirs: &[PathBuf], home: Option<&Path>) -> Vec<Installed> {
+    let bases = Lookup::bare(data_dirs, home).bases;
+    let mut found: Vec<Installed> = Vec::new();
+    for base in &bases {
+        let Ok(entries) = std::fs::read_dir(base) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(folder) = entry.file_name().into_string() else {
+                continue;
+            };
+            if !is_inside(&folder)
+                || folder == FALLBACK_THEME
+                || folder == sherlockos::THEME
+                || folder == "default"
+                || found.iter().any(|f| f.folder == folder)
+            {
+                continue;
+            }
+            let Some(index) = KeyFile::read(&entry.path().join("index.theme")) else {
+                continue;
+            };
+            if index.get("Icon Theme", "Hidden") == Some("true") {
+                continue;
+            }
+            let theme = Theme::read(folder.clone(), &index);
+            if theme.dirs.is_empty() {
+                continue;
+            }
+            let applications = theme
+                .dirs
+                .iter()
+                .any(|d| d.context.as_deref() == Some("Applications"));
+            let name = index
+                .get("Icon Theme", "Name")
+                .filter(|n| !n.is_empty())
+                .unwrap_or(&folder)
+                .to_owned();
+            found.push(Installed {
+                folder,
+                name,
+                applications,
+            });
+        }
+    }
+    found.sort_by_key(|t| (t.name.to_lowercase(), t.folder.clone()));
+    found
 }
 
 /// The icon theme the user chose: GTK's (`gtk-icon-theme-name` in
@@ -795,7 +1050,8 @@ mod tests {
         assert_eq!(tail(blender), "SherlockOS/64x64@2/mimetypes/unknown.png");
         // The applications: SherlockOS's, then hicolor's, where an application puts its own,
         // then breeze's, chosen in GTK's settings, for one only breeze draws.
-        let apps = session_lookup(&data, None, Some("breeze")).context("Applications");
+        let apps = session_lookup(&data, None, &SessionThemes::toolkit(Some("breeze")))
+            .context("Applications");
         assert_eq!(apps.themes(), [sherlockos::THEME, "hicolor", "breeze"]);
         assert_eq!(
             tail(apps.find("blender", 48, 1)),
@@ -804,7 +1060,7 @@ mod tests {
         let terminal = apps.find("utilities-terminal", 48, 1);
         assert_eq!(tail(terminal), "breeze/48x48/apps/utilities-terminal.png");
         assert_eq!(
-            session_lookup(&data, None, None).themes(),
+            session_lookup(&data, None, &SessionThemes::default()).themes(),
             [sherlockos::THEME, "hicolor"]
         );
         // The index SherlockOS writes now names hicolor alone.
@@ -814,6 +1070,158 @@ mod tests {
         );
         let lookup = Lookup::new(&data, None, Some(sherlockos::THEME));
         assert_eq!(lookup.themes(), [sherlockos::THEME, "hicolor"]);
+    }
+
+    /// Lot PZ-11: the theme chosen in Control Room comes first, with what it inherits, then
+    /// SherlockOS's, hicolor and GTK's; « sherlockos » or nothing chosen is today's order.
+    #[test]
+    fn the_chosen_theme_comes_before_sherlockos() {
+        let tmp = TempDir::new("chosen");
+        let apps = "48x48/apps";
+        theme(&tmp, sherlockos::THEME, "", &[(apps, "utilities-terminal")]);
+        theme(
+            &tmp,
+            "Papirus",
+            "breeze,hicolor",
+            &[(apps, "utilities-terminal")],
+        );
+        theme(&tmp, "breeze", "hicolor", &[(apps, "kate")]);
+        theme(&tmp, "Adwaita", "hicolor", &[]);
+        theme(&tmp, "hicolor", "", &[(apps, "blender")]);
+        let data = [tmp.0.join("share")];
+        let themes = SessionThemes::toolkit(Some("Adwaita")).with_chosen(Some("Papirus".into()));
+        let lookup = session_lookup(&data, None, &themes);
+        assert_eq!(
+            lookup.themes(),
+            ["Papirus", "breeze", sherlockos::THEME, "hicolor", "Adwaita"]
+        );
+        let terminal = lookup.find("utilities-terminal", 48, 1);
+        assert_eq!(tail(terminal), "Papirus/48x48/apps/utilities-terminal.png");
+        assert_eq!(
+            tail(lookup.find("kate", 48, 1)),
+            "breeze/48x48/apps/kate.png"
+        );
+        assert_eq!(
+            tail(lookup.find("blender", 48, 1)),
+            "hicolor/48x48/apps/blender.png"
+        );
+        // GTK's theme chosen too is searched once, at the front.
+        let same = SessionThemes::toolkit(Some("breeze")).with_chosen(Some("breeze".into()));
+        assert_eq!(
+            session_lookup(&data, None, &same).themes(),
+            ["breeze", sherlockos::THEME, "hicolor"]
+        );
+        // SherlockOS's chosen, or a theme not installed: the order of before.
+        let house = SessionThemes::toolkit(None).with_chosen(Some(sherlockos::THEME.into()));
+        let missing = SessionThemes::toolkit(None).with_chosen(Some("Absent".into()));
+        for themes in [house, missing] {
+            let lookup = session_lookup(&data, None, &themes);
+            assert_eq!(lookup.themes(), [sherlockos::THEME, "hicolor"]);
+        }
+    }
+
+    /// Lot PZ-11: a lookup of the session follows the theme chosen afterwards, its context
+    /// and its copies included.
+    #[test]
+    fn a_live_lookup_follows_the_choice() {
+        let tmp = TempDir::new("live");
+        let apps = "48x48/apps";
+        theme(&tmp, sherlockos::THEME, "", &[(apps, "utilities-terminal")]);
+        theme(&tmp, "Papirus", "hicolor", &[(apps, "utilities-terminal")]);
+        theme(&tmp, "hicolor", "", &[]);
+        let data = [tmp.0.join("share")];
+        let config = tmp.0.join("config");
+        let lookup = session_lookup_live(&data, None, &config).context("Applications");
+        let copy = lookup.clone();
+        let terminal = || tail(copy.find("utilities-terminal", 48, 1));
+        assert_eq!(terminal(), "SherlockOS/48x48/apps/utilities-terminal.png");
+        tmp.write(
+            "config/appearance/appearance.conf",
+            "[Appearance]\nIconTheme=Papirus\n",
+        );
+        lookup.refresh();
+        assert_eq!(lookup.themes(), ["Papirus", sherlockos::THEME, "hicolor"]);
+        assert_eq!(terminal(), "Papirus/48x48/apps/utilities-terminal.png");
+        tmp.write(
+            "config/appearance/appearance.conf",
+            "[Appearance]\nIconTheme=sherlockos\n",
+        );
+        lookup.refresh();
+        assert_eq!(terminal(), "SherlockOS/48x48/apps/utilities-terminal.png");
+        // A lookup made without following stays as it was made.
+        let fixed = session_lookup(&data, None, &SessionThemes::default());
+        tmp.write(
+            "config/appearance/appearance.conf",
+            "[Appearance]\nIconTheme=Papirus\n",
+        );
+        fixed.refresh();
+        assert_eq!(fixed.themes(), [sherlockos::THEME, "hicolor"]);
+    }
+
+    #[test]
+    fn the_chosen_theme_is_read_from_the_appearance_file() {
+        let tmp = TempDir::new("chosen-file");
+        let config = tmp.0.join("config");
+        assert_eq!(SessionThemes::read(&config), SessionThemes::default());
+        for (value, chosen) in [
+            ("Papirus", Some("Papirus")),
+            ("sherlockos", None),
+            ("", None),
+            ("../../etc", None),
+            ("a/b", None),
+        ] {
+            tmp.write(
+                "config/appearance/appearance.conf",
+                &format!("[Appearance]\nTheme=dark\nIconTheme={value}\n"),
+            );
+            assert_eq!(chosen_theme(&config).as_deref(), chosen, "{value}");
+        }
+        tmp.write(
+            "config/gtk-3.0/settings.ini",
+            "[Settings]\ngtk-icon-theme-name=Adwaita\n",
+        );
+        tmp.write(
+            "config/appearance/appearance.conf",
+            "[Appearance]\nIconTheme=Papirus\n",
+        );
+        let themes = SessionThemes::read(&config);
+        assert_eq!(themes.chosen.as_deref(), Some("Papirus"));
+        assert_eq!(themes.toolkit.as_deref(), Some("Adwaita"));
+    }
+
+    #[test]
+    fn the_installed_themes_are_listed_by_name() {
+        let tmp = TempDir::new("installed");
+        theme(&tmp, sherlockos::THEME, "", &[]);
+        theme(&tmp, "hicolor", "", &[]);
+        theme(&tmp, "Papirus", "hicolor", &[]);
+        tmp.write(
+            "share/icons/breeze/index.theme",
+            "[Icon Theme]\nName=Breeze\nDirectories=places\n[places]\nSize=16\nContext=Places\n",
+        );
+        tmp.write(
+            "share/icons/Secret/index.theme",
+            "[Icon Theme]\nName=Secret\nHidden=true\nDirectories=apps\n[apps]\nSize=16\n",
+        );
+        tmp.write("share/icons/Cursors/cursors/left_ptr", "cursor");
+        tmp.write(
+            "share/icons/Empty/index.theme",
+            "[Icon Theme]\nName=Empty\n",
+        );
+        let home = tmp.0.join("home");
+        tmp.write(
+            "home/.icons/Papirus/index.theme",
+            "[Icon Theme]\nName=Mine\nDirectories=a\n[a]\nSize=16\n",
+        );
+        let found = installed_themes(&[tmp.0.join("share")], Some(&home));
+        let names: Vec<_> = found
+            .iter()
+            .map(|t| (t.folder.as_str(), t.name.as_str(), t.applications))
+            .collect();
+        assert_eq!(
+            names,
+            [("breeze", "Breeze", false), ("Papirus", "Mine", false)]
+        );
     }
 
     /// Lot E-20: each folder is listed once, and an answer asked again reads nothing; once

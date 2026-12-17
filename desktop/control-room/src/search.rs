@@ -409,6 +409,8 @@ pub enum Setting {
     CursorTheme,
     /// The looks that set several settings at once (lot PZ-10).
     Allures,
+    /// The icon theme of the applications (lot PZ-11).
+    IconTheme,
     /// The desktop's sounds (lot PZ-12).
     DesktopSounds,
     SoundTheme,
@@ -516,7 +518,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 203] = [
+    pub const ALL: [Self; 204] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -610,6 +612,7 @@ impl Setting {
         Self::CursorSize,
         Self::CursorTheme,
         Self::Allures,
+        Self::IconTheme,
         Self::DesktopSounds,
         Self::SoundTheme,
         Self::SoundEvent(desktop_config::sounds::Event::Notification),
@@ -875,6 +878,7 @@ impl Setting {
             Self::Typing => (Touchpad, t::TYPING.get(), t::TOUCHPAD_WORDS.get()),
             Self::ShowClicks => (Touchpad, t::SHOW_CLICKS.get(), t::POINTER_WORDS.get()),
             Self::Allures => (Appearance, t::ALLURES.get(), t::ALLURES_WORDS.get()),
+            Self::IconTheme => (Appearance, t::ICON_THEME.get(), t::ICON_THEME_WORDS.get()),
             Self::DesktopSounds => (
                 Sound,
                 t::DESKTOP_SOUNDS.get(),
@@ -1123,7 +1127,8 @@ impl Setting {
                 | Self::Glass
                 | Self::Blur
                 | Self::FocusFollows
-                | Self::Allures => File::Appearance,
+                | Self::Allures
+                | Self::IconTheme => File::Appearance,
                 Self::LockPicture => File::Lock,
                 _ => File::Wallpaper,
             },

@@ -845,6 +845,7 @@ dependencies = [
  "iced_exwlshell",
  "iced_runtime",
  "iced_test",
+ "icon-theme",
  "image",
  "mime-apps",
  "rustix 1.1.6",

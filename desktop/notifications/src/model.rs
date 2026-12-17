@@ -289,10 +289,10 @@ fn themed(name: &str) -> Icon {
         let home = std::env::var_os("HOME").map_or_else(std::path::PathBuf::new, Into::into);
         let dirs = mime_apps::Dirs::from_env(&home);
         let data: Vec<std::path::PathBuf> = dirs.data().cloned().collect();
-        let theme = icon_theme::user_theme(&dirs.config_home);
         // An application's icon only: a state's (`dialog-warning`) of another theme is not
         // SherlockOS's (lot E-20).
-        icon_theme::session_lookup(&data, Some(&home), theme.as_deref()).context("Applications")
+        icon_theme::session_lookup_live(&data, Some(&home), &dirs.config_home)
+            .context("Applications")
     });
     themed_in(lookup, name)
 }

@@ -71,6 +71,7 @@ fn dock_over(root: &Path) -> Dock {
         data_dirs: data,
         home: None,
         gtk_theme: None,
+        chosen_theme: None,
         control: Arc::new(Recorder::default()),
         applications: false,
     };

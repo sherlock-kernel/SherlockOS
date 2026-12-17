@@ -42,6 +42,8 @@ dock-config = { path = "../dock-config" }
 # Installed applications and default applications (`mimeapps.list`), and the one safe writer
 # of settings files, shared with Evidence and the dock (workspace crate).
 mime-apps = { path = "../mime-apps" }
+# The installed icon themes and a few of their icons, to choose one (lot PZ-11, workspace crate).
+icon-theme = { path = "../icon-theme" }
 # Outputs, microphones and their volumes through `pactl`, as the bar and the media keys
 # (workspace crate).
 system-services = { path = "../system-services" }

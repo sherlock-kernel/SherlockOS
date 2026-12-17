@@ -2,7 +2,7 @@
 
 mod about;
 mod accessibility;
-mod appearance;
+pub(crate) mod appearance;
 mod apple;
 mod apps;
 mod aur;

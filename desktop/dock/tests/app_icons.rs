@@ -91,6 +91,7 @@ mod tests {
             data_dirs,
             home: None,
             gtk_theme: None,
+            chosen_theme: None,
             control: Arc::new(Recorder::default()),
             applications: false,
         }
