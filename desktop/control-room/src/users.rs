@@ -888,6 +888,16 @@ pub async fn choose_image(
     title: &str,
     filter: &str,
 ) -> Result<Option<PathBuf>, Failure> {
+    choose(bus, title, filter, false).await
+}
+
+/// `choose_image`, or a folder when `folder` (a slideshow's, lot PZ-04).
+pub async fn choose(
+    bus: &Connection,
+    title: &str,
+    filter: &str,
+    folder: bool,
+) -> Result<Option<PathBuf>, Failure> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let token = format!(
         "control_room_{}_{}",
@@ -910,8 +920,12 @@ pub async fn choose_image(
     let mut options: HashMap<&str, Value<'_>> = HashMap::new();
     options.insert("handle_token", Value::from(token.as_str()));
     options.insert("modal", Value::from(true));
-    let types = vec![(1_u32, "image/png"), (1_u32, "image/jpeg")];
-    options.insert("filters", Value::from(vec![(filter, types)]));
+    if folder {
+        options.insert("directory", Value::from(true));
+    } else {
+        let types = vec![(1_u32, "image/png"), (1_u32, "image/jpeg")];
+        options.insert("filters", Value::from(vec![(filter, types)]));
+    }
     bus.call_method(
         Some(PORTAL),
         PORTAL_PATH,

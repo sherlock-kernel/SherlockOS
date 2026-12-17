@@ -344,6 +344,11 @@ pub enum Setting {
     OwnWallpaper,
     WallpaperFit,
     LockPicture,
+    /// The slideshow, its interval and order; the light theme's own picture (lot PZ-04).
+    Slideshow,
+    SlideshowInterval,
+    Shuffle,
+    LightPicture,
     FollowTheme,
     /// « Bureau » (lot DK-04).
     DesktopIcons,
@@ -482,7 +487,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 174] = [
+    pub const ALL: [Self; 178] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -518,6 +523,10 @@ impl Setting {
         Self::OwnWallpaper,
         Self::WallpaperFit,
         Self::LockPicture,
+        Self::Slideshow,
+        Self::SlideshowInterval,
+        Self::Shuffle,
+        Self::LightPicture,
         Self::FollowTheme,
         Self::DesktopIcons,
         Self::DesktopIconSize,
@@ -705,6 +714,14 @@ impl Setting {
             Self::Wallpaper => (Appearance, t::WALLPAPER.get(), t::WALLPAPER_WORDS.get()),
             Self::OwnWallpaper => (Appearance, t::OWN_IMAGES.get(), t::OWN_IMAGES_WORDS.get()),
             Self::WallpaperFit => (Appearance, t::FIT.get(), t::FIT_WORDS.get()),
+            Self::Slideshow => (Appearance, t::SLIDESHOW.get(), t::SLIDESHOW_WORDS.get()),
+            Self::SlideshowInterval => (Appearance, t::INTERVAL.get(), t::INTERVAL_WORDS.get()),
+            Self::Shuffle => (Appearance, t::SHUFFLE.get(), t::SHUFFLE_WORDS.get()),
+            Self::LightPicture => (
+                Appearance,
+                t::LIGHT_PICTURE.get(),
+                t::LIGHT_PICTURE_WORDS.get(),
+            ),
             Self::LockPicture => (
                 Appearance,
                 t::LOCK_PICTURE.get(),

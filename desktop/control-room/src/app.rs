@@ -11,6 +11,7 @@ use appearance_config::{Mode, TimeOfDay};
 use desktop_config::dynamic_lock::{Address, Sensitivity};
 use desktop_config::keyboard as keyboard_config;
 use desktop_config::touchpad::{self, Click, SwipeDown};
+use desktop_config::wallpaper::Slideshow;
 use dock_config::{AutoHide, Position};
 use iced::keyboard::{self, Key, key::Named};
 use iced::widget::{image, operation};
@@ -61,6 +62,20 @@ pub struct Hour(pub u32);
 impl std::fmt::Display for Hour {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&texts::hour(self.0))
+    }
+}
+
+/// How often a slideshow changes picture, as its menu shows it (lot PZ-04).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Every(pub desktop_config::wallpaper::Interval);
+
+impl std::fmt::Display for Every {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use desktop_config::wallpaper::Interval;
+        f.write_str(&texts::every(match self.0 {
+            Interval::Minutes(m) => Some(m),
+            Interval::Login => None,
+        }))
     }
 }
 
@@ -383,6 +398,9 @@ pub enum Sound {
 pub enum PictureFor {
     Wallpaper,
     Lock,
+    /// The folder of a slideshow, the picture of the light theme (lot PZ-04).
+    Folder,
+    Light,
 }
 
 /// `path`, kept for the life of the program, so that a change can name it and stay `Copy`:
@@ -418,6 +436,14 @@ pub enum Change {
     ForgetOwn(&'static std::path::Path),
     Fit(desktop_config::wallpaper::Mode),
     LockPicture(Option<&'static std::path::Path>),
+    /// A slideshow (lot PZ-04): none, the collection, a folder; its interval, its order; the
+    /// picture of the light theme beside the user's own.
+    SlideshowOff,
+    SlideshowCollection,
+    SlideshowFolder(&'static std::path::Path),
+    Interval(desktop_config::wallpaper::Interval),
+    Shuffle(bool),
+    LightPicture(Option<&'static std::path::Path>),
     DockSize(u8),
     Magnification(bool),
     MagnificationFactor(u8),
@@ -1462,11 +1488,14 @@ impl App {
                 let title = match pick {
                     PictureFor::Wallpaper => texts::ADD_IMAGE_TITLE.get(),
                     PictureFor::Lock => texts::LOCK_PICTURE_TITLE.get(),
+                    PictureFor::Folder => texts::SLIDESHOW_TITLE.get(),
+                    PictureFor::Light => texts::LIGHT_PICTURE_TITLE.get(),
                 };
+                let folder = pick == PictureFor::Folder;
                 return Task::perform(
                     async move {
                         let bus = crate::users::portal_bus(None).await.ok()?;
-                        crate::users::choose_image(&bus, title, texts::IMAGES.get())
+                        crate::users::choose(&bus, title, texts::IMAGES.get(), folder)
                             .await
                             .inspect_err(|error| tracing::warn!(?error, "no file chooser"))
                             .ok()
@@ -1480,11 +1509,13 @@ impl App {
                 let change = match pick {
                     PictureFor::Wallpaper => Change::OwnImage(path),
                     PictureFor::Lock => Change::LockPicture(Some(path)),
+                    PictureFor::Folder => Change::SlideshowFolder(path),
+                    PictureFor::Light => Change::LightPicture(Some(path)),
                 };
                 let set = self.update(Message::Set(change));
                 return match pick {
                     PictureFor::Wallpaper => Task::batch([set, self.load_own()]),
-                    PictureFor::Lock => set,
+                    PictureFor::Lock | PictureFor::Folder | PictureFor::Light => set,
                 };
             }
             Message::Chosen(_, None) => {}
@@ -1919,7 +1950,13 @@ pub(crate) fn file_of(change: Change) -> File {
         | Change::FollowTheme(_)
         | Change::OwnImage(_)
         | Change::ForgetOwn(_)
-        | Change::Fit(_) => File::Wallpaper,
+        | Change::Fit(_)
+        | Change::SlideshowOff
+        | Change::SlideshowCollection
+        | Change::SlideshowFolder(_)
+        | Change::Interval(_)
+        | Change::Shuffle(_)
+        | Change::LightPicture(_) => File::Wallpaper,
         Change::LockPicture(_) => File::Lock,
         Change::DockSize(_)
         | Change::Magnification(_)
@@ -1993,12 +2030,25 @@ fn apply(s: &mut Settings, change: Change) {
         Change::Wallpaper(id) => {
             s.wallpaper.wallpaper = Some(id.to_owned());
             s.wallpaper.path = None;
+            // One picture chosen: the slideshow stops (lot PZ-04).
+            s.wallpaper.slideshow = Slideshow::Off;
         }
         Change::FollowTheme(on) => s.wallpaper.follow_theme = on,
-        Change::OwnImage(path) => s.wallpaper.show_own(path),
+        Change::OwnImage(path) => {
+            s.wallpaper.show_own(path);
+            s.wallpaper.slideshow = Slideshow::Off;
+        }
         Change::ForgetOwn(path) => s.wallpaper.forget_own(path),
         Change::Fit(mode) => s.wallpaper.mode = mode,
         Change::LockPicture(path) => s.lock.background = path.map(std::path::Path::to_owned),
+        Change::SlideshowOff => s.wallpaper.slideshow = Slideshow::Off,
+        Change::SlideshowCollection => s.wallpaper.slideshow = Slideshow::Collection,
+        Change::SlideshowFolder(dir) => s.wallpaper.slideshow = Slideshow::Folder(dir.to_owned()),
+        Change::Interval(interval) => s.wallpaper.interval = interval,
+        Change::Shuffle(on) => s.wallpaper.shuffle = on,
+        Change::LightPicture(path) => {
+            s.wallpaper.path_light = path.map(std::path::Path::to_owned);
+        }
         Change::DockSize(v) => s.dock.icon_size = from_share(v, ICON_SIZES).round(),
         Change::Magnification(on) => s.dock.magnification = on,
         Change::MagnificationFactor(v) => {

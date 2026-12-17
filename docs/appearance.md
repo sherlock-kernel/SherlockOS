@@ -108,6 +108,13 @@ The owner found the desktop too little customisable (17 December 2026). Before l
 | Sounds | Alert sound, its volume, UI sounds | Sound schemes, each event | Sound theme, each event | Alert sound, on or off |
 | Looks | Light, dark, auto; icon and widget style | Themes (wallpaper, colour, sounds, pointer together) | Global themes (everything at once) | — |
 
+**A wallpaper that changes (lot PZ-04).** « Fond d'écran » on « Apparence » offers « Faire
+défiler »: no (the default), the collection, or a folder of the user's chosen through the file
+chooser; « Changer d'image », every 5, 15 or 30 minutes, every hour, every 3 hours, every day,
+or at each session; « Ordre aléatoire ». The compositor crossfades to the next picture when the
+interval is over. « Pour le thème clair » gives a picture of the user's a pendant for the day,
+which follows the theme like the collection's pairs. See « Slideshow » in `docs/compositor.md`.
+
 **The lots, in the order of their value to the owner.** Each setting goes live at once,
 is found by Control Room's search, is kept in the settings file its program already reads
 (an update never touches `~/.config`), is on by default where it is a feature, and keeps
