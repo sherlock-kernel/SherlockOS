@@ -115,6 +115,7 @@ lab-sbx-file-needed = Choisis d'abord le fichier à examiner.
 lab-sbx-microvm = microVM
 lab-sbx-container = conteneur
 lab-sbx-throwaway = jetable
+lab-sbx-failed = échec
 lab-sbx-kept = persistant
 lab-sbx-usage = Processeur { $cpu } % · { $memory } sur { $total }
 lab-sbx-usage-memory = Mémoire { $memory } sur { $total }

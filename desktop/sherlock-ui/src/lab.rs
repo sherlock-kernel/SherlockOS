@@ -160,6 +160,8 @@ pub mod text {
     pub const SBX_CONTAINER: Tr = Tr("lab-sbx-container");
     pub const SBX_THROWAWAY: Tr = Tr("lab-sbx-throwaway");
     pub const SBX_KEPT: Tr = Tr("lab-sbx-kept");
+    /// A sandbox whose last creation or start failed (lot L-42).
+    pub const SBX_FAILED: Tr = Tr("lab-sbx-failed");
     pub const SBX_BROWSE: Tr = Tr("lab-sbx-browse");
     pub const SBX_DISK_FULL: Tr = Tr("lab-sbx-disk-full");
     pub const SBX_START: Tr = Tr("lab-sbx-start");

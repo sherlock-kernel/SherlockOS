@@ -53,8 +53,26 @@ fn command(engine: &Engine, args: &[String]) -> Result<ExitCode, Said> {
     let name = || rest.first().map(String::as_str).ok_or(Said::Usage);
     match verb.as_str() {
         "status" => {
-            let readiness = engine.readiness();
+            // A probe VM proves krun (lot L-41), kept until an update; `--again` probes anew.
+            let probed = matches!(
+                engine.readiness(),
+                Readiness::Ready(
+                    sandbox_engine::Isolation::MicroVm
+                        | sandbox_engine::Isolation::Container(
+                            sandbox_engine::Fallback::KrunFailed
+                        )
+                )
+            );
+            if probed && engine.probe_vm && rest.iter().any(|a| a == "--again") {
+                let _ = engine.probe(true);
+            }
+            let readiness = engine.checked_readiness();
             out(&text::readiness(readiness, &engine.user));
+            if let Readiness::Ready(sandbox_engine::Isolation::Container(fallback)) = readiness
+                && let Some(advice) = text::fallback_advice(fallback)
+            {
+                out(&advice);
+            }
             return Ok(match readiness {
                 Readiness::Ready(_) => ExitCode::SUCCESS,
                 _ => ExitCode::from(1),

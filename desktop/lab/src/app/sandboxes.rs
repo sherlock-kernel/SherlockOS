@@ -632,7 +632,7 @@ impl Sandboxes {
         let mut cgroups = self.cgroups.clone();
         Task::perform(
             async move {
-                let readiness = engine.readiness();
+                let readiness = engine.checked_readiness();
                 let list = match readiness {
                     Readiness::Ready(_) => engine.list(sizes),
                     _ => Ok(Vec::new()),
