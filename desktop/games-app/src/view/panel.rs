@@ -120,17 +120,17 @@ impl App {
                     .into(),
                 Row::Choice(choice) => self.panel_choice(choice),
                 Row::Held(choice) => self.panel_held(choice),
-                Row::Help(words) => container(muted(words, look::META_SIZE))
+                Row::Help(words) => container(muted(words, look::meta_size()))
                     .padding([look::TIGHT / 2.0, look::TIGHT / 2.0])
                     .into(),
             });
         }
         let hints = self.hint_bar(self.hints().into_iter().map(|h| (h.button, h.words.get())));
-        let mut top = column![title(heading, look::SECTION_TITLE_SIZE)].spacing(2);
+        let mut top = column![title(heading, look::section_title_size())].spacing(2);
         if let Some(under) = under {
             top = top.push(
                 sherlock_ui::component::ellipsis(under)
-                    .size(look::META_SIZE)
+                    .size(look::meta_size())
                     .style(|theme| text::Style {
                         color: Some(palette(theme).text_secondary.into()),
                     }),
@@ -297,7 +297,7 @@ impl App {
                     .into(),
             ),
             Lead::Initial(initial) => Some(
-                container(label(initial, look::BODY_SIZE).font(typography::UI_SEMIBOLD))
+                container(label(initial, look::body_size()).font(typography::ui_semibold()))
                     .center(look::AVATAR)
                     .style(look::avatar)
                     .into(),
@@ -306,8 +306,8 @@ impl App {
         };
         let mut words = column![
             sherlock_ui::component::ellipsis(choice.label)
-                .size(look::BODY_SIZE)
-                .font(typography::UI_MEDIUM)
+                .size(look::body_size())
+                .font(typography::ui_medium())
                 .style(move |theme| text::Style {
                     color: if danger {
                         Some(palette(theme).salmon_text.into())
@@ -329,7 +329,7 @@ impl App {
             container(Space::new().width(look::DOT).height(look::DOT)).style(look::presence(true))
         };
         if let Some((line, accent)) = choice.line {
-            let line = text(line).size(look::META_SIZE).style(move |theme| {
+            let line = text(line).size(look::meta_size()).style(move |theme| {
                 let p = palette(theme);
                 text::Style {
                     color: Some(
@@ -366,7 +366,7 @@ impl App {
             content = content.push(Space::new().width(Length::Fill));
             content = content.push(
                 sherlock_ui::component::ellipsis(value)
-                    .size(look::BODY_SIZE)
+                    .size(look::body_size())
                     .style(|theme| text::Style {
                         color: Some(palette(theme).text_secondary.into()),
                     }),

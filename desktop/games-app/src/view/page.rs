@@ -94,7 +94,7 @@ impl App {
             Tone::Fine => Some(palette_now().accent_text),
             Tone::Warning => Some(palette_now().amber_text),
         };
-        let mut words = label(line, look::BODY_SIZE).font(typography::UI_SEMIBOLD);
+        let mut words = label(line, look::body_size()).font(typography::ui_semibold());
         if let Some(ink) = ink {
             words = words.color(ink);
         }
@@ -111,13 +111,13 @@ impl App {
             && let Some(done) = fraction(progress)
         {
             block = block.push(sherlock_ui::component::progress_bar(done));
-            block = block.push(muted(self.progress_line(id), look::META_SIZE));
+            block = block.push(muted(self.progress_line(id), look::meta_size()));
         }
         // An install that failed: why, and where its log is (lot G-08b).
         if let Some(Status::Failed(fault)) = self.progress(id).map(|p| p.status) {
-            block = block.push(muted(super::fault_words(fault).get(), look::BODY_SIZE));
+            block = block.push(muted(super::fault_words(fault).get(), look::body_size()));
             if let Some(log) = self.install_log_line(id) {
-                block = block.push(muted(log, look::META_SIZE));
+                block = block.push(muted(log, look::meta_size()));
             }
         }
         block.into()
@@ -165,7 +165,7 @@ impl App {
     /// The figures that are known: time played, last session, size.
     fn figures<'a>(&self, game: &'a Listed) -> Option<Part<'a>> {
         let figure = |name: Tr, value: String| -> Part<'a> {
-            column![overline(name.get()), title(value, look::FIGURE_SIZE)]
+            column![overline(name.get()), title(value, look::figure_size())]
                 .spacing(4)
                 .into()
         };
@@ -198,7 +198,7 @@ impl App {
     /// « Sur cet ordinateur »: how the game runs, on which card, where it is, how its last start
     /// went. A fact that is not known is not shown.
     fn facts_card<'a>(&self, game: &Listed) -> Part<'a> {
-        let mut card = column![title(t::PAGE_FACTS.get(), look::SECTION_TITLE_SIZE)]
+        let mut card = column![title(t::PAGE_FACTS.get(), look::section_title_size())]
             .spacing(look::TIGHT)
             .width(Length::Fill);
         let facts = [
@@ -211,7 +211,7 @@ impl App {
             let Some((value, tone)) = fact else {
                 continue;
             };
-            let mut value = label(value, look::META_SIZE + 1.0).font(typography::UI_SEMIBOLD);
+            let mut value = label(value, look::meta_size() + 1.0).font(typography::ui_semibold());
             if tone == Tone::Warning {
                 value = value.color(palette_now().amber_text);
             }
@@ -219,7 +219,7 @@ impl App {
                 .push(container(Space::new().width(Length::Fill).height(1.0)).style(look::divider));
             card = card.push(
                 row![
-                    muted(name.get(), look::META_SIZE + 1.0),
+                    muted(name.get(), look::meta_size() + 1.0),
                     Space::new().width(Length::Fill),
                     value.align_x(text::Alignment::Right)
                 ]
@@ -375,14 +375,14 @@ impl App {
         };
         let busy = self.busy.is_some() && !matches!(target, Target::Play(_));
         let (size, padding) = if big {
-            (look::PLAY_SIZE, look::PLAY_PADDING)
+            (look::play_size(), look::PLAY_PADDING)
         } else {
-            (look::BODY_SIZE, look::ACTION_PADDING)
+            (look::body_size(), look::ACTION_PADDING)
         };
         let words = label(words, size).font(if big {
-            typography::UI_SEMIBOLD
+            typography::ui_semibold()
         } else {
-            typography::UI_MEDIUM
+            typography::ui_medium()
         });
         let content: Part<'a> = if matches!(target, Target::Options(_)) {
             row![self.mark(look::Button::West), words]

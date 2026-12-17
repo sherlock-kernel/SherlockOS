@@ -22,8 +22,8 @@ impl App {
             return self.no_download();
         }
         let row_height = look::DOWNLOAD_HEIGHT + look::SMALL_GAP;
-        let titles =
-            groups.len() as f32 * (look::OVERLINE_SIZE * typography::LINE_HEIGHT + look::SMALL_GAP);
+        let titles = groups.len() as f32
+            * (look::overline_size() * typography::LINE_HEIGHT + look::SMALL_GAP);
         // No gap after the last row.
         let room = self.page_room() - titles + look::SMALL_GAP;
         let fit = ((room / row_height).floor() as usize).max(1);
@@ -68,13 +68,13 @@ impl App {
                     look::EMPTY_ICON,
                     sherlock_ui::color::palette().text_secondary,
                 ),
-                label(t::NO_DOWNLOAD.get(), look::BODY_SIZE).font(typography::UI_SEMIBOLD),
-                muted(t::NO_DOWNLOAD_LINE.get(), look::BODY_SIZE),
+                label(t::NO_DOWNLOAD.get(), look::body_size()).font(typography::ui_semibold()),
+                muted(t::NO_DOWNLOAD_LINE.get(), look::body_size()),
                 pressing(
                     self.shows_press(&target),
                     button(
-                        label(t::HOME_OPEN_LIBRARY.get(), look::BODY_SIZE)
-                            .font(typography::UI_MEDIUM)
+                        label(t::HOME_OPEN_LIBRARY.get(), look::body_size())
+                            .font(typography::ui_medium())
                     )
                     .height(look::PLAY_HEIGHT)
                     .padding(look::ACTION_PADDING)
@@ -102,8 +102,8 @@ impl App {
         };
         let (line, color) = self.download_state(group, id);
         let mut words = column![
-            label(game.name.as_str(), look::BODY_SIZE).font(typography::UI_SEMIBOLD),
-            label(line, look::META_SIZE).style(move |theme| iced::widget::text::Style {
+            label(game.name.as_str(), look::body_size()).font(typography::ui_semibold()),
+            label(line, look::meta_size()).style(move |theme| iced::widget::text::Style {
                 color: Some(color.unwrap_or_else(|| {
                     sherlock_ui::theme::palette(theme).text_secondary.into()
                 })),
@@ -120,7 +120,7 @@ impl App {
         if let Some(Status::Failed(_)) = self.progress(id).map(|p| p.status)
             && let Some(log) = self.install_log_line(id)
         {
-            words = words.push(muted(log, look::META_SIZE));
+            words = words.push(muted(log, look::meta_size()));
         }
         let main = pressing(
             self.shows_press(&open),
@@ -212,7 +212,7 @@ impl App {
         pressing(
             self.shows_press(&target),
             button(
-                container(label(words.get(), look::BODY_SIZE).font(typography::UI_MEDIUM))
+                container(label(words.get(), look::body_size()).font(typography::ui_medium()))
                     .center(Length::Fill),
             )
             .width(look::ROW_BUTTON)
@@ -244,8 +244,8 @@ impl App {
             Space::new().width(Length::Fill).height(Length::Fill).into()
         };
         let words = container(
-            label(words.get(), look::BODY_SIZE)
-                .font(typography::UI_MEDIUM)
+            label(words.get(), look::body_size())
+                .font(typography::ui_medium())
                 .style(|_| iced::widget::text::Style {
                     color: Some(sherlock_ui::color::palette().salmon_text.into()),
                 }),
