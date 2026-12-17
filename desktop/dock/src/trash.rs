@@ -88,11 +88,21 @@ pub(crate) fn follow<T: PartialEq + Clone>(
         sender.unbounded_send(now).is_ok()
     };
     loop {
-        if !send(&mut last) {
-            return Ok(());
+        // Missing: said, then waited for. Said before the wait, never after a read made while
+        // it was still there: a folder gone between the two would never be said gone.
+        if !dir.exists() {
+            if !send(&mut last) {
+                return Ok(());
+            }
+            wait_for_dir(dir)?;
+            continue;
         }
-        wait_for_dir(dir)?;
-        let watcher = Inotify::new(dir)?;
+        // The watch first, then each read: a change between the two is still seen.
+        let watcher = match Inotify::new(dir) {
+            Ok(watcher) => watcher,
+            Err(_) if !dir.exists() => continue,
+            Err(error) => return Err(error),
+        };
         loop {
             if !send(&mut last) {
                 return Ok(());
