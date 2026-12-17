@@ -62,3 +62,10 @@ desktop-undo = Annuler
 desktop-failed = Impossible : { $reason }
 desktop-no-trash = Ce disque n'a pas de corbeille : rien n'a été supprimé.
 desktop-open-failed = Impossible d'ouvrir « { $name } ».
+
+# Un lanceur (.desktop) jamais autorisé, avant qu'il se lance (lot Q-318).
+desktop-launcher-title = Lancer « { $name } » ?
+desktop-launcher-body = Ce lanceur n'a encore jamais été autorisé. Ne le lance que si tu sais d'où il vient. Il exécutera :
+desktop-launcher-allow = Autoriser et lancer
+desktop-launcher-cancel = Annuler
+desktop-allow-launching = Autoriser le lancement

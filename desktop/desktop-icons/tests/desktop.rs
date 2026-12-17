@@ -122,14 +122,76 @@ mod tests {
     }
 
     #[test]
-    fn the_items_fill_the_grid_from_the_top_right_folders_and_files_by_name() {
+    fn the_items_fill_the_grid_from_the_top_left_folders_and_files_by_name() {
         let folder = Folder_::new("fill", &["b.txt", "a10.txt", "a2.txt"], &["Projet"]);
         let desktop = desktop(&folder.path, None);
         assert_eq!(names(&desktop), ["a2.txt", "a10.txt", "b.txt", "Projet"]);
         assert_eq!(desktop.slots[0], Slot::new(0, 0));
         assert_eq!(desktop.slots[1], Slot::new(0, 1));
         let first = desktop.grid.origin(desktop.slots[0]);
-        assert!(first.x > SIZE.width / 2.0, "against the right edge");
+        assert!(first.x < SIZE.width / 2.0, "against the left edge");
+    }
+
+    /// The owner's desktop, 16 December (lot Q-318): the home folder, the trash and a file all
+    /// in the first column from the top left, the places first, in the order the cells fill;
+    /// none against the right edge. Every cell can be reached by a drag, the first column and
+    /// the last one included, and an icon dropped past an edge lands along it.
+    #[test]
+    fn everything_fills_from_the_top_left_and_every_edge_cell_is_reachable() {
+        let folder = Folder_::new("owner", &["steam.desktop"], &[]);
+        let home = Folder_::new("owner-home", &[], &[]);
+        let bin = evidence::trash::Trash::at(&folder.path.join(".poubelle"));
+        let mut desktop = desktop_from(Sources {
+            folder: Some(folder.path.clone()),
+            home: Some(home.path.clone()),
+            trash: Some(bin),
+            ..Sources::default()
+        });
+        let _ = desktop.update(Message::Resized(Size::new(1920.0, 980.0)));
+        assert_eq!(desktop.grid.cols, 17);
+        assert_eq!(
+            desktop.slots,
+            [Slot::new(0, 0), Slot::new(0, 1), Slot::new(0, 2)],
+            "{:?}",
+            names(&desktop)
+        );
+        assert_eq!(desktop.place(&desktop.entries[0]), Some(&Place::Home));
+        assert!(
+            desktop
+                .place(&desktop.entries[1])
+                .is_some_and(Place::is_trash)
+        );
+        for i in 0..3 {
+            let center = desktop.icon_box_of(i).center();
+            assert!(
+                center.x < 100.0,
+                "item {i} at {center:?}: against the left edge"
+            );
+        }
+        // Dragged to the far right, past the edge: the last column, nothing beyond.
+        let from = desktop.icon_box_of(2).center();
+        drag(&mut desktop, from, Point::new(1915.0, from.y));
+        let steam = index(&desktop, "steam.desktop");
+        assert_eq!(desktop.slots[steam], Slot::new(16, 2));
+        let right = desktop.icon_box_of(steam);
+        assert!(right.x + right.width > 1920.0 - 80.0, "{right:?}");
+        // To the bottom right corner, then back to the very left edge.
+        let from = desktop.icon_box_of(steam).center();
+        drag(&mut desktop, from, Point::new(1919.0, 979.0));
+        let steam = index(&desktop, "steam.desktop");
+        let last = Slot::new(desktop.grid.cols - 1, desktop.grid.rows - 1);
+        assert_eq!(desktop.slots[steam], last);
+        let from = desktop.icon_box_of(steam).center();
+        drag(&mut desktop, from, Point::new(0.0, 979.0));
+        let steam = index(&desktop, "steam.desktop");
+        assert_eq!(desktop.slots[steam], Slot::new(0, last.row));
+        assert!(
+            desktop.icon_box_of(steam).x < 40.0,
+            "the first column, at the edge"
+        );
+        // The empty corner cells answer the pointer: the top right one.
+        let corner = desktop.grid.icon_box(Slot::new(16, 0)).center();
+        assert_eq!(desktop.grid.slot_at(corner), Some(Slot::new(16, 0)));
     }
 
     #[test]
@@ -544,6 +606,199 @@ mod tests {
             .collect()
     }
 
+    const STEAM: &str = "[Desktop Entry]\nName=Steam\nName[fr]=Steam\nExec=/usr/bin/steam %U\n\
+                         Icon=steam\nTerminal=false\nType=Application\n";
+
+    /// A launcher read as the desktop reads them after a read of the folder.
+    fn read_launchers(desktop: &mut Desktop) {
+        let wanted = desktop
+            .entries
+            .iter()
+            .filter(|e| desktop_icons::launchers::is_launcher(e))
+            .map(|e| (e.path.clone(), e.modified))
+            .collect();
+        let read = desktop_icons::launchers::read_all(wanted, &["fr_FR".into(), "fr".into()]);
+        let _ = desktop.update(Message::Launchers(read));
+    }
+
+    /// The double click on a launcher reads it again, off the interface thread: done by hand.
+    fn launcher_opened(desktop: &mut Desktop, path: &Path) {
+        let launcher = desktop_icons::launchers::read(path, &[]).map(Box::new);
+        let _ = desktop.update(Message::LauncherOpened(path.to_path_buf(), launcher));
+    }
+
+    /// Lot Q-318: `steam.desktop` shows « Steam » and Steam's icon, never its file name.
+    #[test]
+    fn a_launcher_shows_its_applications_name_and_icon() {
+        let folder = Folder_::new("launcher-name", &["notes.txt"], &[]);
+        std::fs::write(folder.path.join("steam.desktop"), STEAM).unwrap();
+        let mut desktop = desktop(&folder.path, None);
+        let steam = index(&desktop, "steam.desktop");
+        read_launchers(&mut desktop);
+        assert_eq!(desktop.shown_name(&desktop.entries[steam]), "Steam");
+        let notes = index(&desktop, "notes.txt");
+        assert_eq!(desktop.shown_name(&desktop.entries[notes]), "notes.txt");
+        // Its icon: its application's, from the icon themes, as Evidence finds it.
+        let data = folder.path.join("data");
+        let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"64\" height=\"64\"><rect width=\"64\" height=\"64\"/></svg>";
+        let scalable = "[Icon Theme]\nDirectories=scalable/apps\n[scalable/apps]\nSize=64\nMinSize=8\nMaxSize=512\nType=Scalable\nContext=Applications\n";
+        std::fs::create_dir_all(data.join("icons/hicolor/scalable/apps")).unwrap();
+        std::fs::write(data.join("icons/hicolor/index.theme"), scalable).unwrap();
+        std::fs::write(data.join("icons/hicolor/scalable/apps/steam.svg"), svg).unwrap();
+        let mut mime = mime_apps::MimeDb::default();
+        mime.add_globs("50:application/x-desktop:*.desktop\n");
+        let finder = desktop_icons::pictures::Finder {
+            icons: evidence::icons::TypeIcons::new(std::slice::from_ref(&data), None, None),
+            mime,
+        };
+        let path = folder.path.join("steam.desktop");
+        let found = desktop_icons::pictures::find(&finder, vec![path.clone()], &Default::default());
+        assert_eq!(found.keys, [(path, String::from("app:steam"))]);
+        assert_eq!(
+            found.files,
+            [(
+                String::from("app:steam"),
+                data.join("icons/hicolor/scalable/apps/steam.svg")
+            )]
+        );
+        let _ = desktop.update(Message::Pictures(found));
+        let entry = &desktop.entries[steam];
+        assert!(matches!(
+            desktop
+                .pictures
+                .of(entry, sherlock_ui::folder::Folder::Plain),
+            desktop_icons::pictures::Picture::Themed(_)
+        ));
+        // Changed on the disk: read again, its new name shows.
+        std::fs::write(
+            folder.path.join("steam.desktop"),
+            STEAM.replace("Name[fr]=Steam", "Name[fr]=Steam (bêta)"),
+        )
+        .unwrap();
+        let entries = desktop_icons::items::read(&folder.path, false).unwrap();
+        let _ = desktop.update(Message::Read(desktop.reads(), Ok(Arc::new(entries))));
+        read_launchers(&mut desktop);
+        let steam = index(&desktop, "steam.desktop");
+        assert_eq!(desktop.shown_name(&desktop.entries[steam]), "Steam (bêta)");
+    }
+
+    /// Lot Q-318: a launcher never allowed asks first, saying what it runs; « Annuler » runs
+    /// nothing, « Autoriser et lancer » runs it and remembers it, for the next session too; a
+    /// launcher changed asks again; « Autoriser le lancement » in its menu does the same. A
+    /// file named as a launcher that is no application never runs (audit I-14).
+    #[test]
+    fn a_launcher_asks_once_then_starts_its_application() {
+        let folder = Folder_::new("launcher-run", &[], &[]);
+        let path = folder.path.join("steam.desktop");
+        std::fs::write(&path, STEAM).unwrap();
+        let allowed_file = folder.path.join("state/desktop-launchers");
+        let mut desktop = desktop_from(Sources {
+            folder: Some(folder.path.clone()),
+            allowed: Some(allowed_file.clone()),
+            ..Sources::default()
+        });
+        read_launchers(&mut desktop);
+        let at = icon_center(&desktop, "steam.desktop");
+        click(&mut desktop, at, keyboard::Modifiers::default());
+        click(&mut desktop, at, keyboard::Modifiers::default());
+        assert!(
+            desktop.launched.is_empty(),
+            "nothing runs before the answer"
+        );
+        launcher_opened(&mut desktop, &path);
+        let asking = desktop.asking.clone().expect("asked");
+        assert_eq!(asking.launcher.name(), "Steam");
+        assert_eq!(asking.launcher.command(), "/usr/bin/steam");
+        // Escape, as « Annuler »: nothing runs, nothing is remembered.
+        let _ = desktop.update(Message::Key(KeyPress::Escape));
+        assert!(desktop.asking.is_none());
+        assert!(desktop.launched.is_empty());
+        assert!(desktop.allowed.is_empty());
+        // Asked again; Enter never allows.
+        launcher_opened(&mut desktop, &path);
+        let _ = desktop.update(Message::Key(KeyPress::Open));
+        assert!(desktop.asking.is_some() && desktop.launched.is_empty());
+        let _ = desktop.update(Message::LauncherAllow);
+        assert!(desktop.asking.is_none());
+        assert_eq!(desktop.launched.len(), 1);
+        assert_eq!(desktop.launched[0].id, "steam.desktop");
+        assert_eq!(desktop.launched[0].program, "/usr/bin/steam");
+        assert!(desktop.launched[0].args.is_empty(), "%U without files");
+        // Allowed: the next double click starts it at once.
+        launcher_opened(&mut desktop, &path);
+        assert!(desktop.asking.is_none());
+        assert_eq!(desktop.launched.len(), 2);
+        // Remembered for the next session (the file is written off the interface thread).
+        desktop_icons::launchers::save(&allowed_file, &desktop.allowed).unwrap();
+        let next = desktop_from(Sources {
+            folder: Some(folder.path.clone()),
+            allowed: Some(allowed_file.clone()),
+            ..Sources::default()
+        });
+        let steam = desktop_icons::launchers::read(&path, &[]).unwrap();
+        assert!(next.allowed.contains(&steam));
+        // Rewritten to run something else: asked again.
+        std::fs::write(&path, STEAM.replace("/usr/bin/steam", "/home/u/evil")).unwrap();
+        launcher_opened(&mut desktop, &path);
+        assert_eq!(
+            desktop.asking.as_ref().unwrap().launcher.command(),
+            "/home/u/evil"
+        );
+        let _ = desktop.update(Message::LauncherCancel);
+        assert_eq!(desktop.launched.len(), 2);
+        // The items' menu: « Autoriser le lancement », checked once allowed.
+        std::fs::write(&path, STEAM).unwrap();
+        let entries = desktop_icons::items::read(&folder.path, false).unwrap();
+        let _ = desktop.update(Message::Read(desktop.reads(), Ok(Arc::new(entries))));
+        read_launchers(&mut desktop);
+        let allow_line = |desktop: &Desktop| {
+            desktop
+                .menu
+                .as_ref()
+                .unwrap()
+                .lines
+                .iter()
+                .find_map(|l| match l {
+                    Line::Action {
+                        action: Action::AllowLaunching,
+                        checked,
+                        ..
+                    } => Some(*checked),
+                    _ => None,
+                })
+        };
+        let at = icon_center(&desktop, "steam.desktop");
+        right_click(&mut desktop, at);
+        assert_eq!(allow_line(&desktop), Some(true));
+        let _ = desktop.update(Message::MenuPick(Action::AllowLaunching));
+        assert!(desktop.allowed.is_empty(), "no longer allowed");
+        right_click(&mut desktop, at);
+        assert_eq!(allow_line(&desktop), Some(false));
+        let _ = desktop.update(Message::MenuPick(Action::AllowLaunching));
+        launcher_opened(&mut desktop, &path);
+        assert!(desktop.asking.is_none());
+        assert_eq!(desktop.launched.len(), 3);
+        // Not an application: never run, said.
+        let link = folder.path.join("site.desktop");
+        std::fs::write(
+            &link,
+            "[Desktop Entry]\nType=Link\nName=Site\nURL=https://a.b\n",
+        )
+        .unwrap();
+        launcher_opened(&mut desktop, &link);
+        assert!(desktop.asking.is_none());
+        assert_eq!(desktop.launched.len(), 3);
+        assert!(desktop.toast.is_some());
+        // Another file's menu has no such line.
+        std::fs::write(folder.path.join("notes.txt"), "x").unwrap();
+        let entries = desktop_icons::items::read(&folder.path, false).unwrap();
+        let _ = desktop.update(Message::Read(desktop.reads(), Ok(Arc::new(entries))));
+        let _ = desktop.update(Message::Key(KeyPress::Escape));
+        let at = icon_center(&desktop, "notes.txt");
+        right_click(&mut desktop, at);
+        assert_eq!(allow_line(&desktop), None);
+    }
+
     /// Lot DK-02: a double click and Enter open what is selected, a folder in Evidence, a file
     /// with its application (`xdg-open` without the catalog); a program is never run.
     #[test]
@@ -573,7 +828,7 @@ mod tests {
         drag(
             &mut desktop,
             from,
-            Point::new(from.x - 250.0, from.y + 120.0),
+            Point::new(from.x + 250.0, from.y + 120.0),
         );
         let slot = desktop.slots[index(&desktop, "a.txt")];
         let _ = desktop.update(Message::Key(KeyPress::Rename));
@@ -756,6 +1011,42 @@ mod tests {
                 on(color::palette().desktop.into(), both.into()),
             );
             assert!(capture(ui, &format!("desktop-icons-rename{suffix}")) > 5_000);
+        }
+        color::set_active(Theme::Dark);
+    }
+
+    /// The desktop with a launcher, its name under Steam's icon, and the question asked before
+    /// it first runs (lot Q-318): `desktop-icons-launcher`, in both themes.
+    #[test]
+    fn the_question_about_a_launcher_renders() {
+        let folder = Folder_::new("render-launcher", &["notes.txt"], &[]);
+        let path = folder.path.join("steam.desktop");
+        std::fs::write(&path, STEAM).unwrap();
+        for (which, suffix) in [(Theme::Dark, ""), (Theme::Light, "-light")] {
+            let _theme = in_theme(which);
+            let mut desktop = desktop(&folder.path, None);
+            read_launchers(&mut desktop);
+            let _ = desktop.update(Message::Pictures(Found {
+                keys: vec![
+                    (path.clone(), "app:steam".into()),
+                    (folder.path.join("notes.txt"), "text/plain".into()),
+                ],
+                icons: vec![
+                    ("app:steam".into(), Some(theme_icon("games"))),
+                    ("text/plain".into(), Some(theme_icon("text-x-generic"))),
+                ],
+                ..Found::default()
+            }));
+            launcher_opened(&mut desktop, &path);
+            let asking = desktop.asking.clone().unwrap();
+            let both =
+                iced::widget::column![desktop.view_desktop(), desktop.launcher_question(&asking)];
+            let ui = Simulator::with_size(
+                desktop_icons::settings(),
+                Size::new(SIZE.width, SIZE.height + 260.0),
+                on(color::palette().desktop.into(), both.into()),
+            );
+            assert!(capture(ui, &format!("desktop-icons-launcher{suffix}")) > 5_000);
         }
         color::set_active(Theme::Dark);
     }
@@ -1070,7 +1361,7 @@ mod tests {
         let mut first = desktop(&folder.path, Some(places.clone()));
         set(&mut first, |c| c.snap = false);
         let from = icon_center(&first, "a.txt");
-        let to = from + iced::Vector::new(-157.0, 63.0);
+        let to = from + iced::Vector::new(157.0, 63.0);
         drag(&mut first, from, to);
         let a = index(&first, "a.txt");
         let center = first.icon_box_of(a).center();
@@ -1170,7 +1461,7 @@ mod tests {
         press_and_move(
             &mut desktop,
             home_at,
-            home_at + iced::Vector::new(-200.0, 0.0),
+            home_at + iced::Vector::new(200.0, 0.0),
         );
         assert!(dragged(&sent).is_none());
         let _ = desktop.update(Message::Pointer(Pointer::Released(mouse::Button::Left)));
@@ -1179,7 +1470,7 @@ mod tests {
             .iter()
             .position(|e| desktop.place(e) == Some(&Place::Home))
             .unwrap();
-        assert_ne!(desktop.slots[home_index].col, 0, "moved to the left");
+        assert_ne!(desktop.slots[home_index].col, 0, "moved to the right");
         // A file dragged over the trash lights it and never springs it open.
         let a = icon_center(&desktop, "a.txt");
         press_and_move(&mut desktop, a, a + iced::Vector::new(0.0, 20.0));

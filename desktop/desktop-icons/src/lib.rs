@@ -12,6 +12,7 @@ pub mod drop;
 pub mod grid;
 pub mod items;
 pub mod label;
+pub mod launchers;
 pub mod menu;
 pub mod pictures;
 pub mod places;
