@@ -782,6 +782,9 @@ fn screen_items(
             false => push_popups(&mut items, window, *visual, view),
         }
     }
+    // The menus of the surfaces under the windows (the desktop's icons, lot DK-02) too: a
+    // context menu opened on the desktop shows over the windows beside it, as on macOS.
+    push_low_popups(&mut items, (output, view));
     // A fullscreen window covers the top layer, but for the edge the pointer brought back,
     // which slides in front (lot D-21e).
     let fullscreen = state.fullscreen_on(output);
@@ -960,10 +963,37 @@ fn push_layers(
                 arriving = true;
             }
             let at = Placement { view, loc, alpha };
-            push_surface(items, surface.wl_surface(), at, true);
+            // The menus of the surfaces under the windows are drawn with the windows' menus
+            // (`push_low_popups`).
+            let popups = !matches!(layer, Layer::Bottom | Layer::Background);
+            push_surface(items, surface.wl_surface(), at, popups);
         }
     }
     arriving
+}
+
+/// The menus (xdg_popup) of the bottom and background anchored surfaces, front first: in front
+/// of the windows and the top layer, as the windows' menus (lot DK-02).
+fn push_low_popups(items: &mut Vec<Item>, (output, view): (&Output, &View)) {
+    let map = layer_map_for_output(output);
+    for layer in [Layer::Bottom, Layer::Background] {
+        for surface in map.layers_on(layer).rev() {
+            let Some(geometry) = map.layer_geometry(surface) else {
+                continue;
+            };
+            let loc = (geometry.loc - surface.bbox().loc + view.area.loc).to_f64();
+            for (popup, offset) in PopupManager::popups_for_surface(surface.wl_surface()) {
+                let loc = loc + (offset - popup.geometry().loc).to_f64();
+                // The shell's menus fade in themselves, as the bar's.
+                let at = Placement {
+                    view,
+                    loc,
+                    alpha: 1.0,
+                };
+                push_surface(items, popup.wl_surface(), at, false);
+            }
+        }
+    }
 }
 
 /// The rectangles of the frame that cover `rect` rounded by `radius` (lot D-37b).

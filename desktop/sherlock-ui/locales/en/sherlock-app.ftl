@@ -111,6 +111,9 @@ sherlock-app-plan-progress = { $done } of { $count }
 sherlock-app-attach = Attach files
 sherlock-app-attach-title = Attach to your request
 sherlock-app-hint = Enter to send, Shift + Enter for a new line
+sherlock-app-mode-act = Act
+sherlock-app-mode-explain = Explain
+sherlock-app-explain-line = Explain mode: Sherlock reads and explains, changing nothing. Ctrl + Shift + E goes back to Act.
 sherlock-app-no-chooser = The file chooser could not open. Drag the files onto the window to attach them.
 sherlock-app-suggestion-space-title = Free some space
 sherlock-app-suggestion-space-line = Find what takes the space
@@ -125,4 +128,5 @@ sherlock-app-suggestion-error = Explain the last error
 sherlock-app-suggestion-error-line = What the system's journal noted
 
 # A code block's button that puts the code in the field (lot SH-04).
+sherlock-app-run = Run
 sherlock-app-insert = Insert

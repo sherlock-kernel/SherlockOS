@@ -110,8 +110,22 @@ impl Client {
 
     /// The same, with the files the user attached (lot A-28f): absolute paths.
     pub fn ask_with(&self, id: &Id, text: &str, attached: &[String]) -> Result<(), ClientError> {
-        let request = json!({ "op": "ask", "id": id.as_str(), "text": text,
-                              "attachments": attached });
+        self.ask_in(id, text, attached, false)
+    }
+
+    /// The same, in the mode « Expliquer » when `explain` (lot SH-06a): only reads run.
+    pub fn ask_in(
+        &self,
+        id: &Id,
+        text: &str,
+        attached: &[String],
+        explain: bool,
+    ) -> Result<(), ClientError> {
+        let mut request = json!({ "op": "ask", "id": id.as_str(), "text": text,
+                                  "attachments": attached });
+        if explain {
+            request["mode"] = json!("explain");
+        }
         self.call(&request).map(drop)
     }
 

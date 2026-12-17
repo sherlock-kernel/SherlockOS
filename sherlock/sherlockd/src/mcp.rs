@@ -344,6 +344,13 @@ pub enum McpError {
     /// The user refused the call, closed the window, or did not answer in time (A-11).
     #[error("appel refusé : l'utilisateur n'a pas donné son accord pour l'outil {tool} ({level})")]
     Refused { tool: String, level: Level },
+    /// Not asked: the request is in the mode « Expliquer » (lot SH-06a).
+    #[error(
+        "appel non fait : la demande est en mode Expliquer, où seuls les outils de lecture \
+         s'exécutent. N'essaie pas d'agir : explique ce qu'il faudrait faire ; l'utilisateur \
+         repassera en mode Agir s'il le veut."
+    )]
+    ReadOnly { tool: String, level: Level },
 }
 
 impl McpError {
@@ -976,6 +983,10 @@ impl McpServers {
                     Decision::Stopped => String::from(
                         "plan refusé : l'utilisateur a déjà refusé plusieurs fois, n'insiste pas",
                     ),
+                    Decision::ReadOnly => String::from(
+                        "plan non fait : la demande est en mode Expliquer, seuls les outils de \
+                         lecture s'exécutent. Explique ce que tu ferais, sans agir.",
+                    ),
                     _ => String::from(
                         "plan refusé par l'utilisateur : n'appelle pas ces outils, demande-lui ce                          qu'il veut",
                     ),
@@ -1022,6 +1033,15 @@ impl ToolHost for McpServers {
                 ..
             }) => {
                 return Err(McpError::StoppedAsking {
+                    tool: tool.to_owned(),
+                    level,
+                });
+            }
+            Err(Refusal {
+                decision: Decision::ReadOnly,
+                ..
+            }) => {
+                return Err(McpError::ReadOnly {
                     tool: tool.to_owned(),
                     level,
                 });

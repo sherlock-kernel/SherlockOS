@@ -84,11 +84,11 @@ pub struct Chooser {
 }
 
 /// The anchored surfaces of the shell that live on the main screen (`main_index`): the bar, the
-/// dock and the notifications' bubbles (ADR 0025, lot G-04). Created without a screen of their
-/// own, they go there, and follow it when another screen becomes the main one
-/// (`State::follow_main_screen`). During a presentation, the main screen is the laptop's: the
+/// dock, the notifications' bubbles (ADR 0025, lot G-04) and the desktop's icons (lot DK-01).
+/// Created without a screen of their own, they go there, and follow it when another screen
+/// becomes the main one (`State::follow_main_screen`). During a presentation, the main screen is the laptop's: the
 /// notifications stay there (lot D-39b).
-pub(crate) const MAIN_SCREEN_LAYERS: [&str; 3] = ["bar", "dock", "notifications"];
+pub(crate) const MAIN_SCREEN_LAYERS: [&str; 4] = ["bar", "dock", "notifications", "desktop"];
 
 /// What the panel is on the main screen: its rectangle, the cards, the line of Do not disturb.
 #[derive(Debug, Clone)]
