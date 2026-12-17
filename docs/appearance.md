@@ -190,6 +190,11 @@ out). A family named in the file but no longer installed stays shown as chosen. 
 (« Lanterne » 110 %, « Graphite » 90 %, the others 100 %), and « Annuler » brings it back; they
 leave the fonts. GTK and Qt follow (« The text » in `docs/third-party-theming.md`).
 
+At 150 %, the captures `control-room-large-text-*` and `evidence-large-text*` keep the layouts
+checked, with a test each that nothing overflows its window. An entry of a side navigation stays
+on one line, and the context menus and their submenus (`metrics::context_menu_width()`…) widen
+with the text, so their entries keep their whole labels.
+
 The lots: PZ-06a, the live source in sherlock-ui and `appearance.conf`'s keys; PZ-06b to PZ-06e,
 the call sites, program by program, each keeping today's look at the defaults; PZ-06f, « Texte »
 on « Apparence », the search, the allures' text size, GTK and Qt (`text-scaling-factor`,
