@@ -27,6 +27,11 @@ AutoDarkFrom=19:00
 | `Effects` | `full`, `reduced` (the light mode), `none` | `full` |
 | `Accent` | `green`, `blue`, `purple`, `pink`, `red`, `orange`, `yellow`, `graphite`, `wallpaper` (lot PZ-01) | `green` |
 | `AccentColor` | `#RRGGBB`: the colour Control Room drew from the wallpaper, used while `Accent=wallpaper` | none |
+| `WindowCorners` | `square` (0), `small` (8), `round` (16), `rounder` (24): the radius of the windows (lot PZ-05) | `round` |
+| `Glass` | `clear`, `frosted` (each glass half way to opaque), `solid` (as `ReduceTransparency`) (lot PZ-05) | `clear` |
+| `Blur` | `light`, `normal`, `strong`: the blur behind glass (lot PZ-05) | `normal` |
+| `AnimationSpeed` | `slow` (× 0.67), `normal`, `fast` (× 1.5) (lot PZ-05) | `normal` |
+| `FocusFollowsPointer` | `true`, `false`: the window under the pointer takes the keyboard (lot PZ-05) | `false` |
 
 `ReduceMotion` to `Effects` are Control Room's Accessibility page. `follow` applies them to the process
 (`Accessibility::apply`: sherlock-ui's `motion` and `color` read them) each time the file
@@ -107,6 +112,25 @@ The owner found the desktop too little customisable (17 December 2026). Before l
 | Icons | Fixed | Fixed | Icon themes | Icon themes (Tweaks) |
 | Sounds | Alert sound, its volume, UI sounds | Sound schemes, each event | Sound theme, each event | Alert sound, on or off |
 | Looks | Light, dark, auto; icon and widget style | Themes (wallpaper, colour, sounds, pointer together) | Global themes (everything at once) | — |
+
+**Windows (lot PZ-05).** « Fenêtres » on « Apparence »: « Coins des fenêtres » (square to
+very round), « Verre » (transparent, frosted, opaque), « Flou derrière le verre » (light, normal,
+strong) and « Le focus suit le pointeur »; « Vitesse des animations » (slow, normal, fast) on
+« Accessibilité », beside « Réduire les animations », which still stops them all. `follow`
+applies them to every process as it does the accent (`Look::apply`, then `Event::Look`, then
+the theme again), `theme_now` before the first frame:
+
+- the radius is `sherlock_ui::metrics::window_radius()`, which the compositor reads at each
+  frame (`render::corner_radius`, Mission Control, the screenshot tool);
+- the glass is a step of the palettes (`color::set_glass`): « Givré » builds the frosted
+  palettes once, accented ones included (`Palette::frosted`), « Opaque » takes the opaque ones;
+- the blur is the offset of the dual Kawase passes (`sherlock_ui::blur::offset()`); a blurred
+  area made with another strength is blurred again at its next frame;
+- the speed paces the time of every `Animation` and `Fade` of sherlock-ui (`motion::set_speed`),
+  which the shell programs and the compositor build their motion on;
+- the focus: on a motion over another window, the compositor focuses it and brings it forward,
+  as a click would, unless a button is held, a drag runs, the window is an X11 menu or a panel
+  keeps the keyboard (`appearance_config::focus_follows_pointer`).
 
 **The lots, in the order of their value to the owner.** Each setting goes live at once,
 is found by Control Room's search, is kept in the settings file its program already reads

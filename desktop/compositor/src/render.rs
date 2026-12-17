@@ -1330,7 +1330,7 @@ fn frame_area(rect: Rectangle<i32, Physical>) -> Rectangle<i32, Logical> {
 /// Corner radius of a window, reduced for a window smaller than its two corners.
 pub fn corner_radius(size: Size<i32, Logical>) -> f32 {
     let half = size.w.min(size.h) as f32 / 2.0;
-    metrics::WINDOW_RADIUS.min(half.max(0.0))
+    metrics::window_radius().min(half.max(0.0))
 }
 
 /// Background discs for a screen of `size`, with their color in the palette shown: the places of

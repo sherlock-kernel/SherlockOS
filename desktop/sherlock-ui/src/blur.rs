@@ -8,8 +8,63 @@ use std::time::Duration;
 
 /// Halvings of the picture behind, after the first one: the blur grows with each.
 pub const PASSES: usize = 2;
-/// Distance between the samples of each pass, in pixels of the reduced picture.
+/// Distance between the samples of each pass, in pixels of the reduced picture: the strength
+/// of the blur, by default.
 pub const OFFSET: f32 = 2.0;
+
+/// How strong the blur behind glass is (lot PZ-05): « Léger », « Normal » (the default, as
+/// designed), « Fort ».
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum Strength {
+    Light,
+    #[default]
+    Normal,
+    Strong,
+}
+
+impl Strength {
+    pub const ALL: [Self; 3] = [Self::Light, Self::Normal, Self::Strong];
+
+    /// The word of the appearance file.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Light => "light",
+            Self::Normal => "normal",
+            Self::Strong => "strong",
+        }
+    }
+
+    /// The distance between the samples of each pass.
+    pub fn offset(self) -> f32 {
+        match self {
+            Self::Light => 1.0,
+            Self::Normal => OFFSET,
+            Self::Strong => 4.0,
+        }
+    }
+}
+
+static STRENGTH: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(1);
+
+/// Sets the strength of the blur for the whole process (lot PZ-05): the compositor reads it.
+pub fn set_strength(strength: Strength) {
+    let value = Strength::ALL
+        .iter()
+        .position(|s| *s == strength)
+        .unwrap_or(1) as u8;
+    STRENGTH.store(value, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The strength of the blur of the moment.
+pub fn strength() -> Strength {
+    let value = STRENGTH.load(std::sync::atomic::Ordering::Relaxed);
+    Strength::ALL[usize::from(value).min(Strength::ALL.len() - 1)]
+}
+
+/// The distance between the samples of the blur of the moment.
+pub fn offset() -> f32 {
+    strength().offset()
+}
 /// Saturation of the blurred picture: 1 leaves it as is, more makes its colors livelier.
 pub const SATURATION: f32 = 1.3;
 /// Opacity of the veil of the desktop color laid behind glass when there is no blur: the

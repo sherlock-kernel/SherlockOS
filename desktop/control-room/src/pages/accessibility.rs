@@ -2,7 +2,7 @@
 //! and the visual effects (the light mode). In the appearance file, which every program of the
 //! shell and the compositor follow live and apply to themselves.
 
-use appearance_config::Effects;
+use appearance_config::{Effects, Speed};
 use iced::Element;
 use sherlock_ui::component as ui;
 use sherlock_ui::control_room::texts as t;
@@ -26,6 +26,19 @@ impl App {
             let choose = self.message(Change::Effects(which));
             (label, a.effects == which, choose)
         });
+        let speed = self.settings.appearance.look.speed;
+        let speeds = [
+            (t::ANIM_SPEED_SLOW, Speed::Slow),
+            (t::ANIM_SPEED_NORMAL, Speed::Normal),
+            (t::ANIM_SPEED_FAST, Speed::Fast),
+        ]
+        .map(|(label, which)| {
+            (
+                label,
+                speed == which,
+                self.message(Change::AnimSpeed(which)),
+            )
+        });
         let rows = vec![
             self.row(
                 Setting::ReduceMotion,
@@ -33,6 +46,14 @@ impl App {
                 t::REDUCE_MOTION_HELP.get(),
                 toggle(a.reduce_motion, |on| Message::Set(Change::ReduceMotion(on))),
                 false,
+            ),
+            // Lot PZ-05: beside « Réduire les animations », which still stops them all.
+            self.row(
+                Setting::AnimationSpeed,
+                width,
+                t::ANIM_SPEED_HELP.get(),
+                ui::segmented(speeds.to_vec()),
+                true,
             ),
             self.row(
                 Setting::ReduceTransparency,

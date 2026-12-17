@@ -79,6 +79,7 @@ struct Accented {
     plain: Vec<Palette>,
     opaque: Vec<Palette>,
     contrasted: Vec<Palette>,
+    frosted: Vec<Palette>,
 }
 
 impl Accented {
@@ -90,11 +91,13 @@ impl Accented {
             .collect();
         let opaque = plain.iter().map(Palette::opaque).collect();
         let contrasted = plain.iter().map(Palette::contrasted).collect();
+        let frosted = plain.iter().map(Palette::frosted).collect();
         Self {
             fill: [fill.r, fill.g, fill.b],
             plain,
             opaque,
             contrasted,
+            frosted,
         }
     }
 }
@@ -147,12 +150,18 @@ fn accented() -> Option<&'static Accented> {
 }
 
 /// The palette of the accent shown at `step`, `None` for the green.
-pub(super) fn palette_at(step: u8, opaque: bool, contrasted: bool) -> Option<&'static Palette> {
+pub(super) fn palette_at(
+    step: u8,
+    opaque: bool,
+    contrasted: bool,
+    frosted: bool,
+) -> Option<&'static Palette> {
     let set = accented()?;
-    let steps = match (contrasted, opaque) {
-        (true, _) => &set.contrasted,
-        (false, true) => &set.opaque,
-        (false, false) => &set.plain,
+    let steps = match (contrasted, opaque, frosted) {
+        (true, _, _) => &set.contrasted,
+        (false, true, _) => &set.opaque,
+        (false, false, true) => &set.frosted,
+        (false, false, false) => &set.plain,
     };
     steps.get(usize::from(step.min(MIX_STEPS)))
 }
@@ -360,7 +369,7 @@ mod tests {
         // The default keeps today's look: no palette of an accent at all.
         set_accent(Some(Accent::Green.fill()));
         assert_eq!(accent(), None);
-        assert!(palette_at(0, false, false).is_none());
+        assert!(palette_at(0, false, false, false).is_none());
     }
 
     #[test]
@@ -427,5 +436,28 @@ mod tests {
         let grey = picture(&[([0x80, 0x80, 0x80], 5000), ([0x20, 0x20, 0x20], 5000)]);
         assert_eq!(from_pixels(&grey), Accent::Graphite.fill());
         assert_eq!(from_pixels(&[]), Accent::Graphite.fill());
+    }
+
+    /// Lot PZ-05: « Givré » takes every glass half way to opaque, its colour kept, and
+    /// nothing else; the accented palettes have their frosted steps too.
+    #[test]
+    fn frosted_glass_is_half_way_to_opaque() {
+        for palette in [Palette::DARK, Palette::LIGHT] {
+            let frosted = palette.frosted();
+            for (glass, frost) in [
+                (palette.glass, frosted.glass),
+                (palette.menu_glass, frosted.menu_glass),
+                (palette.dock_glass, frosted.dock_glass),
+                (palette.top_bar_glass, frosted.top_bar_glass),
+            ] {
+                assert!((frost.a - (glass.a + 1.0) / 2.0).abs() < 1e-6);
+                assert_eq!((frost.r, frost.g, frost.b), (glass.r, glass.g, glass.b));
+            }
+            assert_eq!(frosted.window, palette.window);
+            assert_eq!(frosted.accent, palette.accent);
+        }
+        let set = Accented::new(Accent::Blue.fill());
+        assert_eq!(set.frosted.len(), set.plain.len());
+        assert_eq!(set.frosted[0], set.plain[0].frosted());
     }
 }
