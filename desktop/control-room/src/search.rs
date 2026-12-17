@@ -385,6 +385,15 @@ pub enum Setting {
     BarSeconds,
     BarPercent,
     BarEarbuds,
+    /// The clock's hours, the icons shown, the glass (lot PZ-07).
+    BarClock,
+    BarNetwork,
+    BarBluetooth,
+    BarSound,
+    BarBattery,
+    BarSherlock,
+    BarTray,
+    BarGlass,
     RightClick,
     TapToClick,
     NaturalScroll,
@@ -494,7 +503,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 183] = [
+    pub const ALL: [Self; 191] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -568,6 +577,14 @@ impl Setting {
         Self::BarSeconds,
         Self::BarPercent,
         Self::BarEarbuds,
+        Self::BarClock,
+        Self::BarNetwork,
+        Self::BarBluetooth,
+        Self::BarSound,
+        Self::BarBattery,
+        Self::BarSherlock,
+        Self::BarTray,
+        Self::BarGlass,
         Self::RightClick,
         Self::TapToClick,
         Self::NaturalScroll,
@@ -807,6 +824,14 @@ impl Setting {
             Self::BarSeconds => (Bar, t::BAR_SECONDS.get(), t::BAR_WORDS.get()),
             Self::BarPercent => (Bar, t::BAR_PERCENT.get(), t::BAR_WORDS.get()),
             Self::BarEarbuds => (Bar, t::BAR_EARBUDS.get(), t::BAR_WORDS.get()),
+            Self::BarClock => (Bar, t::BAR_CLOCK.get(), t::BAR_CLOCK_WORDS.get()),
+            Self::BarNetwork => (Bar, t::BAR_NETWORK.get(), t::BAR_NETWORK_WORDS.get()),
+            Self::BarBluetooth => (Bar, t::BAR_BLUETOOTH.get(), t::BAR_ICONS_WORDS.get()),
+            Self::BarSound => (Bar, t::BAR_SOUND.get(), t::BAR_SOUND_WORDS.get()),
+            Self::BarBattery => (Bar, t::BAR_BATTERY.get(), t::BAR_ICONS_WORDS.get()),
+            Self::BarSherlock => (Bar, t::BAR_SHERLOCK.get(), t::BAR_ICONS_WORDS.get()),
+            Self::BarTray => (Bar, t::BAR_TRAY.get(), t::BAR_TRAY_WORDS.get()),
+            Self::BarGlass => (Bar, t::BAR_GLASS.get(), t::BAR_GLASS_WORDS.get()),
             Self::RightClick => (Touchpad, t::RIGHT_CLICK.get(), t::CLICK_WORDS.get()),
             Self::TapToClick => (Touchpad, t::TAP_TO_CLICK.get(), t::CLICK_WORDS.get()),
             Self::NaturalScroll => (Touchpad, t::NATURAL_SCROLL.get(), t::SCROLL_WORDS.get()),
@@ -1048,7 +1073,11 @@ impl Setting {
             },
             Page::Dock => File::Dock,
             Page::Desktop => File::Desktop,
-            Page::Bar => File::Bar,
+            Page::Bar => match self {
+                // Sherlock's head is in `sherlock.conf`, beside his other presences.
+                Self::BarSherlock => File::Sherlock,
+                _ => File::Bar,
+            },
             Page::Graphics => match self {
                 Self::MainCard => File::Graphics,
                 _ => return None,

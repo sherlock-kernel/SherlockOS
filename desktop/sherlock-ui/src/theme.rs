@@ -510,16 +510,63 @@ pub fn top_bar(theme: &Theme) -> container::Style {
 /// the band attached to the top edge, whose fill is the same glass made opaque and whose border
 /// is gone, the screen edges and the window below taking its place.
 pub fn top_bar_shaped(solid: f32, radius: f32) -> impl Fn(&Theme) -> container::Style {
+    top_bar_look(solid, radius, BarLook::Translucent)
+}
+
+/// The glass of the top bar, as `bar.conf`'s `Glass` asks (lot PZ-07).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BarLook {
+    /// The glass of the palette, as always.
+    #[default]
+    Translucent,
+    /// The same glass, `BAR_TINT` of its colour the accent's, frosted.
+    Tinted,
+    /// The glass's colour, opaque; its edge kept while the bar floats.
+    Opaque,
+}
+
+/// The share of the accent in the colour of a tinted top bar (lot PZ-07): enough to be seen,
+/// little enough for its texts and icons to read at 4.5 to 1 as on the untinted glass.
+pub const BAR_TINT: f32 = 0.2;
+
+/// The same share on a light glass, whose amber of a low battery has little contrast to give.
+pub const BAR_TINT_LIGHT: f32 = 0.12;
+
+/// The fill of the top bar's glass, in `p`, in `look`, `solid` of the way to the attached band.
+pub fn top_bar_fill(p: &Palette, solid: f32, look: BarLook) -> Color {
+    let glass = p.top_bar_glass;
+    let glass = match look {
+        // Half way to opaque, as the frosted glass: the colour reads, and the texts over it
+        // keep their contrast over the brightest and the darkest desktops.
+        BarLook::Tinted => {
+            let share = match glass.luminance() > 0.5 {
+                true => BAR_TINT_LIGHT,
+                false => BAR_TINT,
+            };
+            Color {
+                a: glass.a + (1.0 - glass.a) / 2.0,
+                ..glass.mix(p.accent, share)
+            }
+        }
+        BarLook::Translucent | BarLook::Opaque => glass,
+    };
+    let solid = match look {
+        BarLook::Opaque => 1.0,
+        _ => solid.clamp(0.0, 1.0),
+    };
+    Color {
+        a: glass.a + (1.0 - glass.a) * solid,
+        ..glass
+    }
+}
+
+/// `top_bar_shaped` with the glass of `look` (lot PZ-07).
+pub fn top_bar_look(solid: f32, radius: f32, look: BarLook) -> impl Fn(&Theme) -> container::Style {
     move |theme| {
         let p = palette(theme);
-        let solid = solid.clamp(0.0, 1.0);
-        let glass = p.top_bar_glass;
-        let fill = Color {
-            a: glass.a + (1.0 - glass.a) * solid,
-            ..glass
-        };
+        let fill = top_bar_fill(p, solid, look);
         let edge = Color {
-            a: p.top_bar_border.a * (1.0 - solid),
+            a: p.top_bar_border.a * (1.0 - solid.clamp(0.0, 1.0)),
             ..p.top_bar_border
         };
         surface(theme, fill, edge, radius)
@@ -787,6 +834,39 @@ pub fn scrim(theme: &Theme) -> container::Style {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Lot PZ-07: the bar's glass tinted with each accent, or opaque, keeps its texts and
+    /// indicators legible over every desktop, in both themes; translucent, it is the glass of
+    /// always.
+    #[test]
+    fn the_bar_tinted_or_opaque_stays_legible() {
+        use crate::color::{Accent, Theme as Which};
+        for which in [Which::Dark, Which::Light] {
+            for accent in Accent::ALL {
+                let p = which.palette().accented(accent.fill(), which);
+                let same = top_bar_fill(&p, 0.0, BarLook::Translucent);
+                assert_eq!(same, p.top_bar_glass);
+                assert_eq!(top_bar_fill(&p, 1.0, BarLook::Opaque).a, 1.0);
+                assert_eq!(top_bar_fill(&p, 0.0, BarLook::Opaque).a, 1.0);
+                let tinted = top_bar_fill(&p, 0.0, BarLook::Tinted);
+                assert!(tinted.a > p.top_bar_glass.a && tinted.a < 1.0);
+                assert_ne!(tinted, p.top_bar_glass, "{accent:?} {which:?}");
+                let desktops = std::iter::once(p.desktop).chain(p.desktop_discs);
+                for d in desktops {
+                    for look in [BarLook::Tinted, BarLook::Opaque] {
+                        let below = top_bar_fill(&p, 0.0, look).over(d);
+                        for text in [p.text_primary, p.text_secondary, p.amber_text] {
+                            let ratio = text.contrast(below);
+                            assert!(
+                                ratio >= 4.5,
+                                "{accent:?} {which:?} {look:?}: {ratio} {text:?} on {below:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     /// The backgrounds a component can sit on: the desktop and its discs, then the glasses
     /// laid over each of them, and the opaque backgrounds of windows.

@@ -1839,6 +1839,37 @@ pub mod texts {
     pub const BAR_EARBUDS_HELP: Tr = Tr("cr-bar-earbuds-help");
     pub const BAR_NOTE: Tr = Tr("cr-bar-note");
     pub const BAR_WORDS: Tr = Tr("cr-bar-words");
+    // Lot PZ-07: the clock's hours, the icons shown, the glass.
+    pub const BAR_CLOCK: Tr = Tr("cr-bar-clock");
+    pub const BAR_CLOCK_HELP: Tr = Tr("cr-bar-clock-help");
+    pub const BAR_CLOCK_WORDS: Tr = Tr("cr-bar-clock-words");
+    pub const BAR_CLOCK_REGION: Tr = Tr("cr-bar-clock-region");
+    pub const BAR_CLOCK_24: Tr = Tr("cr-bar-clock-24");
+    pub const BAR_CLOCK_12: Tr = Tr("cr-bar-clock-12");
+    pub const BAR_ICONS_CARD: Tr = Tr("cr-bar-icons-card");
+    pub const BAR_ICONS_WORDS: Tr = Tr("cr-bar-icons-words");
+    pub const BAR_NETWORK: Tr = Tr("cr-bar-network");
+    pub const BAR_NETWORK_HELP: Tr = Tr("cr-bar-network-help");
+    pub const BAR_NETWORK_WORDS: Tr = Tr("cr-bar-network-words");
+    pub const BAR_BLUETOOTH: Tr = Tr("cr-bar-bluetooth");
+    pub const BAR_BLUETOOTH_HELP: Tr = Tr("cr-bar-bluetooth-help");
+    pub const BAR_SOUND: Tr = Tr("cr-bar-sound");
+    pub const BAR_SOUND_HELP: Tr = Tr("cr-bar-sound-help");
+    pub const BAR_SOUND_WORDS: Tr = Tr("cr-bar-sound-words");
+    pub const BAR_BATTERY: Tr = Tr("cr-bar-battery");
+    pub const BAR_BATTERY_HELP: Tr = Tr("cr-bar-battery-help");
+    pub const BAR_SHERLOCK: Tr = Tr("cr-bar-sherlock");
+    pub const BAR_SHERLOCK_HELP: Tr = Tr("cr-bar-sherlock-help");
+    pub const BAR_TRAY: Tr = Tr("cr-bar-tray");
+    pub const BAR_TRAY_HELP: Tr = Tr("cr-bar-tray-help");
+    pub const BAR_TRAY_WORDS: Tr = Tr("cr-bar-tray-words");
+    pub const BAR_LOOK_CARD: Tr = Tr("cr-bar-look-card");
+    pub const BAR_GLASS: Tr = Tr("cr-bar-glass");
+    pub const BAR_GLASS_HELP: Tr = Tr("cr-bar-glass-help");
+    pub const BAR_GLASS_WORDS: Tr = Tr("cr-bar-glass-words");
+    pub const BAR_GLASS_CLEAR: Tr = Tr("cr-bar-glass-clear");
+    pub const BAR_GLASS_TINTED: Tr = Tr("cr-bar-glass-tinted");
+    pub const BAR_GLASS_SOLID: Tr = Tr("cr-bar-glass-solid");
 
     // « Bureau » (lot DK-04): the desktop's icons, in `desktop.conf`.
     pub const DESKTOP: Tr = Tr("cr-desktop");

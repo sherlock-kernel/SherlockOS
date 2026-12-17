@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use dock_config::bar::BarConfig;
+use dock_config::bar::{BarConfig, BarGlass};
 use iced::futures::channel::mpsc::UnboundedReceiver;
 use iced::widget::{container, mouse_area, opaque, row};
 use iced::window::Id;
@@ -23,6 +23,7 @@ use sherlock_ui::focus::{self, Direction};
 use sherlock_ui::icon::{self, BatteryMark, Radio, WifiMark};
 use sherlock_ui::scroll::scroll;
 use sherlock_ui::surface::{self, Elevation};
+use sherlock_ui::theme::BarLook;
 use sherlock_ui::{metrics, panels, screen_share, strings, typography};
 
 pub mod earbuds;
@@ -1031,10 +1032,7 @@ impl Bar {
     /// The bar buttons, in Tab order: Sherlock, the workspaces, the indicators, the clock.
     pub fn targets(&self) -> Vec<Target> {
         let workspaces = self.group().map_or(0, |g| g.workspaces.len());
-        let status = self.radio.is_some()
-            || self.network.is_some()
-            || self.sound.is_some()
-            || matches!(self.battery, Some(Some(_)));
+        let status = self.status_shown();
         let app_menus = match self.global.root {
             Some(_) => global_menu::GlobalMenu::buttons(&self.placement()),
             None => Vec::new(),
@@ -1042,7 +1040,7 @@ impl Bar {
         std::iter::once(Target::Sherlock)
             .chain(app_menus.into_iter().map(Target::AppMenu))
             .chain((0..workspaces).map(Target::Workspace))
-            .chain(self.tray.has_icons().then_some(Target::Tray))
+            .chain((self.settings.show_tray && self.tray.has_icons()).then_some(Target::Tray))
             .chain(self.earbuds_shown().map(|_| Target::Earbuds))
             .chain(status.then_some(Target::Status))
             .chain(self.clock.is_some().then_some(Target::Clock))
@@ -1674,15 +1672,21 @@ impl Bar {
             ..Padding::ZERO
         });
         let shape = self.shape.geometry();
+        // Translucent, tinted with the accent or opaque, as `bar.conf` asks (lot PZ-07).
+        let look = bar_look(self.settings.glass);
         let bar = container(line)
             .width(Length::Fill)
             .height(Length::Fill)
-            .style(sherlock_ui::theme::top_bar_shaped(
+            .style(sherlock_ui::theme::top_bar_look(
                 shape.solid,
                 shape.radius,
+                look,
             ));
-        // The blur behind its glass (lot D-37).
-        let bar = sherlock_ui::glass::glass(bar, shape.radius);
+        // The blur behind its glass (lot D-37); none behind an opaque bar.
+        let bar: Element<'_, Message> = match look {
+            BarLook::Opaque => bar.into(),
+            _ => sherlock_ui::glass::glass(bar, shape.radius).into(),
+        };
         // Flat: no shadow, but drawing it tells the menu which renderer draws the bar.
         surface::shadowed(bar, shape.radius, Elevation::Flat).into()
     }
@@ -1756,20 +1760,32 @@ impl Bar {
         if self.apple.phase.listening() || fading {
             buttons = buttons.push(self.view_apple());
         }
-        if let Some(pinned) = self.view_pinned() {
-            buttons = buttons.push(pinned);
-        }
-        if let Some(chevron) = self.view_chevron() {
-            buttons = buttons.push(chevron);
+        // The notification area, unless `bar.conf` hides it (lot PZ-07).
+        if self.settings.show_tray {
+            if let Some(pinned) = self.view_pinned() {
+                buttons = buttons.push(pinned);
+            }
+            if let Some(chevron) = self.view_chevron() {
+                buttons = buttons.push(chevron);
+            }
         }
         if self.head.shown {
             buttons = buttons.push(self.view_head());
         }
-        let status: Vec<_> = self
+        let mut status: Vec<_> = self
             .indicators()
             .into_iter()
             .map(|(_, content)| content)
             .collect();
+        // Every indicator hidden by `bar.conf` (lot PZ-07): the control centre keeps a button,
+        // its two sliders.
+        if status.is_empty() && self.status_shown() {
+            let tint = color::palette().text_secondary;
+            status.push(ui::live_icon(
+                vec![sherlock_ui::launcher::Glyph::Settings.svg()],
+                tint,
+            ));
+        }
         // The keyboard layout, before the indicators, when there are several (lot I-02e).
         if let Some(keyboard) = self.view_keyboard() {
             buttons = buttons.push(keyboard);
@@ -1794,9 +1810,13 @@ impl Bar {
                 .settings
                 .show_date
                 .then(|| ui::body(clock.date()).color(p.text_secondary));
-            let time = ui::body(clock.time(self.settings.show_seconds))
-                .font(typography::UI_SEMIBOLD)
-                .color(p.text_primary);
+            // 24 or 12 hours, or the region's (lot PZ-07).
+            let time = ui::body(clock.time_as(
+                self.settings.show_seconds,
+                self.settings.clock.twelve_hours(),
+            ))
+            .font(typography::UI_SEMIBOLD)
+            .color(p.text_primary);
             let line = row![]
                 .push(date)
                 .push(time)
@@ -1865,6 +1885,16 @@ impl Bar {
             .into()
     }
 
+    /// The button of the control centre is there: one of its indicators is read, shown or
+    /// hidden by `bar.conf` (then its own glyph stands for them, lot PZ-07).
+    fn status_shown(&self) -> bool {
+        self.do_not_disturb
+            || self.radio.is_some()
+            || self.network.is_some()
+            || self.sound.is_some()
+            || matches!(self.battery, Some(Some(_)))
+    }
+
     /// Bluetooth, network, sound and battery, each with its indicator, drawn from their live
     /// state and faded from one level to the next. One not read yet is not shown.
     fn indicators(&self) -> Vec<(Indicator, Element<'static, Message>)> {
@@ -1878,13 +1908,15 @@ impl Bar {
                 glyph(vec![panels::Glyph::Moon.svg()]),
             ));
         }
-        if let Some(radio) = self.radio {
+        // Each one unless `bar.conf` hides it (lot PZ-07).
+        let shown = self.settings;
+        if let Some(radio) = self.radio.filter(|_| shown.show_bluetooth) {
             items.push((
                 Indicator::Bluetooth,
                 glyph(vec![icon::bluetooth_svg(radio)]),
             ));
         }
-        if let Some(network) = &self.network {
+        if let Some(network) = self.network.as_ref().filter(|_| shown.show_network) {
             items.push((
                 Indicator::Network,
                 ui::live_icon_sized(
@@ -1894,14 +1926,14 @@ impl Bar {
                 ),
             ));
         }
-        if let Some(sound) = &self.sound {
+        if let Some(sound) = self.sound.as_ref().filter(|_| shown.show_sound) {
             let level = icon::sound_level(u32::from(sound.volume));
             items.push((
                 Indicator::Sound,
                 glyph(vec![icon::sound_svg(level, sound.muted)]),
             ));
         }
-        if let Some(Some(battery)) = &self.battery {
+        if let Some(Some(battery)) = self.battery.as_ref().filter(|_| shown.show_battery) {
             let mark = match battery.charge {
                 Charge::Charging => BatteryMark::Charging,
                 Charge::Full | Charge::Idle => BatteryMark::Plugged,
@@ -2020,6 +2052,15 @@ impl Bar {
         mouse_area(surface)
             .on_press(Message::MenuKey(menu::Key::Close))
             .into()
+    }
+}
+
+/// The glass of the bar's style for the glass of `bar.conf` (lot PZ-07).
+pub fn bar_look(glass: BarGlass) -> BarLook {
+    match glass {
+        BarGlass::Translucent => BarLook::Translucent,
+        BarGlass::Tinted => BarLook::Tinted,
+        BarGlass::Opaque => BarLook::Opaque,
     }
 }
 
@@ -2612,7 +2653,7 @@ mod tests {
             show_date: false,
             show_seconds: true,
             battery_percent: false,
-            earbuds_battery: true,
+            ..BarConfig::default()
         }));
         assert!(
             SECONDS.load(Ordering::Relaxed),
@@ -2623,6 +2664,82 @@ mod tests {
         let _ = bar.update(Message::Settings(BarConfig::default()));
         assert!(!SECONDS.load(Ordering::Relaxed));
         assert!(shown(&bar, "mar. 24 nov.") && shown(&bar, &percent));
+    }
+
+    /// Lot PZ-07: the 12-hour clock whatever the region, the indicators hidden one by one (the
+    /// control centre keeping a button of its own once they all are), the notification area
+    /// hidden, and the glass tinted or opaque drawn.
+    #[test]
+    fn the_hours_the_icons_and_the_glass_follow_bar_conf() {
+        use crate::source::battery::{Battery, Charge};
+        let mut bar = with_workspaces();
+        let _ = bar.update(Message::Clock(LocalTime {
+            year: 2026,
+            weekday: 2,
+            day: 24,
+            month: 11,
+            hour: 21,
+            minute: 46,
+            second: 0,
+        }));
+        let _ = bar.update(Message::Battery(Some(Battery {
+            percent: 64,
+            charge: Charge::Discharging,
+            minutes: None,
+        })));
+        let _ = bar.update(Message::Radio(Some(Radio::Connected)));
+        let _ = bar.update(Message::Sound(crate::source::sound::Sound {
+            volume: 40,
+            muted: false,
+        }));
+        let shown = |bar: &Bar, text: &str| {
+            let mut ui = iced_test::simulator::Simulator::with_size(
+                crate::settings(),
+                (1800.0, metrics::TOP_BAR_HEIGHT),
+                bar.view_bar(),
+            );
+            ui.find(text).is_ok()
+        };
+        let kinds = |bar: &Bar| -> Vec<Indicator> {
+            bar.indicators().into_iter().map(|(kind, _)| kind).collect()
+        };
+        assert!(shown(&bar, "21:46"));
+        assert_eq!(
+            kinds(&bar),
+            [Indicator::Bluetooth, Indicator::Sound, Indicator::Battery]
+        );
+        let twelve = BarConfig {
+            clock: dock_config::bar::ClockFormat::Twelve,
+            show_sound: false,
+            ..BarConfig::default()
+        };
+        let _ = bar.update(Message::Settings(twelve));
+        assert!(shown(&bar, "9:46 PM") && !shown(&bar, "21:46"));
+        assert_eq!(kinds(&bar), [Indicator::Bluetooth, Indicator::Battery]);
+        let none = BarConfig {
+            show_network: false,
+            show_bluetooth: false,
+            show_sound: false,
+            show_battery: false,
+            show_tray: false,
+            ..BarConfig::default()
+        };
+        let _ = bar.update(Message::Settings(none));
+        assert!(kinds(&bar).is_empty());
+        assert!(
+            bar.targets().contains(&Target::Status),
+            "the control centre keeps its button"
+        );
+        assert!(!bar.targets().contains(&Target::Tray));
+        assert!(!shown(&bar, &strings::percent(64)));
+        for glass in [BarGlass::Tinted, BarGlass::Opaque, BarGlass::Translucent] {
+            let _ = bar.update(Message::Settings(BarConfig {
+                glass,
+                ..BarConfig::default()
+            }));
+            assert!(shown(&bar, "21:46"), "{glass:?}");
+        }
+        assert_eq!(bar_look(BarGlass::Opaque), BarLook::Opaque);
     }
 
     #[test]

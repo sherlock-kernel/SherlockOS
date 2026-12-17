@@ -110,6 +110,28 @@ fn menu_size(state: &Bar) -> (f32, f32) {
     (width as f32, height as f32)
 }
 
+/// Lot PZ-07: the bar tinted with the accent and opaque, with the 12-hour clock and only the
+/// sound and the battery shown, in each theme: `bar-tinted`, `bar-opaque`, and their `-light`.
+#[test]
+fn the_bar_tinted_and_opaque_render_in_both_themes() {
+    use dock_config::bar::{BarConfig, BarGlass, ClockFormat};
+    for (which, suffix) in [(Theme::Dark, ""), (Theme::Light, "-light")] {
+        in_theme(which, || {
+            for (glass, name) in [(BarGlass::Tinted, "tinted"), (BarGlass::Opaque, "opaque")] {
+                let mut state = sample();
+                let _ = state.update(Message::Settings(BarConfig {
+                    clock: ClockFormat::Twelve,
+                    show_network: false,
+                    glass,
+                    ..BarConfig::default()
+                }));
+                let ui = Simulator::with_size(bar::settings(), bar_size(), state.view_bar());
+                assert_written(capture(ui, &format!("bar-{name}{suffix}")));
+            }
+        });
+    }
+}
+
 /// The bar and its menu in each theme: `bar`, `sherlock-menu`, then `bar-light` and
 /// `sherlock-menu-light`, compared with the Main, Menus, MainClair and MenusClair boards.
 #[test]
