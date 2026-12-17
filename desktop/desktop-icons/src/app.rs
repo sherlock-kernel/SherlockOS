@@ -148,6 +148,32 @@ pub enum Message {
     Dnd(evidence::dnd::Event),
     /// A surface closed: a popup the compositor dismissed.
     Closed(Id),
+    /// The files dragged have stayed over the same folder since this hover began: it opens
+    /// (lot DK-03).
+    Spring(u64),
+}
+
+/// Items of the desktop dragged out through Wayland (lot DK-03): to an application, a folder,
+/// the dock, or back onto the desktop.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Out {
+    pub paths: Vec<PathBuf>,
+    /// The item pressed, and where: dropped back on the desktop, it lands under the pointer.
+    pub lead: PathBuf,
+    pub at: Point,
+    /// The drag is over; the drop on the desktop itself may still come.
+    pub ended: bool,
+}
+
+/// Files dragged over the desktop: from it or from elsewhere.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Over {
+    pub at: Point,
+    /// The folder of the desktop under the pointer, which they would go into.
+    pub target: Option<PathBuf>,
+    pub allowed: bool,
+    /// The number of this hover of `target`, for its spring.
+    pub hover: u64,
 }
 
 /// The menu open, at the point it was asked.
@@ -290,6 +316,10 @@ pub struct Desktop {
     pub place_at: Option<Slot>,
     /// The programs started, when `Sources::launch` is off.
     pub launched: Vec<Launch>,
+    /// The drag started here, while it lasts; the files dragged over the desktop (lot DK-03).
+    pub out: Option<Out>,
+    pub over: Option<Over>,
+    pub(crate) hovers: u64,
 }
 
 impl Desktop {
@@ -342,6 +372,9 @@ impl Desktop {
             select_after: Vec::new(),
             rename_after: None,
             place_at: None,
+            out: None,
+            over: None,
+            hovers: 0,
             launched: Vec::new(),
         }
     }
@@ -442,7 +475,10 @@ impl Desktop {
             }
             Message::Pointer(pointer) => return self.pointer(pointer),
             Message::Key(key) => return self.key(key),
-            Message::Modifiers(modifiers) => self.modifiers = modifiers,
+            Message::Modifiers(modifiers) => {
+                self.modifiers = modifiers;
+                self.prefer();
+            }
             Message::Frame(now) => {
                 self.theme.tick(now);
                 let at = self.now();
@@ -478,6 +514,7 @@ impl Desktop {
             }
             Message::Dnd(event) => return self.dnd_event(event),
             Message::Closed(id) => self.popup_closed(id),
+            Message::Spring(hover) => return self.spring(hover),
             _ => {}
         }
         Task::none()
@@ -688,6 +725,12 @@ impl Desktop {
                 if !press.dragging && moved.x.hypot(moved.y) > tokens::DRAG_THRESHOLD {
                     press.dragging = true;
                     press.alone_at_release = false;
+                    // Items: dragged through Wayland, to anywhere (lot DK-03); moved on the
+                    // grid only without the clipboard's thread.
+                    if press.on.is_some() && self.dnd.is_some() {
+                        let press = self.press.take();
+                        return self.drag_out(press);
+                    }
                 }
                 if press.dragging && press.on.is_none() {
                     let lasso = rect(press.at, at);
@@ -715,6 +758,7 @@ impl Desktop {
             }
             Pointer::Pressed(mouse::Button::Left) => {
                 self.keyboard = false;
+                self.out = None;
                 let at = self.pointer;
                 let on = self.item_at(at);
                 // A click beside the field gives the name typed, as the Finder does.
@@ -775,6 +819,13 @@ impl Desktop {
     /// The selected items, dragged by `lead` by `offset`, land on the grid: the places are
     /// the user's from now on, « Ranger par » left.
     fn drop_moved(&mut self, lead: usize, offset: Vector) -> Task<Message> {
+        let moving: Vec<usize> = self.selection.iter().collect();
+        self.land(lead, &moving, offset)
+    }
+
+    /// The items `moving`, `lead` among them, moved by `offset` from their cells, land on the
+    /// grid.
+    pub(crate) fn land(&mut self, lead: usize, moving: &[usize], offset: Vector) -> Task<Message> {
         let Some(from) = self.slots.get(lead).copied() else {
             return Task::none();
         };
@@ -788,8 +839,7 @@ impl Desktop {
             );
             self.grid.slot_at(inside).unwrap_or(from)
         });
-        let moving: Vec<usize> = self.selection.iter().collect();
-        let slots = grid::moved(&self.grid, &self.slots, &moving, lead, to);
+        let slots = grid::moved(&self.grid, &self.slots, moving, lead, to);
         self.fix_places(slots)
     }
 

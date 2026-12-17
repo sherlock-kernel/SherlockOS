@@ -7,6 +7,7 @@
 pub mod actions;
 pub mod app;
 pub mod commands;
+pub mod drop;
 pub mod grid;
 pub mod items;
 pub mod label;

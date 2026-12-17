@@ -33,6 +33,18 @@ desktop-copied = { $count ->
     [one] “{ $name }” copied to the desktop.
    *[other] { $count } items copied to the desktop.
 }
+desktop-moved-into = { $count ->
+    [one] “{ $name }” moved to “{ $folder }”.
+   *[other] { $count } items moved to “{ $folder }”.
+}
+desktop-copied-into = { $count ->
+    [one] “{ $name }” copied to “{ $folder }”.
+   *[other] { $count } items copied to “{ $folder }”.
+}
+desktop-linked-into = { $count ->
+    [one] Link to “{ $name }” made in “{ $folder }”.
+   *[other] { $count } links made in “{ $folder }”.
+}
 desktop-items-copied = { $count ->
     [one] Item copied. Paste it with Ctrl+V.
    *[other] { $count } items copied. Paste them with Ctrl+V.
