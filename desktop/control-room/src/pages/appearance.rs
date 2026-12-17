@@ -1,15 +1,16 @@
-//! The Appearance page: the theme and the hours of its automatic mode, the wallpaper. The dock
-//! has its page (lot D-26l).
+//! The Appearance page: the theme and the hours of its automatic mode, the accent colour (lot
+//! PZ-01), the wallpaper, and the way to the other pages of the look. The dock has its page
+//! (lot D-26l).
 
-use appearance_config::Mode;
-use iced::Element;
+use appearance_config::{Accent, AccentChoice, Mode};
 use iced::widget::{Column, Row, column, container, image, space};
+use iced::{Alignment, Element};
 use sherlock_ui::component as ui;
 use sherlock_ui::control_room::{self as cr, texts as t};
 use sherlock_ui::{color, metrics, theme, typography, wallpapers};
 
 use crate::app::{App, Change, Message, hours};
-use crate::search::Setting;
+use crate::search::{Page, Setting};
 use crate::settings::File;
 
 impl App {
@@ -90,8 +91,75 @@ impl App {
 
         vec![
             self.card(None, theme_rows),
+            self.card(None, vec![self.accent(width)]),
             self.card(Some(t::WALLPAPER.get()), wallpaper_rows),
+            self.more_looks(),
         ]
+    }
+
+    /// « Couleur d'accentuation » (lot PZ-01): the eight colours, then the wallpaper's, the one
+    /// chosen ringed and named under them.
+    fn accent(&self, width: f32) -> Element<'_, Message> {
+        let appearance = &self.settings.appearance;
+        let chosen = appearance.accent;
+        let can = self.can_change(File::Appearance);
+        let pick = |choice: AccentChoice| can.then(|| Message::Set(Change::Accent(choice)));
+        let rgb = |c: color::Color| [c.r, c.g, c.b];
+        let mut dots = Row::new()
+            .spacing(cr::SWATCH_GAP)
+            .align_y(Alignment::Center);
+        for accent in Accent::ALL {
+            let choice = AccentChoice::Preset(accent);
+            dots = dots.push(ui::colour_swatch(
+                rgb(accent.fill()),
+                chosen == choice,
+                pick(choice),
+            ));
+        }
+        // The wallpaper's colour as it is known: drawn from the thumbnail, else the file's.
+        let wallpaper = self
+            .wallpaper()
+            .and_then(|id| self.wallpaper_accents.get(id).copied())
+            .or(appearance.wallpaper_accent)
+            .map_or(rgb(color::palette().text_tertiary), |c| c.0);
+        dots = dots.push(ui::colour_swatch(
+            wallpaper,
+            chosen == AccentChoice::Wallpaper,
+            pick(AccentChoice::Wallpaper),
+        ));
+        let mut picker = column![dots].spacing(cr::SWATCH_GAP);
+        picker = match chosen {
+            AccentChoice::Wallpaper => picker
+                .push(ui::description(t::ACCENT_WALLPAPER))
+                .push(ui::description(t::ACCENT_WALLPAPER_HELP)),
+            AccentChoice::Preset(accent) => picker.push(ui::description(accent_name(accent))),
+        };
+        self.row(
+            Setting::Accent,
+            width,
+            t::ACCENT_HELP.get(),
+            picker.into(),
+            true,
+        )
+    }
+
+    /// « Personnaliser aussi »: the pages that hold the rest of the look, a button each.
+    fn more_looks(&self) -> Element<'_, Message> {
+        let go = |label: &'static str, page| ui::secondary_button(label, Some(Message::Go(page)));
+        let buttons = Row::new()
+            .spacing(metrics::GAP_ICON)
+            .push(go(Page::Desktop.name(), Page::Desktop))
+            .push(go(Page::Dock.name(), Page::Dock))
+            .push(go(Page::Bar.name(), Page::Bar))
+            .push(go(t::MORE_MOTION.get(), Page::Accessibility))
+            .push(go(t::MORE_PICTURE.get(), Page::Users))
+            .wrap();
+        let lines = column![
+            ui::description(t::MORE_LOOKS_HELP),
+            container(buttons).padding([metrics::GAP_ICON, 0.0]),
+        ]
+        .spacing(metrics::GAP_TIGHT);
+        self.card(Some(t::MORE_LOOKS.get()), vec![lines.into()])
     }
 
     /// The installed wallpapers, as many to a line as the card holds; the chosen one ringed.
@@ -165,5 +233,19 @@ impl App {
             self.message(Change::Wallpaper(wallpaper.id)),
         )
         .into()
+    }
+}
+
+/// The name of a colour offered, as Control Room says it.
+pub(crate) fn accent_name(accent: Accent) -> &'static str {
+    match accent {
+        Accent::Green => t::ACCENT_GREEN.get(),
+        Accent::Blue => t::ACCENT_BLUE.get(),
+        Accent::Purple => t::ACCENT_PURPLE.get(),
+        Accent::Pink => t::ACCENT_PINK.get(),
+        Accent::Red => t::ACCENT_RED.get(),
+        Accent::Orange => t::ACCENT_ORANGE.get(),
+        Accent::Yellow => t::ACCENT_YELLOW.get(),
+        Accent::Graphite => t::ACCENT_GRAPHITE.get(),
     }
 }

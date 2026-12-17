@@ -41,6 +41,9 @@ pub enum Event {
     /// The Accessibility settings changed (lot D-26p): already applied to the process
     /// (`Accessibility::apply`); the theme comes again after it, for the program to redraw.
     Accessibility(crate::Accessibility),
+    /// The accent colour changed (lot PZ-01), `None` for the green: already applied to the
+    /// process (`AppearanceConfig::apply_accent`); the theme comes again after it.
+    Accent(Option<sherlock_ui::color::Color>),
     /// A value of the file was ignored.
     Problem(Problem),
     /// The file, the local time or the timer cannot be read, or the file cannot be watched.
@@ -70,7 +73,7 @@ pub fn follow_themes(
 ) -> io::Result<()> {
     follow(path, move |event| match event {
         Event::Theme(theme) => on_theme(theme),
-        Event::Accessibility(_) => true,
+        Event::Accessibility(_) | Event::Accent(_) => true,
         Event::Problem(problem) => {
             tracing::warn!(%problem, "appearance file");
             true
@@ -92,6 +95,7 @@ fn run(path: &Path, timer: &Timer, mut on_event: impl FnMut(Event) -> bool) {
     let mut reload = true;
     let mut last = None;
     let mut accessibility = None;
+    let mut accent = None;
     loop {
         if watch.is_none() {
             match Watch::new(dir, name) {
@@ -116,6 +120,16 @@ fn run(path: &Path, timer: &Timer, mut on_event: impl FnMut(Event) -> bool) {
                         config.accessibility.apply();
                         last = None;
                         if !on_event(Event::Accessibility(config.accessibility)) {
+                            return;
+                        }
+                    }
+                    // The accent the same way (lot PZ-01).
+                    let fill = config.accent_fill();
+                    if accent != Some(fill) {
+                        accent = Some(fill);
+                        config.apply_accent();
+                        last = None;
+                        if !on_event(Event::Accent(fill)) {
                             return;
                         }
                     }
@@ -486,6 +500,39 @@ mod tests {
         assert_eq!(next(), Theme::Dark);
         write("light");
         assert_eq!(next(), Theme::Light);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Lot PZ-01: a new accent is applied to the process, then the theme comes again for the
+    /// program to redraw with it.
+    #[test]
+    fn the_accent_follows_the_file() {
+        use sherlock_ui::color::{self, Accent};
+        let dir = std::env::temp_dir().join(format!("appearance-accent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("appearance.conf");
+        let (sender, events) = mpsc::channel();
+        follow(path.clone(), move |event| {
+            let seen = match event {
+                Event::Accent(fill) => Some((Some(fill), color::accent())),
+                Event::Theme(_) => Some((None, color::accent())),
+                _ => None,
+            };
+            seen.is_none_or(|seen| sender.send(seen).is_ok())
+        })
+        .unwrap();
+        let next = || events.recv_timeout(Duration::from_secs(5)).unwrap();
+        // At start: the green, then the theme.
+        assert_eq!(next(), (Some(None), None));
+        assert_eq!(next(), (None, None));
+        let blue = Accent::Blue.fill();
+        std::fs::write(&path, "[Appearance]\nAccent=blue\n").unwrap();
+        assert_eq!(next(), (Some(Some(blue)), Some(blue)));
+        assert_eq!(next(), (None, Some(blue)));
+        std::fs::write(&path, "[Appearance]\nAccent=green\n").unwrap();
+        assert_eq!(next(), (Some(None), None));
+        assert_eq!(next(), (None, None));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

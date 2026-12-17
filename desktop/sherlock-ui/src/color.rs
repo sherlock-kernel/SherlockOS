@@ -8,6 +8,9 @@ use std::time::Instant;
 
 use crate::motion::{self, Fade};
 
+mod accent;
+pub use accent::{Accent, accent, from_pixels as accent_from_pixels, hue, set_accent};
+
 /// An sRGB color, with its opacity between 0 and 1.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Color {
@@ -476,12 +479,18 @@ pub fn set_opaque_glass(opaque: bool) {
 }
 
 /// The palette shown: that of the active theme, or a mix of both during a fade; with opaque
-/// glass when the renderer has no alpha (`set_opaque_glass`).
+/// glass when the renderer has no alpha (`set_opaque_glass`); with the accent of the
+/// appearance file (`set_accent`, lot PZ-01).
 pub fn palette() -> &'static Palette {
     let step = mix_step();
     let opaque =
         OPAQUE_GLASS.load(Ordering::Relaxed) || REDUCED_TRANSPARENCY.load(Ordering::Relaxed);
-    if INCREASED_CONTRAST.load(Ordering::Relaxed) {
+    let contrasted = INCREASED_CONTRAST.load(Ordering::Relaxed);
+    // Another accent than the green (lot PZ-01): its own palettes, built once.
+    if let Some(palette) = accent::palette_at(step, opaque, contrasted) {
+        return palette;
+    }
+    if contrasted {
         Palette::contrasted_at_step(step)
     } else if opaque {
         Palette::opaque_at_step(step)
