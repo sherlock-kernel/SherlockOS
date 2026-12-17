@@ -103,7 +103,7 @@ pub fn run(config: Config) -> Result<(), iced_exwlshell::Error> {
         .subscription(App::subscription)
         .settings(Settings {
             fonts: typography::FONTS.map(std::borrow::Cow::Borrowed).to_vec(),
-            default_font: typography::UI,
+            default_font: typography::ui(),
             ..Settings::default()
         })
         .wl_settings(ExWlSettings {

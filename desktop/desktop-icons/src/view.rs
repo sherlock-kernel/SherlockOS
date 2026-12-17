@@ -306,7 +306,7 @@ impl Desktop {
         let line = |content: String, tint: sherlock_ui::color::Color| {
             text(content)
                 .size(size)
-                .font(typography::UI_MEDIUM)
+                .font(typography::ui_medium())
                 .line_height(line_height)
                 // The lines are cut already: never a third one from a font measured otherwise.
                 .wrapping(text::Wrapping::None)
@@ -353,16 +353,16 @@ impl Desktop {
         let words = sherlock_ui::desktop::text::launcher_title(asking.launcher.name());
         let palette = color::palette();
         let title = text(words)
-            .font(typography::UI_SEMIBOLD)
-            .size(typography::CARD_TITLE_SIZE)
+            .font(typography::ui_semibold())
+            .size(typography::card_title_size())
             .color(palette.text_primary);
         let body = ui::description(sherlock_ui::desktop::text::LAUNCHER_BODY.get());
         let command = text(shortened(
             &asking.launcher.command(),
             tokens::ASK_COMMAND_CHARS,
         ))
-        .font(typography::CODE)
-        .size(typography::CODE_SMALL_SIZE)
+        .font(typography::code())
+        .size(typography::code_small_size())
         .color(palette.text_primary)
         .wrapping(text::Wrapping::None);
         let command = container(command)
@@ -493,8 +493,8 @@ fn menu_line<'a>(
 /// The toast: what was done, and « Annuler » when it can be undone.
 pub fn toast(toast: &Toast) -> Element<'_, Message> {
     let words = text(toast.text.clone())
-        .font(typography::UI)
-        .size(typography::UI_SIZE)
+        .font(typography::ui())
+        .size(typography::ui_size())
         .color(color::palette().text_primary)
         .width(Length::Fill)
         .wrapping(text::Wrapping::None);

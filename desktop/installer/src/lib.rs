@@ -31,7 +31,7 @@ pub fn run() -> iced::Result {
     .title(|_: &app::Installer| String::from("SherlockOS"))
     .theme(|_: &app::Installer| theme::theme())
     .subscription(app::Installer::subscription)
-    .default_font(typography::UI)
+    .default_font(typography::ui())
     .window(iced::window::Settings {
         decorations: false,
         platform_specific: iced::window::settings::PlatformSpecific {

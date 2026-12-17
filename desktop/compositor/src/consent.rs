@@ -786,7 +786,7 @@ impl State {
             (false, _, 0) => steps::text::HINT_PLAN.get(),
             (false, ..) => steps::text::HINT_PLAN_HOLD.get(),
         };
-        let hint = crate::consent_draw::wrap_words(hint_text, ui::META_SIZE, inner);
+        let hint = crate::consent_draw::wrap_words(hint_text, ui::meta_size(), inner);
         let buttons = f64::from(ui::BUTTON_HEIGHT);
         let footer = f64::from(ui::SECTION_GAP)
             + hint.len() as f64 * f64::from(ui::META_LINE)
@@ -827,7 +827,7 @@ impl State {
                 (Some((label, _)), Some(f)) => {
                     f64::from(crate::consent_draw::Fonts::measure(
                         &f.medium,
-                        ui::META_SIZE,
+                        ui::meta_size(),
                         label,
                     )) + f64::from(ui::META_GAP)
                 }
@@ -836,7 +836,7 @@ impl State {
             let details_w = meta_font.map_or(f64::from(ui::HOLD_WIDTH), |f| {
                 f64::from(crate::consent_draw::Fonts::measure(
                     &f.medium,
-                    ui::META_SIZE,
+                    ui::meta_size(),
                     &row.details_label,
                 ))
             }) + f64::from(sherlock_ui::metrics::GAP_TIGHT + ui::DETAILS_CHEVRON);
@@ -854,7 +854,7 @@ impl State {
             let words = meta_font.map_or(bw, |f| {
                 f64::from(crate::consent_draw::Fonts::measure(
                     &f.semibold,
-                    ui::BUTTON_SIZE,
+                    ui::button_size(),
                     &always_label,
                 ))
             });

@@ -180,7 +180,7 @@ impl Quick {
             Some(Message::ShowFocus(false)),
         );
         let title = text(words::DO_NOT_DISTURB.get())
-            .font(typography::TITLE)
+            .font(typography::title())
             .size(panels::title_size());
         let switch: Option<fn(bool) -> Message> =
             self.settings.as_ref().map(|_| switch as fn(bool) -> _);
@@ -224,8 +224,8 @@ impl Quick {
         if let Some(failed) = self.failed(Service::DoNotDisturb) {
             page = page.push(
                 text(failed)
-                    .font(typography::UI)
-                    .size(typography::SMALL_SIZE)
+                    .font(typography::ui())
+                    .size(typography::small_size())
                     .style(panels::error_text),
             );
         }

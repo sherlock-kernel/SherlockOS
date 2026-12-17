@@ -1312,7 +1312,7 @@ impl View {
         let field = text_input(texts::PLACEHOLDER.get(), &self.query)
             .id(QUERY)
             .on_input(Message::Query)
-            .size(glass::QUERY_SIZE)
+            .size(glass::query_size())
             .padding(0)
             .style(glass::query);
         let mode =
@@ -1435,9 +1435,9 @@ impl View {
             None => tile.category.label(),
         };
         let words = column![
-            ui::ellipsis(tile.name()).font(typography::UI_MEDIUM),
+            ui::ellipsis(tile.name()).font(typography::ui_medium()),
             ui::ellipsis(line)
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(p.text_secondary),
         ];
         let content = row![self.view_icon(tile, look::LIST_ICON, opacity), words]
@@ -1496,7 +1496,7 @@ impl View {
                 let body = side * look::ICON_BODY;
                 let tile = container(
                     text(initial.to_string())
-                        .font(typography::UI_SEMIBOLD)
+                        .font(typography::ui_semibold())
                         .size(look::letter_size(body)),
                 )
                 .center(body)

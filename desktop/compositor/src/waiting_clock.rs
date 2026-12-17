@@ -45,7 +45,7 @@ pub fn push(items: &mut Vec<Item>, view: &View) {
     let height = view.area.size.h as f32;
     let width = view.area.size.w as f32;
     let scale = view.scale as f32;
-    let (date_size, clock_size) = (ui::DATE_SIZE, ui::clock_size(height));
+    let (date_size, clock_size) = (ui::date_size(), ui::clock_size(height));
     let top = ui::top(height);
     let lines_height = (date_size + clock_size) * ui::LINE_HEIGHT;
     let text = ui::Colors::of(color::palette()).text;

@@ -1299,7 +1299,7 @@ impl Greeter {
                     screen::date(self.clock.weekday, self.clock.day, self.clock.month)
                         .unwrap_or_default()
                 )
-                .size(screen::DATE_SIZE)
+                .size(screen::date_size())
                 .color(fade(colors.text, self.presence(0))),
                 text(strings::clock(self.clock.hour, self.clock.minute))
                     .size(screen::clock_size(height))
@@ -1394,7 +1394,7 @@ impl Greeter {
             container(
                 row![
                     component::icon(Icon::Keyboard, screen::STATUS_ICON, tint),
-                    text(label).size(screen::STATUS_TEXT_SIZE).color(tint),
+                    text(label).size(screen::status_text_size()).color(tint),
                 ]
                 .spacing(ui::REGION_GAP)
                 .align_y(Alignment::Center),
@@ -1445,7 +1445,7 @@ impl Greeter {
         let section = |title: &'static str| -> Element<'_, Message> {
             container(
                 text(title)
-                    .size(screen::STATUS_TEXT_SIZE)
+                    .size(screen::status_text_size())
                     .color(color_of(fade(colors.secondary, 1.0))),
             )
             .padding(Padding::from([0.0, ui::CHIP_PADDING]))
@@ -1484,7 +1484,7 @@ impl Greeter {
             diameter / 2.0,
             diameter
                 + screen::BUBBLE_GAP
-                + screen::NAME_SIZE
+                + screen::name_size()
                 + ui::CHIPS_GAP
                 + ui::CHIP_HEIGHT / 2.0
                 + screen::RISE,
@@ -1594,7 +1594,7 @@ impl Greeter {
                 fade(colors.button_pressed, presence),
             );
             let label = ellipsis(label)
-                .size(ui::CHIP_TEXT_SIZE)
+                .size(ui::chip_text_size())
                 .color(color_of(tint));
             // A dot before the name of a user whose session is open (ADR 0056).
             let open = self
@@ -1665,7 +1665,7 @@ impl Greeter {
                 .id(name_field())
                 .on_input_maybe(editable.then_some(Message::OtherName))
                 .on_submit(Message::Submit)
-                .size(screen::FIELD_TEXT_SIZE)
+                .size(screen::field_text_size())
                 .padding(Padding::from([0.0, screen::FIELD_RADIUS]))
                 .width(screen::FIELD_WIDTH)
                 .style(field_style(colors, presence));
@@ -1717,7 +1717,7 @@ impl Greeter {
                     .secure(!self.reveal)
                     .on_input(|typed| Message::Typed(Secret::new(typed)))
                     .on_submit(Message::Submit)
-                    .size(screen::FIELD_TEXT_SIZE)
+                    .size(screen::field_text_size())
                     .padding(Padding::default().left(screen::FIELD_RADIUS - 4.0))
                     .style(field_style(colors, presence));
                 let eye = if self.reveal { Icon::EyeOff } else { Icon::Eye };
@@ -1767,7 +1767,7 @@ impl Greeter {
         let content = row![
             Space::new().width(screen::FIELD_BUTTON),
             text(ui::RESUME.get())
-                .size(screen::FIELD_TEXT_SIZE)
+                .size(screen::field_text_size())
                 .color(tint)
                 .width(Length::Fill)
                 .align_x(Alignment::Center),
@@ -1832,14 +1832,14 @@ impl Greeter {
             _ => ("", colors.secondary),
         };
         if words.is_empty() && self.stage == Stage::Password && self.caps_lock.on() {
-            return container(caps_lock::hint(screen::HINT_SIZE, colors.secondary))
-                .height(screen::HINT_SIZE * typography::LINE_HEIGHT)
+            return container(caps_lock::hint(screen::hint_size(), colors.secondary))
+                .height(screen::hint_size() * typography::LINE_HEIGHT)
                 .align_y(Alignment::Center)
                 .into();
         }
         text(words)
-            .size(screen::HINT_SIZE)
-            .height(screen::HINT_SIZE * typography::LINE_HEIGHT)
+            .size(screen::hint_size())
+            .height(screen::hint_size() * typography::LINE_HEIGHT)
             .color(tint)
             .into()
     }
@@ -1864,7 +1864,7 @@ impl Greeter {
                 fade(colors.button_pressed, presence),
             );
             let segment = button(
-                container(text(label).size(ui::SEGMENT_TEXT_SIZE).color(tint))
+                container(text(label).size(ui::segment_text_size()).color(tint))
                     .center_x(ui::SEGMENT_WIDTH)
                     .center_y(ui::SEGMENT_HEIGHT - 2.0 * ui::SEGMENT_PADDING),
             )
@@ -1989,7 +1989,7 @@ impl Greeter {
             column![
                 component::pressable(round, true),
                 text(label)
-                    .size(screen::MACHINE_LABEL_SIZE)
+                    .size(screen::machine_label_size())
                     .color(fade(colors.secondary, presence)),
             ]
             .spacing(6)
@@ -2022,7 +2022,7 @@ fn link<'a>(
         fade(colors.text, presence),
     );
     // Under a press the words go back to their grey, and sink (lot UX-32c).
-    let link = button(text(label).size(ui::OTHERS_TEXT_SIZE))
+    let link = button(text(label).size(ui::others_text_size()))
         .on_press(message)
         .padding(0)
         .style(move |_, status| button::Style {

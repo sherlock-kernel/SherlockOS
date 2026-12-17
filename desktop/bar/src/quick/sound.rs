@@ -157,7 +157,7 @@ impl Quick {
             Some(Message::ShowSound(false)),
         );
         let title = text(words::SOUND.get())
-            .font(typography::TITLE)
+            .font(typography::title())
             .size(panels::title_size());
         let head = row![back, title, space::horizontal()]
             .spacing(metrics::GAP_ICON)
@@ -206,8 +206,8 @@ impl Quick {
         if let Some(failed) = self.failed(Service::Microphone) {
             page = page.push(
                 text(failed)
-                    .font(typography::UI)
-                    .size(typography::SMALL_SIZE)
+                    .font(typography::ui())
+                    .size(typography::small_size())
                     .style(panels::error_text),
             );
         }

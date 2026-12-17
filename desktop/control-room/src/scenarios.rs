@@ -769,8 +769,8 @@ fn shown_pages() -> Vec<Page> {
 fn simulator(app: &App, (width, height): (f32, f32)) -> Simulator<'_, Message> {
     let settings = IcedSettings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..IcedSettings::default()
     };
     Simulator::with_size(settings, (width, height), app.view())
@@ -1496,8 +1496,8 @@ fn a_dropdown_opens_its_list_in_a_popup() {
         );
         let settings = IcedSettings {
             fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-            default_font: typography::UI,
-            default_text_size: Pixels(typography::UI_SIZE),
+            default_font: typography::ui(),
+            default_text_size: Pixels(typography::ui_size()),
             ..IcedSettings::default()
         };
         let view = app.list_view(popup).expect("its view");
@@ -1573,8 +1573,8 @@ fn the_sidebar_and_the_lists_ask_for_the_blur() {
     let view = app.list_view(popup).expect("its view");
     let settings = IcedSettings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..IcedSettings::default()
     };
     let mut ui = Simulator::with_size(settings.clone(), (400.0, 600.0), view);
@@ -2935,8 +2935,8 @@ fn over(app: &App, size: (f32, f32), scale: f32, under: iced::Color) -> image::R
     let _ = simulator(app, size);
     let mut renderer = iced_test::futures::futures::executor::block_on(
         <iced_test::renderer::Renderer as Headless>::new(
-            typography::UI,
-            Pixels(typography::UI_SIZE),
+            typography::ui(),
+            Pixels(typography::ui_size()),
             std::env::var("ICED_TEST_BACKEND").ok().as_deref(),
         ),
     )

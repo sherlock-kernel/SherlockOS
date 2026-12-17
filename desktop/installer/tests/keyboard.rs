@@ -66,8 +66,8 @@ mod tests {
             iced::widget::Space::new(),
         );
         iced::futures::executor::block_on(Renderer::new(
-            sherlock_ui::typography::UI,
-            iced::Pixels(sherlock_ui::typography::UI_SIZE),
+            sherlock_ui::typography::ui(),
+            iced::Pixels(sherlock_ui::typography::ui_size()),
             None,
         ))
         .unwrap()

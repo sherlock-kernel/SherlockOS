@@ -22,7 +22,7 @@ fn us(message: Msg) -> Message {
 /// A line of the page in `tint`, small: what went wrong, what was done.
 fn note<'a>(text: impl Into<String>, tint: color::Color) -> Element<'a, Message> {
     ui::body(text.into())
-        .size(typography::SMALL_SIZE)
+        .size(typography::small_size())
         .color(tint)
         .into()
 }
@@ -89,9 +89,9 @@ impl App {
     ) -> Element<'a, Message> {
         let p = color::palette();
         let texts = column![
-            ellipsis(account.shown()).font(typography::UI_MEDIUM),
+            ellipsis(account.shown()).font(typography::ui_medium()),
             ellipsis(t::account_line(&account.login, account.admin))
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(p.text_secondary),
         ]
         .width(Length::Fill);

@@ -181,9 +181,9 @@ impl Dock {
         let (vertical, horizontal) = dock::LABEL_PADDING;
         let pill = container(
             text(name)
-                .size(dock::LABEL_SIZE)
+                .size(dock::label_size())
                 .line_height(text::LineHeight::Relative(typography::LINE_HEIGHT))
-                .font(typography::UI_SEMIBOLD),
+                .font(typography::ui_semibold()),
         )
         .padding([vertical, horizontal])
         .style(dock::label(opacity));
@@ -227,7 +227,7 @@ impl Dock {
                 None => dock::text::DOCK.get(),
             };
             let mut header = row![
-                ui::body(name).font(typography::UI_SEMIBOLD),
+                ui::body(name).font(typography::ui_semibold()),
                 space::horizontal()
             ]
             .align_y(Alignment::Center)
@@ -237,7 +237,7 @@ impl Dock {
                 && count > 0
             {
                 let count = text(dock::text::windows(count))
-                    .size(typography::SMALL_SIZE)
+                    .size(typography::small_size())
                     .color(color::palette().text_secondary);
                 header = header.push(count);
             }
@@ -377,7 +377,7 @@ impl Dock {
                 .into(),
             };
             let name = container(
-                sherlock_ui::ellipsis::ellipsis(item.name.as_str()).size(dock::LABEL_SIZE),
+                sherlock_ui::ellipsis::ellipsis(item.name.as_str()).size(dock::label_size()),
             )
             .padding([dock::LABEL_PADDING.0, dock::LABEL_PADDING.1])
             .max_width(dock::FAN_LABEL_MAX)
@@ -546,7 +546,7 @@ fn glyph(glyph: &Glyph, side: f32, opacity: f32) -> Element<'static, Message> {
             // size 0 makes the text engine panic.
             let letter = text(letter.to_string())
                 .size((inner * dock::LETTER_RATIO).max(1.0))
-                .font(typography::TITLE)
+                .font(typography::title())
                 .color(faded(dock::FALLBACK_LETTER));
             container(tile(letter, faded(dock::FALLBACK_TILE), inner))
                 .center(side)

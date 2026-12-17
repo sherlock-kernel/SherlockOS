@@ -353,10 +353,10 @@ impl NetPage {
             component::live_icon_sized(vec![signal], ui::CHOICE_ICON, palette.blue_light),
             column![
                 component::ellipsis(&network.ssid)
-                    .size(ui::CHOICE_TITLE_SIZE)
+                    .size(ui::choice_title_size())
                     .width(Length::Fill),
                 text(detail)
-                    .size(typography::DESCRIPTION_SIZE)
+                    .size(typography::description_size())
                     .color(palette.text_secondary),
             ]
             .width(Length::Fill),

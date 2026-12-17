@@ -399,7 +399,7 @@ impl App {
             let left = until.saturating_duration_since(Instant::now()).as_secs() + 1;
             let line = row![
                 column![
-                    ui::body(t::KEEP_DISPLAYS).font(typography::UI_SEMIBOLD),
+                    ui::body(t::KEEP_DISPLAYS).font(typography::ui_semibold()),
                     ui::description(t::reverting_in(left.min(cr::CONFIRM_DELAY.as_secs()))),
                 ]
                 .width(Length::Fill),
@@ -614,7 +614,7 @@ impl App {
                 .style(|th| theme::veil(theme::palette(th).text_tertiary));
             let face = column![
                 bar,
-                container(ui::ellipsis(label).size(typography::SMALL_SIZE)).center(Length::Fill)
+                container(ui::ellipsis(label).size(typography::small_size())).center(Length::Fill)
             ];
             let face = container(face)
                 .width(box_.w as f32)
