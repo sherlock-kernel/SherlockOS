@@ -409,6 +409,10 @@ pub enum Setting {
     CursorTheme,
     /// The looks that set several settings at once (lot PZ-10).
     Allures,
+    /// The desktop's sounds (lot PZ-12).
+    DesktopSounds,
+    SoundTheme,
+    SoundEvent(desktop_config::sounds::Event),
     TapAndDrag,
     DragLock,
     SwipeDown,
@@ -512,7 +516,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 197] = [
+    pub const ALL: [Self; 203] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -606,6 +610,12 @@ impl Setting {
         Self::CursorSize,
         Self::CursorTheme,
         Self::Allures,
+        Self::DesktopSounds,
+        Self::SoundTheme,
+        Self::SoundEvent(desktop_config::sounds::Event::Notification),
+        Self::SoundEvent(desktop_config::sounds::Event::Volume),
+        Self::SoundEvent(desktop_config::sounds::Event::Screenshot),
+        Self::SoundEvent(desktop_config::sounds::Event::Trash),
         Self::TapAndDrag,
         Self::DragLock,
         Self::SwipeDown,
@@ -865,6 +875,22 @@ impl Setting {
             Self::Typing => (Touchpad, t::TYPING.get(), t::TOUCHPAD_WORDS.get()),
             Self::ShowClicks => (Touchpad, t::SHOW_CLICKS.get(), t::POINTER_WORDS.get()),
             Self::Allures => (Appearance, t::ALLURES.get(), t::ALLURES_WORDS.get()),
+            Self::DesktopSounds => (
+                Sound,
+                t::DESKTOP_SOUNDS.get(),
+                t::DESKTOP_SOUNDS_WORDS.get(),
+            ),
+            Self::SoundTheme => (Sound, t::SOUND_THEME.get(), t::SOUND_THEME_WORDS.get()),
+            Self::SoundEvent(event) => {
+                use desktop_config::sounds::Event;
+                let (name, words) = match event {
+                    Event::Notification => (t::SOUND_NOTIFICATION, t::SOUND_NOTIFICATION_WORDS),
+                    Event::Volume => (t::SOUND_VOLUME, t::SOUND_VOLUME_WORDS),
+                    Event::Screenshot => (t::SOUND_SCREENSHOT, t::SOUND_SCREENSHOT_WORDS),
+                    Event::Trash => (t::SOUND_TRASH, t::SOUND_TRASH_WORDS),
+                };
+                (Sound, name.get(), words.get())
+            }
             Self::CursorSize => (Touchpad, t::CURSOR_SIZE.get(), t::CURSOR_SIZE_WORDS.get()),
             Self::CursorTheme => (Touchpad, t::CURSOR_THEME.get(), t::CURSOR_THEME_WORDS.get()),
             Self::TapAndDrag => (Touchpad, t::TAP_AND_DRAG.get(), t::GESTURE_WORDS.get()),
@@ -1158,6 +1184,7 @@ impl Setting {
             },
             Page::Sound => match self {
                 Self::CallMicrophone => File::Earbuds,
+                Self::DesktopSounds | Self::SoundTheme | Self::SoundEvent(_) => File::Sounds,
                 _ => return None,
             },
             Page::Displays

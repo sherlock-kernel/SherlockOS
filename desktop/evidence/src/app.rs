@@ -4131,6 +4131,11 @@ impl App {
         let ids = std::mem::take(&mut self.empty_ids);
         self.spawn(texts::EMPTY_TRASH.into(), move || {
             trash.remove(&ids)?;
+            // The rustle of paper, if the desktop's sounds are on (lot PZ-12); never from the
+            // tests.
+            if !ids.is_empty() && !cfg!(test) {
+                let _ = desktop_config::sounds::play(desktop_config::sounds::Event::Trash);
+            }
             Ok((texts::TRASH_EMPTIED.into(), Vec::new()))
         })
     }

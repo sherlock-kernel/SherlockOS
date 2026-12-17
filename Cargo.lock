@@ -3289,6 +3289,7 @@ name = "notifications"
 version = "2027.0.0"
 dependencies = [
  "appearance-config",
+ "desktop-config",
  "iced",
  "iced_exwlshell",
  "iced_test",

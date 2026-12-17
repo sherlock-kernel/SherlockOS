@@ -26,6 +26,7 @@ pub mod power;
 pub mod recent_apps;
 pub mod session;
 pub mod sherlock;
+pub mod sounds;
 pub mod time;
 pub mod touchpad;
 pub mod wallpaper;

@@ -250,6 +250,11 @@ fn act(
     Ok(Some(match key {
         MediaKey::VolumeUp | MediaKey::VolumeDown => {
             let (level, pushed) = controls.mixer.step_volume(steps)?;
+            // The drop that says the new level, if the desktop's sounds are on (lot PZ-12),
+            // played after the change: at the new volume.
+            if !level.muted {
+                let _ = desktop_config::sounds::play(desktop_config::sounds::Event::Volume);
+            }
             (sound(Kind::Volume, level), edge(steps, pushed))
         }
         MediaKey::Mute => (

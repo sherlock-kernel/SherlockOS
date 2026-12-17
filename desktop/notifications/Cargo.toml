@@ -37,6 +37,8 @@ wayland-client = "=0.31.15"
 # lot D-23d).
 icon-theme = { path = "../icon-theme" }
 mime-apps = { path = "../mime-apps" }
+# The desktop's sound of a new notification (lot PZ-12, `desktop_config::sounds`).
+desktop-config = { path = "../desktop-config" }
 notifications-config = { path = "../notifications-config" }
 # `layer-shell`: its glass asks the compositor for the blur behind it (lot D-37b).
 # `photo`: the orientation of a PNG's EXIF read, never its pixels (lot Q-304).

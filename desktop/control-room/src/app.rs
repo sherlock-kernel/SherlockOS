@@ -503,6 +503,11 @@ pub enum Change {
     /// The pointer's size (the slider's share) and theme, `None` for SherlockOS's (lot PZ-09).
     CursorSize(u8),
     CursorTheme(Option<&'static str>),
+    /// The desktop's sounds on or off, their theme (`None`: SherlockOS's), each event (lot
+    /// PZ-12).
+    DesktopSounds(bool),
+    SoundTheme(Option<&'static str>),
+    SoundEvent(desktop_config::sounds::Event, bool),
     TapAndDrag(bool),
     DragLock(bool),
     SwipeDown(SwipeDown),
@@ -566,6 +571,8 @@ pub enum WindowAction {
 #[iced_exwlshell::to_layer_message(multi)]
 #[derive(Debug, Clone)]
 pub enum Message {
+    /// The notification sound of the theme chosen, played once to hear it (lot PZ-12).
+    TrySound,
     /// An allure applied, and the settings it replaced brought back (lot PZ-10).
     Allure(crate::allures::Allure),
     UndoAllure,
@@ -1555,6 +1562,15 @@ impl App {
                     return self.flush();
                 }
             }
+            Message::TrySound => {
+                let var = |key: &str| std::env::var_os(key);
+                let dirs = desktop_config::sounds::sound_dirs(var);
+                let theme = self.settings.sounds.theme_name();
+                let event = desktop_config::sounds::Event::Notification;
+                if let Some(file) = desktop_config::sounds::find(&dirs, theme, event) {
+                    desktop_config::sounds::play_file(&file);
+                }
+            }
             Message::UndoAllure => {
                 if let Some(undo) = self.allure_undo.take()
                     && self.set_all(undo)
@@ -2065,6 +2081,7 @@ pub(crate) fn file_of(change: Change) -> File {
         | Change::DesktopMarkNew(_) => File::Desktop,
         Change::DesktopHotCorner(_) => File::Desktop,
         Change::ShowClicks(_) | Change::CursorSize(_) | Change::CursorTheme(_) => File::Pointer,
+        Change::DesktopSounds(_) | Change::SoundTheme(_) | Change::SoundEvent(..) => File::Sounds,
         Change::LockAfter(_) | Change::LockWarning(_) => File::Lock,
         Change::DynamicLock(..) | Change::Phone(_) | Change::Sensitivity(_) => File::DynamicLock,
         Change::ScreenOff(_) => File::Power,
@@ -2188,6 +2205,9 @@ fn apply(s: &mut Settings, change: Change) {
         Change::ShowClicks(on) => s.pointer.show_clicks = on,
         Change::CursorSize(v) => s.pointer.cursor_size = Some(cursor_size_of(v)),
         Change::CursorTheme(name) => s.pointer.cursor_theme = name.map(str::to_owned),
+        Change::DesktopSounds(on) => s.sounds.enabled = on,
+        Change::SoundTheme(name) => s.sounds.theme = name.map(str::to_owned),
+        Change::SoundEvent(event, on) => *s.sounds.event_mut(event) = on,
         Change::TapAndDrag(on) => s.touchpad.tap_and_drag = on,
         Change::DragLock(on) => s.touchpad.drag_lock = on,
         Change::SwipeDown(what) => s.touchpad.swipe_down = what,
