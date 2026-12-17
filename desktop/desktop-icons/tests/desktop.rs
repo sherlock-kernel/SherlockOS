@@ -217,7 +217,7 @@ mod tests {
         );
         click(
             &mut desktop,
-            Point::new(40.0, 400.0),
+            Point::new(SIZE.width - 40.0, 400.0),
             keyboard::Modifiers::default(),
         );
         assert!(desktop.selection.is_empty());
@@ -243,10 +243,10 @@ mod tests {
         let mut desktop = desktop(&folder.path, None);
         let a = icon_center(&desktop, "a.txt");
         let b = icon_center(&desktop, "b.txt");
-        // From the left of the column, down across the first two.
+        // From the right of the column, down across the first two.
         drag(
             &mut desktop,
-            Point::new(a.x - 80.0, a.y - 20.0),
+            Point::new(a.x + 80.0, a.y - 20.0),
             Point::new(a.x, b.y),
         );
         assert_eq!(selected(&desktop), ["a.txt", "b.txt"]);
@@ -556,12 +556,12 @@ mod tests {
         let mut desktop = sample(&folder.path);
         let a = icon_center(&desktop, "Rapport annuel 2026.pdf");
         let _ = desktop.update(Message::Pointer(Pointer::Moved(Point::new(
-            a.x - 70.0,
+            a.x + 90.0,
             a.y - 40.0,
         ))));
         let _ = desktop.update(Message::Pointer(Pointer::Pressed(mouse::Button::Left)));
         let _ = desktop.update(Message::Pointer(Pointer::Moved(Point::new(
-            a.x + 10.0,
+            a.x - 10.0,
             a.y + 150.0,
         ))));
         let ui = Simulator::with_size(
@@ -900,7 +900,7 @@ mod tests {
         assert!(desktop.menu.as_ref().unwrap().sub.is_some());
         let _ = desktop.update(Message::Key(KeyPress::Escape));
         assert!(desktop.menu.is_none());
-        right_click(&mut desktop, Point::new(40.0, 400.0));
+        right_click(&mut desktop, Point::new(SIZE.width - 40.0, 400.0));
         assert!(selected(&desktop).is_empty());
         let actions = actions_of(&desktop);
         assert_eq!(actions[0], Action::NewFolder);
@@ -916,7 +916,7 @@ mod tests {
     fn a_new_folder_lands_where_the_menu_was_opened_and_is_renamed() {
         let folder = Folder_::new("new-folder", &["a.txt"], &[]);
         let mut desktop = desktop(&folder.path, None);
-        let at = Point::new(60.0, 300.0);
+        let at = Point::new(SIZE.width - 60.0, 300.0);
         let slot = desktop.grid.slot_at(at).unwrap();
         right_click(&mut desktop, at);
         let _ = desktop.update(Message::MenuPick(Action::NewFolder));
@@ -943,7 +943,7 @@ mod tests {
             [folder.path.join("a.txt")]
         );
         assert!(!desktop.toast.as_ref().unwrap().undo);
-        right_click(&mut desktop, Point::new(40.0, 400.0));
+        right_click(&mut desktop, Point::new(SIZE.width - 40.0, 400.0));
         let paste = desktop.menu.as_ref().unwrap().lines.iter().any(|l| {
             matches!(
                 l,
@@ -982,7 +982,7 @@ mod tests {
             assert!(capture(ui, &format!("desktop-icons-menu{suffix}")) > 5_000);
 
             let mut desktop = sample(&folder.path);
-            right_click(&mut desktop, Point::new(60.0, 300.0));
+            right_click(&mut desktop, Point::new(SIZE.width - 60.0, 300.0));
             let _ = desktop.update(Message::MenuHover(false, 4));
             let menu = desktop.menu.clone().unwrap();
             let panels =
@@ -1313,7 +1313,7 @@ mod tests {
         );
         set(&mut desktop, |c| c.icons = false);
         assert!(desktop.entries.is_empty());
-        right_click(&mut desktop, Point::new(40.0, 400.0));
+        right_click(&mut desktop, Point::new(SIZE.width - 40.0, 400.0));
         assert_eq!(
             actions_of(&desktop),
             [Action::Wallpaper, Action::Displays, Action::DesktopSettings]
@@ -1325,7 +1325,7 @@ mod tests {
         set(&mut desktop, |c| c.icons = true);
         assert_eq!(desktop.entries.len(), 2);
         // The desktop's own menu ends with it too.
-        right_click(&mut desktop, Point::new(40.0, 400.0));
+        right_click(&mut desktop, Point::new(SIZE.width - 40.0, 400.0));
         assert_eq!(actions_of(&desktop).last(), Some(&Action::DesktopSettings));
     }
 
