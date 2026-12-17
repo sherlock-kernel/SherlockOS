@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use sherlock_ui::color::{Color, Palette, Theme};
+use sherlock_ui::color::{Color, Theme};
 
 use crate::{flat, popover, selection};
 
@@ -25,8 +25,9 @@ pub enum Group {
 /// Midlight, Dark, Mid, Text, BrightText, ButtonText, Base, Window, Shadow, Highlight,
 /// HighlightedText, Link, LinkVisited, AlternateBase, NoRole, ToolTipBase, ToolTipText,
 /// PlaceholderText, Accent.
-pub fn roles(theme: Theme, group: Group) -> [Color; QT6_ROLES] {
-    let p = theme.palette();
+/// `accent` is the fill of the accent colour, `None` for the green (lot PZ-02).
+pub fn roles(theme: Theme, accent: Option<Color>, group: Group) -> [Color; QT6_ROLES] {
+    let p = &crate::palette(theme, accent);
     let text = if group == Group::Disabled {
         p.text_tertiary
     } else {
@@ -64,9 +65,9 @@ pub fn roles(theme: Theme, group: Group) -> [Color; QT6_ROLES] {
 }
 
 /// A palette file of qt5ct (`roles` = `QT5_ROLES`) or qt6ct (`QT6_ROLES`).
-pub fn qtct_palette(theme: Theme, roles_count: usize) -> String {
+pub fn qtct_palette(theme: Theme, accent: Option<Color>, roles_count: usize) -> String {
     let line = |group| {
-        roles(theme, group)
+        roles(theme, accent, group)
             .iter()
             .take(roles_count)
             .map(|c| format!("#ff{:02x}{:02x}{:02x}", c.r, c.g, c.b))
@@ -168,16 +169,17 @@ pub fn kde_file_name(theme: Theme) -> &'static str {
 
 /// A KDE color scheme. Colors are written `r,g,b`: KDE takes no opacity, so veils are laid
 /// on the window first.
-pub fn kde_colors(theme: Theme) -> String {
-    let p = theme.palette();
+pub fn kde_colors(theme: Theme, accent: Option<Color>) -> String {
+    let p = &crate::palette(theme, accent);
+    let complementary = crate::palette(Theme::Dark, accent);
     let mut out = String::new();
     let sets = [
         ("Button", p.card, p.title_bar, p),
         (
             "Complementary",
-            Palette::DARK.window,
-            Palette::DARK.card,
-            &Palette::DARK,
+            complementary.window,
+            complementary.card,
+            &complementary,
         ),
         ("Header", p.title_bar, p.sidebar, p),
         ("Header][Inactive", p.title_bar, p.sidebar, p),

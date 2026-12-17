@@ -3,7 +3,7 @@
 `desktop/toolkit-theme` gives the colors of the desktop to the applications that draw their own
 interface: GTK 3, GTK 4, Qt 5, Qt 6 and KDE. Every file is generated from the palettes of
 sherlock-ui (`Palette::DARK` and `Palette::LIGHT` in `desktop/sherlock-ui/src/color.rs`), in a
-dark and a light variant. The SherlockOS session follows the active theme of `appearance.conf`
+dark and a light variant, with the accent colour of the desktop (lot PZ-02). The SherlockOS session follows the active theme of `appearance.conf`
 (see `docs/appearance.md`). Plasma sees none of it.
 
 ```text
@@ -92,7 +92,29 @@ stops). It sets the theme of the appearance file at start, then at every change:
   as it was is kept beside it as `qt5ct.conf.bak` or `qt6ct.conf.bak`. A settings file that
   `install` did not write is left alone.
 
-`toolkit-theme apply [dark|light]` does the same once.
+### The accent colour (lot PZ-02)
+
+The accent of `appearance.conf` (`Accent`, `AccentColor`, lot PZ-01, see `docs/appearance.md`)
+colours the generated files as it colours the shell: the GTK 3 and GTK 4 themes, the
+libadwaita colours, the qt5ct and qt6ct palettes and the KDE schemes take the palettes of
+`Palette::accented` (`toolkit_theme::palette`). The green, the default, gives the files as they
+were, byte for byte. When the accent changes, `toolkit-theme follow`:
+
+- writes the files again (`install::refresh`), only those `install` wrote and the user left as
+  they were, and records their new fingerprints in the manifest: `uninstall` still takes them
+  away, and a file the user changed is never overwritten;
+- has GTK read its theme again: GTK reads a theme file only when `gtk-theme` changes, so the key
+  goes through `Adwaita` and back to the theme of the moment;
+- writes the settings of qt5ct and qt6ct again as they are: they watch their settings folder,
+  not the palette, and read the palette again when the folder changes;
+- sets GNOME's `accent-color` (GNOME 47, libadwaita 1.6 and later) to the nearest of its nine
+  accents (`apply::gnome_accent`: the nearest hue, slate below 0.3 of saturation), and resets it
+  for the green: libadwaita applications keep their blue by default, as before. Without the key
+  (GNOME 46 and older), the rest is done all the same.
+
+`install` writes the files with the accent of the moment; `generate` with the green.
+
+`toolkit-theme apply [dark|light]` does the same once, the accent of the file included.
 
 The window buttons come from a default, not from the session: `sherlockos-themes` installs
 `/usr/share/glib-2.0/schemas/90_sherlockos.gschema.override` (lot Q-143), which sets
@@ -197,6 +219,14 @@ its default look, and GTK 3 is painted over its built-in Adwaita. Kvantum is not
 ## Tests
 
 `cargo test -p toolkit-theme`:
+
+- every accent colours the GTK named colours, the libadwaita variables, the Qt `Highlight` and
+  `Accent` roles and the KDE schemes with the values of `Palette::accented`, and the green gives
+  the palettes as they are; GNOME's accent is the nearest of its own for each preset, teal for a
+  sea, slate for a grey (lot PZ-02);
+- in a temporary home, a change of accent writes the installed files again, not one the user
+  changed, keeps qt6ct's palette of the moment, writes nothing the second time, and `uninstall`
+  still takes every file away; nothing is written where nothing is installed;
 
 - every stylesheet passes a CSS reader (imports, `@define-color`, rules and declarations, no
   named color used before it is defined) and defines exactly the named colors, with the values
