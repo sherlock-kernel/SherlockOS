@@ -39,7 +39,10 @@ names: `[sherlockos]` comes first, so neither Arch's libkrun nor its libkrunfw 6
 with an update, and on a system that has them `pacman -Su` replaces them (`replaces`). The pair
 moves to libkrun 2 with libkrunfw 6 together, once libkrun 2 is released and crun's `krun` runs
 it. `sandbox-vm` boots its VMs on what a system has: Arch's archive at our date and this pair;
-it also runs when the date or the pair's recipes change.
+it also runs when the date or the pair's recipes change. GitHub makes a tag's archive on demand
+and answers 429 to the CI's machines for the kernel's (about 230 MB): libkrunfw5's download agent
+(`github-archive.sh`) then makes the same archive from a shallow clone of the tag, `git archive`
+through `gzip -n`, byte for byte GitHub's, still checked against the recipe's sum.
 
 ## From a terminal
 

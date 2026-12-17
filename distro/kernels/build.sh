@@ -63,7 +63,9 @@ builds_microvm() {
     for recipe in libkrunfw5 libkrun; do
         rm -rf "${work:?}/$recipe"
         install -d -o builder -g builder "$work" "$work/$recipe"
-        install -m 644 -o builder -g builder "$recipes/$recipe/PKGBUILD" "$work/$recipe/"
+        # The PKGBUILD and what it runs beside it (libkrunfw5's github-archive.sh).
+        cp -R "$recipes/$recipe/." "$work/$recipe/"
+        chown -R builder:builder "$work/$recipe"
         mapfile -t needed < <(cd "$work/$recipe" && runuser -u builder -- makepkg --printsrcinfo |
             sed -n 's/^\t\(make\)\{0,1\}depends = //p' | grep -v '^libkrunfw5')
         pacman -S --noconfirm --needed --asdeps "${needed[@]}"
