@@ -358,8 +358,13 @@ mod view {
                     }
                     inside = inside.push(
                         container(
+                            // The room of Sherlock's code blocks, so a diff does not touch
+                            // its edges (lot SH-07).
                             container(block)
-                                .padding(metrics::GAP_TIGHT)
+                                .padding([
+                                    crate::sherlock_app::CODE_PADDING / 2.0,
+                                    crate::sherlock_app::CODE_PADDING,
+                                ])
                                 .width(Length::Fill)
                                 .style(theme::code_block),
                         )
