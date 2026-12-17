@@ -128,7 +128,13 @@ impl App {
             );
         }
         let (vertical, horizontal) = look::SIDEBAR_PADDING;
-        container(column![sections, space::vertical(), self.engine_card()])
+        // Docker's card on « Conteneurs » only (lot L-43): on the other pages it spoke of an
+        // engine they do not use.
+        let mut side = column![sections, space::vertical()];
+        if self.section == Section::Containers {
+            side = side.push(self.engine_card());
+        }
+        container(side)
             .width(look::SIDEBAR_WIDTH)
             .height(Length::Fill)
             .padding([vertical, horizontal])

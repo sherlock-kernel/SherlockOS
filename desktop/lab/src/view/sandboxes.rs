@@ -12,7 +12,6 @@ use sherlock_ui::i18n::Tr;
 use sherlock_ui::lab::{self as look, text as t};
 use sherlock_ui::{color, metrics, theme, typography};
 
-use super::containers::state_line;
 use crate::app::sandboxes::{CPUS, DISKS, MEMORIES};
 use crate::app::{Act, App, Bac, Form, Gib, Message, Mib, NetworkChoice, Sandboxes};
 
@@ -116,8 +115,10 @@ impl App {
             true => t::CREATING.get(),
             false => t::SBX_CREATE.get(),
         };
+        // « Nom », labelled, above the buttons (lot L-43): a field with only its placeholder
+        // lost its meaning once typed in.
+        let name = field(t::SBX_NAME_LABEL.get(), name);
         let mut buttons = row![
-            name,
             ui::primary_button(create, free.then_some(bac(Bac::Create))),
             ui::secondary_button(t::CANCEL.get(), free.then_some(bac(Bac::Cancel))),
         ];
@@ -153,7 +154,7 @@ impl App {
                 lines = lines.push(image_line(form, free));
             }
         }
-        lines = lines.push(buttons);
+        lines = lines.push(name).push(buttons);
         let said: Element<'_, Message> = match (&form.failed, form.creating) {
             (Some(failed), _) => ui::description(failed.as_str()).color(p.salmon_text).into(),
             (None, true) => self.creating(form),
@@ -234,12 +235,18 @@ impl App {
 
     /// A sandbox: its name, preset, isolation and kind; its state, network and usage; its
     /// ports, folder and actions; what failed; its timeline when open.
+    /// A sandbox's card (lot L-43): its name, its state as a pill and its badges on the first
+    /// line; what it runs and its network under them; its folder, its ports simply; one action
+    /// first, one or two beside it, the rest in « Plus ».
     fn sandbox_card<'a>(&'a self, sandbox: &'a Sandbox) -> Element<'a, Message> {
         let s = &self.sandboxes;
         let p = color::palette();
         let name = sandbox.name();
-        let mut badges = row![
-            ui::ellipsis(name).font(typography::CODE),
+        let head = row![
+            ui::ellipsis(name)
+                .font(typography::CODE)
+                .width(Length::Shrink),
+            self.state_pill(sandbox),
             ui::badge(
                 match sandbox.isolation {
                     Isolation::MicroVm => t::SBX_MICROVM.get(),
@@ -261,40 +268,31 @@ impl App {
             ),
         ]
         .spacing(metrics::GAP_ICON)
-        .align_y(Alignment::Center);
+        .align_y(Alignment::Center)
+        .wrap()
+        .vertical_spacing(metrics::GAP_TIGHT);
+        // What it runs, its image and its network on one line, each its own text.
+        let mut what: Vec<String> = Vec::new();
         if let Some((preset, _)) = sandbox.spec.preset.as_deref().and_then(preset_texts) {
-            badges = badges.push(
-                ui::ellipsis(preset)
+            what.push(preset.to_owned());
+        }
+        what.push(sandbox.spec.image.clone());
+        what.push(network_line(&sandbox.spec.network));
+        let mut line = Row::new().spacing(metrics::GAP_TIGHT);
+        for (i, said) in what.into_iter().enumerate() {
+            if i > 0 {
+                line = line.push(ui::description("·").size(typography::SMALL_SIZE));
+            }
+            line = line.push(
+                iced::widget::text(said)
                     .size(typography::SMALL_SIZE)
-                    .color(p.text_secondary),
+                    .color(p.text_secondary)
+                    .wrapping(iced::widget::text::Wrapping::None),
             );
         }
-        let image = ui::ellipsis(sandbox.spec.image.as_str())
-            .size(typography::SMALL_SIZE)
-            .color(p.text_tertiary);
-        // « échec » while its last start failed and it is not running (lot L-42).
-        let failed = sandbox.state != State::Running
-            && (sandbox.failed.is_some() || s.failed.as_ref().is_some_and(|(n, _)| n == name));
-        let tint = match sandbox.state {
-            _ if failed => p.salmon_text.into(),
-            State::Running => p.accent.into(),
-            State::Frozen => p.amber.into(),
-            _ => p.text_tertiary.into(),
-        };
-        let said = match failed {
-            true => t::SBX_FAILED.get().to_owned(),
-            false => sandbox_engine::text::state(sandbox.state),
-        };
-        let mut facts = column![
-            state_line(tint, said),
-            ui::ellipsis(network_line(&sandbox.spec.network))
-                .size(typography::SMALL_SIZE)
-                .color(p.text_secondary),
-        ]
-        .spacing(2)
-        .width(look::FACTS_WIDTH);
+        let mut card = column![head, line.wrap().vertical_spacing(2)].spacing(metrics::GAP_TIGHT);
         if let Some(live) = s.live.get(name).filter(|_| sandbox.state == State::Running) {
-            facts = facts.push(
+            card = card.push(
                 ui::ellipsis(t::sbx_usage(
                     live.cpu,
                     live.last.memory,
@@ -304,15 +302,6 @@ impl App {
                 .color(p.text_secondary),
             );
         }
-        let head = row![
-            column![badges.wrap().vertical_spacing(metrics::GAP_TIGHT), image]
-                .spacing(2)
-                .width(Length::Fill),
-            facts
-        ]
-        .spacing(metrics::GAP_ROW)
-        .align_y(Alignment::Center);
-        let mut card = column![head].spacing(metrics::GAP_ICON);
         if let Some(folder) = &sandbox.spec.folder {
             card = card.push(
                 ui::description(t::sbx_folder(
@@ -328,11 +317,11 @@ impl App {
                 .iter()
                 .filter(|(inside, _)| *inside != sandbox_engine::engine::GUEST_PORT)
             {
+                // The sandbox's port, and « Ouvrir » on the host's: the address is the
+                // browser's business (lot L-43).
                 card = card.push(
                     row![
-                        ui::ellipsis(format!("{inside} → 127.0.0.1:{host}"))
-                            .font(typography::CODE)
-                            .size(typography::CODE_SMALL_SIZE),
+                        ui::body(t::sbx_port(inside)),
                         ui::secondary_button(t::SBX_BROWSE.get(), Some(bac(Bac::Browse(host)))),
                     ]
                     .spacing(metrics::GAP_ICON)
@@ -340,9 +329,49 @@ impl App {
                 );
             }
         }
-        card = card.push(self.sandbox_actions(sandbox, false));
-        card = card.extend(self.sandbox_failed(sandbox));
+        // The facts close together, what failed and the actions a step apart.
+        let card = column![card]
+            .extend(self.sandbox_failed(sandbox))
+            .push(self.sandbox_actions(sandbox, false))
+            .spacing(metrics::GAP_ICON);
         ui::card(card).width(Length::Fill).into()
+    }
+
+    /// Its state as a pill: « en marche », « figé », « arrêté », or « échec » while its last
+    /// start failed (lot L-42).
+    pub(super) fn state_pill<'a>(&'a self, sandbox: &'a Sandbox) -> Element<'a, Message> {
+        let s = &self.sandboxes;
+        let failed = sandbox.state != State::Running
+            && (sandbox.failed.is_some()
+                || s.failed.as_ref().is_some_and(|(n, _)| n == sandbox.name()));
+        if failed {
+            // Salmon, as every failure the Lab says.
+            let (vertical, horizontal) = metrics::BADGE_PADDING;
+            return container(
+                iced::widget::text(t::SBX_FAILED.get())
+                    .font(typography::UI_SEMIBOLD)
+                    .size(typography::BADGE_SIZE)
+                    .color(color::palette().salmon_text),
+            )
+            .padding([vertical, horizontal])
+            .style(theme::badge(theme::Tone::Neutral, false))
+            .into();
+        }
+        let (said, tone) = match sandbox.state {
+            State::Running => (
+                sandbox_engine::text::state(sandbox.state),
+                theme::Tone::Success,
+            ),
+            State::Frozen => (
+                sandbox_engine::text::state(sandbox.state),
+                theme::Tone::Warning,
+            ),
+            _ => (
+                sandbox_engine::text::state(sandbox.state),
+                theme::Tone::Neutral,
+            ),
+        };
+        owned_badge(said, tone)
     }
 
     /// What failed on `sandbox` last, its disk full, or its terminal that did not open.
@@ -385,10 +414,12 @@ impl App {
         }
     }
 
-    /// « Terminal », « Figer », « Arrêter » while it runs; « Reprendre » frozen; « Démarrer »
-    /// stopped; « Détails » and « Supprimer » always, the last asking first. On the sandbox's
-    /// `page` (lot L-23): « Terminal » always (it starts the sandbox first), « Redémarrer »,
-    /// an agent's installs while it runs, no « Détails ».
+    /// Its actions (lot L-43): the first one for its state, one or two beside it, « Plus » with
+    /// the rest and « Supprimer » apart at its end, which asks first. In the list: « Terminal »
+    /// while it runs, « Reprendre » frozen, « Démarrer » stopped, with « Arrêter » and
+    /// « Détails »; on its `page` (lot L-23), « Terminal » always (it starts the sandbox
+    /// first), « Redémarrer », an agent's installs, « Dupliquer », « Exporter » and « Enregistrer
+    /// comme modèle ».
     pub(super) fn sandbox_actions<'a>(
         &'a self,
         sandbox: &'a Sandbox,
@@ -435,26 +466,42 @@ impl App {
         if page {
             terminal = terminal.tooltip(t::KEY_TERMINAL.get());
         }
-        let mut buttons = match (sandbox.state, page) {
-            (State::Running, _) => buttons
-                .push(terminal)
-                .push(press(t::FREEZE.get(), act(Act::Freeze))),
-            (State::Frozen, _) => buttons
-                .extend(page.then(|| terminal.into()))
-                .push(press(t::THAW.get(), act(Act::Thaw))),
-            (_, true) => buttons
-                .push(terminal)
-                .push(press(t::SBX_START.get(), act(Act::Start))),
-            (_, false) => buttons.push(ui::primary_button(
+        let running = matches!(sandbox.state, State::Running | State::Frozen);
+        // The first, then those beside it; the rest goes to « Plus ».
+        let mut more: Vec<(&'a str, Bac)> = Vec::new();
+        let mut buttons = match sandbox.state {
+            State::Running => buttons.push(terminal),
+            State::Frozen => buttons.push(ui::primary_button(
+                t::THAW.get(),
+                free.then(|| bac(act(Act::Thaw))),
+            )),
+            _ => buttons.push(ui::primary_button(
                 t::SBX_START.get(),
                 free.then(|| bac(act(Act::Start))),
             )),
         };
-        if matches!(sandbox.state, State::Running | State::Frozen) {
-            if page {
-                buttons = buttons.push(press(t::SBX_RESTART.get(), act(Act::Restart)));
-            }
+        if running {
             buttons = buttons.push(press(t::SBX_STOP.get(), act(Act::Stop)));
+        }
+        match page {
+            false => {
+                buttons = buttons.push(press(t::SBX_DETAILS.get(), Bac::Open(name.to_owned())))
+            }
+            true if running => {
+                buttons = buttons.push(press(t::SBX_RESTART.get(), act(Act::Restart)))
+            }
+            true => {
+                buttons = buttons.push(ui::secondary_button(
+                    t::TERMINAL.get(),
+                    free.then(|| bac(Bac::Shell(name.to_owned()))),
+                ))
+            }
+        }
+        if sandbox.state == State::Running {
+            more.push((t::FREEZE.get(), act(Act::Freeze)));
+        }
+        if sandbox.state == State::Frozen && page {
+            more.push((t::TERMINAL.get(), Bac::Shell(name.to_owned())));
         }
         if page
             && sandbox.state == State::Running
@@ -466,28 +513,49 @@ impl App {
         {
             for (id, _) in preset.installs {
                 if let Some(label) = install_label(id) {
-                    buttons = buttons.push(press(label, Bac::Install(name.to_owned(), id)));
+                    more.push((label, Bac::Install(name.to_owned(), id)));
                 }
             }
         }
-        match page {
-            true => {
-                buttons = buttons
-                    .push(press(t::SBX_DUPLICATE.get(), act(Act::Duplicate)))
-                    .push(press(t::SBX_EXPORT.get(), Bac::Export(name.to_owned())))
-                    .push(press(t::SBX_MODEL_SAVE.get(), Bac::AskModel))
-            }
-            false => {
-                buttons = buttons.push(press(t::SBX_DETAILS.get(), Bac::Open(name.to_owned())))
-            }
+        if page {
+            more.push((t::SBX_DUPLICATE.get(), act(Act::Duplicate)));
+            more.push((t::SBX_EXPORT.get(), Bac::Export(name.to_owned())));
+            more.push((t::SBX_MODEL_SAVE.get(), Bac::AskModel));
         }
-        buttons
-            .push(ui::danger_button(
+        let open = s.more.as_deref() == Some(name);
+        buttons = buttons.push(
+            ui::secondary_button(
+                match open {
+                    true => t::SBX_LESS.get(),
+                    false => t::SBX_MORE.get(),
+                },
+                Some(bac(Bac::More(name.to_owned()))),
+            )
+            .tooltip(t::SBX_MORE_TIP.get()),
+        );
+        let buttons = buttons.wrap().vertical_spacing(metrics::GAP_ICON);
+        if !open {
+            return buttons.into();
+        }
+        let mut entries: Vec<Element<'a, Message>> = more
+            .into_iter()
+            .map(|(label, message)| {
+                ui::menu_item(label, ui::Trailing::None, free.then(|| bac(message))).into()
+            })
+            .collect();
+        if !entries.is_empty() {
+            entries.push(ui::menu_separator());
+        }
+        // « Supprimer » apart, under its line, in salmon: it asks first.
+        entries.push(
+            ui::danger_button(
                 t::SBX_REMOVE.get(),
                 free.then(|| bac(Bac::AskRemove(name.to_owned()))),
-            ))
-            .wrap()
-            .vertical_spacing(metrics::GAP_ICON)
+            )
+            .into(),
+        );
+        column![buttons, ui::menu(entries, look::MORE_MENU_WIDTH)]
+            .spacing(metrics::GAP_TIGHT)
             .into()
     }
 
@@ -579,7 +647,8 @@ impl App {
             .color(p.text_secondary),
         ]
         .spacing(2)
-        .width(Length::Fill);
+        // The buttons beside their entry, not at the card's far edge (lot L-43).
+        .width(look::MOMENT_TEXT_WIDTH);
         let buttons = row![
             ui::secondary_button(
                 t::SBX_RESTORE.get(),
@@ -718,7 +787,7 @@ fn presets<'a>(s: &'a Sandboxes, form: Option<&Form>, free: bool) -> Element<'a,
         .padding(metrics::GAP_ICON)
         .width(look::PRESET_WIDTH)
         .height(look::PRESET_HEIGHT)
-        .style(theme::list_row(selected));
+        .style(tile(selected));
         let message = match chosen {
             Some(_) => Bac::Preset(preset.id),
             None => Bac::NewFrom(preset.id),
@@ -761,7 +830,7 @@ fn presets<'a>(s: &'a Sandboxes, form: Option<&Form>, free: bool) -> Element<'a,
         .padding(metrics::GAP_ICON)
         .width(look::PRESET_WIDTH)
         .height(look::PRESET_HEIGHT)
-        .style(theme::list_row(selected));
+        .style(tile(selected));
         tiles = tiles.push(ui::picture_choice(
             content,
             metrics::LIST_ROW_RADIUS,
@@ -819,7 +888,7 @@ fn dockerfile_tile(s: &Sandboxes, free: bool) -> Element<'_, Message> {
         .padding(metrics::GAP_ICON)
         .width(look::PRESET_WIDTH)
         .height(look::PRESET_HEIGHT)
-        .style(theme::list_row(false));
+        .style(tile(false));
     ui::picture_choice(
         content,
         metrics::LIST_ROW_RADIUS,
@@ -1070,5 +1139,17 @@ pub fn install_label(id: &str) -> Option<&'static str> {
         "claude-code" => Some(Tr("lab-sbx-install-claude").get()),
         "codex" => Some(Tr("lab-sbx-install-codex").get()),
         _ => None,
+    }
+}
+
+/// A preset's tile (lot L-43): a card of its own, its border the accent's once chosen.
+fn tile(selected: bool) -> impl Fn(&iced::Theme) -> iced::widget::container::Style {
+    move |iced_theme| {
+        let mut style = theme::card(iced_theme);
+        if selected {
+            style.border.color = color::palette().accent.into();
+            style.border.width = 2.0;
+        }
+        style
     }
 }
