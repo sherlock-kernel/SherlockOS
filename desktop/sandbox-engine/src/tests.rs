@@ -351,10 +351,12 @@ fn a_sandbox_is_made_as_a_microvm_sealed_by_default() {
         "--env SHERLOCKOS_SANDBOX_KEY=0123456789abcdef0123456789abcdef",
         "--entrypoint /.sherlockos/guest",
         "--unsetenv HTTPS_PROXY",
-        "--rm docker.io/library/debian:stable-slim agent",
+        "--unsetenv no_proxy docker.io/library/debian:stable-slim agent",
     ] {
         assert!(line.contains(part), "{part} in {line}");
     }
+    // A throwaway is deleted by `stop`, not by Podman as its VM ends (lot L-42).
+    assert!(!line.contains("--rm"), "{line}");
     assert!(args.ends_with(&["agent".to_owned()]));
     assert!(!line.contains("/projet"), "no folder by default");
     let label = args
@@ -1314,4 +1316,69 @@ fn a_probe_s_verdict_is_read_back() {
         ProbeFailure::from_message("Error: OCI runtime error"),
         ProbeFailure::Refused(_)
     ));
+}
+
+#[test]
+fn a_failed_start_is_said_from_the_vm_s_own_words_and_kept() {
+    let fake = Fake::new("failed-start");
+    let engine = &fake.engine;
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    // The VM's words are on Podman's standard error: libkrun without its kernel.
+    let line = engine::telling_line(
+        "\nstarting\nError: krun: could not load libkrunfw.so.5: No such file\nbye\n",
+    );
+    assert_eq!(
+        line,
+        "Error: krun: could not load libkrunfw.so.5: No such file"
+    );
+    let said = crate::text::failure(&Failure::Exited(line), "ana");
+    assert!(said.contains("Le noyau des microVM (libkrunfw)"), "{said}");
+    assert!(said.contains("libkrunfw.so.5: No such file"), "{said}");
+    assert!(!said.contains("/bin/sh"), "{said}");
+    let said = crate::text::failure(&Failure::Exited(String::new()), "ana");
+    assert!(
+        said.contains("status --again") && !said.contains("/bin/sh"),
+        "{said}"
+    );
+    let said = crate::text::failure(
+        &Failure::Guest("the image's command: No such file or directory".into()),
+        "ana",
+    );
+    assert!(said.contains("commande de démarrage"), "{said}");
+    assert_eq!(
+        engine::telling_line("bonjour\n  \nau revoir\n"),
+        "au revoir"
+    );
+    assert_eq!(engine::telling_line(""), "");
+
+    // Kept for the card until a start succeeds or the sandbox goes.
+    fake.lists(&spec("essai"), "exited", 7070);
+    std::fs::write(
+        fake.dir.join("fail-start"),
+        "Error: unable to start container\n",
+    )
+    .unwrap();
+    assert!(engine.start("essai").is_err());
+    let listed = engine.get("essai").unwrap();
+    let failed = listed.failed.unwrap();
+    assert!(failed.starts_with("Podman a refusé."), "{failed}");
+    engine.remove("essai").unwrap();
+    assert_eq!(engine.get("essai").unwrap().failed, None);
+
+    // « Figer » and « Reprendre » on a stopped sandbox: said in French, Podman not asked.
+    fake.clear();
+    let said = crate::text::failure(&engine.freeze("essai").unwrap_err(), "ana");
+    assert_eq!(
+        said,
+        "Ce bac à sable n'est pas en marche. Démarre-le d'abord."
+    );
+    let said = crate::text::failure(&engine.thaw("essai").unwrap_err(), "ana");
+    assert!(said.starts_with("Ce bac à sable n'est pas figé"), "{said}");
+    assert!(
+        !fake
+            .calls()
+            .iter()
+            .any(|c| c.starts_with("pause") || c.starts_with("unpause"))
+    );
+    sherlock_ui::i18n::set_thread_language(None);
 }

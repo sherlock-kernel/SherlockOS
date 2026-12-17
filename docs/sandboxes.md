@@ -181,7 +181,7 @@ group, then `SIGKILL` after three seconds.
 - **« Figer »**: `podman pause`, the VM's memory kept; « Reprendre » thaws it.
 - **The disk**: `ls` reads each container's size; a sandbox over its `disk_gib` is stopped and
   said (a soft limit: krun's disk is the image's layers, with no quota of its own).
-- **Throwaway**: `--rm`; stopping it deletes it, its network and its proxy.
+- **Throwaway**: stopping it deletes it, its network and its proxy. Not Podman's `--rm` (lot L-42): a VM that failed as it started vanished with its journal before its failure could be read; it now stays, stopped and said « échec », until it is deleted.
 
 ## A sandbox's files (lot L-24)
 
@@ -337,6 +337,22 @@ rootless container (`crun`), and every surface says so: « Isolation réduite. C
 n'offre pas KVM, le bac à sable partage donc le noyau du système. » Without Podman,
 without the guest, or without sub-ids for the user (`/etc/subuid`), nothing is made and the
 reason is given.
+
+### What a failure says (lot L-42)
+
+A VM that stops as it starts, or whose guest never answers, is said from its own words: the
+last 20 lines of `podman logs`, standard output **and** error (the VM's and the guest's words
+are on the error, which was not read: every failure said « … sans rien écrire. Vérifie que
+l'image contient /bin/sh », which was never the cause). The line kept is one the engine knows
+(`text::cause`), else the last; the known causes are said in French before the line itself:
+libkrunfw missing or not matching libkrun, the start command missing from the image, the
+memory, `/dev/kvm`, the disk full, a port taken, the `.git` that could not be kept read only.
+With no word at all, the user is sent to `sherlockos-sandbox status --again` (the probe).
+
+The failure is kept in `~/.local/share/sherlockos/sandboxes/failed/<name>` until the sandbox
+starts or is deleted: its card says « échec » in place of its state, with the sentence, after
+the Lab is opened again too. « Figer » on a sandbox that does not run and « Reprendre » on one
+that is not frozen are said in French without asking Podman, whose refusal was English.
 
 ### The probe VM (lot L-41)
 
