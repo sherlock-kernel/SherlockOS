@@ -76,6 +76,7 @@ pub mod screenshot_tool;
 pub mod selection_ask;
 mod shell;
 pub mod sherlock_api;
+pub mod show_desktop;
 pub mod stats;
 pub mod steam;
 pub mod steam_click;
@@ -273,6 +274,8 @@ pub struct State {
     pub(crate) x11_handover: bool,
     /// Show the clicks: the setting and the rings of the last clicks (lot C-01).
     clicks: clicks::Clicks,
+    /// « Afficher le bureau »: Super + D and the hot corner (lot DK-06).
+    show_desktop: show_desktop::ShowDesktop,
     /// Drag and drop: the icon, Escape, the bridge to X11 (lot D-29c).
     dnd: dnd::Dnd,
     /// Cursor requested by the client that has the pointer.
@@ -559,6 +562,7 @@ impl State {
             keyboard_setting: keyboard::KeyboardSetting::default(),
             x11_handover: false,
             clicks: clicks::Clicks::default(),
+            show_desktop: show_desktop::ShowDesktop::default(),
             dnd: dnd::Dnd::default(),
             cursor_status: CursorImageStatus::default_named(),
             intercepted_keys: Vec::new(),
@@ -783,6 +787,11 @@ impl State {
     pub fn focus(&mut self, window: Option<Window>) {
         static FOCUS_COUNT: AtomicU64 = AtomicU64::new(1);
         self.queue_redraw();
+        // A window brought to the front while the desktop is shown: they all come back, as
+        // on macOS (lot DK-06).
+        if window.is_some() {
+            self.windows_back(false);
+        }
         // A window with a modal dialog open hands the keyboard to the dialog (lot Q-316).
         let window = window.map(|w| self.modal_front(w));
         match &window {
@@ -984,6 +993,7 @@ impl State {
         self.end_closings();
         self.end_popup_closings();
         self.end_clicks();
+        self.end_show_desktop();
         self.end_screenshot_tool();
         self.refresh_curtain();
         self.refresh_screencast();

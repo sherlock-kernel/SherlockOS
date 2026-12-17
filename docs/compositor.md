@@ -4094,6 +4094,32 @@ decorated windows, the pointer on one, into `screenshots/mission-control-dark.pn
   (proposition 2.3) are not there.
 - **Blur** of the wallpaper: the dim stands for it until the compositor blurs (lot D-11b).
 
+## Showing the desktop (lot DK-06)
+
+Super + D (Alt + D with `--nested`) and the hot corner of `desktop.conf` (`hot-corner`,
+bottom right by default, read every 2 s by the real session only) show the desktop
+(`src/show_desktop.rs`, `docs/desktop.md`):
+
+- `State::show_desktop` takes the windows of the active workspace that are shown, each with
+  how far it goes to be off its screen (`aside_shift`: to the side its center is nearer, plus
+  64 points for its shadow), and drives one `SNAP_SPRING` from 0 to 1. The keyboard leaves them
+  (`focus(None)`); the window that had it is kept.
+- `State::workspace_shift` adds `desktop_shift` to the slide of the workspaces: the windows are
+  drawn shifted, their place in the space untouched, so no client is configured. `window_hit`
+  and `popup_hit` skip the windows aside (`is_aside`), so the clicks reach the desktop.
+- `windows_back` drives the spring back to 0 and gives the keyboard back. `State::focus` with
+  a window calls it first (a window from the dock, a preview, a new window), and so does
+  `open_overview`.
+- The corner: `hot_corner_motion` in `pointer_motion`, except while the session is locked,
+  during a window's move or resize, the consent window, the projection chooser and the
+  screenshot tool. It acts when the pointer comes within 2 points of the corner, then not again
+  until it went 48 points away; the pointer's focus found again by the toggle is not a visit.
+- Not in the game mode, nor while locked.
+
+| Keys (Alt in place of Super with `--nested`) | Effect |
+| --- | --- |
+| Super + D | The windows aside, or back |
+
 ## Window previews
 
 Lot D-50: the previews of an application's windows above its dock icon, as the taskbar of

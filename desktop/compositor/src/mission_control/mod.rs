@@ -365,6 +365,8 @@ impl State {
             return;
         }
         self.overview.only = None;
+        // The windows aside come back first, to be shown in the view (lot DK-06).
+        self.windows_back(false);
         if self.enter_overview() {
             self.overview.animate(self.now(), 1.0);
         }

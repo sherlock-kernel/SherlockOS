@@ -470,6 +470,11 @@ pub fn init(
         &event_loop.handle(),
         desktop_config::touchpad::config_file(var),
     )?;
+    // The hot corner of « Afficher le bureau », in `desktop.conf` (lot DK-06).
+    state.watch_hot_corner(
+        &event_loop.handle(),
+        desktop_config::desktop::config_file(var),
+    )?;
     // The layout and the repeat of Control Room's keyboard page (lot D-26c).
     state.watch_keyboard(
         &event_loop.handle(),

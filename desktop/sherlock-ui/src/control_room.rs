@@ -705,7 +705,7 @@ pub mod texts {
     pub const NUM_LOCK_OFF_HELP: Tr = Tr("cr-num-lock-off-help");
 
     /// The shortcuts of the desktop, as the compositor takes them: the keys, what they do.
-    pub const SHORTCUT_LIST: [(Tr, Tr); 16] = [
+    pub const SHORTCUT_LIST: [(Tr, Tr); 17] = [
         (
             Tr("cr-shortcut-list-0-keys"),
             Tr("cr-shortcut-list-0-action"),
@@ -769,6 +769,10 @@ pub mod texts {
         (
             Tr("cr-shortcut-list-15-keys"),
             Tr("cr-shortcut-list-15-action"),
+        ),
+        (
+            Tr("cr-shortcut-list-16-keys"),
+            Tr("cr-shortcut-list-16-action"),
         ),
     ];
 
@@ -1784,6 +1788,15 @@ pub mod texts {
     pub const DESKTOP_MARK_NEW_HELP: Tr = Tr("cr-desktop-mark-new-help");
     pub const DESKTOP_ARRIVALS_WORDS: Tr = Tr("cr-desktop-arrivals-words");
     pub const APPLE_DESKTOP: Tr = Tr("cr-apple-desktop");
+    pub const DESKTOP_SHOW_CARD: Tr = Tr("cr-desktop-show-card");
+    pub const DESKTOP_HOT_CORNER: Tr = Tr("cr-desktop-hot-corner");
+    pub const DESKTOP_HOT_CORNER_HELP: Tr = Tr("cr-desktop-hot-corner-help");
+    pub const DESKTOP_CORNER_NONE: Tr = Tr("cr-desktop-corner-none");
+    pub const DESKTOP_CORNER_TOP_LEFT: Tr = Tr("cr-desktop-corner-top-left");
+    pub const DESKTOP_CORNER_TOP_RIGHT: Tr = Tr("cr-desktop-corner-top-right");
+    pub const DESKTOP_CORNER_BOTTOM_LEFT: Tr = Tr("cr-desktop-corner-bottom-left");
+    pub const DESKTOP_CORNER_BOTTOM_RIGHT: Tr = Tr("cr-desktop-corner-bottom-right");
+    pub const DESKTOP_SHOW_WORDS: Tr = Tr("cr-desktop-show-words");
 
     // « Conteneurs » (lot D-26s): Docker through its socket.
     pub const CONTAINERS: Tr = Tr("cr-containers");

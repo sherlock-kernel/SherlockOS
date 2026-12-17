@@ -354,6 +354,7 @@ pub enum Setting {
     DesktopAirdrop,
     DesktopDownloads,
     DesktopMarkNew,
+    DesktopHotCorner,
     DockSize,
     Magnification,
     MagnificationFactor,
@@ -475,7 +476,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 169] = [
+    pub const ALL: [Self; 170] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -522,6 +523,7 @@ impl Setting {
         Self::DesktopAirdrop,
         Self::DesktopDownloads,
         Self::DesktopMarkNew,
+        Self::DesktopHotCorner,
         Self::DockSize,
         Self::Magnification,
         Self::MagnificationFactor,
@@ -730,6 +732,11 @@ impl Setting {
                 Desktop,
                 t::DESKTOP_MARK_NEW.get(),
                 t::DESKTOP_ARRIVALS_WORDS.get(),
+            ),
+            Self::DesktopHotCorner => (
+                Desktop,
+                t::DESKTOP_HOT_CORNER.get(),
+                t::DESKTOP_SHOW_WORDS.get(),
             ),
             Self::DockSize => (Dock, t::DOCK_SIZE_SEARCH.get(), t::DOCK_WORDS.get()),
             Self::Magnification => (Dock, t::MAGNIFICATION.get(), t::DOCK_WORDS.get()),
