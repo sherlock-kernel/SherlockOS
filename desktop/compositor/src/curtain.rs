@@ -125,6 +125,38 @@ impl State {
         self.load_curtain(|key| std::env::var_os(key), pixels);
     }
 
+    /// The lock screen's picture changed in `lock.conf` (lot PZ-03): read again for the
+    /// screens as they are, on a thread of its own so that no frame waits for the decoding,
+    /// then given back through `sender` (`set_curtain_pictures`). Without a screen yet, the
+    /// first frame reads it.
+    pub(crate) fn reload_curtain(
+        &mut self,
+        sender: smithay::reexports::calloop::channel::Sender<Pictures>,
+    ) {
+        let pixels = self.views().iter().fold((0, 0), |(w, h), (_, view)| {
+            let size = view.frame.size;
+            (w.max(size.w.max(0) as u32), h.max(size.h.max(0) as u32))
+        });
+        if pixels.0 == 0 || pixels.1 == 0 {
+            self.curtain.tried = false;
+            return;
+        }
+        let Some(source) = lock_background::source(|key| std::env::var_os(key)) else {
+            return;
+        };
+        let started = std::thread::Builder::new()
+            .name("curtain".into())
+            .spawn(move || match lock_background::pictures(&source, pixels) {
+                Ok(pictures) => {
+                    let _ = sender.send(pictures);
+                }
+                Err(err) => tracing::warn!(?source, "curtain: {err}"),
+            });
+        if let Err(err) = started {
+            tracing::warn!("curtain: {err}");
+        }
+    }
+
     pub fn set_curtain_pictures(&mut self, pictures: Pictures) {
         self.curtain.pictures = Some(Arc::new(pictures));
         self.curtain.generation += 1;

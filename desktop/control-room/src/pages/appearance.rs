@@ -1,16 +1,18 @@
-//! The Appearance page: the theme and the hours of its automatic mode, the wallpaper. The dock
-//! has its page (lot D-26l).
+//! The Appearance page: the theme and the hours of its automatic mode, the accent colour (lot
+//! PZ-01), the wallpaper, and the way to the other pages of the look. The dock has its page
+//! (lot D-26l).
 
-use appearance_config::Mode;
-use iced::Element;
+use appearance_config::{Accent, AccentChoice, Mode};
 use iced::widget::{Column, Row, column, container, image, space};
+use iced::{Alignment, Element};
 use sherlock_ui::component as ui;
 use sherlock_ui::control_room::{self as cr, texts as t};
 use sherlock_ui::{color, metrics, theme, typography, wallpapers};
 
-use crate::app::{App, Change, Message, hours};
-use crate::search::Setting;
+use crate::app::{App, Change, Message, PictureFor, hours, intern};
+use crate::search::{Page, Setting};
 use crate::settings::File;
+use desktop_config::wallpaper::Mode as Fit;
 
 impl App {
     pub(crate) fn appearance(&self, width: f32) -> Vec<Element<'_, Message>> {
@@ -66,32 +68,171 @@ impl App {
             s.wallpaper.follow_theme,
             self.enabled(File::Wallpaper, |on| Message::Set(Change::FollowTheme(on))),
         );
-        let mut wallpaper_rows = Vec::new();
-        if let Some(path) = &s.wallpaper.path {
-            let own = column![
-                ui::body(t::OWN_IMAGE).font(typography::UI_MEDIUM),
-                ui::ellipsis(path.display().to_string())
-                    .size(typography::SMALL_SIZE)
-                    .color(color::palette().text_secondary),
-                ui::body(t::OWN_IMAGE_HELP)
-                    .size(typography::SMALL_SIZE)
-                    .color(color::palette().text_secondary),
-            ];
-            wallpaper_rows.push(container(own).padding([metrics::GAP_ICON, 0.0]).into());
-        }
-        wallpaper_rows.push(self.wallpapers(width));
-        wallpaper_rows.push(self.row(
-            Setting::FollowTheme,
-            width,
-            t::FOLLOW_THEME_HELP.get(),
-            follow.into(),
-            false,
-        ));
+        let wallpaper_rows = vec![
+            self.wallpapers(width),
+            self.own_images(width),
+            self.fit(width),
+            self.row(
+                Setting::FollowTheme,
+                width,
+                t::FOLLOW_THEME_HELP.get(),
+                follow.into(),
+                false,
+            ),
+            self.lock_picture(width),
+        ];
 
         vec![
             self.card(None, theme_rows),
+            self.card(None, vec![self.accent(width)]),
             self.card(Some(t::WALLPAPER.get()), wallpaper_rows),
+            self.more_looks(),
         ]
+    }
+
+    /// « Couleur d'accentuation » (lot PZ-01): the eight colours, then the wallpaper's, the one
+    /// chosen ringed and named under them.
+    fn accent(&self, width: f32) -> Element<'_, Message> {
+        let appearance = &self.settings.appearance;
+        let chosen = appearance.accent;
+        let can = self.can_change(File::Appearance);
+        let pick = |choice: AccentChoice| can.then(|| Message::Set(Change::Accent(choice)));
+        let rgb = |c: color::Color| [c.r, c.g, c.b];
+        let mut dots = Row::new()
+            .spacing(cr::SWATCH_GAP)
+            .align_y(Alignment::Center);
+        for accent in Accent::ALL {
+            let choice = AccentChoice::Preset(accent);
+            dots = dots.push(ui::colour_swatch(
+                rgb(accent.fill()),
+                chosen == choice,
+                pick(choice),
+            ));
+        }
+        // The wallpaper's colour as it is known: drawn from the thumbnail, else the file's.
+        let wallpaper = self
+            .shown_wallpaper_accent()
+            .or(appearance.wallpaper_accent)
+            .map_or(rgb(color::palette().text_tertiary), |c| c.0);
+        dots = dots.push(ui::colour_swatch(
+            wallpaper,
+            chosen == AccentChoice::Wallpaper,
+            pick(AccentChoice::Wallpaper),
+        ));
+        let mut picker = column![dots].spacing(cr::SWATCH_GAP);
+        picker = match chosen {
+            AccentChoice::Wallpaper => picker
+                .push(ui::description(t::ACCENT_WALLPAPER))
+                .push(ui::description(t::ACCENT_WALLPAPER_HELP)),
+            AccentChoice::Preset(accent) => picker.push(ui::description(accent_name(accent))),
+        };
+        self.row(
+            Setting::Accent,
+            width,
+            t::ACCENT_HELP.get(),
+            picker.into(),
+            true,
+        )
+    }
+
+    /// « Tes images » (lot PZ-03): a picture of the user's added through the file chooser, the
+    /// one shown taken out of the list.
+    fn own_images(&self, width: f32) -> Element<'_, Message> {
+        let can = self.can_change(File::Wallpaper);
+        let mut buttons = Row::new()
+            .spacing(metrics::GAP_ICON)
+            .push(ui::secondary_button(
+                t::ADD_IMAGE.get(),
+                can.then_some(Message::Choose(PictureFor::Wallpaper)),
+            ));
+        if let Some(path) = &self.settings.wallpaper.path {
+            let forget = Message::Set(Change::ForgetOwn(intern(path.clone())));
+            buttons = buttons.push(ui::secondary_button(
+                t::FORGET_IMAGE.get(),
+                can.then_some(forget),
+            ));
+        }
+        self.row(
+            Setting::OwnWallpaper,
+            width,
+            t::OWN_IMAGES_HELP.get(),
+            buttons.into(),
+            false,
+        )
+    }
+
+    /// « Remplissage » (lot PZ-03): how the picture fills the screen, `mode` of the file.
+    fn fit(&self, width: f32) -> Element<'_, Message> {
+        let mode = self.settings.wallpaper.mode;
+        let can = self.can_change(File::Wallpaper);
+        let modes = [
+            (t::FIT_COVER, Fit::Cover),
+            (t::FIT_CONTAIN, Fit::Contain),
+            (t::FIT_CENTER, Fit::Center),
+        ]
+        .map(|(label, m)| {
+            (
+                label,
+                m == mode,
+                can.then_some(Message::Set(Change::Fit(m))),
+            )
+        });
+        self.row(
+            Setting::WallpaperFit,
+            width,
+            t::FIT_HELP.get(),
+            ui::segmented(modes.to_vec()),
+            true,
+        )
+    }
+
+    /// « Écran de verrouillage » (lot PZ-03): the wallpaper blurred, or a picture of its own,
+    /// `background` of `lock.conf`.
+    fn lock_picture(&self, width: f32) -> Element<'_, Message> {
+        let can = self.can_change(File::Lock);
+        let background = &self.settings.lock.background;
+        let help: std::borrow::Cow<'_, str> = match background {
+            None => t::LOCK_PICTURE_DESKTOP.get().into(),
+            Some(path) => {
+                let name = path
+                    .file_name()
+                    .unwrap_or(path.as_os_str())
+                    .to_string_lossy();
+                format!("{} {name}", t::LOCK_PICTURE_OWN.get()).into()
+            }
+        };
+        let mut buttons = Row::new()
+            .spacing(metrics::GAP_ICON)
+            .push(ui::secondary_button(
+                t::LOCK_PICTURE_CHOOSE.get(),
+                can.then_some(Message::Choose(PictureFor::Lock)),
+            ));
+        if background.is_some() {
+            buttons = buttons.push(ui::secondary_button(
+                t::LOCK_PICTURE_RESET.get(),
+                can.then_some(Message::Set(Change::LockPicture(None))),
+            ));
+        }
+        self.row(Setting::LockPicture, width, help, buttons.into(), false)
+    }
+
+    /// « Personnaliser aussi »: the pages that hold the rest of the look, a button each.
+    fn more_looks(&self) -> Element<'_, Message> {
+        let go = |label: &'static str, page| ui::secondary_button(label, Some(Message::Go(page)));
+        let buttons = Row::new()
+            .spacing(metrics::GAP_ICON)
+            .push(go(Page::Desktop.name(), Page::Desktop))
+            .push(go(Page::Dock.name(), Page::Dock))
+            .push(go(Page::Bar.name(), Page::Bar))
+            .push(go(t::MORE_MOTION.get(), Page::Accessibility))
+            .push(go(t::MORE_PICTURE.get(), Page::Users))
+            .wrap();
+        let lines = column![
+            ui::description(t::MORE_LOOKS_HELP),
+            container(buttons).padding([metrics::GAP_ICON, 0.0]),
+        ]
+        .spacing(metrics::GAP_TIGHT);
+        self.card(Some(t::MORE_LOOKS.get()), vec![lines.into()])
     }
 
     /// The installed wallpapers, as many to a line as the card holds; the chosen one ringed.
@@ -114,9 +255,26 @@ impl App {
         let share = (inside - gap * (per_line - 1) as f32) / per_line as f32 - 2.0 * frame;
         let tile = share.clamp(cr::WALLPAPER_TILE.0, cr::WALLPAPER_TILE_MAX);
         let chosen = self.wallpaper();
-        let tiles: Vec<Element<'_, Message>> = installed
+        // The user's images first, as macOS puts the photos above the collection (lot PZ-03).
+        let shown = self.settings.wallpaper.path.as_deref();
+        let mut own: Vec<&std::path::Path> = self
+            .settings
+            .wallpaper
+            .own
+            .iter()
+            .map(|p| p.as_path())
+            .collect();
+        if let Some(path) = shown.filter(|p| !own.contains(p)) {
+            own.insert(0, path);
+        }
+        let tiles: Vec<Element<'_, Message>> = own
             .into_iter()
-            .map(|w| self.wallpaper_tile(w, chosen == Some(w.id), tile))
+            .map(|path| self.own_tile(path, shown == Some(path), tile))
+            .chain(
+                installed
+                    .into_iter()
+                    .map(|w| self.wallpaper_tile(w, chosen == Some(w.id), tile)),
+            )
             .collect();
         let mut lines = Column::new()
             .spacing(cr::WALLPAPER_GAP)
@@ -135,8 +293,43 @@ impl App {
         chosen: bool,
         width: f32,
     ) -> Element<'_, Message> {
+        let handle = self.thumbnails.get(wallpaper.id);
+        let message = self.message(Change::Wallpaper(wallpaper.id));
+        picture_tile(
+            handle,
+            wallpaper.name.get().to_owned(),
+            chosen,
+            message,
+            width,
+        )
+    }
+
+    /// An image of the user's in the picker (lot PZ-03), named by its file.
+    fn own_tile(&self, path: &std::path::Path, chosen: bool, width: f32) -> Element<'_, Message> {
+        let handle = self.own_thumbnails.get(path).map(|(handle, _)| handle);
+        let name = path.file_name().unwrap_or(path.as_os_str());
+        let message = self.message(Change::OwnImage(intern(path.to_owned())));
+        picture_tile(
+            handle,
+            name.to_string_lossy().into_owned(),
+            chosen,
+            message,
+            width,
+        )
+    }
+}
+
+/// A picture to choose in the picker: its thumbnail ringed when chosen, its name under it.
+fn picture_tile<'a>(
+    handle: Option<&image::Handle>,
+    name: String,
+    chosen: bool,
+    message: Option<Message>,
+    width: f32,
+) -> Element<'a, Message> {
+    {
         let height = width * cr::WALLPAPER_TILE.1 / cr::WALLPAPER_TILE.0;
-        let picture: Element<'_, Message> = match self.thumbnails.get(wallpaper.id) {
+        let picture: Element<'_, Message> = match handle {
             Some(handle) => image(handle.clone())
                 .width(width)
                 .height(height)
@@ -154,16 +347,25 @@ impl App {
         let ringed = container(picture)
             .padding(ring)
             .style(theme::picture_ring(chosen, cr::WALLPAPER_RADIUS + ring));
-        let name = ui::ellipsis(wallpaper.name)
+        let name = ui::ellipsis(name)
             .size(typography::SMALL_SIZE)
             .color(color::palette().text_secondary)
             .width(width + 2.0 * ring);
         let content = column![ringed, name].spacing(metrics::GAP_TIGHT);
-        ui::picture_choice(
-            content,
-            cr::WALLPAPER_RADIUS,
-            self.message(Change::Wallpaper(wallpaper.id)),
-        )
-        .into()
+        ui::picture_choice(content, cr::WALLPAPER_RADIUS, message).into()
+    }
+}
+
+/// The name of a colour offered, as Control Room says it.
+pub(crate) fn accent_name(accent: Accent) -> &'static str {
+    match accent {
+        Accent::Green => t::ACCENT_GREEN.get(),
+        Accent::Blue => t::ACCENT_BLUE.get(),
+        Accent::Purple => t::ACCENT_PURPLE.get(),
+        Accent::Pink => t::ACCENT_PINK.get(),
+        Accent::Red => t::ACCENT_RED.get(),
+        Accent::Orange => t::ACCENT_ORANGE.get(),
+        Accent::Yellow => t::ACCENT_YELLOW.get(),
+        Accent::Graphite => t::ACCENT_GRAPHITE.get(),
     }
 }
