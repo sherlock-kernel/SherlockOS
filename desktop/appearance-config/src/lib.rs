@@ -43,6 +43,117 @@ const EFFECTS: &str = "Effects";
 const INCREASE_CONTRAST: &str = "IncreaseContrast";
 const ACCENT: &str = "Accent";
 const ACCENT_COLOR: &str = "AccentColor";
+const WINDOW_CORNERS: &str = "WindowCorners";
+const GLASS: &str = "Glass";
+const BLUR: &str = "Blur";
+const ANIMATION_SPEED: &str = "AnimationSpeed";
+const FOCUS_FOLLOWS_POINTER: &str = "FocusFollowsPointer";
+
+pub use sherlock_ui::blur::Strength as BlurStrength;
+pub use sherlock_ui::color::Glass;
+
+/// The corners of the windows (lot PZ-05), from square to round.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum Corners {
+    Square,
+    Small,
+    /// As designed: `metrics::WINDOW_RADIUS`.
+    #[default]
+    Round,
+    Rounder,
+}
+
+impl Corners {
+    pub const ALL: [Self; 4] = [Self::Square, Self::Small, Self::Round, Self::Rounder];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Square => "square",
+            Self::Small => "small",
+            Self::Round => "round",
+            Self::Rounder => "rounder",
+        }
+    }
+
+    /// The radius of a window, in logical pixels.
+    pub fn radius(self) -> f32 {
+        match self {
+            Self::Square => 0.0,
+            Self::Small => 8.0,
+            Self::Round => sherlock_ui::metrics::WINDOW_RADIUS,
+            Self::Rounder => 24.0,
+        }
+    }
+}
+
+/// The speed of the animations (lot PZ-05).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum Speed {
+    Slow,
+    #[default]
+    Normal,
+    Fast,
+}
+
+impl Speed {
+    pub const ALL: [Self; 3] = [Self::Slow, Self::Normal, Self::Fast];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Slow => "slow",
+            Self::Normal => "normal",
+            Self::Fast => "fast",
+        }
+    }
+
+    /// How much faster than the tokens the animations run.
+    pub fn factor(self) -> f32 {
+        match self {
+            Self::Slow => 0.67,
+            Self::Normal => 1.0,
+            Self::Fast => 1.5,
+        }
+    }
+}
+
+/// The look of the windows (lot PZ-05): their corners, the glass, the blur behind it, the speed
+/// of the animations, and whether the focus follows the pointer. The defaults are the desktop
+/// as designed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub struct Look {
+    pub corners: Corners,
+    pub glass: Glass,
+    pub blur: BlurStrength,
+    pub speed: Speed,
+    pub focus_follows_pointer: bool,
+}
+
+static FOCUS_FOLLOWS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the focus follows the pointer in this process (the compositor reads it).
+pub fn focus_follows_pointer() -> bool {
+    FOCUS_FOLLOWS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+impl Look {
+    /// Applies the look to the whole process: sherlock-ui's metrics, palette, blur and motion
+    /// read it at once. `follow` calls it each time the file changes it, `theme_now` at start.
+    pub fn apply(self) {
+        sherlock_ui::metrics::set_window_radius(self.corners.radius());
+        sherlock_ui::color::set_glass(self.glass);
+        sherlock_ui::blur::set_strength(self.blur);
+        sherlock_ui::motion::set_speed(self.speed.factor());
+        FOCUS_FOLLOWS.store(
+            self.focus_follows_pointer,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+}
+
+/// The value of `word` among `all`, by their `key`.
+fn word<T: Copy>(all: &[T], key: impl Fn(T) -> &'static str, word: &str) -> Option<T> {
+    all.iter().copied().find(|v| key(*v) == word)
+}
 
 pub use sherlock_ui::color::Accent;
 
@@ -296,6 +407,8 @@ pub struct AppearanceConfig {
     /// The accent colour (lot PZ-01), and the one drawn from the wallpaper last.
     pub accent: AccentChoice,
     pub wallpaper_accent: Option<Rgb>,
+    /// The look of the windows (lot PZ-05).
+    pub look: Look,
 }
 
 impl Default for AppearanceConfig {
@@ -307,6 +420,7 @@ impl Default for AppearanceConfig {
             accessibility: Accessibility::default(),
             accent: AccentChoice::default(),
             wallpaper_accent: None,
+            look: Look::default(),
         }
     }
 }
@@ -364,6 +478,33 @@ impl AppearanceConfig {
                         "one of green, blue, purple, pink, red, orange, yellow, graphite, wallpaper",
                     )),
                 },
+                WINDOW_CORNERS => match word(&Corners::ALL, Corners::key, value) {
+                    Some(corners) => config.look.corners = corners,
+                    None => problems.push(problem(
+                        WINDOW_CORNERS,
+                        value,
+                        "one of square, small, round, rounder",
+                    )),
+                },
+                GLASS => match word(&Glass::ALL, Glass::key, value) {
+                    Some(glass) => config.look.glass = glass,
+                    None => problems.push(problem(GLASS, value, "one of clear, frosted, solid")),
+                },
+                BLUR => match word(&BlurStrength::ALL, BlurStrength::key, value) {
+                    Some(blur) => config.look.blur = blur,
+                    None => problems.push(problem(BLUR, value, "one of light, normal, strong")),
+                },
+                ANIMATION_SPEED => match word(&Speed::ALL, Speed::key, value) {
+                    Some(speed) => config.look.speed = speed,
+                    None => {
+                        problems.push(problem(ANIMATION_SPEED, value, "one of slow, normal, fast"));
+                    }
+                },
+                FOCUS_FOLLOWS_POINTER => match value {
+                    "true" => config.look.focus_follows_pointer = true,
+                    "false" => config.look.focus_follows_pointer = false,
+                    _ => problems.push(problem(FOCUS_FOLLOWS_POINTER, value, "true or false")),
+                },
                 ACCENT_COLOR => match Rgb::parse(value) {
                     Some(rgb) => config.wallpaper_accent = Some(rgb),
                     None => problems.push(problem(ACCENT_COLOR, value, "a colour such as #7FB2E5")),
@@ -412,6 +553,14 @@ impl AppearanceConfig {
                 (EFFECTS, a.effects.key().to_owned()),
                 (INCREASE_CONTRAST, a.increase_contrast.to_string()),
                 (ACCENT, c.accent.key().to_owned()),
+                (WINDOW_CORNERS, c.look.corners.key().to_owned()),
+                (GLASS, c.look.glass.key().to_owned()),
+                (BLUR, c.look.blur.key().to_owned()),
+                (ANIMATION_SPEED, c.look.speed.key().to_owned()),
+                (
+                    FOCUS_FOLLOWS_POINTER,
+                    c.look.focus_follows_pointer.to_string(),
+                ),
                 // Kept when another colour is chosen: the wallpaper's comes back as it was.
                 (
                     ACCENT_COLOR,
@@ -544,6 +693,7 @@ pub fn theme_now(path: &Path) -> Theme {
         }
     };
     config.apply_accent();
+    config.look.apply();
     match TimeOfDay::at(epoch_now()) {
         Ok(now) => config.theme_at(now).0,
         Err(error) => {
@@ -610,6 +760,7 @@ mod tests {
             },
             accent: AccentChoice::Wallpaper,
             wallpaper_accent: Some(Rgb([0x7F, 0xB2, 0xE5])),
+            look: Look::default(),
         };
         let (read, problems) = AppearanceConfig::parse(&config.write_into(""));
         assert!(problems.is_empty(), "{problems:?}");
@@ -844,5 +995,36 @@ mod tests {
             config.write_into(&text),
             "[Appearance]\nAccent=green\nAccentColor=#EEA86A\n"
         );
+    }
+
+    /// Lot PZ-05: the look of the windows, read, refused when wrong, written back.
+    #[test]
+    fn the_look_of_the_windows_is_read_and_written() {
+        let text = "[Appearance]\nWindowCorners=small\nGlass=frosted\nBlur=strong\nAnimationSpeed=slow\nFocusFollowsPointer=true\n";
+        let (config, problems) = AppearanceConfig::parse(text);
+        assert!(problems.is_empty(), "{problems:?}");
+        let look = Look {
+            corners: Corners::Small,
+            glass: Glass::Frosted,
+            blur: BlurStrength::Strong,
+            speed: Speed::Slow,
+            focus_follows_pointer: true,
+        };
+        assert_eq!(config.look, look);
+        assert_eq!(AppearanceConfig::parse(&config.write_into("")).0.look, look);
+        // The defaults: the desktop as designed, nothing written.
+        assert_eq!(
+            AppearanceConfig::default().write_into("[Appearance]\n"),
+            "[Appearance]\n"
+        );
+        assert_eq!(
+            Corners::default().radius(),
+            sherlock_ui::metrics::WINDOW_RADIUS
+        );
+        let (config, problems) = AppearanceConfig::parse(
+            "[Appearance]\nWindowCorners=oval\nGlass=x\nBlur=0\nAnimationSpeed=warp\nFocusFollowsPointer=1\n",
+        );
+        assert_eq!(problems.len(), 5);
+        assert_eq!(config.look, Look::default());
     }
 }

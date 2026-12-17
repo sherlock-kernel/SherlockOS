@@ -1458,6 +1458,21 @@ impl State {
             let hidden = self.dragging() && self.drag_motion(hit.as_ref(), location);
             // An X11 drag reaching a Wayland surface is carried on (lot D-29c).
             self.x11_drag_motion(hit.as_ref(), location);
+            // « Le focus suit le pointeur » (lot PZ-05): the window under the pointer takes the
+            // keyboard and comes forward, as after a click; not while a button is held, during
+            // a drag, over an X11 menu, nor while a panel keeps the keyboard.
+            if let Some(
+                Hit::Surface(window, ..) | Hit::Border(window, _) | Hit::Decoration(window, _),
+            ) = &hit
+                && appearance_config::focus_follows_pointer()
+                && !pointer.is_grabbed()
+                && !self.dragging()
+                && self.exclusive_layer().is_none()
+                && !crate::is_override_redirect(window)
+                && self.focused_window().as_ref() != Some(window)
+            {
+                self.focus(Some(window.clone()));
+            }
             match hit {
                 Some(Hit::Surface(_, surface, origin) | Hit::Layer(_, surface, origin))
                     if !hidden =>

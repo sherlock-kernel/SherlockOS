@@ -464,6 +464,42 @@ pub fn set_reduced_transparency(on: bool) {
     REDUCED_TRANSPARENCY.store(on, Ordering::Relaxed);
 }
 
+/// How much the glass lets through (lot PZ-05): « Transparent », as designed, the default;
+/// « Givré », half way to opaque; « Opaque », as « Réduire la transparence ».
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum Glass {
+    #[default]
+    Clear,
+    Frosted,
+    Solid,
+}
+
+impl Glass {
+    pub const ALL: [Self; 3] = [Self::Clear, Self::Frosted, Self::Solid];
+
+    /// The word of the appearance file.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Clear => "clear",
+            Self::Frosted => "frosted",
+            Self::Solid => "solid",
+        }
+    }
+}
+
+static GLASS_LEVEL: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Sets the glass of the whole process (lot PZ-05).
+pub fn set_glass(glass: Glass) {
+    let value = Glass::ALL.iter().position(|g| *g == glass).unwrap_or(0) as u8;
+    GLASS_LEVEL.store(value, Ordering::Relaxed);
+}
+
+/// The glass of the process.
+pub fn glass() -> Glass {
+    Glass::ALL[usize::from(GLASS_LEVEL.load(Ordering::Relaxed)).min(Glass::ALL.len() - 1)]
+}
+
 /// « Augmenter le contraste »: opaque glass, firmer borders, secondary texts as the primary
 /// ones (`Palette::contrasted`).
 pub fn set_increased_contrast(on: bool) {
@@ -483,14 +519,19 @@ pub fn set_opaque_glass(opaque: bool) {
 /// appearance file (`set_accent`, lot PZ-01).
 pub fn palette() -> &'static Palette {
     let step = mix_step();
-    let opaque =
-        OPAQUE_GLASS.load(Ordering::Relaxed) || REDUCED_TRANSPARENCY.load(Ordering::Relaxed);
+    let opaque = OPAQUE_GLASS.load(Ordering::Relaxed)
+        || REDUCED_TRANSPARENCY.load(Ordering::Relaxed)
+        || glass() == Glass::Solid;
     let contrasted = INCREASED_CONTRAST.load(Ordering::Relaxed);
+    // « Givré » (lot PZ-05): the glass half way to opaque.
+    let frosted = !opaque && !contrasted && glass() == Glass::Frosted;
     // Another accent than the green (lot PZ-01): its own palettes, built once.
-    if let Some(palette) = accent::palette_at(step, opaque, contrasted) {
+    if let Some(palette) = accent::palette_at(step, opaque, contrasted, frosted) {
         return palette;
     }
-    if contrasted {
+    if frosted {
+        Palette::frosted_at_step(step)
+    } else if contrasted {
         Palette::contrasted_at_step(step)
     } else if opaque {
         Palette::opaque_at_step(step)
@@ -903,6 +944,22 @@ impl Palette {
         }
     }
 
+    /// This palette with its glass frosted (lot PZ-05): each glass half way between its
+    /// opacity and opaque, the same colour.
+    pub fn frosted(&self) -> Self {
+        let frost = |glass: Color| Color {
+            a: glass.a + (1.0 - glass.a) / 2.0,
+            ..glass
+        };
+        Self {
+            glass: frost(self.glass),
+            menu_glass: frost(self.menu_glass),
+            dock_glass: frost(self.dock_glass),
+            top_bar_glass: frost(self.top_bar_glass),
+            ..*self
+        }
+    }
+
     /// This palette with more contrast (lot D-26p): opaque glass, the borders and dividers two
     /// and a half times as present, the secondary texts as the primary ones and the tertiary
     /// ones as the secondary.
@@ -940,6 +997,17 @@ impl Palette {
         let steps = STEPS.get_or_init(|| {
             (0..=MIX_STEPS)
                 .map(|s| Self::at_step(s).contrasted())
+                .collect()
+        });
+        &steps[usize::from(step.min(MIX_STEPS))]
+    }
+
+    /// `at_step`, with frosted glass (lot PZ-05).
+    pub fn frosted_at_step(step: u8) -> &'static Self {
+        static STEPS: OnceLock<Vec<Palette>> = OnceLock::new();
+        let steps = STEPS.get_or_init(|| {
+            (0..=MIX_STEPS)
+                .map(|s| Self::at_step(s).frosted())
                 .collect()
         });
         &steps[usize::from(step.min(MIX_STEPS))]

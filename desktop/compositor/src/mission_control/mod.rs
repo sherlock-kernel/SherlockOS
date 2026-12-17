@@ -1305,7 +1305,7 @@ fn push_miniature(
     let Some(clip) = frame.intersection(thumb) else {
         return;
     };
-    let radius = metrics::WINDOW_RADIUS * view.scale as f32 * k as f32;
+    let radius = metrics::window_radius() * view.scale as f32 * k as f32;
     let inset = f64::from(decorations::inset(window)) * k;
     if inset > 0.0 {
         let bar: Color = color::palette().title_bar;

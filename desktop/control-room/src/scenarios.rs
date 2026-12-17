@@ -3282,7 +3282,8 @@ fn the_accent_colour_is_chosen_and_follows_the_wallpaper() {
     assert_ne!(Rgb::of(Accent::Graphite.fill()), lagoon);
     // The other pages of the look, one click away, at the foot of the page.
     let messages: Vec<Message> = {
-        let mut ui = simulator(&app, (cr::WINDOW.0, 1600.0));
+        // The page is long: the wallpaper's and the windows' rows above (lots PZ-04, PZ-05).
+        let mut ui = simulator(&app, (cr::WINDOW.0, 3200.0));
         ui.click(t::MORE_PICTURE.get()).expect("picture and name");
         ui.into_messages().collect()
     };
@@ -3552,6 +3553,82 @@ fn a_slideshow_and_a_pair_for_day_and_night() {
         ("aleatoire", Setting::Shuffle),
         ("jour nuit", Setting::LightPicture),
         ("theme clair image", Setting::LightPicture),
+    ] {
+        let hits = crate::search::search(query);
+        assert!(hits.iter().any(|h| h.setting == setting), "{query}");
+    }
+}
+
+/// Lot PZ-05: « Fenêtres » on « Apparence » (corners, glass, blur, focus) and the speed of the
+/// animations beside « Réduire les animations », written in the appearance file and found by
+/// the search; the defaults write nothing.
+#[test]
+fn the_look_of_the_windows() {
+    use appearance_config::{BlurStrength, Corners, Glass, Look, Speed};
+    let (_, dirs) = wallpapers();
+    let found = Arc::new(thumbnails::load(dirs));
+    let (_tmp, mut app) = bench("windows-look", dirs.clone());
+    let _ = app.update(Message::Thumbnails(found));
+    assert_eq!(app.settings.appearance.look, Look::default());
+    {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 3000.0));
+        for shown in [
+            t::WINDOWS_CARD.get(),
+            t::CORNERS.get(),
+            t::GLASS_FROSTED.get(),
+            t::BLUR.get(),
+            t::FOCUS_FOLLOWS.get(),
+        ] {
+            assert!(ui.find(shown).is_ok(), "{shown}");
+        }
+        ui.click(t::CORNERS_SQUARE.get()).expect("square");
+        ui.click(t::GLASS_FROSTED.get()).expect("frosted");
+        ui.click(t::BLUR_STRONG.get()).expect("strong");
+        for message in ui.into_messages().collect::<Vec<_>>() {
+            let _ = app.update(message);
+        }
+    }
+    let _ = app.update(Message::Set(Change::FocusFollows(true)));
+    let _ = app.update(Message::Go(Page::Accessibility));
+    {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 1400.0));
+        ui.click(t::ANIM_SPEED_FAST.get()).expect("fast");
+        for message in ui.into_messages().collect::<Vec<_>>() {
+            let _ = app.update(message);
+        }
+    }
+    app.finish_writes();
+    let text = fs::read_to_string(&app.paths.appearance).expect("file");
+    for line in [
+        "WindowCorners=square",
+        "Glass=frosted",
+        "Blur=strong",
+        "FocusFollowsPointer=true",
+        "AnimationSpeed=fast",
+    ] {
+        assert!(text.contains(line), "{line}: {text}");
+    }
+    assert_eq!(
+        Settings::load(&app.paths).0.appearance.look,
+        Look {
+            corners: Corners::Square,
+            glass: Glass::Frosted,
+            blur: BlurStrength::Strong,
+            speed: Speed::Fast,
+            focus_follows_pointer: true,
+        }
+    );
+    let _ = app.update(Message::Go(Page::Appearance));
+    app.settle();
+    capture(&app, "appearance-windows", (cr::WINDOW.0, 3000.0));
+    for (query, setting) in [
+        ("coins", Setting::WindowCorners),
+        ("arrondis", Setting::WindowCorners),
+        ("givre", Setting::Glass),
+        ("transparence", Setting::Glass),
+        ("flou", Setting::Blur),
+        ("focus", Setting::FocusFollows),
+        ("vitesse des animations", Setting::AnimationSpeed),
     ] {
         let hits = crate::search::search(query);
         assert!(hits.iter().any(|h| h.setting == setting), "{query}");
