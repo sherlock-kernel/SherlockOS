@@ -14,7 +14,7 @@
 //! without waiting.
 
 use std::ffi::OsStr;
-use std::io::{Read, Write};
+use std::io::{Read, Seek, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -476,7 +476,16 @@ fn create_file(path: &Inside<'_>, content: &str) -> Result<String, String> {
     std::fs::File::from(fd)
         .write_all(content.as_bytes())
         .map_err(|e| format!("écriture impossible : {e}"))?;
-    Ok(done("Fichier créé", &path.shown()))
+    Ok(with_diff(done("Fichier créé", &path.shown()), "", content))
+}
+
+/// What a write answers, with the changes as a unified diff after it (lot SH-07): the model
+/// sees what it did, the card shows it in colour.
+fn with_diff(said: String, before: &str, after: &str) -> String {
+    match crate::diff::unified(before, after) {
+        Some(diff) => format!("{said}\n{diff}"),
+        None => format!("{said}\n(contenu inchangé)"),
+    }
 }
 
 fn write(path: &Inside<'_>, content: &str) -> Result<String, String> {
@@ -484,7 +493,7 @@ fn write(path: &Inside<'_>, content: &str) -> Result<String, String> {
     // Never through a link, never into a pipe: the descriptor checked is the one written.
     let fd = path
         .open(
-            OFlags::WRONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+            OFlags::RDWR | OFlags::NOFOLLOW | OFlags::NONBLOCK,
             Mode::empty(),
         )
         .map_err(|e| said(e, &shown))?;
@@ -492,11 +501,28 @@ fn write(path: &Inside<'_>, content: &str) -> Result<String, String> {
     if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
         return Err(String::from("refusé : pas un fichier ordinaire"));
     }
-    rustix::fs::ftruncate(&fd, 0).map_err(|e| said(e, &shown))?;
-    std::fs::File::from(fd)
-        .write_all(content.as_bytes())
+    // What was there, for the diff (lot SH-07): read from the descriptor that is written, a
+    // text of `MAX_WRITE` bytes at most; else the diff is not given.
+    let mut file = std::fs::File::from(fd);
+    let mut before = Vec::new();
+    let read = (&mut file)
+        .take(MAX_WRITE as u64 + 1)
+        .read_to_end(&mut before)
+        .is_ok();
+    let before = (read && before.len() <= MAX_WRITE)
+        .then(|| String::from_utf8(before).ok())
+        .flatten();
+    file.set_len(0)
         .map_err(|e| format!("écriture impossible : {e}"))?;
-    Ok(done("Fichier écrit", &shown))
+    file.seek(std::io::SeekFrom::Start(0))
+        .map_err(|e| format!("écriture impossible : {e}"))?;
+    file.write_all(content.as_bytes())
+        .map_err(|e| format!("écriture impossible : {e}"))?;
+    let written = done("Fichier écrit", &shown);
+    Ok(match before {
+        Some(before) => with_diff(written, &before, content),
+        None => written,
+    })
 }
 
 fn rename(path: &Inside<'_>, new: &OsStr) -> Result<String, String> {

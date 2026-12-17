@@ -301,7 +301,13 @@ mod tests {
         let args = json!({ "chemin": at("new/a.txt"), "contenu": "un" });
         ok(servers.call("creer_fichier", args).await);
         let args = json!({ "chemin": at("new/a.txt"), "contenu": "deux" });
-        ok(servers.call("ecrire_fichier", args).await);
+        let written = servers.call("ecrire_fichier", args).await.unwrap();
+        // Lot SH-07: what changed, as a unified diff after the sentence.
+        assert!(
+            written.text.ends_with("\n@@ -1,1 +1,1 @@\n-un\n+deux"),
+            "{}",
+            written.text
+        );
         assert_eq!(
             std::fs::read_to_string(docs.join("new/a.txt")).unwrap(),
             "deux"

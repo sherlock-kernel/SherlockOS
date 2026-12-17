@@ -654,6 +654,27 @@ mod tests {
         capture(&mut app, "sherlock-app-code");
     }
 
+    /// Lot SH-07: a file Sherlock writes shows its changes on its card, opened, as a diff
+    /// whose lines added and taken off are in their colours.
+    #[test]
+    fn a_file_written_shows_its_diff_on_its_card() {
+        let (mut app, _) = App::new(None, None);
+        let _ = app.update(Message::Open(Id::new().unwrap()));
+        let diff = "Fichier écrit : \"/home/toi/site/nginx.conf\"\n@@ -3,5 +3,5 @@\n server {\n     listen 80;\n-    server_name exemple.local;\n+    server_name site.local;\n     root /srv/site;\n }";
+        for event in [
+            json!({"event": "request", "text": "Change le nom du serveur en site.local", "at": 100}),
+            json!({"event": "step", "id": "a", "tool": "ecrire_fichier",
+                "summary": "{\"chemin\":\"~/site/nginx.conf\"}", "state": "waiting", "at": 100}),
+            json!({"event": "state", "id": "a", "state": "done", "at": 101, "output": diff}),
+            json!({"event": "text", "text": "C'est fait : le serveur s'appelle site.local."}),
+            json!({"event": "answer", "text": "C'est fait : le serveur s'appelle site.local."}),
+        ] {
+            let _ = app.update(Message::Event(event));
+        }
+        let _ = app.update(Message::Card(1, 0));
+        capture(&mut app, "sherlock-app-diff");
+    }
+
     /// Lot SH-05: the calls of one tool that follow each other are one card with its
     /// duration; a click opens it on what each call gave back; a call waiting for the consent
     /// is an amber card of its own, without any button.
