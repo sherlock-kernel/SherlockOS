@@ -2435,9 +2435,33 @@ path = /home/me/Images/wall.png
 mode = cover
 # The user's pictures Control Room offers (lot PZ-03): the compositor shows only `path`.
 own = /home/me/Images/wall.png;/home/me/Images/sea.jpg
+# The picture of `path` in the light theme, when it follows the theme (lot PZ-04).
+path-light = /home/me/Images/day.png
+# A slideshow (lot PZ-04): empty (default), collection, or a folder of pictures.
+slideshow = /home/me/Images/Walls
+# Minutes between two pictures (30 by default), or login: a new one at each session.
+interval = 30
+# true: shuffled; false (default): by name.
+shuffle = false
 ```
 
 - Without a file, or without `path` and `wallpaper`: the default pair, which follows the theme.
+- **Slideshow (lot PZ-04).** With `slideshow`, the picture shown is that of the slot of the
+  moment (`Config::shown`): the number of intervals since 1970, or of sessions with
+  `interval = login`. `collection` takes the wallpapers of the collection made for the theme of
+  the moment (all of them with `follow-theme = false`); a folder, its PNG and JPEG files by name
+  (`wallpaper::pictures`, hidden ones left out, a thousand at most). Each picture comes once a
+  round; shuffled, the order changes each round (`wallpaper::slide`, SplitMix64 seeded by the
+  round, the same on every machine) and a round never starts with the last picture of the one
+  before. The 2-second check also looks at the slot: when the interval is over, the next picture
+  crossfades in as any new wallpaper does. The sessions are counted in
+  `$XDG_STATE_HOME/sherlockos/wallpaper-sessions`, by the compositor, once, the first time a
+  slideshow `login` is read. A slideshow without a picture (an empty folder) shows the wallpaper
+  chosen. The lock screen's blurred picture and the backdrops of the applications show the same
+  picture (`Config::shown_now`).
+- **Own pair for day and night (lot PZ-04).** With `path` and `path-light`, the light theme
+  shows `path-light` when `follow-theme = true`, crossfaded at the switch as a pair of the
+  collection.
 - A wallpaper of the collection is looked for in `$SHERLOCKOS_WALLPAPERS/<id>` when that
   variable is set (an absolute path), then in `$XDG_DATA_HOME/sherlockos/wallpapers/<id>`, then
   in each `$XDG_DATA_DIRS` (`desktop_config::wallpaper::dirs`). `sherlockos-session` sets

@@ -3287,8 +3287,15 @@ fn the_accent_colour_is_chosen_and_follows_the_wallpaper() {
         ui.into_messages().collect()
     };
     assert!(matches!(messages.as_slice(), [Message::Go(Page::Users)]));
-    // The search finds it by its name and what it colours.
-    for query in ["accent", "couleur d'accentuation", "surlignage"] {
+    // The search finds it by its name and what it colours, the applications of others
+    // included (lot PZ-02).
+    for query in [
+        "accent",
+        "couleur d'accentuation",
+        "surlignage",
+        "gtk",
+        "kde",
+    ] {
         let hits = crate::search::search(query);
         assert!(hits.iter().any(|h| h.setting == Setting::Accent), "{query}");
     }
@@ -3443,4 +3450,110 @@ fn own_pictures_the_fit_and_the_lock_screen_picture() {
     // A file that cannot be written leaves its buttons disabled.
     app.locked.push(File::Wallpaper);
     assert!(app.message(Change::Fit(Fit::Center)).is_none());
+}
+
+/// Lot PZ-04: a slideshow of the collection or of a folder chosen through the file chooser,
+/// its interval and its order, the light theme's own picture; a picture chosen stops it.
+#[test]
+fn a_slideshow_and_a_pair_for_day_and_night() {
+    use crate::app::{Every, PictureFor};
+    use desktop_config::wallpaper::{Interval, Slideshow};
+    let (_, dirs) = wallpapers();
+    let found = Arc::new(thumbnails::load(dirs));
+    let (tmp, mut app) = bench("slideshow", dirs.clone());
+    let _ = app.update(Message::Thumbnails(found));
+    // Visible from the start, the interval and the order waiting for a slideshow.
+    {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 2400.0));
+        for shown in [
+            t::SLIDESHOW.get(),
+            t::SLIDESHOW_COLLECTION.get(),
+            t::INTERVAL.get(),
+            t::SHUFFLE.get(),
+            t::LIGHT_PICTURE.get(),
+        ] {
+            assert!(ui.find(shown).is_ok(), "{shown}");
+        }
+    }
+    // The collection, every 15 minutes, shuffled.
+    {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 2400.0));
+        ui.click(t::SLIDESHOW_COLLECTION.get()).expect("collection");
+        for message in ui.into_messages().collect::<Vec<_>>() {
+            let _ = app.update(message);
+        }
+    }
+    let _ = app.update(Message::Set(Change::Interval(Interval::Minutes(15))));
+    let _ = app.update(Message::Set(Change::Shuffle(true)));
+    app.finish_writes();
+    let text = fs::read_to_string(&app.paths.wallpaper).expect("file");
+    assert!(text.contains("slideshow = collection\n"), "{text}");
+    assert!(text.contains("interval = 15\n"), "{text}");
+    assert!(text.contains("shuffle = true\n"), "{text}");
+    assert_eq!(Every(Interval::Minutes(15)).to_string(), t::every(Some(15)));
+    capture(&app, "appearance-slideshow", (cr::WINDOW.0, 1600.0));
+    // « Un dossier » asks the file chooser for a folder; its answer is the slideshow's.
+    let messages: Vec<Message> = {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 2400.0));
+        ui.click(t::SLIDESHOW_FOLDER.get()).expect("a folder");
+        ui.into_messages().collect()
+    };
+    assert!(matches!(
+        messages.as_slice(),
+        [Message::Choose(PictureFor::Folder)]
+    ));
+    let holidays = tmp.0.join("holidays");
+    fs::create_dir_all(&holidays).expect("folder");
+    let _ = app.update(Message::Chosen(PictureFor::Folder, Some(holidays.clone())));
+    let _ = app.update(Message::Set(Change::Interval(Interval::Login)));
+    app.finish_writes();
+    let read = Settings::load(&app.paths).0.wallpaper;
+    assert_eq!(read.slideshow, Slideshow::Folder(holidays.clone()));
+    assert_eq!(read.interval, Interval::Login);
+    {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 2400.0));
+        assert!(
+            ui.find(format!("{} holidays", t::SLIDESHOW_FROM.get()))
+                .is_ok()
+        );
+    }
+    // One picture chosen: the slideshow stops.
+    let _ = app.update(Message::Set(Change::Wallpaper("ring")));
+    assert_eq!(app.settings.wallpaper.slideshow, Slideshow::Off);
+    // A pair for day and night: offered once an own picture shows.
+    let night = tmp.0.join("night.png");
+    let day = tmp.0.join("day.png");
+    let _ = app.update(Message::Chosen(PictureFor::Wallpaper, Some(night.clone())));
+    let _ = app.update(Message::Chosen(PictureFor::Light, Some(day.clone())));
+    app.finish_writes();
+    let read = Settings::load(&app.paths).0.wallpaper;
+    assert_eq!(
+        (read.path.as_deref(), read.path_light.as_deref()),
+        (Some(night.as_path()), Some(day.as_path()))
+    );
+    {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 2400.0));
+        assert!(
+            ui.find(format!("{} day.png", t::LIGHT_PICTURE_OWN.get()))
+                .is_ok()
+        );
+        ui.click(t::LIGHT_PICTURE_RESET.get()).expect("the same");
+        for message in ui.into_messages().collect::<Vec<_>>() {
+            let _ = app.update(message);
+        }
+    }
+    app.finish_writes();
+    assert_eq!(Settings::load(&app.paths).0.wallpaper.path_light, None);
+    // The search finds them.
+    for (query, setting) in [
+        ("diaporama", Setting::Slideshow),
+        ("faire defiler", Setting::Slideshow),
+        ("changer d'image", Setting::SlideshowInterval),
+        ("aleatoire", Setting::Shuffle),
+        ("jour nuit", Setting::LightPicture),
+        ("theme clair image", Setting::LightPicture),
+    ] {
+        let hits = crate::search::search(query);
+        assert!(hits.iter().any(|h| h.setting == setting), "{query}");
+    }
 }

@@ -88,8 +88,11 @@ pub(crate) fn follow<T: PartialEq + Clone>(
         sender.unbounded_send(now).is_ok()
     };
     loop {
-        // Missing: said, then waited for. Said before the wait, never after a read made while
-        // it was still there: a folder gone between the two would never be said gone.
+        if !send(&mut last) {
+            return Ok(());
+        }
+        // Missing, or gone since it was read (lot Q-318): what it is now is said before
+        // waiting for it, or what was read before it went would stay until it came back.
         if !dir.exists() {
             if !send(&mut last) {
                 return Ok(());
@@ -97,9 +100,9 @@ pub(crate) fn follow<T: PartialEq + Clone>(
             wait_for_dir(dir)?;
             continue;
         }
-        // The watch first, then each read: a change between the two is still seen.
         let watcher = match Inotify::new(dir) {
             Ok(watcher) => watcher,
+            // Gone between the look and the watch: read again.
             Err(_) if !dir.exists() => continue,
             Err(error) => return Err(error),
         };
@@ -119,6 +122,47 @@ pub(crate) fn follow<T: PartialEq + Clone>(
 mod tests {
     use super::*;
     use iced::futures::StreamExt;
+
+    /// A folder removed just after it was read, before it was watched (lot Q-318: the stack's
+    /// test hung on the CI, its folder removed in that moment): said gone at once, then followed
+    /// again once it comes back.
+    #[test]
+    fn a_folder_gone_between_its_read_and_its_watch_is_said_gone() {
+        let root = std::env::temp_dir().join(format!("dock-follow-gone-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("folder");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (sender, mut receiver) = mpsc::unbounded();
+        let watched = dir.clone();
+        let reads = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::spawn(move || {
+            let read = || {
+                let here = watched.is_dir();
+                // The first read, then the folder goes before the watch is set.
+                if reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                    std::fs::remove_dir_all(&watched).unwrap();
+                }
+                here
+            };
+            let _ = follow(&watched, read, &sender);
+        });
+        let next = |receiver: &mut mpsc::UnboundedReceiver<bool>| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            loop {
+                if let Ok(state) = receiver.try_recv() {
+                    return state;
+                }
+                assert!(std::time::Instant::now() < deadline, "no state within 20 s");
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        };
+        assert!(next(&mut receiver), "read while it was there");
+        assert!(!next(&mut receiver), "gone, said before waiting for it");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(next(&mut receiver), "back");
+        drop(receiver);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn the_trash_fills_is_followed_and_empties() {

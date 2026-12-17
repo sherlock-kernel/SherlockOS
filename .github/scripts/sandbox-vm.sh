@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # The sandboxes' microVM test (ADR 0069, docs/sandboxes.md), in an Arch container given
-# /dev/kvm: Podman and krun from Arch's own packages, a user of its own, rootless as on
-# SherlockOS. Started by .github/workflows/ci-sandbox.yml as root in the container, with the
-# test binaries and the static guest in /out.
+# /dev/kvm: what a SherlockOS system runs them on, a user of its own, rootless as on SherlockOS.
+# Podman and krun from Arch's archive at the date of distro/arch/snapshot (distro/arch/setup.sh),
+# libkrun and libkrunfw5 our pinned pair (lot L-40), never Arch's of the day. Started by
+# .github/workflows/ci-sandbox.yml as root in the container, the repository on /repo, with the
+# test binaries, the static guest and the pair's packages in /out.
 #
 # What differs from SherlockOS, because this is a container in a container: the storage is vfs
 # (overlay on overlay is refused) and Podman makes no cgroups (the runner's container has no
@@ -19,12 +21,21 @@ for file in "$test_binary" "$timing_binary" "$sherlock_binary" "$guest"; do
 done
 [[ -c /dev/kvm ]] || { echo "no /dev/kvm in the container" >&2; exit 1; }
 
-for attempt in 1 2 3; do
-    pacman -Syu --noconfirm --needed podman krun passt netavark aardvark-dns && break
-    [[ $attempt = 3 ]] && exit 1
-    sleep $((attempt * 15))
-done
-pacman -Q podman crun krun libkrun libkrunfw
+# Arch at our date, then our pair, then krun on it: krun's dependency on libkrun is ours, as on
+# a system where [sherlockos] comes first.
+# shellcheck source=distro/arch/setup.sh
+. /repo/distro/arch/setup.sh
+arch_setup podman passt netavark aardvark-dns
+pair=(/out/pair/libkrunfw5-[0-9]*.pkg.tar.zst /out/pair/libkrun-[0-9]*.pkg.tar.zst)
+[[ ${#pair[@]} -eq 2 && -f ${pair[0]} && -f ${pair[1]} ]] || { echo "no microVM pair in /out/pair" >&2; exit 1; }
+pacman -U --noconfirm "${pair[@]}"
+pacman -S --noconfirm --needed krun
+pacman -Q podman crun krun libkrun libkrunfw5
+
+# The pair holds together: libkrun loads libkrunfw.so.5 by name (dlopen, no NEEDED to read), and
+# libkrunfw5 is what has it. Arch's libkrun 1.19.8-2 with libkrunfw 6.0.0 failed exactly here.
+[[ "$(pacman -Qqo /usr/lib/libkrunfw.so.5)" == libkrunfw5 ]] || { echo "libkrunfw.so.5 is not libkrunfw5's" >&2; exit 1; }
+grep -aq 'libkrunfw\.so\.5' /usr/lib/libkrun.so.1 || { echo "libkrun does not load libkrunfw.so.5" >&2; exit 1; }
 
 # A user as on SherlockOS: a range of sub-ids, and /dev/kvm open to all (Arch's rule, 0666).
 useradd -m sandboxer

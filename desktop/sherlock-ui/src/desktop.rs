@@ -50,6 +50,13 @@ pub const TOAST_SHOWN: std::time::Duration = std::time::Duration::from_secs(6);
 pub const TOAST_WIDTH: f32 = 380.0;
 pub const TOAST_HEIGHT: f32 = metrics::TOOLBAR_HEIGHT;
 pub const TOAST_MARGIN: f32 = 2.0 * metrics::PREVIEW_GAP;
+/// The question asked before a launcher not allowed yet runs (lot Q-318), in the middle of the
+/// screen: its width and height, the application's icon at its side.
+pub const ASK_WIDTH: f32 = 440.0;
+pub const ASK_HEIGHT: f32 = 196.0;
+pub const ASK_ICON: f32 = 48.0;
+/// Characters of the command shown at most: the rest is cut with an ellipsis.
+pub const ASK_COMMAND_CHARS: usize = 40;
 /// The field that renames an item, under its icon: wider than the cell, as the Finder's.
 pub const RENAME_EXTRA_WIDTH: f32 = CELL_EXTRA_WIDTH - 2.0 * metrics::GAP_TIGHT;
 
@@ -85,6 +92,15 @@ pub mod text {
     pub const UNDO: Tr = Tr("desktop-undo");
     pub const UNDONE: Tr = Tr("desktop-undone");
     pub const NO_TRASH: Tr = Tr("desktop-no-trash");
+    /// A launcher not allowed yet (lot Q-318): the question, and the items' menu's switch.
+    pub const LAUNCHER_BODY: Tr = Tr("desktop-launcher-body");
+    pub const LAUNCHER_ALLOW: Tr = Tr("desktop-launcher-allow");
+    pub const LAUNCHER_CANCEL: Tr = Tr("desktop-launcher-cancel");
+    pub const ALLOW_LAUNCHING: Tr = Tr("desktop-allow-launching");
+    /// « Lancer « Steam » ? »
+    pub fn launcher_title(name: &str) -> String {
+        crate::t!("desktop-launcher-title", name = name)
+    }
 
     /// Items put in the trash: « « notes.txt » placé dans la Corbeille. », or their count.
     pub fn trashed(count: usize, name: &str) -> String {

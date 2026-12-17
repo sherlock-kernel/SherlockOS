@@ -22,7 +22,8 @@ use sherlock_ui::metrics;
 use sherlock_ui::surface::Elevation;
 
 use crate::actions::{self, Done};
-use crate::app::{Desktop, Message, OpenMenu, OpenSub, Renaming, Toast};
+use crate::app::{Asking, Desktop, Message, OpenMenu, OpenSub, Renaming, Toast};
+use crate::launchers::{self, Launcher};
 use crate::menu::{self, Action, Line, Sub};
 
 /// The text field of a rename.
@@ -47,6 +48,8 @@ pub struct Launch {
     pub id: String,
     pub program: OsString,
     pub args: Vec<OsString>,
+    /// The folder it starts in: a launcher's `Path`, else the desktop's.
+    pub dir: Option<PathBuf>,
 }
 
 impl Launch {
@@ -55,6 +58,7 @@ impl Launch {
             id: id.to_owned(),
             program: program.into(),
             args,
+            dir: None,
         }
     }
 }
@@ -121,7 +125,22 @@ impl Desktop {
         let entries: Vec<Entry> = self.selected_entries().into_iter().cloned().collect();
         let mut launches: Vec<Launch> = Vec::new();
         let mut by_app: Vec<(String, Vec<PathBuf>)> = Vec::new();
+        let mut launches_read: Vec<Task<Message>> = Vec::new();
         for entry in &entries {
+            if launchers::is_launcher(entry) {
+                // A launcher starts its application, once allowed (lot Q-318): read again here,
+                // off the interface thread, so that what is asked about is what runs.
+                let path = entry.path.clone();
+                let locales = locales();
+                launches_read.push(Task::perform(
+                    async move {
+                        let launcher = launchers::read(&path, &locales).map(Box::new);
+                        (path, launcher)
+                    },
+                    |(path, launcher)| Message::LauncherOpened(path, launcher),
+                ));
+                continue;
+            }
             if entry.kind == Kind::Folder {
                 // The trash opens on Evidence's own view of it, as the dock's (lot DK-04).
                 let target = match self.place(entry) {
@@ -160,7 +179,8 @@ impl Desktop {
                 launches.push(launch);
             }
         }
-        Task::batch(launches.into_iter().map(|l| self.launch(l)))
+        let started: Vec<Task<Message>> = launches.into_iter().map(|l| self.launch(l)).collect();
+        Task::batch(started.into_iter().chain(launches_read))
     }
 
     /// The launch of the application `id` on `paths`.
@@ -181,8 +201,15 @@ impl Desktop {
         }
         let mut command = mime_apps::launch::command(&launch.id, &launch.program);
         command.args(&launch.args);
-        if let Some(folder) = &self.sources.folder {
-            command.current_dir(folder);
+        match launch.dir.as_ref().filter(|dir| dir.is_dir()) {
+            Some(dir) => {
+                command.current_dir(dir);
+            }
+            None => {
+                if let Some(folder) = &self.sources.folder {
+                    command.current_dir(folder);
+                }
+            }
         }
         sherlock_ui::gpu::for_child(&mut command);
         let (ask, token) = self.activation_token();
@@ -559,6 +586,10 @@ impl Desktop {
                 && share_marker.is_some_and(|m| m.exists()),
             ask: evidence::ask::offered(entries.iter().map(|e| (e.kind, e.path.as_path()))),
             trash: self.sources.trash.is_some(),
+            launcher: match entries.as_slice() {
+                [one] => self.is_allowed(one),
+                _ => None,
+            },
         }
     }
 
@@ -650,6 +681,7 @@ impl Desktop {
                 }
             }
             Action::Rename => self.start_rename(),
+            Action::AllowLaunching => self.toggle_allowed(),
             Action::Copy => self.clip(Mode::Copy),
             Action::Cut => self.clip(Mode::Cut),
             Action::Trash => self.trash_selected(),
@@ -892,6 +924,10 @@ impl Desktop {
         if self.toast.as_ref().is_some_and(|t| t.popup == Some(id)) {
             self.toast = None;
         }
+        // A click beside the question: no.
+        if self.asking.as_ref().is_some_and(|a| a.popup == Some(id)) {
+            self.asking = None;
+        }
     }
 
     /// Opens the popups the menu and the toast need, once the surface exists: the menu at the
@@ -931,6 +967,23 @@ impl Desktop {
                     tasks.push(Task::done(Message::NewPopUp { settings, id }));
                     tasks.push(input_region(id, (width, height), margins));
                 }
+            }
+        }
+        if let Some(asking) = &mut self.asking
+            && asking.popup.is_none()
+        {
+            // In the middle of the screen, the keyboard taken: Escape says no.
+            let (width, height) = (tokens::ASK_WIDTH, tokens::ASK_HEIGHT);
+            let at = Point::new(
+                ((self.size.width - width) / 2.0).max(0.0),
+                ((self.size.height - height) / 2.0).max(0.0),
+            );
+            let anchor = evidence::app::popup::menu_anchor(at, margins);
+            if let Some(settings) = popup_settings(surface, (width, height), margins, anchor) {
+                let id = Id::unique();
+                asking.popup = Some(id);
+                tasks.push(Task::done(Message::NewPopUp { settings, id }));
+                tasks.push(input_region(id, (width, height), margins));
             }
         }
         if let Some(toast) = &mut self.toast
@@ -1037,7 +1090,7 @@ pub fn load_catalog(dirs: mime_apps::Dirs) -> Task<Message> {
 }
 
 /// Locales to try for the applications' names, as Evidence's: `fr_FR`, then `fr`.
-fn locales() -> Vec<String> {
+pub fn locales() -> Vec<String> {
     let raw = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .iter()
         .find_map(|key| std::env::var(key).ok().filter(|v| !v.is_empty()))
@@ -1086,6 +1139,179 @@ impl Desktop {
                 self.rename_after = other;
                 Task::none()
             }
+        }
+    }
+}
+
+// ---- Launchers (lot Q-318) ----
+
+impl Desktop {
+    /// The name shown under an item: a launcher's application name, else its file's name.
+    pub fn shown_name<'a>(&'a self, entry: &'a Entry) -> &'a str {
+        match self.launchers.get(&entry.path) {
+            Some((_, Some(launcher))) => launcher.name(),
+            _ => &entry.name,
+        }
+    }
+
+    /// The launcher an item is, as last read, if it is one.
+    pub fn launcher_of(&self, entry: &Entry) -> Option<&Launcher> {
+        self.launchers.get(&entry.path)?.1.as_ref()
+    }
+
+    /// Reads the launchers of the folder not read since they last changed, off the interface
+    /// thread; those gone are forgotten.
+    pub(crate) fn read_launchers(&mut self) -> Task<Message> {
+        let present: std::collections::HashSet<&PathBuf> =
+            self.files.iter().map(|e| &e.path).collect();
+        self.launchers.retain(|path, _| present.contains(path));
+        let wanted: Vec<(PathBuf, Option<std::time::SystemTime>)> = self
+            .files
+            .iter()
+            .filter(|e| launchers::is_launcher(e))
+            .filter(|e| {
+                self.launchers
+                    .get(&e.path)
+                    .is_none_or(|(modified, _)| *modified != e.modified)
+            })
+            .map(|e| (e.path.clone(), e.modified))
+            .collect();
+        if wanted.is_empty() {
+            return Task::none();
+        }
+        for (path, modified) in &wanted {
+            // Known while it is read: not asked again meanwhile; the name it had stays.
+            let before = self.launchers.remove(path).and_then(|(_, l)| l);
+            self.launchers.insert(path.clone(), (*modified, before));
+        }
+        let locales = locales();
+        Task::perform(
+            async move { launchers::read_all(wanted, &locales) },
+            Message::Launchers,
+        )
+    }
+
+    /// The launchers read: their names show.
+    pub fn take_launchers(&mut self, read: launchers::Read) {
+        for (path, modified, launcher) in read {
+            if let Some(known) = self.launchers.get_mut(&path)
+                && known.0 == modified
+            {
+                known.1 = launcher;
+            }
+        }
+    }
+
+    /// A launcher double-clicked, read again: started when allowed, asked about otherwise.
+    pub fn launcher_opened(&mut self, path: PathBuf, launcher: Option<Launcher>) -> Task<Message> {
+        let Some(launcher) = launcher else {
+            // No application: a launcher of a link, or a file named as a launcher. As a
+            // program, it never runs (audit I-14).
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            self.say(sherlock_ui::desktop::text::open_failed(&name), false);
+            return self.sync_popups();
+        };
+        if self.allowed.contains(&launcher) {
+            return self.start_launcher(&launcher);
+        }
+        let close = self.close_asking();
+        self.asking = Some(Asking {
+            path,
+            launcher,
+            popup: None,
+        });
+        Task::batch([close, self.sync_popups()])
+    }
+
+    /// The question answered: allowed, the launcher is remembered and starts.
+    pub fn answer_launcher(&mut self, allow: bool) -> Task<Message> {
+        let Some(asking) = self.asking.clone() else {
+            return Task::none();
+        };
+        let close = self.close_asking();
+        if !allow {
+            return close;
+        }
+        self.allowed.allow(&asking.launcher);
+        let save = self.save_allowed();
+        let start = self.start_launcher(&asking.launcher);
+        Task::batch([close, save, start])
+    }
+
+    /// « Autoriser le lancement » in the items' menu: the launcher selected allowed, or no
+    /// longer.
+    pub fn toggle_allowed(&mut self) -> Task<Message> {
+        let Some(launcher) = self
+            .selected_entries()
+            .first()
+            .and_then(|e| self.launcher_of(e))
+            .cloned()
+        else {
+            return Task::none();
+        };
+        if self.allowed.contains(&launcher) {
+            self.allowed.forbid(&launcher);
+        } else {
+            self.allowed.allow(&launcher);
+        }
+        self.save_allowed()
+    }
+
+    /// Whether the launcher of `entry`, as last read, is allowed to run.
+    pub fn is_allowed(&self, entry: &Entry) -> Option<bool> {
+        self.launcher_of(entry).map(|l| self.allowed.contains(l))
+    }
+
+    /// Starts the application of `launcher`, in a terminal when it asks for one, from its own
+    /// folder when it names one.
+    fn start_launcher(&mut self, launcher: &Launcher) -> Task<Message> {
+        let entry = &launcher.entry;
+        let runnable = entry
+            .try_exec
+            .as_deref()
+            .is_none_or(mime_apps::entry::is_executable);
+        let command = match &self.catalog {
+            Some(catalog) => catalog.command(entry, &[]),
+            None if !entry.terminal => entry.command(&[]),
+            None => None,
+        };
+        match command.filter(|_| runnable) {
+            Some((program, args)) => {
+                let mut launch = Launch::new(&entry.id, program, args);
+                launch.dir = entry.working_dir.clone();
+                self.launch(launch)
+            }
+            None => {
+                self.say(sherlock_ui::desktop::text::open_failed(&entry.name), false);
+                self.sync_popups()
+            }
+        }
+    }
+
+    /// Writes the launchers allowed, off the interface thread.
+    fn save_allowed(&self) -> Task<Message> {
+        let Some(path) = self.sources.allowed.clone() else {
+            return Task::none();
+        };
+        let allowed = self.allowed.clone();
+        Task::perform(
+            async move {
+                if let Err(error) = launchers::save(&path, &allowed) {
+                    tracing::warn!(%error, ?path, "the launchers allowed are not kept");
+                }
+            },
+            |()| Message::AllowedSaved,
+        )
+    }
+
+    /// The question gone, and its popup.
+    fn close_asking(&mut self) -> Task<Message> {
+        match self.asking.take().and_then(|a| a.popup) {
+            Some(id) => Task::done(Message::RemoveWindow(id)),
+            None => Task::none(),
         }
     }
 }

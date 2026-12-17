@@ -8,7 +8,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use sherlock_ui::color::Theme;
+use sherlock_ui::color::{Color, Theme};
 
 use crate::gtk::{self, Gtk};
 use crate::qt::{self, QT5_ROLES, QT6_ROLES};
@@ -166,9 +166,10 @@ impl File {
     }
 }
 
-/// Every generated file, at its place in `layout`. The settings of qt5ct and qt6ct name the
-/// dark palette: the session switches it to the theme of the moment (`apply`).
-pub fn files(layout: &Layout) -> Vec<File> {
+/// Every generated file, at its place in `layout`, coloured with `accent` (the fill of the
+/// accent colour, `None` for the green). The settings of qt5ct and qt6ct name the dark
+/// palette: the session switches it to the theme of the moment (`apply`).
+pub fn files(layout: &Layout, accent: Option<Color>) -> Vec<File> {
     let mut files = Vec::new();
     for theme in Theme::ALL {
         let dir = layout
@@ -182,23 +183,23 @@ pub fn files(layout: &Layout) -> Vec<File> {
         files.push(File::text(dir.join("index.theme"), gtk::index(theme)));
         files.push(File::text(
             dir.join("gtk-3.0/gtk.css"),
-            gtk::stylesheet(&base3, theme),
+            gtk::stylesheet(&base3, theme, accent),
         ));
         files.push(File::text(
             dir.join("gtk-4.0/gtk.css"),
-            gtk::stylesheet(base4, theme),
+            gtk::stylesheet(base4, theme, accent),
         ));
         let colors = layout
             .data
             .join("color-schemes")
             .join(qt::kde_file_name(theme));
-        files.push(File::text(colors, qt::kde_colors(theme)));
+        files.push(File::text(colors, qt::kde_colors(theme, accent)));
         let libadwaita = layout
             .themes()
             .join(format!("libadwaita/{}.css", crate::variant(theme)));
-        files.push(File::text(libadwaita, gtk::libadwaita(theme)));
+        files.push(File::text(libadwaita, gtk::libadwaita(theme, accent)));
         for tool in Qt::ALL {
-            let palette = qt::qtct_palette(theme, tool.roles());
+            let palette = qt::qtct_palette(theme, accent, tool.roles());
             files.push(File::text(layout.qtct_palette(tool, theme), palette));
         }
     }
@@ -213,7 +214,8 @@ pub fn files(layout: &Layout) -> Vec<File> {
     files
 }
 
-/// Writes every generated file under `root`, laid out as in a home folder, to look at them.
+/// Writes every generated file under `root`, laid out as in a home folder, to look at them,
+/// with the green accent.
 /// Without `force`, refuses to overwrite anything: no file is written if one is already there.
 pub fn generate(root: &Path, force: bool) -> Result<Vec<PathBuf>, Error> {
     let target = Layout {
@@ -221,7 +223,7 @@ pub fn generate(root: &Path, force: bool) -> Result<Vec<PathBuf>, Error> {
         data: root.join(".local/share"),
         home: root.to_owned(),
     };
-    let files = files(&target);
+    let files = files(&target, None);
     let there = files.iter().find(|f| f.path.symlink_metadata().is_ok());
     if let (false, Some(there)) = (force, there) {
         return Err(Error::Exists(there.path.clone()));
@@ -522,6 +524,42 @@ pub fn uninstall(layout: &Layout, stamp: &str) -> Result<Vec<Action>, Error> {
         let _ = fs::remove_dir(dir);
     }
     Ok(actions)
+}
+
+/// Writes `files` again where they differ from what is installed (lot PZ-02: the accent
+/// changed): only the files `install` wrote and the user left as they were; a file the user
+/// changed since, or one that is not installed, stays as it is. The manifest takes the new
+/// fingerprints, so that `install` and `uninstall` still know the files as ours. Returns the
+/// files written.
+pub fn refresh(layout: &Layout, files: &[File]) -> Result<Vec<PathBuf>, Error> {
+    let manifest_path = layout.manifest();
+    let mut manifest = read_manifest(&manifest_path)?;
+    let mut written = Vec::new();
+    for file in files {
+        let Some(entry) = manifest.files.get(&file.path).cloned() else {
+            continue;
+        };
+        let wanted = fingerprint(&file.content);
+        if wanted == entry.fingerprint {
+            continue;
+        }
+        match look(&file.path)? {
+            Found::Content(current) if fingerprint(&current) == entry.fingerprint => {}
+            _ => continue,
+        }
+        // The manifest first: a file written but not listed would read as the user's.
+        manifest.files.insert(
+            file.path.clone(),
+            Entry {
+                backup: entry.backup.clone(),
+                fingerprint: wanted,
+            },
+        );
+        write_manifest(&manifest_path, &manifest)?;
+        write_atomic(&file.path, &file.content, file.executable)?;
+        written.push(file.path.clone());
+    }
+    Ok(written)
 }
 
 /// Whether `path` was installed and is listed in the manifest.

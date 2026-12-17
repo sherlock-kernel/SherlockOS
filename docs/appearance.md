@@ -68,6 +68,11 @@ they were, byte for byte: nothing moves for whoever keeps it.
   program reads that colour and never decodes the wallpaper. An image of the user's keeps the
   colour drawn before (its thumbnail comes with lot PZ-03).
 
+- **The applications of others (lot PZ-02).** `toolkit-theme follow` writes the GTK 3 and 4
+  themes, the libadwaita colours, the qt5ct and qt6ct palettes and the KDE schemes again with
+  the accent, has GTK and Qt read them again, and sets GNOME's `accent-color` to the nearest of
+  its own (reset for the green): see « The accent colour » in `docs/third-party-theming.md`.
+
 Tests: `color::accent` (every accent legible in both themes, the green untouched, the palettes
 kept, the hue of a sky, a sunset, a red astride 0°, a grey picture), `appearance-config`
 (read, written with the other keys kept, followed live), and Control Room's
@@ -107,6 +112,13 @@ The owner found the desktop too little customisable (17 December 2026). Before l
 | Icons | Fixed | Fixed | Icon themes | Icon themes (Tweaks) |
 | Sounds | Alert sound, its volume, UI sounds | Sound schemes, each event | Sound theme, each event | Alert sound, on or off |
 | Looks | Light, dark, auto; icon and widget style | Themes (wallpaper, colour, sounds, pointer together) | Global themes (everything at once) | — |
+
+**A wallpaper that changes (lot PZ-04).** « Fond d'écran » on « Apparence » offers « Faire
+défiler »: no (the default), the collection, or a folder of the user's chosen through the file
+chooser; « Changer d'image », every 5, 15 or 30 minutes, every hour, every 3 hours, every day,
+or at each session; « Ordre aléatoire ». The compositor crossfades to the next picture when the
+interval is over. « Pour le thème clair » gives a picture of the user's a pendant for the day,
+which follows the theme like the collection's pairs. See « Slideshow » in `docs/compositor.md`.
 
 **The lots, in the order of their value to the owner.** Each setting goes live at once,
 is found by Control Room's search, is kept in the settings file its program already reads

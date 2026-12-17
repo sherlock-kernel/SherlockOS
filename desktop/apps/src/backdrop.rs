@@ -77,7 +77,7 @@ pub fn wallpaper(var: impl Fn(&str) -> Option<OsString>, theme: color::Theme) ->
         color::Theme::Light => ThemeVariant::Light,
         color::Theme::Dark => ThemeVariant::Dark,
     };
-    let path = match config.choice(variant) {
+    let path = match config.shown_now(variant, &var) {
         Choice::Path(path) => path,
         Choice::Installed(id) => wallpaper::find(&id, &wallpaper::dirs(&var))?,
     };

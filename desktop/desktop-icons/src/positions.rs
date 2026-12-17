@@ -8,14 +8,21 @@
 //!
 //! ```text
 //! # The places of the desktop's icons.
+//! version ⇥ 2
 //! 17x8 ⇥ 0 ⇥ 0 ⇥ Notes.txt
 //! 17x8 ⇥ 0 ⇥ 1 ⇥ Photo%09de%20vacances.jpg
 //! 17x8 ⇥ 2.35 ⇥ 0.8 ⇥ Plan.pdf
 //! 17x8 ⇥ 0 ⇥ 2 ⇥ /home
 //! ```
 //!
-//! A place is a column and a row, counted in cells from the top right corner; off the grid
+//! A place is a column and a row, counted in cells from the top left corner; off the grid
 //! (« Aligner sur la grille » off, lot DK-04) it falls between cells, in fractions of a cell.
+//!
+//! Version 2 (lot Q-318) counts the columns from the left. A file without the `version` line
+//! was written by the grid of DK-01, counted from the right, which wrote the place of every
+//! item and not only of those moved by hand: read as it is, it would keep the trash and the
+//! files never moved against the right edge. Its places are left, and the items fill the grid
+//! from the top left once; from then on every place is kept again.
 //! A name is written with `%` before the bytes that would break its line (`%`, a tab, a line
 //! break, a carriage return), so that any file name reads back, even one that is not UTF-8. The
 //! places shown beside the files (the home folder, the trash, the disks, the servers) have a
@@ -34,13 +41,16 @@ pub const FILE: &str = "desktop-icons";
 pub const MAX_SIZE: u64 = 2 << 20;
 /// Shapes of grid kept: the oldest goes first.
 pub const SHAPES: usize = 8;
+/// The version of the file: its line `version ⇥ 2`. Without it, the columns of the places
+/// were counted from the right (DK-01).
+pub const VERSION: &str = "2";
 
 /// The key of a grid's shape: `<columns>x<rows>`.
 pub fn shape(grid: &Grid) -> String {
     format!("{}x{}", grid.cols, grid.rows)
 }
 
-/// Where an icon lies: its column, counted from the right edge, and its row, in cells. On a
+/// Where an icon lies: its column, counted from the left edge, and its row, in cells. On a
 /// cell when the icons snap to the grid; anywhere between otherwise.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Spot {
@@ -103,9 +113,17 @@ pub struct Positions {
 }
 
 impl Positions {
-    /// Reads the file's text; a line that cannot be read is left out.
+    /// Reads the file's text; a line that cannot be read is left out, and so is a file of the
+    /// version before (`VERSION`).
     pub fn parse(text: &[u8]) -> Self {
         let mut positions = Self::default();
+        let version = format!("version\t{VERSION}");
+        let current = text
+            .split(|&b| b == b'\n')
+            .any(|line| line.trim_ascii() == version.as_bytes());
+        if !current {
+            return positions;
+        }
         for line in text.split(|&b| b == b'\n') {
             if line.starts_with(b"#") || line.iter().all(u8::is_ascii_whitespace) {
                 continue;
@@ -134,6 +152,7 @@ impl Positions {
     /// The file's text.
     pub fn write(&self) -> Vec<u8> {
         let mut out = b"# The places of the desktop's icons (docs/desktop.md).\n".to_vec();
+        out.extend_from_slice(format!("version\t{VERSION}\n").as_bytes());
         for (shape, places) in &self.shapes {
             for (name, spot) in places {
                 let (col, row) = (number(spot.col), number(spot.row));
@@ -306,13 +325,33 @@ mod tests {
     #[test]
     fn broken_lines_are_left_out() {
         let read = Positions::parse(
-            b"# c\narranged = nope\n1x1\t0\n1x1\tz\t0\ta\n1x1\t0\t0\t%G1\n1x1\t-1\t0\tneg\n1x1\tNaN\t0\tnan\n1x1\t0\t0\tok\n",
+            b"# c\nversion\t2\narranged = nope\n1x1\t0\n1x1\tz\t0\ta\n1x1\t0\t0\t%G1\n1x1\t-1\t0\tneg\n1x1\tNaN\t0\tnan\n1x1\t0\t0\tok\n",
         );
         assert_eq!(
             read.kept("1x1", OsStr::new("ok")),
             Some(Spot::new(0.0, 0.0))
         );
         assert_eq!(read.shapes[0].1.len(), 1);
+    }
+
+    /// The file of DK-01 counted the columns from the right and kept every item's place, the
+    /// trash's and the files' never moved included: its places are left once (lot Q-318).
+    #[test]
+    fn places_counted_from_the_right_are_left_once() {
+        let old = b"# The places of the desktop's icons (docs/desktop.md).\n\
+                    17x7\t16\t0\t/home\n17x7\t0\t1\t/trash\n17x7\t0\t2\tsteam.desktop\n";
+        let read = Positions::parse(old);
+        assert!(read.is_empty());
+        assert_eq!(read.kept("17x7", OsStr::new("/trash")), None);
+        // Written again, with its version: read back as it is.
+        let mut positions = Positions::default();
+        positions.set("17x7", [(OsStr::new("/trash"), Spot::new(0.0, 1.0))]);
+        let text = positions.write();
+        assert!(String::from_utf8_lossy(&text).contains("\nversion\t2\n"));
+        assert_eq!(
+            Positions::parse(&text).kept("17x7", OsStr::new("/trash")),
+            Some(Spot::new(0.0, 1.0))
+        );
     }
 
     #[test]

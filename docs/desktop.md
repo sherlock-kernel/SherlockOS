@@ -37,7 +37,8 @@ takes, and in which lot.
 | --- | --- | --- | --- | --- | --- |
 | Free places | Anywhere; « Aligner sur la grille » optional | Snapped to a grid; free if « Align to grid » off | Snapped to a grid | Snapped to a grid, can be locked | Snapped to a grid, the place of each file kept (DK-01); anywhere when « Aligner sur la grille » is off (DK-04) |
 | Sort | Name, kind, date (modified, created, added, opened), size, tags; « Ranger » once or kept | Name, size, type, date; auto-arrange kept | Name, date, size, type, kept | Manual, name, size, type, date | « Ranger par » name, kind, date, size, kept until moved by hand; « Aligner » (DK-01) |
-| New items go | Next free place from the top right | Next free place from the top left | A corner chosen in the settings | Next free place | Next free place from the top right, a column downwards, under the bar (DK-01) |
+| New items go | Next free place from the top right | Next free place from the top left, a column downwards | A corner chosen in the settings, top left by default | Next free place from the top left, a column downwards | Next free place from the top left, a column downwards, under the bar, the places first (Q-318; the top right of DK-01 before) |
+| The room | The whole screen less the menu bar and the Dock | Edge to edge, the leftover shared between the cells | Edge to edge less a margin | The cells spread over the whole area | Edge to edge, 12 points of margin, the leftover shared between the cells in whole pixels (Q-318) |
 | Groups | Stacks by kind, date or tags, unfolded in place | None | Stacks by type (option) | None | Not yet: a later lot (see "What is not done yet") |
 
 ### Selection and keyboard
@@ -95,8 +96,9 @@ and not the compositor: ADR 0076.
 | `src/lib.rs` | The surface (`surface()`: four anchors, background layer, keyboard on demand), the daemon on the shell socket |
 | `src/items.rs` | The folder (`XDG_DESKTOP_DIR` from `user-dirs.dirs`, else `~/Bureau`), read with Evidence's `listing::read_dir`, hidden files left out unless the settings show them; the orders of « Ranger par » |
 | `src/places.rs` | The home folder, the trash, the disks and the servers shown beside the files (DK-04) |
-| `src/grid.rs` | The grid: cells from the icon and label sizes, slots counted from the right edge, placing kept slots first then the others on the nearest free cell, a group moved together, the arrows |
+| `src/grid.rs` | The grid: cells from the icon and label sizes, sharing the work area, slots counted from the left edge, placing kept slots first then the others on the nearest free cell, a group moved together, the arrows |
 | `src/positions.rs` | The places kept between sessions, in `$XDG_STATE_HOME/sherlockos/desktop-icons`; a place between cells when the grid is off (DK-04) |
+| `src/launchers.rs` | The launchers (`.desktop`): their name and digest read off the interface thread, those allowed to run, in `$XDG_STATE_HOME/sherlockos/desktop-launchers` (Q-318) |
 | `src/label.rs` | Names on two lines, cut after a space, a dash, an underscore or a dot, the last line shortened in its middle (`sherlock_ui::ellipsis`); measured once and cached |
 | `src/pictures.rs` | Type icons from the icon theme (Evidence's `TypeIcons`), folder faces, thumbnails from Evidence's `thumbs` |
 | `src/app.rs` | The state: entries, slots, selection, pointer and keyboard, the watcher, arrivals |
@@ -104,10 +106,17 @@ and not the compositor: ADR 0076.
 | `sherlock-ui/src/desktop.rs` | The tokens: sizes, spacings, colours of labels and backdrops |
 
 **The grid.** A cell is the icon (64 points by default) with its padding, and two lines of label (12
-points); its width is the icon plus 44 points, at least 84. Cells fill **from the top right, a
-column downwards**, then the next column to the left, as on macOS: the right edge is where the eye
-finds new files, away from windows opened at the left. The grid starts 12 points inside the room
-left by the bar and the dock.
+points); its width is the icon plus 44 points, at least 84. Cells fill **from the top left, a
+column downwards**, then the next column to the right, as on Windows and KDE (lot Q-318): the home
+folder, the trash, the disks, then the files, in one order, none split to another side. DK-01
+filled from the top right, as macOS; the owner's desktop of 16 December had the trash and
+`steam.desktop` against the right edge, the home folder he had moved at the left. The grid starts
+12 points inside the room left by the bar and the dock, and its cells share all that room: as many
+as fit, each widened by the rest divided between them, in whole pixels, as KDE spreads them. DK-01
+counted the cells from the right and left the rest of a cell on the left, 68 points on a screen of
+1,920, so an icon dragged to the left stopped 80 points from the edge. The grid is the surface's
+size as the compositor gives it, in logical points (the screen's scale applied); before that size
+comes, nothing is written.
 
 **Places.** Every file keeps its slot, column and row, written for each shape of the grid (columns ×
 rows) as Windows keeps one per resolution: a screen of another size gets its own places, and starts
@@ -116,10 +125,17 @@ free cell; a full grid piles what is left on its last cell. A new file takes the
 The file is written atomically, readable by the user only, at most 2 MiB and 8 shapes:
 
 ```text
+version ⇥ 2
 17x8 ⇥ 0 ⇥ 0 ⇥ Notes.txt
 17x8 ⇥ 2.25 ⇥ 0.5 ⇥ Photo.jpg
 17x8 ⇥ 0 ⇥ 1 ⇥ /trash
 ```
+
+The columns count from the left since lot Q-318 (`version ⇥ 2`). A file without that line comes
+from DK-01, its columns counted from the right; it also held the place of every item, those never
+moved included, so read as it was it would have kept the trash and the files against the right
+edge: its places are left once, the items fill from the top left, and every place is kept again
+from then on.
 
 A name is written with `%` before the bytes that would break its line, so any name of the file
 system reads back, UTF-8 or not. A column or a row with decimals is a place between cells, left
@@ -183,10 +199,33 @@ The desktop does what Evidence does to the same files, with Evidence's own opera
 **Open.** A double click, Enter or Ctrl+O opens what is selected: a folder in Evidence, a file
 with the default application of its type (`mime-apps`, the same associations as Evidence and
 Control Room’s default applications page), the files sharing an application in one launch, a file
-of no known type with `xdg-open`. A program or a launcher is never run this way (audit I-14).
+of no known type with `xdg-open`. A program is never run this way (audit I-14); a launcher runs
+once allowed (below).
 Each program starts in a systemd scope of its own with an activation token of the desktop's
 surface: its window comes forward. « Ouvrir avec » lists the applications of the selection's
 type, the default first, at most eight.
+
+**Launchers (lot Q-318).** A `.desktop` file on the desktop is shown as its application: the
+`Name` of its `[Desktop Entry]` in the session's language (`Name[fr_FR]`, `Name[fr]`, then `Name`)
+and its `Icon` from the icon themes, never its file name; `steam.desktop` reads « Steam » under
+Steam's icon. A double click starts its application (`Exec`, its field codes expanded without
+files, in a terminal when it asks, from its `Path`), with the trust GNOME asks for: a launcher
+never allowed asks first, in the middle of the screen, « Lancer « Steam » ? », what it will run
+shown, « Annuler » or « Autoriser et lancer »; Escape or a click beside it says no, Enter never
+says yes. Allowed, it is remembered by the SHA-256 of its content in
+`$XDG_STATE_HOME/sherlockos/desktop-launchers`, and starts at once from then on. A launcher rewritten
+is another one and asks again, where GNOME's `metadata::trusted` stays on a rewritten file; the
+file is read once at the double click and what starts is what those bytes say, so nothing changes
+between the question and the start. « Autoriser le lancement » in its menu allows it, or no longer,
+as GNOME's « Allow Launching ». A file named `.desktop` that is no application (a link, hidden, no
+`Exec`) keeps its file name and is never run; any other program still never runs by a double
+click (audit I-14).
+
+| | macOS | Windows 11 | GNOME (DING) | KDE (Folder View) | SherlockOS |
+| --- | --- | --- | --- | --- | --- |
+| Launcher shown as | An alias: its name, its target's icon | A shortcut (`.lnk`): its name without `.lnk`, its target's icon, a small arrow | `Name` and `Icon` once trusted, the file name and a generic icon before | `Name` and `Icon` | `Name` in the session's language and `Icon` (Q-318) |
+| Double click | Opens the target; an app downloaded is asked about once by Gatekeeper | Runs the target; a file from the internet (Mark of the Web) asks once, « Always ask » unticked | Untrusted: « Untrusted Desktop File », « Trust and Launch » sets `metadata::trusted` and the executable bit | Not executable: « Untrusted Program », run anyway or make it executable | Not allowed yet: asked once, remembered by its content's digest; asked again once rewritten (Q-318) |
+| Remembered by | The quarantine attribute removed | The Zone.Identifier stream removed | A gvfs attribute on the file | The executable bit | A digest in the desktop's state, the file untouched |
 
 **Rename.** F2, or « Renommer », opens a field in place of the name, wider than the cell and
 kept inside the screen, the name selected without its extension; Enter or a click elsewhere
@@ -404,6 +443,15 @@ desktop").
   keyboard; a window activated or Mission Control brings them back; the hot corner triggers
   once per visit, and never when it is off. `src/show_desktop.rs`: the side each window goes
   to, the corner's last pixels.
+- Lot Q-318: `src/grid.rs`, `the_cells_reach_every_edge_of_the_work_area` (1920 × 980 and
+  four other screens and sizes: the first column at the left margin, the last within a pixel a
+  column of the right one, each corner cell under the pointer, a drop past an edge in the cell
+  along it); `src/positions.rs`, the file of DK-01 left once; `src/launchers.rs`, the name in the
+  session's language, the files that are no application, the launchers allowed kept and asked
+  again once changed. `tests/desktop.rs`: `everything_fills_from_the_top_left_and_every_edge_cell_is_reachable`
+  (the owner's desktop: home, trash, `steam.desktop` in the first column, dragged to the right
+  edge, the bottom right corner and back to the left edge), `a_launcher_shows_its_applications_name_and_icon`,
+  `a_launcher_asks_once_then_starts_its_application`, and the capture `desktop-icons-launcher`.
 - `desktop/compositor/tests/window_menus.rs`,
   `a_desktop_menu_over_a_window_is_drawn_in_front_and_takes_the_click`.
 - `desktop/compositor/tests/headless.rs`, `a_neutral_surface_mapped_first_leaves_the_bars_zone`:
@@ -422,6 +470,7 @@ desktop").
 | The desktop's menu, « Ranger par » open, light theme | ![](../desktop/visual-check/references/desktop-icons-desktop-menu-light.png) |
 | A rename in place, and the toast with « Annuler » | ![](../desktop/visual-check/references/desktop-icons-rename.png) |
 | A document dragged out, dimmed in its cell, over a folder lit to take it (DK-03) | ![](../desktop/visual-check/references/desktop-icons-drop.png) |
+| `steam.desktop` shown as « Steam », and the question before it first runs (Q-318) | ![](../desktop/visual-check/references/desktop-icons-launcher.png) |
 
 ## The lots
 
