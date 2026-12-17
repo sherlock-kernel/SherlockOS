@@ -26,6 +26,8 @@ pub enum Failure {
     Folder(crate::places::Refusal),
     /// It does not fit the sandbox's state (a stopped sandbox's shell).
     State,
+    /// « Reprendre » on a sandbox that is not frozen (lot L-42).
+    NotFrozen,
     /// Podman refused: its own message, first line.
     Refused(String),
     /// Podman did not answer in time; it was stopped.

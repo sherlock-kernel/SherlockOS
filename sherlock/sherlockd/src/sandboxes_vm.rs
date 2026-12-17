@@ -34,7 +34,11 @@ pub fn engine(allowed: bool) -> Option<Engine> {
         return None;
     }
     let engine = Engine::system();
-    matches!(engine.readiness(), Readiness::Ready(Isolation::MicroVm)).then_some(engine)
+    matches!(
+        engine.checked_readiness(),
+        Readiness::Ready(Isolation::MicroVm)
+    )
+    .then_some(engine)
 }
 
 /// The engine's name of the VM of `bac`: Sherlock's, apart from the Lab's own names.

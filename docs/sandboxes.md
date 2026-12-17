@@ -209,7 +209,7 @@ group, then `SIGKILL` after three seconds.
 - **« Figer »**: `podman pause`, the VM's memory kept; « Reprendre » thaws it.
 - **The disk**: `ls` reads each container's size; a sandbox over its `disk_gib` is stopped and
   said (a soft limit: krun's disk is the image's layers, with no quota of its own).
-- **Throwaway**: `--rm`; stopping it deletes it, its network and its proxy.
+- **Throwaway**: stopping it deletes it, its network and its proxy. Not Podman's `--rm` (lot L-42): a VM that failed as it started vanished with its journal before its failure could be read; it now stays, stopped and said « échec », until it is deleted.
 
 ## A sandbox's files (lot L-24)
 
@@ -366,6 +366,43 @@ n'offre pas KVM, le bac à sable partage donc le noyau du système. » Without P
 without the guest, or without sub-ids for the user (`/etc/subuid`), nothing is made and the
 reason is given.
 
+### What a failure says (lot L-42)
+
+A VM that stops as it starts, or whose guest never answers, is said from its own words: the
+last 20 lines of `podman logs`, standard output **and** error (the VM's and the guest's words
+are on the error, which was not read: every failure said « … sans rien écrire. Vérifie que
+l'image contient /bin/sh », which was never the cause). The line kept is one the engine knows
+(`text::cause`), else the last; the known causes are said in French before the line itself:
+libkrunfw missing or not matching libkrun, the start command missing from the image, the
+memory, `/dev/kvm`, the disk full, a port taken, the `.git` that could not be kept read only.
+With no word at all, the user is sent to `sherlockos-sandbox status --again` (the probe).
+
+The failure is kept in `~/.local/share/sherlockos/sandboxes/failed/<name>` until the sandbox
+starts or is deleted: its card says « échec » in place of its state, with the sentence, after
+the Lab is opened again too. « Figer » on a sandbox that does not run and « Reprendre » on one
+that is not frozen are said in French without asking Podman, whose refusal was English.
+
+### The probe VM (lot L-41)
+
+`krun` installed and `/dev/kvm` open do not prove that a microVM starts: with libkrun 1.19.8
+beside libkrunfw 6 (lot L-40) every sandbox failed while `status` and the Lab said « microVM ».
+Now `status`, the Lab, a creation and Sherlock (`checked_readiness`) first boot a **probe VM**
+when none was kept for what is installed (`probe.rs`): the smallest sandbox, no image (a folder
+of the engine's, `probe-root`, as its root through `podman run --rootfs`), the guest on its
+published port, asked one command. It proves what a sandbox needs: the VM boots on libkrunfw's
+kernel and a listen of the guest answers through TSI, within 20 s.
+
+Its verdict is kept in `~/.local/share/sherlockos/sandboxes/probe` with a fingerprint of what it
+ran on: `krun`, `podman`, the guest, each `libkrun*` file of `/usr/lib` (path, target, size,
+date) and the running kernel. An update that changes any of them probes again; nothing else
+does. `sherlockos-sandbox status --again` probes anew. `SHERLOCKOS_SANDBOX_PROBE=0` turns it off.
+
+When the probe fails, sandboxes are made with `crun`: the owner always has a sandbox that
+works, said everywhere as « Isolation réduite. Les microVM ne démarrent pas sur cet ordinateur,
+le bac à sable partage donc le noyau du système. », with the cause below it: libkrunfw that
+does not go with libkrun, a VM that never answers on its network, the VM's last words, or
+Podman's refusal. The sandboxes already made as microVMs keep their isolation.
+
 ## Tests
 
 | Where | What | Runs |
@@ -373,7 +410,7 @@ reason is given.
 | `sandbox-guest` | The wire, the agent in-process (output, codes, stdin, terminal and resize, signals, the key refused, timeouts), the proxy's allow-list, parsing and a real forward and tunnel on loopback, the DNS parser | `verify` |
 | `sandbox-engine` `src/tests.rs` | Against a fake `podman` script that writes its calls, with a real guest agent in-process: the order of the calls to make, start, stop, snapshot, restore, clone and copy; the arguments (VM size, proxy, folder, ports, labels); every refusal; usage from cgroup files. Podman itself is **mocked** here | `verify` |
 | `sandbox-engine` `tests/boot_time.rs` | A **real microVM** timed: each preset of `SHERLOCKOS_SANDBOX_BENCH` made (each step's time), stopped, started again; its image removed first with `SHERLOCKOS_SANDBOX_BENCH_COLD=1`; the budgets above | `CI sandbox` |
-| `sandbox-engine` `tests/microvm.rs` | A **real microVM**: its kernel is not the host's, the folder read only, the network cut, the allow-list (one domain through, another refused, nothing around the proxy), a snapshot restored, a throwaway gone, a port answering on the host, a writable folder's `.git` kept read only and its links not followed out of it. Skipped unless `SHERLOCKOS_SANDBOX_VM=1` | `CI sandbox` (below) |
+| `sandbox-engine` `tests/microvm.rs` | A **real microVM**: the probe VM answers and its verdict is kept, its kernel is not the host's, the folder read only, the network cut, the allow-list (one domain through, another refused, nothing around the proxy), a snapshot restored, a throwaway gone, a port answering on the host, a writable folder's `.git` kept read only and its links not followed out of it. Skipped unless `SHERLOCKOS_SANDBOX_VM=1` | `CI sandbox` (below) |
 
 The workflow `.github/workflows/ci-sandbox.yml`, job `sandbox-vm`, runs when the sandboxes
 change: it builds the static guest and the test on the runner, opens `/dev/kvm`, then runs
