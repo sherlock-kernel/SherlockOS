@@ -697,10 +697,15 @@ impl Places {
 /// The file of the frame limit, in the state folder: Steam's container (pressure-vessel) shares
 /// the home, not `$XDG_RUNTIME_DIR`, so MangoHud could not read a file kept there (#921).
 pub const MANGOHUD_FILE: &str = "sherlockos/mangohud.conf";
+/// The variable that turns MangoHud's Vulkan layer on.
+pub const MANGOHUD: &str = "MANGOHUD";
 pub const DISCORD_FLATPAK: &str = "com.discordapp.Discord";
 
-/// The variables that put MangoHud, hidden, under the games Steam starts, with our file: its
-/// frame limit can change while a game runs. Nothing without MangoHud.
+/// The variables that put MangoHud under one game, with our file: its overlay and its frame
+/// limit can change while the game runs. Nothing without MangoHud. Given to a game alone, when
+/// its « Compteur de performances » is on or a frame limit is chosen (lot Q-321,
+/// `App::game_variables`), never to Steam's client: its Vulkan layer then hooked every game's
+/// swapchain, hidden, for nothing.
 pub fn limiter_variables(places: &Places) -> Vec<(String, String)> {
     if !limiter_installed(places) {
         return Vec::new();
@@ -710,7 +715,7 @@ pub fn limiter_variables(places: &Places) -> Vec<(String, String)> {
         let _ = write_fps(&file, 0);
     }
     vec![
-        ("MANGOHUD".into(), "1".into()),
+        (MANGOHUD.into(), "1".into()),
         ("MANGOHUD_CONFIGFILE".into(), file.display().to_string()),
     ]
 }
@@ -740,14 +745,21 @@ pub fn write_fps(file: &Path, fps: u32) -> std::io::Result<()> {
     write_mangohud(file, fps, read_shown(file))
 }
 
-/// Writes the frame limit and whether MangoHud's overlay shows.
+/// Writes the frame limit and whether MangoHud's overlay shows; nothing when the file says so
+/// already. Each Vulkan instance MangoHud is in (the game's, Proton's xalia…) watches the file and
+/// reads it again when it changes, all at once and without a lock: a write it did not need could
+/// corrupt a game's memory (MangoHud issue 2253, 0.8.4 with NVIDIA 620, lot Q-321).
 pub fn write_mangohud(file: &Path, fps: u32, shown: bool) -> std::io::Result<()> {
+    let hidden = if shown { "" } else { "no_display\n" };
+    let text = format!("{hidden}fps_limit={fps}\n");
+    if std::fs::read_to_string(file).is_ok_and(|now| now == text) {
+        return Ok(());
+    }
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = file.with_extension("tmp");
-    let hidden = if shown { "" } else { "no_display\n" };
-    std::fs::write(&tmp, format!("{hidden}fps_limit={fps}\n"))?;
+    std::fs::write(&tmp, text)?;
     std::fs::rename(&tmp, file)
 }
 
@@ -2008,6 +2020,13 @@ mod tests {
             "no_display\nfps_limit=60\n"
         );
         assert!(!read_shown(&places.mangohud()));
+        // Lot Q-321: the same values leave the file as it is, never replaced under MangoHud's
+        // watchers (its issue 2253).
+        let inode = |p: &Path| std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(p).unwrap());
+        let before = inode(&places.mangohud());
+        write_fps(&places.mangohud(), 60).unwrap();
+        write_mangohud(&places.mangohud(), 60, false).unwrap();
+        assert_eq!(inode(&places.mangohud()), before, "rewritten for nothing");
         // A game's « Compteur de performances » (lot J-42): the overlay shown, the limit kept.
         write_mangohud(&places.mangohud(), 60, true).unwrap();
         write_fps(&places.mangohud(), 30).unwrap();

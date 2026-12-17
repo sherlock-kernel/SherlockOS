@@ -201,6 +201,79 @@ impl Cards {
     }
 }
 
+/// The variables of a game: `mangohud`'s first, then the `card`'s with `CARD_MARK` last, which
+/// closes our words in Steam's launch options (`source::steam::with_card`). MangoHud's without a
+/// card to choose get `CARD_MARK=none`. A value a shell would split or read (a home with a
+/// space in its path) cannot go into launch options: MangoHud is left out then (lot Q-321).
+pub fn with_mangohud(
+    mangohud: Vec<(String, String)>,
+    card: Vec<(String, String)>,
+) -> Vec<(String, String)> {
+    let plain = |value: &str| {
+        value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/._-+,:@%".contains(&b))
+    };
+    if mangohud.is_empty() || !mangohud.iter().all(|(_, value)| plain(value)) {
+        if !mangohud.is_empty() {
+            tracing::warn!("MangoHud's file has a path launch options cannot hold: not given");
+        }
+        return card;
+    }
+    let mut variables = mangohud;
+    if card.is_empty() {
+        variables.push((CARD_MARK.to_owned(), "none".to_owned()));
+    } else {
+        variables.extend(card);
+    }
+    variables
+}
+
+/// The desktop entries of Steam's client: Valve's package's, then Flathub's.
+pub const STEAM_ENTRIES: [&str; 2] = ["steam.desktop", "com.valvesoftware.Steam.desktop"];
+
+/// What starts Steam's client on the dedicated card, the way the desktop's launcher and dock
+/// start it from its entry (`PrefersNonDefaultGPU=true` in Valve's, `dock::launch::runner_for`):
+/// `sherlockos-gpu-run` and the variables it gives. `None` on a machine with one card, or when
+/// Steam's entry does not prefer the dedicated card. An entry missing counts as Valve's (lot
+/// Q-321).
+pub fn steam_runner(home: &Path) -> Option<games::client::Runner> {
+    let dirs = mime_apps::Dirs::from_env(home);
+    let entry = steam_entry(dirs.data());
+    let program = dock::launch::dedicated_runner()?;
+    runner_from(entry.as_ref(), program, sherlock_ui::gpu::offload_env())
+}
+
+/// The first of `STEAM_ENTRIES` in the `applications` folder of `data`, the user's first.
+pub fn steam_entry<'a>(
+    data: impl Iterator<Item = &'a PathBuf>,
+) -> Option<mime_apps::entry::DesktopEntry> {
+    let folders: Vec<PathBuf> = data.map(|d| d.join("applications")).collect();
+    STEAM_ENTRIES.iter().find_map(|id| {
+        folders.iter().find_map(|folder| {
+            let path = folder.join(id);
+            let text = mime_apps::entry::read_entry(&path)?;
+            mime_apps::entry::parse(id, &path, &text, &[])
+        })
+    })
+}
+
+/// `steam_runner` for `entry` (`None`: not found), the runner `program` and its variables.
+pub fn runner_from(
+    entry: Option<&mime_apps::entry::DesktopEntry>,
+    program: PathBuf,
+    env: Vec<(String, String)>,
+) -> Option<games::client::Runner> {
+    if let Some(entry) = entry {
+        dock::launch::runner_for(
+            entry.prefers_dedicated_gpu,
+            dock::launch::What::App,
+            Some(&program),
+        )?;
+    }
+    Some(games::client::Runner { program, env })
+}
+
 /// A card under `/sys/class/drm`, with its PCI address and whether it sleeps.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Device {
@@ -513,6 +586,79 @@ mod tests {
         cards.choose(&one, Card::Automatic);
         assert!(Cards::read(&drm, file).chosen.is_empty());
         assert!(Cards::default().given(&two, Card::Automatic).is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+    /// Lot Q-321: MangoHud's variables before the card's, the mark last; alone with
+    /// `CARD_MARK=none`; left out when a shell would split their path.
+    #[test]
+    fn mangohud_goes_before_the_card_and_never_with_a_split_path() {
+        let pair = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+        let mangohud = vec![
+            pair("MANGOHUD", "1"),
+            pair(
+                "MANGOHUD_CONFIGFILE",
+                "/home/u/.local/state/sherlockos/mangohud.conf",
+            ),
+        ];
+        let card = vec![
+            pair("__NV_PRIME_RENDER_OFFLOAD", "1"),
+            pair(CARD_MARK, "dedicated"),
+        ];
+        let both = with_mangohud(mangohud.clone(), card.clone());
+        assert_eq!(both[..2], mangohud[..]);
+        assert_eq!(both[2..], card[..]);
+        assert_eq!(
+            with_mangohud(mangohud.clone(), Vec::new()).last(),
+            Some(&pair(CARD_MARK, "none"))
+        );
+        assert_eq!(with_mangohud(Vec::new(), card.clone()), card);
+        assert!(with_mangohud(Vec::new(), Vec::new()).is_empty());
+        let spaced = vec![
+            pair("MANGOHUD", "1"),
+            pair(
+                "MANGOHUD_CONFIGFILE",
+                "/home/a b/.local/state/sherlockos/mangohud.conf",
+            ),
+        ];
+        assert_eq!(with_mangohud(spaced, card.clone()), card);
+    }
+    /// Lot Q-321: Steam's client starts on the dedicated card as its entry asks, Valve's first
+    /// then Flathub's, the user's folder before the system's; an entry that does not prefer the
+    /// card keeps it off; no entry counts as Valve's.
+    #[test]
+    fn steam_starts_on_the_card_its_entry_prefers() {
+        let dir = std::env::temp_dir().join(format!("games-steam-entry-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (user, system) = (dir.join("user"), dir.join("system"));
+        let entry = |folder: &Path, id: &str, prefers: bool| {
+            std::fs::create_dir_all(folder.join("applications")).unwrap();
+            let text = format!(
+                "[Desktop Entry]\nType=Application\nName=Steam\nExec=steam %U\n\
+                 PrefersNonDefaultGPU={prefers}\n"
+            );
+            std::fs::write(folder.join("applications").join(id), text).unwrap();
+        };
+        let data = [user.clone(), system.clone()];
+        assert!(steam_entry(data.iter()).is_none());
+        entry(&system, "com.valvesoftware.Steam.desktop", true);
+        assert_eq!(
+            steam_entry(data.iter()).map(|e| e.id),
+            Some("com.valvesoftware.Steam.desktop".to_owned())
+        );
+        entry(&system, "steam.desktop", true);
+        entry(&user, "steam.desktop", false);
+        let found = steam_entry(data.iter()).unwrap();
+        assert_eq!(found.path, user.join("applications/steam.desktop"));
+        let env = vec![("__NV_PRIME_RENDER_OFFLOAD".to_owned(), "1".to_owned())];
+        let gpu_run = PathBuf::from("/usr/lib/sherlockos/sherlockos-gpu-run");
+        assert_eq!(
+            runner_from(Some(&found), gpu_run.clone(), env.clone()),
+            None
+        );
+        let valve = steam_entry([system.clone()].iter()).unwrap();
+        let runner = runner_from(Some(&valve), gpu_run.clone(), env.clone()).unwrap();
+        assert_eq!((runner.program, runner.env), (gpu_run.clone(), env.clone()));
+        assert!(runner_from(None, gpu_run, env).is_some());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

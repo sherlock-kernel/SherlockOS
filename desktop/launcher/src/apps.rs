@@ -170,9 +170,14 @@ impl Apps {
             app: Some(app.id.clone()),
         };
         // `PrefersNonDefaultGPU=true`: on the dedicated card, when the machine has one.
-        Some(match &self.gpu_run {
-            Some(gpu_run) if app.prefers_dedicated_gpu => command.on_dedicated_gpu(gpu_run),
-            _ => command,
+        let runner = dock::launch::runner_for(
+            app.prefers_dedicated_gpu,
+            dock::launch::What::App,
+            self.gpu_run.as_deref(),
+        );
+        Some(match runner {
+            Some(gpu_run) => command.on_dedicated_gpu(gpu_run),
+            None => command,
         })
     }
 

@@ -45,6 +45,9 @@ image = { version = "=0.25.10", default-features = false, features = ["jpeg", "p
 status-notifier = { path = "../status-notifier" }
 icon-theme = { path = "../icon-theme" }
 mime-apps = { path = "../mime-apps" }
+# Steam's client started on the dedicated card as the desktop starts it: the rule of the dock
+# and the launcher for `PrefersNonDefaultGPU` and `sherlockos-gpu-run` (lot Q-321).
+dock = { path = "../dock" }
 # `EVIOCGABS`, the range of a controller's stick: the version the workspace pins.
 libc = "=0.2.191"
 tracing = "=0.1.44"

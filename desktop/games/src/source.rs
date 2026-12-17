@@ -225,6 +225,9 @@ pub struct Settings {
     pub offload: Vec<(String, String)>,
     /// Gives a launcher's command the environment the interface was started with.
     pub prepare: fn(&mut Command) -> &mut Command,
+    /// What starts Steam's client on the dedicated card, as the desktop does from its entry
+    /// (lot Q-321); `None` on a machine with one card.
+    pub runner: Option<crate::client::Runner>,
 }
 
 /// How a game runs.

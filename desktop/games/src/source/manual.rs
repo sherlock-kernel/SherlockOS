@@ -1230,6 +1230,7 @@ mod tests {
                 ("DRI_PRIME".into(), "0".into()),
             ],
             prepare: |command| command,
+            runner: None,
         });
         manual
             .start_game(&id, &[("DRI_PRIME".into(), "1".into())])

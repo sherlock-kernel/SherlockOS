@@ -153,6 +153,33 @@ impl SteamSource {
     /// when they do not hold it yet. The client keeps that file in memory and writes it again
     /// as it stops: it is stopped first, and `open` starts it again with the game. Not while
     /// another game runs, which would end with the client: that game keeps its options.
+    /// `launch` through the client's runner, when there is one: a client it starts runs on the
+    /// dedicated card, as the desktop's (lot Q-321).
+    fn on_card(&self, mut launch: Launch) -> Launch {
+        if let Some(runner) = &self.client.runner {
+            let program = std::mem::replace(&mut launch.program, runner.program.clone());
+            launch
+                .args
+                .insert(0, program.to_string_lossy().into_owned());
+        }
+        launch
+    }
+
+    /// A client running off the dedicated card, started by someone else than the desktop's
+    /// launcher (a terminal, a script): stopped, so that the launch starts it again through
+    /// the runner. Left while a game runs, which the stop would end (lot Q-321).
+    fn onto_its_card(&self) -> Result<(), Error> {
+        if !self.client.off_its_card() {
+            return Ok(());
+        }
+        if !launched(&self.client.proc).is_empty() {
+            tracing::warn!("Steam's client runs off the dedicated card, a game with it: left");
+            return Ok(());
+        }
+        tracing::info!("Steam's client runs off the dedicated card: started again on it");
+        self.client.stop().map_err(failed)
+    }
+
     fn give_card(&self, appid: u32, card: &[(String, String)]) -> Result<(), Error> {
         let Some(config) = crate::compat::localconfig(&self.steam) else {
             return Ok(());
@@ -374,6 +401,7 @@ impl Source for SteamSource {
                 vec!["steam://open/games".into()],
             )
             .ok()
+            .map(|launch| self.on_card(launch))
     }
 
     fn open_in_launcher(&self, id: &Id) -> Option<Launch> {
@@ -382,6 +410,7 @@ impl Source for SteamSource {
         self.places
             .launcher(self.install(), "steam", FLATPAK, vec![address])
             .ok()
+            .map(|launch| self.on_card(launch))
     }
 
     fn launch(&self, id: &Id) -> Result<Launch, Error> {
@@ -389,6 +418,7 @@ impl Source for SteamSource {
         let address = Address::Run(appid).url();
         self.places
             .launcher(self.install(), "steam", FLATPAK, vec![address])
+            .map(|launch| self.on_card(launch))
     }
 
     /// Hands the client `steam://rungameid/<appid>`: a client not running yet is started here,
@@ -398,6 +428,9 @@ impl Source for SteamSource {
         let Some(appid) = appid(id) else {
             return Some(Err(Error::NotFound(id.to_string())));
         };
+        if let Err(error) = self.onto_its_card() {
+            return Some(Err(error));
+        }
         if let Err(error) = self.give_card(appid, card) {
             return Some(Err(error));
         }
@@ -486,6 +519,7 @@ impl Source for SteamSource {
                 .push((name.to_owned(), value.to_owned()));
         }
         self.client.prepare = settings.prepare;
+        self.client.runner = settings.runner.clone();
     }
 
     fn before_launch(&self, id: &Id, documents: &Path) -> Result<(), Error> {
@@ -860,6 +894,7 @@ pub fn reapers(proc: &Path, appid: u32) -> Vec<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::process::ExitStatusExt as _;
 
     fn write(path: &Path, text: &str) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -1168,6 +1203,7 @@ mod tests {
         source.configure(&Settings {
             offload: vec![("DRI_PRIME".into(), "1".into())],
             prepare: |command| command,
+            runner: None,
         });
         for (name, value) in [JOURNAL, JOURNAL_CHANNELS] {
             let variable = (name.to_owned(), value.to_owned());
@@ -1502,6 +1538,96 @@ mod tests {
     /// Issue #874: « Jouer » writes the card into the game's launch options, never into the
     /// client's environment, then hands the client the game; options that hold it already are
     /// not written again.
+    /// Lot Q-321: a client someone started without the dedicated card's variables (from a
+    /// terminal, before the game mode) is stopped at « Jouer », and the game asked of a client
+    /// started again through the runner, as the desktop starts it: Detroit: Become Human ended
+    /// at once under a client off its card.
+    #[test]
+    fn a_client_off_its_card_is_started_again_through_the_runner() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = std::env::temp_dir().join(format!("games-runner-steam-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let home = dir.join("home");
+        let bin = dir.join("bin");
+        std::fs::create_dir_all(home.join(".local/share/Steam/steamapps")).unwrap();
+        let executable = |path: &Path, text: &str| {
+            write(path, text);
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        // The client: `-shutdown` ends the one running; otherwise what it is asked is written
+        // down with the variable it gets.
+        let asked = dir.join("asked");
+        let pid_file = home.join(".steam/steam.pid");
+        executable(
+            &bin.join("steam"),
+            &format!(
+                "#!/bin/sh\nif [ \"$1\" = -shutdown ]; then kill \"$(cat '{}')\"; exit 0; fi\n\
+                 printf '%s\\n' \"$@\" \"NV=$__NV_PRIME_RENDER_OFFLOAD\" >> '{}'\n",
+                pid_file.display(),
+                asked.display()
+            ),
+        );
+        let runner = dir.join("gpu-run");
+        executable(
+            &runner,
+            "#!/bin/sh\nexport __NV_PRIME_RENDER_OFFLOAD=1\nexec \"$@\"\n",
+        );
+        // The client running, started from a terminal: without the variable.
+        let idle = dir.join("terminal/steam");
+        executable(&idle, "#!/bin/sh\nread line\n");
+        let mut running = std::process::Command::new(&idle)
+            .stdin(std::process::Stdio::piped())
+            .env_remove("__NV_PRIME_RENDER_OFFLOAD")
+            .spawn()
+            .unwrap();
+        write(&pid_file, &running.id().to_string());
+        // `/proc` with this client alone: no game runs.
+        let proc = dir.join("proc");
+        std::fs::create_dir_all(&proc).unwrap();
+        let pid = running.id().to_string();
+        std::os::unix::fs::symlink(Path::new("/proc").join(&pid), proc.join(&pid)).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+
+        let mut source = SteamSource::find(&Places::at(&home, &dir, &bin)).unwrap();
+        source.configure(&Settings {
+            offload: Vec::new(),
+            prepare: |command| command,
+            runner: Some(crate::client::Runner {
+                program: runner.clone(),
+                env: vec![("__NV_PRIME_RENDER_OFFLOAD".into(), "1".into())],
+            }),
+        });
+        source.client.proc = proc;
+        assert!(source.client.off_its_card());
+        source.start_game(&id(620), &nvidia()).unwrap().unwrap();
+        assert!(
+            running.wait().unwrap().signal().is_some(),
+            "the client off its card was stopped"
+        );
+        let start = std::time::Instant::now();
+        let words = loop {
+            let words = std::fs::read_to_string(&asked).unwrap_or_default();
+            if words.contains("NV=") || start.elapsed().as_secs() > 10 {
+                break words;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        };
+        assert!(
+            words.lines().any(|w| w == "-silent"),
+            "started again: {words:?}"
+        );
+        assert!(
+            words.lines().any(|w| w == "steam://rungameid/620"),
+            "{words:?}"
+        );
+        assert!(words.lines().any(|w| w == "NV=1"), "on its card: {words:?}");
+        // « Ouvrir Steam » and a game's page start it there too.
+        let launcher = source.launcher().unwrap();
+        assert_eq!(launcher.program, runner);
+        assert_eq!(launcher.args[0], bin.join("steam").to_string_lossy());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn the_card_is_given_to_the_game_not_to_the_client() {
         let dir = std::env::temp_dir().join(format!("games-card-steam-{}", std::process::id()));
@@ -1541,6 +1667,7 @@ mod tests {
         source.configure(&Settings {
             offload: Vec::new(),
             prepare: |command| command,
+            runner: None,
         });
         let portal = id(620);
         source.start_game(&portal, &nvidia()).unwrap().unwrap();

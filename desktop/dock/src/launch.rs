@@ -109,12 +109,17 @@ pub fn on_dedicated_card(
     what: What,
     runner: Option<&Path>,
 ) -> Vec<String> {
-    if (what == What::OnDedicatedGpu || app.prefers_dedicated_gpu)
-        && let Some(runner) = runner
-    {
+    if let Some(runner) = runner_for(app.prefers_dedicated_gpu, what, runner) {
         line.insert(0, runner.to_string_lossy().into_owned());
     }
     line
+}
+
+/// `runner` (`sherlockos-gpu-run`) when an application starts on the dedicated card: the menu
+/// asked for it, or its entry prefers it (`PrefersNonDefaultGPU=true`). The one rule of the
+/// dock, the launcher and the Games interface, which starts Steam's client so (lot Q-321).
+pub fn runner_for(prefers_dedicated_gpu: bool, what: What, runner: Option<&Path>) -> Option<&Path> {
+    runner.filter(|_| what == What::OnDedicatedGpu || prefers_dedicated_gpu)
 }
 
 /// `sherlockos-gpu-run`, when the machine has a dedicated card (read from `/sys/class/drm`).
