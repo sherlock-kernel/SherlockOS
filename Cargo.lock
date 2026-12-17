@@ -4520,6 +4520,7 @@ dependencies = [
 name = "share-agent"
 version = "2027.0.0"
 dependencies = [
+ "desktop-config",
  "futures",
  "hayro-jpeg2000",
  "iced",

@@ -56,7 +56,8 @@ takes, and in which lot.
 | Trash | Cmd+Backspace, Cmd+Z undoes | Del, Ctrl+Z undoes | Del, a toast with « Annuler » | Del, Ctrl+Z | Del, a toast with « Annuler », Ctrl+Z (DK-02) |
 | Clipboard | Copy, paste (Cmd+Option+V moves) | Cut, copy, paste | Cut, copy, paste, with Nautilus | Cut, copy, paste, with Dolphin | Cut, copy, paste, the same clipboard as Evidence (DK-02) |
 | Drag and drop | Out to any app, in from any app, spring-loaded folders, to the Dock | Out, in, onto the taskbar | Out, in, with Nautilus | Out, in, with Dolphin | Out and in, with Evidence, the Dock and applications; onto folders, spring-loaded, and the trash (DK-03) |
-| Downloads | Safari asks for a folder | The browser asks | The browser asks | The browser asks | AirDrop and downloads can land on the desktop, a setting (DK-05) |
+| Downloads | Safari's « Emplacement des téléchargements » can be « Bureau »; AirDrop always lands in Downloads | The browser's folder, Downloads by default | The browser's folder | The browser's folder | « Fichiers AirDrop sur le bureau » and « Téléchargements sur le bureau » (Firefox), off by default (DK-05) |
+| New items | No mark on the desktop; a blue dot on a new application in Launchpad | None | None | None | A dot of the accent until the item is selected, a ring as it lands (DK-05) |
 
 ### Menus
 
@@ -305,6 +306,24 @@ A place opens, takes files dropped on it, can be moved on the grid and selected 
 it is never renamed, copied, cut, sent nor put in the trash, nor dragged out of the desktop. Its
 menu is « Ouvrir », « Éjecter » or « Se déconnecter », « Lire les informations ».
 
+## What arrives (lot DK-05)
+
+**Benchmark.** macOS lets Safari save its downloads on the desktop (« Emplacement des
+téléchargements »), but AirDrop always lands in Downloads; GNOME leaves the folder to the
+browser, and neither marks what lands on the desktop (macOS only marks a new application in
+Launchpad, with a blue dot). SherlockOS offers both on the desktop, chosen in one place, and
+marks what lands.
+
+Control Room › « Bureau » has a card « Ce qui arrive »:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| « Fichiers AirDrop sur le bureau » | Off | The sharing agent (`share-agent`) reads `desktop.conf` as each receiving window opens and gives `owly receive` the desktop folder (`XDG_DESKTOP_DIR`) instead of « Téléchargements »; the notification « Afficher » shows the file there. Control Room › « Appareils Apple » shows the folder chosen |
+| « Téléchargements sur le bureau » | Off | Firefox, SherlockOS's browser, saves its downloads on the desktop from its next start: the desktop writes a marked block in the `user.js` of each of the owner's profiles (`~/.mozilla/firefox` and `$XDG_CONFIG_HOME/mozilla/firefox`, from their `profiles.ini`), the rest of the file untouched; turned off, the block sets Firefox back on its default folder (`src/downloads.rs`) |
+| « Signaler les nouveaux éléments » | On | A file that lands on the desktop while it shows gets a dot of the accent at the top right of its picture, and a ring that fades over 1.6 s as it lands (none with reduced motion); the dot goes once the item is selected or opened. The first read of the folder, the places and what the desktop makes itself (selected at once) are not marked |
+
+The keys of `desktop.conf` are `airdrop-on-desktop`, `downloads-on-desktop` and `mark-new`.
+
 ## Accessibility
 
 - Every action of the pointer has its keys: the arrows, Home, End, Ctrl+A, type-select, Escape
@@ -347,6 +366,12 @@ menu is « Ouvrir », « Éjecter » or « Se déconnecter », « Lire les infor
   references, as Control Room's `control-room-desktop-*`. `desktop/desktop-config/src/desktop.rs`: the file's
   defaults, a write that keeps the other keys, sizes kept to their steps.
   `desktop/control-room/src/search.rs`: the page and its settings found.
+- `desktop/desktop-icons/tests/desktop.rs` (DK-05): a new file marked until selected, nothing
+  marked with the setting off, the arrival's ring; « Téléchargements sur le bureau » written in
+  a Firefox profile and set back; the capture `desktop-icons-new`. `src/downloads.rs`: the
+  profiles read, the block added, replaced and set back with the rest kept.
+  `desktop/share-agent/src/controller.rs`,
+  `the_files_land_on_the_desktop_when_the_owner_chooses_it`.
 - `desktop/compositor/tests/window_menus.rs`,
   `a_desktop_menu_over_a_window_is_drawn_in_front_and_takes_the_click`.
 - `desktop/compositor/tests/headless.rs`, `a_neutral_surface_mapped_first_leaves_the_bars_zone`:

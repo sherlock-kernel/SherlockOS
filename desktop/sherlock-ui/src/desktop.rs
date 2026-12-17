@@ -155,6 +155,12 @@ pub fn label_colors() -> (Color, Color, Color) {
     }
 }
 
+/// The mark of an item new on the desktop (lot DK-05): a dot of the accent at the top right of
+/// its picture, as macOS marks a new application in Launchpad, kept until it is selected or
+/// opened; a ring of the accent around it as it lands, fading over `NEW_PULSE`.
+pub const NEW_DOT: f32 = metrics::GAP_INLINE;
+pub const NEW_PULSE: std::time::Duration = std::time::Duration::from_millis(1600);
+
 /// The square behind an icon under the pointer, then behind a selected one.
 pub const HOVER_BACKDROP: Color = Color::rgba(255, 255, 255, 0.12);
 pub const SELECTED_BACKDROP: Color = Color::rgba(255, 255, 255, 0.22);
@@ -243,6 +249,39 @@ mod styles {
                 radius: BACKDROP_RADIUS.into(),
             },
             ..container::Style::default()
+        }
+    }
+
+    /// The dot of a new item (lot DK-05): the accent, edged with the labels' halo so that it
+    /// reads on any wallpaper.
+    pub fn new_dot(_: &Theme) -> container::Style {
+        container::Style {
+            background: Some(Background::Color(palette().blue_bright.into())),
+            border: Border {
+                color: label_colors().2.into(),
+                width: 1.5,
+                radius: (NEW_DOT / 2.0).into(),
+            },
+            ..container::Style::default()
+        }
+    }
+
+    /// The ring around a new item as it lands, at `opacity`.
+    pub fn new_ring(opacity: f32) -> impl Fn(&Theme) -> container::Style {
+        move |_| {
+            let blue = palette().blue_bright;
+            container::Style {
+                border: Border {
+                    color: Color {
+                        a: blue.a * opacity,
+                        ..blue
+                    }
+                    .into(),
+                    width: metrics::FOCUS_RING_WIDTH,
+                    radius: BACKDROP_RADIUS.into(),
+                },
+                ..container::Style::default()
+            }
         }
     }
 

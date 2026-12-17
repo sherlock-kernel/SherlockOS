@@ -211,6 +211,36 @@ impl Desktop {
         } else {
             picture
         };
+        // New on the desktop (lot DK-05): a dot at the top right of its picture, a ring of the
+        // accent as it lands.
+        let picture: Element<'a, Message> = match self.mark(entry) {
+            Some(pulse) => {
+                let dot = container(
+                    container(space())
+                        .width(tokens::NEW_DOT)
+                        .height(tokens::NEW_DOT)
+                        .style(tokens::new_dot),
+                )
+                .width(side)
+                .height(side)
+                .align_right(side)
+                .align_top(side)
+                .padding(tokens::ICON_PADDING / 2.0);
+                let mut layers: Vec<Element<'a, Message>> = vec![picture];
+                if pulse > 0.0 {
+                    layers.push(
+                        container(space())
+                            .width(side)
+                            .height(side)
+                            .style(tokens::new_ring(pulse))
+                            .into(),
+                    );
+                }
+                layers.push(dot.into());
+                Stack::with_children(layers).into()
+            }
+            None => picture,
+        };
         let width = self.grid.cell.width - 2.0 * tokens::LABEL_PADDING[1] - 4.0;
         // The whole name when open, as many lines as the screen has room for below.
         let max = if selected || hovered {

@@ -410,6 +410,10 @@ pub enum Change {
     DesktopTrash(bool),
     DesktopDisks(bool),
     DesktopServers(bool),
+    /// AirDrop's files and the downloads on the desktop, new items marked (lot DK-05).
+    DesktopAirdrop(bool),
+    DesktopDownloads(bool),
+    DesktopMarkNew(bool),
     /// What the bar shows beside its icons (« Barre », lot D-26s).
     BarDate(bool),
     BarSeconds(bool),
@@ -1835,7 +1839,10 @@ pub(crate) fn file_of(change: Change) -> File {
         | Change::DesktopHome(_)
         | Change::DesktopTrash(_)
         | Change::DesktopDisks(_)
-        | Change::DesktopServers(_) => File::Desktop,
+        | Change::DesktopServers(_)
+        | Change::DesktopAirdrop(_)
+        | Change::DesktopDownloads(_)
+        | Change::DesktopMarkNew(_) => File::Desktop,
         Change::ShowClicks(_) => File::Pointer,
         Change::LockAfter(_) | Change::LockWarning(_) => File::Lock,
         Change::DynamicLock(..) | Change::Phone(_) | Change::Sensitivity(_) => File::DynamicLock,
@@ -1907,6 +1914,9 @@ fn apply(s: &mut Settings, change: Change) {
         Change::DesktopTrash(on) => s.desktop.trash = on,
         Change::DesktopDisks(on) => s.desktop.disks = on,
         Change::DesktopServers(on) => s.desktop.servers = on,
+        Change::DesktopAirdrop(on) => s.desktop.airdrop_on_desktop = on,
+        Change::DesktopDownloads(on) => s.desktop.downloads_on_desktop = on,
+        Change::DesktopMarkNew(on) => s.desktop.mark_new = on,
         Change::BarDate(on) => s.bar.show_date = on,
         Change::BarSeconds(on) => s.bar.show_seconds = on,
         Change::BarPercent(on) => s.bar.battery_percent = on,

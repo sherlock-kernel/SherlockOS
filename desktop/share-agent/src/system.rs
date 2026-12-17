@@ -26,13 +26,25 @@ pub fn has_wireless(net: &Path) -> bool {
 /// (« Téléchargements » in French), else `~/Downloads`, as the dock's downloads stack reads it,
 /// so that what comes shows there.
 pub fn downloads(home: &Path, config_home: &Path) -> PathBuf {
+    user_dir(home, config_home, "XDG_DOWNLOAD_DIR").unwrap_or_else(|| home.join("Downloads"))
+}
+
+/// The desktop's folder: `XDG_DESKTOP_DIR`, else « Bureau » in the home folder, as the
+/// desktop's icons read it (lot DK-05).
+pub fn desktop(home: &Path, config_home: &Path) -> PathBuf {
+    user_dir(home, config_home, "XDG_DESKTOP_DIR")
+        .unwrap_or_else(|| home.join(sherlock_ui::texts::evidence::DESKTOP.get()))
+}
+
+/// The folder `key` of `user-dirs.dirs`, never the home folder itself.
+fn user_dir(home: &Path, config_home: &Path, key: &str) -> Option<PathBuf> {
     use std::io::Read;
     let mut text = String::new();
     let read = std::fs::File::open(config_home.join("user-dirs.dirs"))
         .and_then(|file| file.take(MAX_USER_DIRS).read_to_string(&mut text));
-    let named = read.ok().and_then(|_| {
+    read.ok().and_then(|_| {
         text.lines().find_map(|line| {
-            let value = line.trim().strip_prefix("XDG_DOWNLOAD_DIR=")?;
+            let value = line.trim().strip_prefix(key)?.strip_prefix('=')?;
             let value = value.trim().trim_matches('"');
             let path = match value.strip_prefix("$HOME") {
                 Some(rest) => home.join(rest.trim_start_matches('/')),
@@ -40,18 +52,33 @@ pub fn downloads(home: &Path, config_home: &Path) -> PathBuf {
             };
             (path.is_absolute() && path != home).then_some(path)
         })
-    });
-    named.unwrap_or_else(|| home.join("Downloads"))
+    })
 }
 
-/// The folder of the session's user.
-pub fn downloads_of_session() -> Option<PathBuf> {
+/// The home folder and the configuration folder of the session's user.
+fn session_dirs() -> Option<(PathBuf, PathBuf)> {
     let home = PathBuf::from(std::env::var_os("HOME")?);
     let config = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .unwrap_or_else(|| home.join(".config"));
+    Some((home, config))
+}
+
+/// The folder of the session's user.
+pub fn downloads_of_session() -> Option<PathBuf> {
+    let (home, config) = session_dirs()?;
     Some(downloads(&home, &config))
+}
+
+/// Where files may land instead, when the owner chooses it: the desktop, and the file that
+/// says so, `desktop.conf` (lot DK-05).
+pub fn desktop_of_session() -> Option<crate::controller::Desktop> {
+    let (home, config) = session_dirs()?;
+    Some(crate::controller::Desktop {
+        folder: desktop(&home, &config),
+        settings: desktop_config::desktop::config_file(|key| std::env::var_os(key))?,
+    })
 }
 
 /// The name Apple devices show for this computer: its host name, as Owly's own default.

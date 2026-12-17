@@ -63,6 +63,9 @@ pub struct Sources {
     pub xdg: Option<mime_apps::Dirs>,
     /// The file that says the sharing agent can send (lot AD-06).
     pub share_marker: Option<PathBuf>,
+    /// Where Firefox keeps its profiles: « Téléchargements sur le bureau » is written there
+    /// (lot DK-05); none in the tests.
+    pub firefox: Vec<PathBuf>,
     /// Programs are started; off, they are only written down (`Desktop::launched`, tests).
     pub launch: bool,
 }
@@ -102,6 +105,16 @@ impl Sources {
                 .map(PathBuf::from)
                 .filter(|dir| dir.is_absolute())
                 .map(|dir| dir.join("sherlockos-share").join("available")),
+            firefox: home
+                .as_deref()
+                .map(|home| {
+                    let config = std::env::var_os("XDG_CONFIG_HOME")
+                        .map(PathBuf::from)
+                        .filter(|dir| dir.is_absolute())
+                        .unwrap_or_else(|| home.join(".config"));
+                    crate::downloads::firefox_roots(home, &config)
+                })
+                .unwrap_or_default(),
             launch: true,
             home,
         }
@@ -141,6 +154,8 @@ pub enum Message {
     Servers(Vec<(Address, PathBuf)>),
     TrashChanged,
     TrashFull(bool),
+    /// Firefox's profiles told where to save: how many changed, or why not (lot DK-05).
+    DownloadsWritten(Result<usize, String>),
     /// A disk ejected or a server disconnected: what to say, or why not.
     PlaceDone(Result<Option<String>, String>),
     /// The desktop folder read, with the number of the read.
@@ -325,6 +340,9 @@ pub struct Desktop {
     pub pictures: Pictures,
     /// When each item that arrived while the desktop was shown came: it fades in.
     pub arrived: HashMap<PathBuf, Duration>,
+    /// The files new on the desktop, marked until selected or opened (lot DK-05), and when they
+    /// came: a ring around each as it lands.
+    pub fresh: HashMap<PathBuf, Duration>,
     /// Items gone, drawn while they fade out: what they were, where, when they left.
     pub leaving: Vec<(Entry, Point, Duration)>,
     pub labels: RefCell<label::Cache>,
@@ -412,6 +430,7 @@ impl Desktop {
             modifiers: keyboard::Modifiers::default(),
             pictures,
             arrived: HashMap::new(),
+            fresh: HashMap::new(),
             leaving: Vec::new(),
             labels: RefCell::new(label::Cache::default()),
             theme: ThemeFade::default(),
@@ -465,7 +484,14 @@ impl Desktop {
             }
             None => Task::none(),
         };
-        Task::batch([self.read_folder(), finder, catalog, dnd, self.read_trash()])
+        Task::batch([
+            self.read_folder(),
+            finder,
+            catalog,
+            dnd,
+            self.read_trash(),
+            self.write_downloads(),
+        ])
     }
 
     /// Whether the trash holds anything, read off the interface thread (lot DK-04).
@@ -481,6 +507,26 @@ impl Desktop {
         Task::perform(
             async move { places::trash_full(&files) },
             Message::TrashFull,
+        )
+    }
+
+    /// Firefox saves on the desktop, or in « Téléchargements » again, as `desktop.conf` says:
+    /// its profiles' `user.js`, off the interface thread (lot DK-05).
+    fn write_downloads(&self) -> Task<Message> {
+        let roots = self.sources.firefox.clone();
+        if roots.is_empty() {
+            return Task::none();
+        }
+        let desktop = self
+            .sources
+            .folder
+            .clone()
+            .filter(|_| self.config.downloads_on_desktop);
+        Task::perform(
+            async move {
+                crate::downloads::apply(&roots, desktop.as_deref()).map_err(|e| e.to_string())
+            },
+            Message::DownloadsWritten,
         )
     }
 
@@ -521,6 +567,12 @@ impl Desktop {
         let before = std::mem::replace(&mut self.config, config);
         self.pictures.previews = config.previews;
         let mut tasks = Vec::new();
+        if before.downloads_on_desktop != config.downloads_on_desktop {
+            tasks.push(self.write_downloads());
+        }
+        if !config.mark_new {
+            self.fresh.clear();
+        }
         if before.hidden != config.hidden {
             tasks.push(self.read_folder());
         }
@@ -629,6 +681,19 @@ impl Desktop {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        let task = self.handle(message);
+        // A new file selected, or opened, is seen: no longer marked (lot DK-05).
+        if !self.fresh.is_empty() {
+            for i in self.selection.iter() {
+                if let Some(entry) = self.entries.get(i) {
+                    self.fresh.remove(&entry.path);
+                }
+            }
+        }
+        task
+    }
+
+    fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Surface(id) => {
                 self.surface = Some(id);
@@ -688,6 +753,12 @@ impl Desktop {
                 }
             }
             Message::TrashChanged => return self.read_trash(),
+            Message::DownloadsWritten(Ok(written)) => {
+                tracing::info!(written, "Firefox's download folder");
+            }
+            Message::DownloadsWritten(Err(error)) => {
+                tracing::warn!(%error, "Firefox's download folder not written");
+            }
             Message::TrashFull(full) => {
                 if full != self.trash_full {
                     self.trash_full = full;
@@ -774,6 +845,17 @@ impl Desktop {
             .cursor()
             .and_then(|i| self.entries.get(i))
             .map(|e| e.path.clone());
+        // Files new on the desktop are marked, the places and the first read aside (lot DK-05).
+        if self.shown && self.config.mark_new {
+            let before: HashSet<&PathBuf> = self.entries.iter().map(|e| &e.path).collect();
+            for entry in &entries {
+                if !before.contains(&entry.path) && !self.places.contains_key(&entry.path) {
+                    self.fresh.insert(entry.path.clone(), now);
+                }
+            }
+        }
+        let present: HashSet<&PathBuf> = entries.iter().map(|e| &e.path).collect();
+        self.fresh.retain(|path, _| present.contains(path));
         if self.shown && !motion::still() {
             let before: HashSet<&PathBuf> = self.entries.iter().map(|e| &e.path).collect();
             let after: HashSet<&PathBuf> = entries.iter().map(|e| &e.path).collect();
@@ -1346,7 +1428,16 @@ impl Desktop {
             .menu
             .as_ref()
             .is_some_and(|m| m.motion.running(self.now()));
-        !self.arrived.is_empty() || !self.leaving.is_empty() || self.theme.running() || menu
+        let pulse = !motion::still()
+            && self
+                .fresh
+                .values()
+                .any(|at| self.now().saturating_sub(*at) < tokens::NEW_PULSE);
+        !self.arrived.is_empty()
+            || !self.leaving.is_empty()
+            || self.theme.running()
+            || menu
+            || pulse
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
@@ -1407,6 +1498,16 @@ impl Desktop {
     }
 
     /// When the item at `i` arrived, if it is still arriving.
+    /// The mark of a new item: shown or not, and the opacity of its ring as it lands.
+    pub fn mark(&self, entry: &Entry) -> Option<f32> {
+        let at = self.fresh.get(&entry.path)?;
+        let since = self.now().saturating_sub(*at);
+        if motion::still() || since >= tokens::NEW_PULSE {
+            return Some(0.0);
+        }
+        Some(1.0 - since.as_secs_f32() / tokens::NEW_PULSE.as_secs_f32())
+    }
+
     pub fn arrival(&self, entry: &Entry) -> Option<Duration> {
         self.arrived
             .get(&entry.path)
