@@ -2,12 +2,23 @@
 # a GitHub machine, which has KVM. The other tests of sandbox-engine run against a fake Podman
 # in `verify`; this one alone proves the isolation itself, and holds the time to a usable shell
 # under its budgets (lot L-21, tests/boot_time.rs), and Sherlock's sandboxes on it (lot L-35,
-# sherlockd's tests/sandboxes_vm.rs). Only when the sandboxes change.
+# sherlockd's tests/sandboxes_vm.rs). Only when the sandboxes change, or what they run on: the
+# date of Arch's archive, the microVM pair libkrunfw5 and libkrun (lot L-40).
+#
+# The VM boots on what a SherlockOS system has, never on Arch of the day: Arch's archive at the
+# date of distro/arch/snapshot, and our libkrun and libkrunfw5 from the kernel set (main's, from
+# the cache, or built here when a pull request changes them). Until lot L-40 it took Arch's
+# current packages, where the pair had been mended, while systems at our date had libkrun 1.19.8
+# with libkrunfw 6: green here, no sandbox at all on the machines.
 name: CI sandbox
 
 on:
   pull_request:
     paths:
+      - distro/arch/**
+      - distro/kernels/build.sh
+      - distro/packages/libkrunfw5/**
+      - distro/packages/libkrun/**
       - desktop/sandbox-engine/**
       - desktop/sandbox-guest/**
       - sherlock/sherlockd/src/sandboxes_*.rs
@@ -17,6 +28,10 @@ on:
   push:
     branches: [main]
     paths:
+      - distro/arch/**
+      - distro/kernels/build.sh
+      - distro/packages/libkrunfw5/**
+      - distro/packages/libkrun/**
       - desktop/sandbox-engine/**
       - desktop/sandbox-guest/**
       - sherlock/sherlockd/src/sandboxes_*.rs
@@ -42,7 +57,7 @@ jobs:
   sandbox-vm:
     name: sandbox-vm
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 90
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -73,6 +88,29 @@ jobs:
                      and .executable != null) | .executable' | tail -n 1)
           cp "$sherlock" out/sandboxes_vm
 
+      # The microVM pair of the kernel set main keeps in the cache (ci-distro.yml, the same key),
+      # or built here from the recipes of this commit.
+      - name: Cache key of the kernel set
+        id: kernels-key
+        run: echo "key=kernels-${{ hashFiles('distro/kernels/**', 'distro/packages/nvidia-open/**', 'distro/packages/broadcom-wl/**', 'distro/packages/libkrunfw5/**', 'distro/packages/libkrun/**', 'distro/arch/**') }}" >>"$GITHUB_OUTPUT"
+
+      - name: Restore main's kernel set
+        id: kernels-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: distro/output/kernels
+          key: ${{ steps.kernels-key.outputs.key }}
+
+      - name: Build the microVM pair
+        if: steps.kernels-cache.outputs.cache-hit != 'true'
+        run: distro/arch/container.sh distro/kernels/build.sh --microvm
+
+      - name: The pair to install
+        run: |
+          mkdir -p out/pair
+          cp distro/output/kernels/libkrunfw5-[0-9]*.pkg.tar.zst distro/output/kernels/libkrun-[0-9]*.pkg.tar.zst out/pair/
+          ls -l out/pair
+
       # /dev/kvm exists on GitHub machines, but only the kvm group opens it.
       - name: Open KVM
         run: |
@@ -101,5 +139,5 @@ jobs:
         run: |
           docker run --rm --privileged --device /dev/kvm --device /dev/net/tun \
             --security-opt apparmor=unconfined \
-            -v "$PWD/out:/out:ro" -v "$PWD/.github/scripts:/scripts:ro" \
-            docker.io/library/archlinux:latest bash /scripts/sandbox-vm.sh
+            -v "$PWD/out:/out:ro" -v "$PWD/.github/scripts:/scripts:ro" -v "$PWD:/repo:ro" \
+            "$(sed -n 's/^image="\(.*\)"$/\1/p' distro/arch/container.sh)" bash /scripts/sandbox-vm.sh

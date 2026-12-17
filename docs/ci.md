@@ -130,10 +130,14 @@ minutes instead of one and a half to three hours, and six jobs instead of fourte
 | --- | --- |
 | `ci-distro.yml`: `scripts`, `packages`, `kernels`, `repository`, `image`, `install`, `upgrade` | `distro/`, `desktop/installer/`, `desktop/install-engine/`, `assets/`, `third_party/`, `TRADEMARKS.md`, `rust-toolchain.toml`, `.cargo/`, `VERSION`, `justfile`, `ci-distro.yml`, `.github/scripts/` |
 | `ci-boot.yml`: the bench steps of `test-boot` | `distro/builder/`, `distro/tests/`, `justfile`, `ci-boot.yml`, `.github/scripts/` |
-| `ci-sandbox.yml`: `sandbox-vm` (by its own `paths`, not `changes.sh`) | `desktop/sandbox-engine/`, `desktop/sandbox-guest/`, `ci-sandbox.yml`, `.github/scripts/sandbox-vm.sh` |
+| `ci-sandbox.yml`: `sandbox-vm` (by its own `paths`, not `changes.sh`) | `desktop/sandbox-engine/`, `desktop/sandbox-guest/`, `sherlock/sherlockd/src/sandboxes_*.rs`, `distro/arch/`, `distro/kernels/build.sh`, `distro/packages/libkrun/`, `distro/packages/libkrunfw5/`, `ci-sandbox.yml`, `.github/scripts/sandbox-vm.sh` |
 
 `sandbox-vm` boots real microVMs with Podman and `krun` in an Arch container given the runner's
-`/dev/kvm` (`docs/sandboxes.md`), then times them against budgets (lot L-21,
+`/dev/kvm` (`docs/sandboxes.md`), on what an installed system has (lot L-40): Arch's archive at
+the date of `distro/arch/snapshot` and our `libkrun` and `libkrunfw5`, from main's kernel set in
+the cache or built by `distro/kernels/build.sh --microvm` when the pull request changes them. It
+checks that `libkrunfw.so.5` is `libkrunfw5`'s and that libkrun loads it, a guest's connect out
+and a listen of the guest through TSI, then times them against budgets (lot L-21,
 `tests/boot_time.rs`: a warm start, a creation from a local image, a stop); the rest of the
 sandboxes' tests run in `verify` against a fake Podman. It is not a required check.
 

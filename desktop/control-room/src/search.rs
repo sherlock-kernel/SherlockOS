@@ -337,7 +337,18 @@ pub enum Setting {
     Theme,
     LightFrom,
     DarkFrom,
+    /// The accent colour (lot PZ-01).
+    Accent,
     Wallpaper,
+    /// The user's images, the fit, the lock screen's picture (lot PZ-03).
+    OwnWallpaper,
+    WallpaperFit,
+    LockPicture,
+    /// The slideshow, its interval and order; the light theme's own picture (lot PZ-04).
+    Slideshow,
+    SlideshowInterval,
+    Shuffle,
+    LightPicture,
     FollowTheme,
     /// « Bureau » (lot DK-04).
     DesktopIcons,
@@ -476,7 +487,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 170] = [
+    pub const ALL: [Self; 178] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -507,7 +518,15 @@ impl Setting {
         Self::Theme,
         Self::LightFrom,
         Self::DarkFrom,
+        Self::Accent,
         Self::Wallpaper,
+        Self::OwnWallpaper,
+        Self::WallpaperFit,
+        Self::LockPicture,
+        Self::Slideshow,
+        Self::SlideshowInterval,
+        Self::Shuffle,
+        Self::LightPicture,
         Self::FollowTheme,
         Self::DesktopIcons,
         Self::DesktopIconSize,
@@ -691,7 +710,23 @@ impl Setting {
             Self::Theme => (Appearance, t::THEME.get(), t::THEME_WORDS.get()),
             Self::LightFrom => (Appearance, t::LIGHT_FROM.get(), t::HOURS_WORDS.get()),
             Self::DarkFrom => (Appearance, t::DARK_FROM.get(), t::HOURS_WORDS.get()),
+            Self::Accent => (Appearance, t::ACCENT.get(), t::ACCENT_WORDS.get()),
             Self::Wallpaper => (Appearance, t::WALLPAPER.get(), t::WALLPAPER_WORDS.get()),
+            Self::OwnWallpaper => (Appearance, t::OWN_IMAGES.get(), t::OWN_IMAGES_WORDS.get()),
+            Self::WallpaperFit => (Appearance, t::FIT.get(), t::FIT_WORDS.get()),
+            Self::Slideshow => (Appearance, t::SLIDESHOW.get(), t::SLIDESHOW_WORDS.get()),
+            Self::SlideshowInterval => (Appearance, t::INTERVAL.get(), t::INTERVAL_WORDS.get()),
+            Self::Shuffle => (Appearance, t::SHUFFLE.get(), t::SHUFFLE_WORDS.get()),
+            Self::LightPicture => (
+                Appearance,
+                t::LIGHT_PICTURE.get(),
+                t::LIGHT_PICTURE_WORDS.get(),
+            ),
+            Self::LockPicture => (
+                Appearance,
+                t::LOCK_PICTURE.get(),
+                t::LOCK_PICTURE_WORDS.get(),
+            ),
             Self::FollowTheme => (Appearance, t::FOLLOW_THEME.get(), t::WALLPAPER_WORDS.get()),
             Self::DesktopIcons => (Desktop, t::DESKTOP_ICONS.get(), t::DESKTOP_WORDS.get()),
             Self::DesktopIconSize => (Desktop, t::DESKTOP_ICON_SIZE.get(), t::DESKTOP_WORDS.get()),
@@ -975,7 +1010,8 @@ impl Setting {
     pub fn file(self) -> Option<File> {
         let file = match self.page() {
             Page::Appearance => match self {
-                Self::Theme | Self::LightFrom | Self::DarkFrom => File::Appearance,
+                Self::Theme | Self::LightFrom | Self::DarkFrom | Self::Accent => File::Appearance,
+                Self::LockPicture => File::Lock,
                 _ => File::Wallpaper,
             },
             Page::Dock => File::Dock,

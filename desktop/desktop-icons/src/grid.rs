@@ -1,13 +1,14 @@
-//! The grid of the desktop (lot DK-01): cells counted from the top right corner, as the
-//! Finder's desktop fills them, a column downwards and then the next one to its left. Pure
-//! logic, without iced's widgets: where each item goes, which item is under the pointer, which
-//! ones a lasso crosses, where an arrow key leads.
+//! The grid of the desktop (lot DK-01): cells counted from the top left corner, as Windows' and
+//! KDE's desktops fill them, a column downwards and then the next one to its right (lot Q-318:
+//! the Finder's top right corner sent everything not moved by hand to the right). The cells
+//! share the whole work area, so that the first column touches its left edge and the last one
+//! its right edge. Pure logic, without iced's widgets: where each item goes, which item is under
+//! the pointer, which ones a lasso crosses, where an arrow key leads.
 
 use iced::{Point, Rectangle, Size};
 use sherlock_ui::desktop as tokens;
 
-/// A cell: its column counted from the right edge, its row from the top. Counted that way, a
-/// place stays against the right edge when the screen grows or shrinks.
+/// A cell: its column counted from the left edge, its row from the top.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Slot {
     pub col: u16,
@@ -23,7 +24,8 @@ impl Slot {
 /// The grid laid over the work area of the screen.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Grid {
-    /// Where the cells go: the work area less `tokens::EDGE` all around.
+    /// Where the cells go: the work area less `tokens::EDGE` all around, its width and height
+    /// those of the cells, which share it (at most a pixel per cell left over).
     pub area: Rectangle,
     pub cell: Size,
     pub cols: u16,
@@ -43,22 +45,33 @@ pub enum Arrow {
 }
 
 impl Grid {
-    /// The grid of a surface of `size` for icons of `icon` and labels of `label`. At least one
+    /// The grid of a surface of `size` for icons of `icon` and labels of `label`: as many cells
+    /// as fit, each at least `tokens::cell`, sharing the room that is left between them, as
+    /// KDE's desktop does; the cells in whole pixels, so that the icons stay sharp. At least one
     /// cell, even on a surface too small for one.
     pub fn new(size: Size, icon: f32, label: f32) -> Self {
         let (width, height) = tokens::cell(icon, label);
-        let area = Rectangle {
-            x: tokens::EDGE,
-            y: tokens::EDGE,
-            width: (size.width - 2.0 * tokens::EDGE).max(width),
-            height: (size.height - 2.0 * tokens::EDGE).max(height),
-        };
+        let room = Size::new(
+            (size.width - 2.0 * tokens::EDGE).max(width),
+            (size.height - 2.0 * tokens::EDGE).max(height),
+        );
         let count = |room: f32, side: f32| ((room / side).floor() as u16).max(1);
+        let (cols, rows) = (count(room.width, width), count(room.height, height));
+        let share = |room: f32, n: u16, side: f32| (room / f32::from(n)).floor().max(side);
+        let cell = Size::new(
+            share(room.width, cols, width),
+            share(room.height, rows, height),
+        );
         Self {
-            area,
-            cell: Size::new(width, height),
-            cols: count(area.width, width),
-            rows: count(area.height, height),
+            area: Rectangle {
+                x: tokens::EDGE,
+                y: tokens::EDGE,
+                width: f32::from(cols) * cell.width,
+                height: f32::from(rows) * cell.height,
+            },
+            cell,
+            cols,
+            rows,
             icon,
             label,
         }
@@ -100,7 +113,7 @@ impl Grid {
     /// cells (lot DK-04, the grid off).
     pub fn origin_at(&self, col: f32, row: f32) -> Point {
         Point::new(
-            self.area.x + self.area.width - (col + 1.0) * self.cell.width,
+            self.area.x + col * self.cell.width,
             self.area.y + row * self.cell.height,
         )
     }
@@ -108,7 +121,7 @@ impl Grid {
     /// The column and row, in cells, of a cell whose top left corner is at `origin`, kept on
     /// the grid: where an icon dropped there lies.
     pub fn spot_of(&self, origin: Point) -> (f32, f32) {
-        let col = (self.area.x + self.area.width - origin.x) / self.cell.width - 1.0;
+        let col = (origin.x - self.area.x) / self.cell.width;
         let row = (origin.y - self.area.y) / self.cell.height;
         (
             col.clamp(0.0, f32::from(self.cols - 1)),
@@ -118,14 +131,30 @@ impl Grid {
 
     /// The cell under `point`, if it lies on the grid.
     pub fn slot_at(&self, point: Point) -> Option<Slot> {
-        let right = self.area.x + self.area.width;
-        if point.x > right || point.y < self.area.y {
+        if point.x < self.area.x || point.y < self.area.y {
             return None;
         }
-        let col = ((right - point.x) / self.cell.width).floor();
+        let col = ((point.x - self.area.x) / self.cell.width).floor();
         let row = ((point.y - self.area.y) / self.cell.height).floor();
         let slot = Slot::new(col as u16, row as u16);
-        (col >= 0.0 && row >= 0.0 && self.holds(slot)).then_some(slot)
+        (col.is_finite() && row.is_finite() && self.holds(slot)).then_some(slot)
+    }
+
+    /// The cell nearest to `point`, wherever it lies: on the screen's edge, past the grid,
+    /// the cell along that edge. Where an icon dropped there lands.
+    pub fn nearest_slot(&self, point: Point) -> Slot {
+        let index = |at: f32, from: f32, side: f32, count: u16| {
+            let i = ((at - from) / side).floor();
+            if i.is_nan() {
+                0
+            } else {
+                i.clamp(0.0, f32::from(count - 1)) as u16
+            }
+        };
+        Slot::new(
+            index(point.x, self.area.x, self.cell.width, self.cols),
+            index(point.y, self.area.y, self.cell.height, self.rows),
+        )
     }
 
     /// The square of the icon in `slot`, with the room of its backdrop.
@@ -307,10 +336,10 @@ pub fn step(slots: &[Slot], from: usize, arrow: Arrow) -> Option<usize> {
         .filter(|&(i, slot)| i != from && *slot != here)
         .filter_map(|(i, slot)| {
             let (c, r) = (i32::from(slot.col), i32::from(slot.row));
-            // Columns are counted from the right: going left is a larger column.
+            // Columns are counted from the left: going right is a larger column.
             let (ahead, aside) = match arrow {
-                Arrow::Left => (c - col, r - row),
-                Arrow::Right => (col - c, r - row),
+                Arrow::Left => (col - c, r - row),
+                Arrow::Right => (c - col, r - row),
                 Arrow::Up => (row - r, c - col),
                 Arrow::Down => (r - row, c - col),
             };
@@ -336,14 +365,19 @@ mod tests {
     }
 
     #[test]
-    fn cells_fill_down_from_the_top_right() {
+    fn cells_fill_down_from_the_top_left() {
         let grid = grid(4, 3);
         assert_eq!(grid.slot(0), Slot::new(0, 0));
         assert_eq!(grid.slot(2), Slot::new(0, 2));
         assert_eq!(grid.slot(3), Slot::new(1, 0));
         let first = grid.origin(Slot::new(0, 0));
         let second = grid.origin(Slot::new(1, 0));
-        assert!(first.x > second.x, "the first column is the rightmost");
+        assert!(first.x < second.x, "the first column is the leftmost");
+        assert_eq!(
+            first,
+            Point::new(tokens::EDGE, tokens::EDGE),
+            "in the corner"
+        );
         assert_eq!(
             grid.slot_at(first + iced::Vector::new(5.0, 5.0)),
             Some(Slot::new(0, 0))
@@ -353,6 +387,75 @@ mod tests {
             None,
             "the edge is no cell"
         );
+    }
+
+    /// The owner's screen, 16 December: 1920 × 1080 less the bar and the dock. Every cell can
+    /// be reached, the first column against the left edge and the last one against the right
+    /// edge; nothing is left over on one side (lot Q-318: 68 pixels on the left, wider than
+    /// the margin, where no icon could go).
+    #[test]
+    fn the_cells_reach_every_edge_of_the_work_area() {
+        for (size, icon, label) in [
+            (Size::new(1920.0, 980.0), 64.0, 12.0),
+            (Size::new(1920.0, 1080.0), 64.0, 12.0),
+            (Size::new(2560.0, 1380.0), 96.0, 14.0),
+            (Size::new(1366.0, 700.0), 32.0, 10.0),
+            (Size::new(1280.0, 720.0), 128.0, 16.0),
+        ] {
+            let grid = Grid::new(size, icon, label);
+            let (min_w, min_h) = tokens::cell(icon, label);
+            assert!(grid.cell.width >= min_w && grid.cell.height >= min_h);
+            assert_eq!(grid.cell.width.fract(), 0.0, "whole pixels");
+            // From edge to edge: the room left after the last cell is under a pixel a cell.
+            let right = size.width - tokens::EDGE - (grid.area.x + grid.area.width);
+            let bottom = size.height - tokens::EDGE - (grid.area.y + grid.area.height);
+            assert!(
+                (0.0..f32::from(grid.cols)).contains(&right),
+                "{size:?}: {right} px left on the right"
+            );
+            assert!(
+                (0.0..f32::from(grid.rows)).contains(&bottom),
+                "{size:?}: {bottom} px left at the bottom"
+            );
+            assert_eq!(grid.area.x, tokens::EDGE, "nothing left on the left");
+            let last = Slot::new(grid.cols - 1, grid.rows - 1);
+            // Each corner cell is under the pointer there, and an icon dropped past the edge of
+            // the screen lands in the cell along it.
+            let corners = [
+                (
+                    Point::new(tokens::EDGE + 1.0, tokens::EDGE + 1.0),
+                    Slot::new(0, 0),
+                ),
+                (
+                    Point::new(size.width - tokens::EDGE - right - 1.0, tokens::EDGE + 1.0),
+                    Slot::new(grid.cols - 1, 0),
+                ),
+                (
+                    Point::new(
+                        tokens::EDGE + 1.0,
+                        size.height - tokens::EDGE - bottom - 1.0,
+                    ),
+                    Slot::new(0, grid.rows - 1),
+                ),
+            ];
+            for (point, slot) in corners {
+                assert_eq!(grid.slot_at(point), Some(slot), "{size:?} {point:?}");
+            }
+            assert_eq!(grid.nearest_slot(Point::new(-40.0, -40.0)), Slot::new(0, 0));
+            assert_eq!(grid.nearest_slot(Point::new(0.0, 500.0)).col, 0);
+            assert_eq!(grid.nearest_slot(Point::new(size.width, size.height)), last);
+            assert_eq!(
+                grid.nearest_slot(Point::new(f32::NAN, 0.0)),
+                Slot::new(0, 0)
+            );
+            let far = grid.origin(last);
+            assert!(far.x + grid.cell.width <= size.width - tokens::EDGE);
+            assert!(far.y + grid.cell.height <= size.height - tokens::EDGE);
+            // A cell dropped at the left edge's own corner reads back as the first column.
+            assert_eq!(grid.spot_of(Point::new(0.0, tokens::EDGE)), (0.0, 0.0));
+        }
+        let grid = Grid::new(Size::new(1920.0, 980.0), 64.0, 12.0);
+        assert_eq!(grid.cols, 17, "as many columns as before");
     }
 
     #[test]
@@ -429,16 +532,16 @@ mod tests {
             Slot::new(3, 2),
         ];
         assert_eq!(step(&slots, 0, Arrow::Down), Some(1));
-        assert_eq!(step(&slots, 0, Arrow::Left), Some(2));
-        assert_eq!(step(&slots, 0, Arrow::Right), None);
+        assert_eq!(step(&slots, 0, Arrow::Right), Some(2));
+        assert_eq!(step(&slots, 0, Arrow::Left), None);
         assert_eq!(step(&slots, 0, Arrow::Up), None);
-        assert_eq!(step(&slots, 2, Arrow::Right), Some(0));
+        assert_eq!(step(&slots, 2, Arrow::Left), Some(0));
         assert_eq!(
-            step(&slots, 1, Arrow::Left),
+            step(&slots, 1, Arrow::Right),
             Some(2),
             "the nearest line first"
         );
-        assert_eq!(step(&slots, 2, Arrow::Left), Some(3));
+        assert_eq!(step(&slots, 2, Arrow::Right), Some(3));
     }
 
     #[test]
@@ -448,7 +551,8 @@ mod tests {
         assert_eq!(grid.spot_of(origin), (1.5, 0.25));
         assert_eq!(grid.origin_at(2.0, 1.0), grid.origin(Slot::new(2, 1)));
         // Past the edges: kept on the grid.
-        assert_eq!(grid.spot_of(Point::new(-500.0, 9_000.0)), (3.0, 2.0));
+        assert_eq!(grid.spot_of(Point::new(9_000.0, 9_000.0)), (3.0, 2.0));
+        assert_eq!(grid.spot_of(Point::new(-500.0, -10.0)), (0.0, 0.0));
         let icon = grid.icon_box_at(origin);
         assert!(grid.hits_at(origin, icon.center()));
     }

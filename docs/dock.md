@@ -1002,7 +1002,9 @@ takes the stack away until it comes back (lot D-52). Its icon is the
 theme's `folder-download` (see above), else `dock::stack_icon`. A thread finds the folder and follows it
 with inotify (`trash::follow`, shared with the trash), reading its 16 newest items among its
 first 4,096 entries, hidden ones left out; the dock is rebuilt only when the folder itself
-changes, not its content.
+changes, not its content. A folder removed between its read and its watch is said gone at once, then waited for
+(lot Q-318: before, what was read stayed until it came back, and the stack's test hung on the
+CI).
 
 - A click opens its content over it, as a menu unfolds, and a click on the icon while it is
   open folds it back: clicks open and close it in turn, even quick ones while it unfolds (lot

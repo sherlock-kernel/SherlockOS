@@ -38,6 +38,8 @@ pub const CONTROL_WIDTH: f32 = 300.0;
 pub const SLIDER_WIDTH: f32 = 220.0;
 /// Width of the dropdown menus of hours.
 pub const HOUR_WIDTH: f32 = 110.0;
+/// Width of the menu of a slideshow's interval (lot PZ-04): « À chaque ouverture de session ».
+pub const INTERVAL_WIDTH: f32 = 260.0;
 /// Below this width of the page, a control goes under its label.
 pub const STACK_WIDTH: f32 = 560.0;
 
@@ -606,9 +608,70 @@ pub mod texts {
     pub const WALLPAPER: Tr = Tr("cr-wallpaper");
     pub const FOLLOW_THEME: Tr = Tr("cr-follow-theme");
     pub const FOLLOW_THEME_HELP: Tr = Tr("cr-follow-theme-help");
-    pub const OWN_IMAGE: Tr = Tr("cr-own-image");
-    pub const OWN_IMAGE_HELP: Tr = Tr("cr-own-image-help");
+    /// The user's images, the fit, the lock screen's picture (lot PZ-03).
+    pub const OWN_IMAGES: Tr = Tr("cr-own-images");
+    pub const OWN_IMAGES_HELP: Tr = Tr("cr-own-images-help");
+    pub const OWN_IMAGES_WORDS: Tr = Tr("cr-own-images-words");
+    pub const ADD_IMAGE: Tr = Tr("cr-add-image");
+    pub const ADD_IMAGE_TITLE: Tr = Tr("cr-add-image-title");
+    pub const FORGET_IMAGE: Tr = Tr("cr-forget-image");
+    pub const FIT: Tr = Tr("cr-fit");
+    pub const FIT_HELP: Tr = Tr("cr-fit-help");
+    pub const FIT_WORDS: Tr = Tr("cr-fit-words");
+    pub const FIT_COVER: Tr = Tr("cr-fit-cover");
+    pub const FIT_CONTAIN: Tr = Tr("cr-fit-contain");
+    pub const FIT_CENTER: Tr = Tr("cr-fit-center");
+    pub const LOCK_PICTURE: Tr = Tr("cr-lock-picture");
+    pub const LOCK_PICTURE_DESKTOP: Tr = Tr("cr-lock-picture-desktop");
+    pub const LOCK_PICTURE_OWN: Tr = Tr("cr-lock-picture-own");
+    pub const LOCK_PICTURE_CHOOSE: Tr = Tr("cr-lock-picture-choose");
+    pub const LOCK_PICTURE_RESET: Tr = Tr("cr-lock-picture-reset");
+    pub const LOCK_PICTURE_TITLE: Tr = Tr("cr-lock-picture-title");
+    pub const LOCK_PICTURE_WORDS: Tr = Tr("cr-lock-picture-words");
+    pub const SLIDESHOW: Tr = Tr("cr-slideshow");
+    pub const SLIDESHOW_HELP: Tr = Tr("cr-slideshow-help");
+    pub const SLIDESHOW_WORDS: Tr = Tr("cr-slideshow-words");
+    pub const SLIDESHOW_OFF: Tr = Tr("cr-slideshow-off");
+    pub const SLIDESHOW_COLLECTION: Tr = Tr("cr-slideshow-collection");
+    pub const SLIDESHOW_FOLDER: Tr = Tr("cr-slideshow-folder");
+    pub const SLIDESHOW_CHOOSE: Tr = Tr("cr-slideshow-choose");
+    pub const SLIDESHOW_TITLE: Tr = Tr("cr-slideshow-title");
+    pub const SLIDESHOW_FROM: Tr = Tr("cr-slideshow-from");
+    pub const INTERVAL: Tr = Tr("cr-interval");
+    pub const INTERVAL_HELP: Tr = Tr("cr-interval-help");
+    pub const INTERVAL_WORDS: Tr = Tr("cr-interval-words");
+    pub const EVERY_HOUR: Tr = Tr("cr-every-hour");
+    pub const EVERY_DAY: Tr = Tr("cr-every-day");
+    pub const EVERY_LOGIN: Tr = Tr("cr-every-login");
+    pub const SHUFFLE: Tr = Tr("cr-shuffle");
+    pub const SHUFFLE_HELP: Tr = Tr("cr-shuffle-help");
+    pub const SHUFFLE_WORDS: Tr = Tr("cr-shuffle-words");
+    pub const LIGHT_PICTURE: Tr = Tr("cr-light-picture");
+    pub const LIGHT_PICTURE_SAME: Tr = Tr("cr-light-picture-same");
+    pub const LIGHT_PICTURE_OWN: Tr = Tr("cr-light-picture-own");
+    pub const LIGHT_PICTURE_CHOOSE: Tr = Tr("cr-light-picture-choose");
+    pub const LIGHT_PICTURE_RESET: Tr = Tr("cr-light-picture-reset");
+    pub const LIGHT_PICTURE_TITLE: Tr = Tr("cr-light-picture-title");
+    pub const LIGHT_PICTURE_WORDS: Tr = Tr("cr-light-picture-words");
     pub const NO_WALLPAPER: Tr = Tr("cr-no-wallpaper");
+    /// The accent colour (lot PZ-01), its names, and the other pages of the section.
+    pub const ACCENT: Tr = Tr("cr-accent");
+    pub const ACCENT_HELP: Tr = Tr("cr-accent-help");
+    pub const ACCENT_WORDS: Tr = Tr("cr-accent-words");
+    pub const ACCENT_GREEN: Tr = Tr("cr-accent-green");
+    pub const ACCENT_BLUE: Tr = Tr("cr-accent-blue");
+    pub const ACCENT_PURPLE: Tr = Tr("cr-accent-purple");
+    pub const ACCENT_PINK: Tr = Tr("cr-accent-pink");
+    pub const ACCENT_RED: Tr = Tr("cr-accent-red");
+    pub const ACCENT_ORANGE: Tr = Tr("cr-accent-orange");
+    pub const ACCENT_YELLOW: Tr = Tr("cr-accent-yellow");
+    pub const ACCENT_GRAPHITE: Tr = Tr("cr-accent-graphite");
+    pub const ACCENT_WALLPAPER: Tr = Tr("cr-accent-wallpaper");
+    pub const ACCENT_WALLPAPER_HELP: Tr = Tr("cr-accent-wallpaper-help");
+    pub const MORE_LOOKS: Tr = Tr("cr-more-looks");
+    pub const MORE_LOOKS_HELP: Tr = Tr("cr-more-looks-help");
+    pub const MORE_MOTION: Tr = Tr("cr-more-motion");
+    pub const MORE_PICTURE: Tr = Tr("cr-more-picture");
     pub const DOCK: Tr = Tr("cr-dock");
     pub const DOCK_SIZE: Tr = Tr("cr-dock-size");
     pub const DOCK_SIZE_HELP: Tr = Tr("cr-dock-size-help");
@@ -1987,6 +2050,18 @@ pub mod texts {
     /// The failure without a sentence of its own: where its journal is.
     pub fn module_failed(unit: &str) -> String {
         crate::t!("cr-module-failed", unit = unit)
+    }
+
+    /// How often a slideshow changes picture (lot PZ-04), `None` at each session: « Toutes les
+    /// 15 minutes », « Toutes les heures », « Toutes les 3 heures », « Chaque jour ».
+    pub fn every(minutes: Option<u32>) -> String {
+        match minutes {
+            None => EVERY_LOGIN.get().to_owned(),
+            Some(1440) => EVERY_DAY.get().to_owned(),
+            Some(60) => EVERY_HOUR.get().to_owned(),
+            Some(m) if m % 60 == 0 => crate::t!("cr-every-hours", hours = m / 60),
+            Some(m) => crate::t!("cr-every-minutes", minutes = m),
+        }
     }
 
     /// Hour of the day as the menus show it: « 07:30 ».

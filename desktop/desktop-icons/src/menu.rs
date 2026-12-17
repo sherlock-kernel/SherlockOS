@@ -17,6 +17,9 @@ pub enum Action {
     /// The application of this index in the « Ouvrir avec » submenu.
     OpenWith(usize),
     Rename,
+    /// A launcher allowed to run, or no longer (lot Q-318), as GNOME's « Autoriser le
+    /// lancement ».
+    AllowLaunching,
     Copy,
     Cut,
     Trash,
@@ -122,6 +125,8 @@ pub struct ItemsCan {
     pub ask: Vec<About>,
     /// A trash takes them.
     pub trash: bool,
+    /// One launcher selected (lot Q-318): whether it is allowed to run.
+    pub launcher: Option<bool>,
 }
 
 /// The entries of the items' menu, as the Finder's and Windows': « Ouvrir », « Ouvrir avec »,
@@ -138,6 +143,15 @@ pub fn items(can: &ItemsCan) -> Vec<Line> {
         Line::action(Action::Trash, e::MOVE_TO_TRASH.get(), can.trash).keys(e::KEY_TRASH.get()),
         Line::Separator,
     ];
+    if let Some(allowed) = can.launcher {
+        // Beside « Ouvrir », as GNOME's: the launcher allowed shows the check.
+        let at = 2;
+        let mut line = Line::action(Action::AllowLaunching, t::ALLOW_LAUNCHING.get(), true);
+        if let Line::Action { checked, .. } = &mut line {
+            *checked = allowed;
+        }
+        lines.insert(at, line);
+    }
     if can.share {
         lines.push(Line::action(
             Action::Share,

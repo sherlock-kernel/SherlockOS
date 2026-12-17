@@ -3204,3 +3204,356 @@ fn the_bluetooth_page_names_the_phone_the_dynamic_lock_watches() {
     let mut ui = simulator(&app, SIZES[0].0);
     assert!(ui.find(plain.as_str()).is_ok(), "the other phone");
 }
+
+/// Lot PZ-01: « Couleur d'accentuation » on « Apparence », written as `Accent` in
+/// `appearance.conf`; « Celle du fond d'écran » writes the colour drawn from the wallpaper's
+/// thumbnail, and follows the wallpaper when it changes; the other pages of the look one
+/// click away; the search finds it.
+#[test]
+fn the_accent_colour_is_chosen_and_follows_the_wallpaper() {
+    use appearance_config::{Accent, AccentChoice, Rgb};
+    let (_, dirs) = wallpapers();
+    let found = Arc::new(thumbnails::load(dirs));
+    let (_tmp, mut app) = bench("accent", dirs.clone());
+    let _ = app.update(Message::Thumbnails(found.clone()));
+    let colour_of = |id: &str| {
+        found
+            .thumbnails
+            .iter()
+            .find(|t| t.id == id)
+            .map(|t| t.accent)
+            .expect("thumbnail")
+    };
+    // The green by default, which the file does not need to say.
+    assert_eq!(
+        app.settings.appearance.accent,
+        AccentChoice::Preset(Accent::Green)
+    );
+    {
+        let mut ui = simulator(&app, cr::WINDOW);
+        assert!(ui.find(t::ACCENT.get()).is_ok());
+        assert!(ui.find(t::ACCENT_GREEN.get()).is_ok(), "the green is named");
+        assert!(ui.find(t::MORE_LOOKS.get()).is_ok());
+    }
+    let _ = app.update(Message::Set(Change::Accent(AccentChoice::Preset(
+        Accent::Blue,
+    ))));
+    app.finish_writes();
+    let text = fs::read_to_string(&app.paths.appearance).expect("file");
+    assert_eq!(text, "[Appearance]\nAccent=blue\n");
+    // The wallpaper's: its colour comes with it, from the thumbnail of the one shown.
+    let _ = app.update(Message::Set(Change::Accent(AccentChoice::Wallpaper)));
+    app.finish_writes();
+    let first = colour_of(sherlock_ui::wallpapers::DEFAULT);
+    let text = fs::read_to_string(&app.paths.appearance).expect("file");
+    assert_eq!(
+        text,
+        format!("[Appearance]\nAccent=wallpaper\nAccentColor={first}\n")
+    );
+    {
+        let mut ui = simulator(&app, cr::WINDOW);
+        assert!(ui.find(t::ACCENT_WALLPAPER_HELP.get()).is_ok());
+    }
+    // Another wallpaper, another colour, without touching the accent.
+    let _ = app.update(Message::Set(Change::Wallpaper("lagoon")));
+    app.finish_writes();
+    let lagoon = colour_of("lagoon");
+    let (read, _) = Settings::load(&app.paths);
+    assert_eq!(read.appearance.accent, AccentChoice::Wallpaper);
+    assert_eq!(read.appearance.wallpaper_accent, Some(lagoon));
+    assert_eq!(read.appearance.accent_fill(), Some(lagoon.color()));
+    // Each wallpaper of the collection gives a colour a night blue text reads on.
+    for thumbnail in &found.thumbnails {
+        let fill = thumbnail.accent.color();
+        assert!(color::DEEPEST.contrast(fill) >= 4.5, "{}", thumbnail.id);
+    }
+    // Back to a colour of the list: the wallpaper's stays written, for next time.
+    let _ = app.update(Message::Set(Change::Accent(AccentChoice::Preset(
+        Accent::Graphite,
+    ))));
+    let _ = app.update(Message::Set(Change::Wallpaper("aurora")));
+    app.finish_writes();
+    let (read, _) = Settings::load(&app.paths);
+    assert_eq!(
+        read.appearance.accent,
+        AccentChoice::Preset(Accent::Graphite)
+    );
+    assert_eq!(read.appearance.wallpaper_accent, Some(lagoon));
+    assert_ne!(Rgb::of(Accent::Graphite.fill()), lagoon);
+    // The other pages of the look, one click away, at the foot of the page.
+    let messages: Vec<Message> = {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 1600.0));
+        ui.click(t::MORE_PICTURE.get()).expect("picture and name");
+        ui.into_messages().collect()
+    };
+    assert!(matches!(messages.as_slice(), [Message::Go(Page::Users)]));
+    // The search finds it by its name and what it colours, the applications of others
+    // included (lot PZ-02).
+    for query in [
+        "accent",
+        "couleur d'accentuation",
+        "surlignage",
+        "gtk",
+        "kde",
+    ] {
+        let hits = crate::search::search(query);
+        assert!(hits.iter().any(|h| h.setting == Setting::Accent), "{query}");
+    }
+    // A file that cannot be written leaves the colours disabled.
+    app.locked.push(File::Appearance);
+    assert!(
+        app.message(Change::Accent(AccentChoice::Preset(Accent::Red)))
+            .is_none()
+    );
+}
+
+/// Lot PZ-01: the page with another accent, in both themes, for the eyes: the swatch ringed,
+/// the toggles and the theme's segment in that colour.
+#[test]
+fn captures_of_an_accent_colour() {
+    use appearance_config::{Accent, AccentChoice};
+    let (_, dirs) = wallpapers();
+    let found = Arc::new(thumbnails::load(dirs));
+    for (which, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = in_theme(which);
+        let (_tmp, mut app) = bench("capture-accent", dirs.clone());
+        let _ = app.update(Message::Thumbnails(found.clone()));
+        let _ = app.update(Message::Set(Change::Accent(AccentChoice::Preset(
+            Accent::Purple,
+        ))));
+        app.settle();
+        // As the file's follower does it in the real program.
+        app.settings.appearance.apply_accent();
+        let path = capture(&app, &format!("appearance-accent-{theme_name}"), cr::WINDOW);
+        color::set_accent(None);
+        assert!(path.exists(), "{}", path.display());
+    }
+}
+
+/// Lot PZ-03: the user's pictures in the picker, chosen through the file chooser, kept, taken
+/// out; « Remplissage »; the lock screen's own picture; their colour for the accent.
+#[test]
+fn own_pictures_the_fit_and_the_lock_screen_picture() {
+    use crate::app::PictureFor;
+    use appearance_config::AccentChoice;
+    use desktop_config::wallpaper::Mode as Fit;
+    let (_, dirs) = wallpapers();
+    let found = Arc::new(thumbnails::load(dirs));
+    let (tmp, mut app) = bench("own-pictures", dirs.clone());
+    let _ = app.update(Message::Thumbnails(found));
+    // Two pictures of the user's: an orange sunset, a green field; and a file that is not one.
+    let sunset = tmp.0.join("sunset.png");
+    let field = tmp.0.join("field.jpg");
+    let broken = tmp.0.join("broken.png");
+    image::RgbImage::from_pixel(320, 180, image::Rgb([0xE0, 0x70, 0x20]))
+        .save(&sunset)
+        .expect("sunset");
+    image::RgbImage::from_pixel(320, 180, image::Rgb([0x30, 0xA0, 0x40]))
+        .save(&field)
+        .expect("field");
+    fs::write(&broken, b"not a picture").expect("broken");
+    assert!(thumbnails::own(std::slice::from_ref(&broken)).is_empty());
+    // « Ajouter une image… » asks the file chooser.
+    let messages: Vec<Message> = {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 2200.0));
+        assert!(ui.find(t::OWN_IMAGES.get()).is_ok());
+        assert!(ui.find(t::LOCK_PICTURE_DESKTOP.get()).is_ok());
+        ui.click(t::ADD_IMAGE.get()).expect("add a picture");
+        ui.into_messages().collect()
+    };
+    assert!(matches!(
+        messages.as_slice(),
+        [Message::Choose(PictureFor::Wallpaper)]
+    ));
+    // Its answers: shown, kept first; the accent of the wallpaper takes their colour.
+    let _ = app.update(Message::Set(Change::Accent(AccentChoice::Wallpaper)));
+    for picture in [&field, &sunset] {
+        let _ = app.update(Message::Chosen(
+            PictureFor::Wallpaper,
+            Some(picture.clone()),
+        ));
+    }
+    let own = Arc::new(thumbnails::own(&app.settings.wallpaper.own));
+    assert_eq!(own.len(), 2);
+    let _ = app.update(Message::OwnThumbnails(own));
+    app.finish_writes();
+    let text = fs::read_to_string(&app.paths.wallpaper).expect("file");
+    let (sunset_text, field_text) = (sunset.display(), field.display());
+    assert!(text.contains(&format!("path = {sunset_text}\n")), "{text}");
+    assert!(
+        text.contains(&format!("own = {sunset_text};{field_text}\n")),
+        "{text}"
+    );
+    let accent = Settings::load(&app.paths).0.appearance.accent_fill();
+    let hue = color::hue(accent.expect("the sunset's colour")).expect("a hue");
+    assert!((15.0..=35.0).contains(&hue), "{hue}");
+    {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 2200.0));
+        assert!(ui.find("sunset.png").is_ok() && ui.find("field.jpg").is_ok());
+        assert!(ui.find(t::FORGET_IMAGE.get()).is_ok());
+    }
+    capture(&app, "appearance-own-pictures", (cr::WINDOW.0, 1400.0));
+    // Another one of them, by its tile; then the collection's comes back once it is removed.
+    let field_static = crate::app::intern(field.clone());
+    let _ = app.update(Message::Set(Change::OwnImage(field_static)));
+    assert_eq!(
+        app.settings.wallpaper.path.as_deref(),
+        Some(field.as_path())
+    );
+    let _ = app.update(Message::Set(Change::ForgetOwn(field_static)));
+    app.finish_writes();
+    let read = Settings::load(&app.paths).0.wallpaper;
+    assert_eq!(read.path, None);
+    assert_eq!(read.own, std::slice::from_ref(&sunset));
+    // « Remplissage ».
+    let _ = app.update(Message::Set(Change::Fit(Fit::Contain)));
+    app.finish_writes();
+    let text = fs::read_to_string(&app.paths.wallpaper).expect("file");
+    assert!(text.contains("mode = contain\n"), "{text}");
+    // The lock screen's own picture, then the wallpaper blurred again.
+    let _ = app.update(Message::Chosen(PictureFor::Lock, Some(field.clone())));
+    app.finish_writes();
+    let text = fs::read_to_string(&app.paths.lock).expect("lock");
+    assert_eq!(text, format!("background = {field_text}\n"));
+    {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 2200.0));
+        assert!(
+            ui.find(format!("{} field.jpg", t::LOCK_PICTURE_OWN.get()))
+                .is_ok()
+        );
+        ui.click(t::LOCK_PICTURE_RESET.get())
+            .expect("like the desktop");
+        for message in ui.into_messages().collect::<Vec<_>>() {
+            let _ = app.update(message);
+        }
+    }
+    app.finish_writes();
+    assert_eq!(Settings::load(&app.paths).0.lock.background, None);
+    // Cancelled in the file chooser: nothing.
+    let before = app.settings.clone();
+    let _ = app.update(Message::Chosen(PictureFor::Lock, None));
+    assert_eq!(app.settings, before);
+    // The search finds them by what they are for.
+    for (query, setting) in [
+        ("ajouter image", Setting::OwnWallpaper),
+        ("photo", Setting::OwnWallpaper),
+        ("mes images", Setting::OwnWallpaper),
+        ("remplissage", Setting::WallpaperFit),
+        ("ajuster", Setting::WallpaperFit),
+        ("ecran de verrouillage image", Setting::LockPicture),
+        ("photo verrouillage", Setting::LockPicture),
+    ] {
+        let hits = crate::search::search(query);
+        assert!(hits.iter().any(|h| h.setting == setting), "{query}");
+    }
+    assert_eq!(Setting::LockPicture.file(), Some(File::Lock));
+    // A file that cannot be written leaves its buttons disabled.
+    app.locked.push(File::Wallpaper);
+    assert!(app.message(Change::Fit(Fit::Center)).is_none());
+}
+
+/// Lot PZ-04: a slideshow of the collection or of a folder chosen through the file chooser,
+/// its interval and its order, the light theme's own picture; a picture chosen stops it.
+#[test]
+fn a_slideshow_and_a_pair_for_day_and_night() {
+    use crate::app::{Every, PictureFor};
+    use desktop_config::wallpaper::{Interval, Slideshow};
+    let (_, dirs) = wallpapers();
+    let found = Arc::new(thumbnails::load(dirs));
+    let (tmp, mut app) = bench("slideshow", dirs.clone());
+    let _ = app.update(Message::Thumbnails(found));
+    // Visible from the start, the interval and the order waiting for a slideshow.
+    {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 2400.0));
+        for shown in [
+            t::SLIDESHOW.get(),
+            t::SLIDESHOW_COLLECTION.get(),
+            t::INTERVAL.get(),
+            t::SHUFFLE.get(),
+            t::LIGHT_PICTURE.get(),
+        ] {
+            assert!(ui.find(shown).is_ok(), "{shown}");
+        }
+    }
+    // The collection, every 15 minutes, shuffled.
+    {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 2400.0));
+        ui.click(t::SLIDESHOW_COLLECTION.get()).expect("collection");
+        for message in ui.into_messages().collect::<Vec<_>>() {
+            let _ = app.update(message);
+        }
+    }
+    let _ = app.update(Message::Set(Change::Interval(Interval::Minutes(15))));
+    let _ = app.update(Message::Set(Change::Shuffle(true)));
+    app.finish_writes();
+    let text = fs::read_to_string(&app.paths.wallpaper).expect("file");
+    assert!(text.contains("slideshow = collection\n"), "{text}");
+    assert!(text.contains("interval = 15\n"), "{text}");
+    assert!(text.contains("shuffle = true\n"), "{text}");
+    assert_eq!(Every(Interval::Minutes(15)).to_string(), t::every(Some(15)));
+    capture(&app, "appearance-slideshow", (cr::WINDOW.0, 1600.0));
+    // « Un dossier » asks the file chooser for a folder; its answer is the slideshow's.
+    let messages: Vec<Message> = {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 2400.0));
+        ui.click(t::SLIDESHOW_FOLDER.get()).expect("a folder");
+        ui.into_messages().collect()
+    };
+    assert!(matches!(
+        messages.as_slice(),
+        [Message::Choose(PictureFor::Folder)]
+    ));
+    let holidays = tmp.0.join("holidays");
+    fs::create_dir_all(&holidays).expect("folder");
+    let _ = app.update(Message::Chosen(PictureFor::Folder, Some(holidays.clone())));
+    let _ = app.update(Message::Set(Change::Interval(Interval::Login)));
+    app.finish_writes();
+    let read = Settings::load(&app.paths).0.wallpaper;
+    assert_eq!(read.slideshow, Slideshow::Folder(holidays.clone()));
+    assert_eq!(read.interval, Interval::Login);
+    {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 2400.0));
+        assert!(
+            ui.find(format!("{} holidays", t::SLIDESHOW_FROM.get()))
+                .is_ok()
+        );
+    }
+    // One picture chosen: the slideshow stops.
+    let _ = app.update(Message::Set(Change::Wallpaper("ring")));
+    assert_eq!(app.settings.wallpaper.slideshow, Slideshow::Off);
+    // A pair for day and night: offered once an own picture shows.
+    let night = tmp.0.join("night.png");
+    let day = tmp.0.join("day.png");
+    let _ = app.update(Message::Chosen(PictureFor::Wallpaper, Some(night.clone())));
+    let _ = app.update(Message::Chosen(PictureFor::Light, Some(day.clone())));
+    app.finish_writes();
+    let read = Settings::load(&app.paths).0.wallpaper;
+    assert_eq!(
+        (read.path.as_deref(), read.path_light.as_deref()),
+        (Some(night.as_path()), Some(day.as_path()))
+    );
+    {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 2400.0));
+        assert!(
+            ui.find(format!("{} day.png", t::LIGHT_PICTURE_OWN.get()))
+                .is_ok()
+        );
+        ui.click(t::LIGHT_PICTURE_RESET.get()).expect("the same");
+        for message in ui.into_messages().collect::<Vec<_>>() {
+            let _ = app.update(message);
+        }
+    }
+    app.finish_writes();
+    assert_eq!(Settings::load(&app.paths).0.wallpaper.path_light, None);
+    // The search finds them.
+    for (query, setting) in [
+        ("diaporama", Setting::Slideshow),
+        ("faire defiler", Setting::Slideshow),
+        ("changer d'image", Setting::SlideshowInterval),
+        ("aleatoire", Setting::Shuffle),
+        ("jour nuit", Setting::LightPicture),
+        ("theme clair image", Setting::LightPicture),
+    ] {
+        let hits = crate::search::search(query);
+        assert!(hits.iter().any(|h| h.setting == setting), "{query}");
+    }
+}

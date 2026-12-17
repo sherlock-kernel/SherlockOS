@@ -129,7 +129,7 @@ pub fn source(var: impl Fn(&str) -> Option<OsString>) -> Option<Source> {
         color::Theme::Light => ThemeVariant::Light,
         color::Theme::Dark => ThemeVariant::Dark,
     };
-    let path = match config.choice(variant) {
+    let path = match config.shown_now(variant, &var) {
         Choice::Path(path) => smallest(&path),
         Choice::Installed(id) => smallest(&wallpaper::find(&id, &wallpaper::dirs(&var))?),
     };

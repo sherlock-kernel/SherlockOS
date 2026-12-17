@@ -25,8 +25,10 @@ AutoDarkFrom=19:00
 | `ReduceTransparency` | `true`, `false`: every glass opaque | `false` |
 | `IncreaseContrast` | `true`, `false`: opaque glass, firmer borders, darker secondary texts, an edge around every control (lot UX-10) | `false` |
 | `Effects` | `full`, `reduced` (the light mode), `none` | `full` |
+| `Accent` | `green`, `blue`, `purple`, `pink`, `red`, `orange`, `yellow`, `graphite`, `wallpaper` (lot PZ-01) | `green` |
+| `AccentColor` | `#RRGGBB`: the colour Control Room drew from the wallpaper, used while `Accent=wallpaper` | none |
 
-The last four are Control Room's Accessibility page. `follow` applies them to the process
+`ReduceMotion` to `Effects` are Control Room's Accessibility page. `follow` applies them to the process
 (`Accessibility::apply`: sherlock-ui's `motion` and `color` read them) each time the file
 changes them, sends `Event::Accessibility`, then the theme again, so that the program redraws;
 `follow_themes` does the same for the programs that only want the themes.
@@ -35,6 +37,95 @@ Every key is optional; an absent file gives the defaults. A value that cannot be
 its default and a `Problem` for the caller to log. Two equal hours are refused: both go back to
 their defaults. `AutoLightFrom` may come after `AutoDarkFrom`: the light span then holds
 midnight (light from 22:00 to 06:00, for instance).
+
+## Accent colour (lot PZ-01)
+
+« Couleur d'accentuation », on Control Room's « Apparence », colours what the green coloured:
+the fills of the buttons, the switches and sliders, the soft badges, the selected rows, the
+focus ring. Eight colours, as on macOS (green, blue, purple, pink, red, orange, yellow,
+graphite), and « Celle du fond d'écran ». The green is the default and leaves the palettes as
+they were, byte for byte: nothing moves for whoever keeps it.
+
+- **Where it is read.** `follow` applies `Accent` to the process as it does the Accessibility
+  keys (`AppearanceConfig::apply_accent`, then `Event::Accent`, then the theme again), and
+  `theme_now` applies it before the first frame: the bar, the dock, the launcher, the
+  notifications, the lock screen, Evidence, Control Room, the games, the lab, the store,
+  Inquiry, Sherlock's application, the desktop's icons and the compositor follow it within
+  the 50 ms of a write, without a restart.
+- **The palettes.** `sherlock_ui::color::set_accent` takes the fill (the dark theme's); each
+  palette gives its accent roles again (`Palette::accented`): in the dark theme the fill as it
+  is, in the light theme what colours a text, a thin line or the focus ring is the fill
+  darkened toward the night blue until it reads at 4.5 to 1 on every light surface (window,
+  card, sidebar, title bar, its own badge). The thirty-three steps of the theme fade, plain,
+  opaque and contrasted, are built once per colour and kept (64 colours at most in a process),
+  so that `palette()` stays a load and an index. The logo's ring keeps the scarf's green: it
+  is the mark, not a setting.
+- **The wallpaper's colour.** Control Room draws it from the thumbnail of each wallpaper
+  (`color::accent_from_pixels`): the hue holding the most colour, each pixel weighted by its
+  chroma squared and its brightness, then made as light and as vivid as the presets, so that a
+  night blue text reads on it at 4.5 to 1; a picture with almost no colour gives graphite. It
+  writes it as `AccentColor`, and again when the wallpaper changes in Control Room. Every
+  program reads that colour and never decodes the wallpaper. An image of the user's keeps the
+  colour drawn before (its thumbnail comes with lot PZ-03).
+
+- **The applications of others (lot PZ-02).** `toolkit-theme follow` writes the GTK 3 and 4
+  themes, the libadwaita colours, the qt5ct and qt6ct palettes and the KDE schemes again with
+  the accent, has GTK and Qt read them again, and sets GNOME's `accent-color` to the nearest of
+  its own (reset for the green): see « The accent colour » in `docs/third-party-theming.md`.
+
+Tests: `color::accent` (every accent legible in both themes, the green untouched, the palettes
+kept, the hue of a sky, a sunset, a red astride 0°, a grey picture), `appearance-config`
+(read, written with the other keys kept, followed live), and Control Room's
+`the_accent_colour_is_chosen_and_follows_the_wallpaper` and `captures_of_an_accent_colour`.
+
+## Personalisation (lots PZ)
+
+The owner found the desktop too little customisable (17 December 2026). Before lot PZ-01,
+« Apparence » held the theme and the wallpaper; the rest was spread out or missing.
+
+**What could be customised already.**
+
+| Where | What |
+| --- | --- |
+| « Apparence » (`appearance.conf`, `wallpaper.conf`) | Theme dark, light or automatic and its hours; a wallpaper of the collection, following the theme. `wallpaper.conf` also takes an image of the user's (`path`) and a fit (`mode`: cover, contain, center), with no control yet |
+| « Accessibilité » (`appearance.conf`) | Reduce motion, reduce transparency, increase contrast, visual effects (full, reduced, none) |
+| « Bureau » (`desktop.conf`, lots DK-04 to DK-06) | Icons on the desktop, icon and label sizes, previews, sort, grid, hidden files, places, what lands there, the hot corner |
+| « Dock » (`dock.conf`) | Size, magnification and its strength, hiding (never, always, smart), edge (bottom, top, left, right), Sherlock, the downloads stack |
+| « Barre » (`bar.conf`) | Date, seconds, battery percentage, earbuds' battery |
+| « Verrouillage » (`lock.conf`) | Delay and warning; `background` takes a picture of the lock screen, with no control yet |
+| « Utilisateurs » | The account's picture and name |
+| « Pavé tactile et souris » (`pointer.conf`) | Show the clicks. The cursor's size is only `XCURSOR_SIZE`, its theme follows the desktop's |
+| Fixed | Fonts and text sizes (`sherlock_ui::typography`), window corners, glass and blur, animation speed, icon theme (GTK's or Plasma's is read, none chosen), sounds, focus follows click only |
+
+**What the best desktops offer (December 2026).**
+
+| | macOS Sequoia | Windows 11 24H2 | KDE Plasma 6.2 | GNOME 47 |
+| --- | --- | --- | --- | --- |
+| Accent | 8 colours + multicolour, highlight colour apart | Automatic from the wallpaper or any colour; on the title bars and Start | From the colour scheme, the wallpaper, or any colour | 9 colours (new in 47) |
+| Wallpaper | Collection, own photos and folders, dynamic (by time and theme), shuffle with interval, per screen and per Space | Picture, slideshow with interval and shuffle, Spotlight, fit (6 modes), per screen | Picture, slideshow, plugins (day/night, map, colour), per screen and per activity | Picture, own, day/night pairs |
+| Lock screen | Same as desktop, or its own | Own picture, slideshow, Spotlight, widgets | Own wallpaper | Same as desktop |
+| Text | Text size per app, no system font | Text size (100 to 225 %), no font | Every font and size, hinting | Text scaling factor, interface and monospace fonts (Tweaks) |
+| Pointer | Size, outline and fill colour, shake to find | Size, colour, theme | Theme, size | Size (Accessibility), theme (Tweaks) |
+| Dock / taskbar | Size, magnification, position, hiding, recent apps, indicators, minimise effect | Alignment, icons shown, hide, badges | Panels: everything, widgets | Dash only (extensions) |
+| Bar / clock | Seconds, date, 24 h, which menu extras show | Seconds, which tray icons, date | Every widget | Seconds, date, weekday |
+| Windows | Fixed corners, reduce transparency, reduce motion | Transparency effects, animations, dark title bars | Decorations themes, corner radius, blur strength, animation speed, focus policy | Animations on/off, focus on hover (Tweaks) |
+| Icons | Fixed | Fixed | Icon themes | Icon themes (Tweaks) |
+| Sounds | Alert sound, its volume, UI sounds | Sound schemes, each event | Sound theme, each event | Alert sound, on or off |
+| Looks | Light, dark, auto; icon and widget style | Themes (wallpaper, colour, sounds, pointer together) | Global themes (everything at once) | — |
+
+**A wallpaper that changes (lot PZ-04).** « Fond d'écran » on « Apparence » offers « Faire
+défiler »: no (the default), the collection, or a folder of the user's chosen through the file
+chooser; « Changer d'image », every 5, 15 or 30 minutes, every hour, every 3 hours, every day,
+or at each session; « Ordre aléatoire ». The compositor crossfades to the next picture when the
+interval is over. « Pour le thème clair » gives a picture of the user's a pendant for the day,
+which follows the theme like the collection's pairs. See « Slideshow » in `docs/compositor.md`.
+
+**The lots, in the order of their value to the owner.** Each setting goes live at once,
+is found by Control Room's search, is kept in the settings file its program already reads
+(an update never touches `~/.config`), is on by default where it is a feature, and keeps
+today's look by default. What exists already is reached from « Apparence » (« Personnaliser
+aussi »: « Bureau », « Dock », « Barre », « Animations et transparence », « Photo et nom »)
+instead of being made twice. The rows are in `ROADMAP.md`, « Personalisation ».
 
 ## Light values that replace the table
 
@@ -65,6 +156,7 @@ crossfade (lot D-05c, "Theme" in `docs/compositor.md`).
 | Item | Role |
 | --- | --- |
 | `AppearanceConfig::parse`, `load` | The settings and the problems of a text, of a file |
+| `AppearanceConfig::accent_fill`, `apply_accent` | The accent's fill (`None` for the green), and the accent made the process's (lot PZ-01) |
 | `AppearanceConfig::theme_at(now)` | The theme at the time of day `now`, and the time of day of the next switch (`None` for `dark` and `light`) |
 | `TimeOfDay::at(epoch)` | Local time of day of an instant, from `localtime_r` |
 | `TimeOfDay::next_after(epoch)` | The next instant with that local time, from `mktime`: right across a change of daylight saving time |
@@ -104,8 +196,7 @@ the palette shown over `motion::THEME_FADE` (see "Following the theme" in
 - Fixed hours only: sunrise and sunset would need a position (ADR 0019).
 - A change of time zone alone does not cancel the timer: it is seen at the next wake-up (edit,
   switch or change of the clock).
-- The crate does not write the file yet: Control Room will need it, with the unknown keys kept,
-  as `dock-config` does. A shared `config-watch` crate will take the inotify part of this crate
+- Control Room writes the file with `write_into`, the unknown keys kept. A shared `config-watch` crate will take the inotify part of this crate
   and of the dock, in a lot of its own.
 - Moving an ancestor of the folder is not seen, for instance `mv ~/.config ~/.config.old` then
   a new `~/.config/appearance/`: the folder itself is neither deleted nor moved, so the kernel

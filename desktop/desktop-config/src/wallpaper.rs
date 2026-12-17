@@ -11,6 +11,16 @@
 //! path = /home/me/Images/wall.png
 //! # cover (default), contain or center.
 //! mode = cover
+//! # The images of the user's offered in Control Room's picker (lot PZ-03), most recent first.
+//! own = /home/me/Images/wall.png;/home/me/Images/sea.jpg
+//! # The picture of `path` in the light theme, when it follows the theme (lot PZ-04).
+//! path-light = /home/me/Images/day.png
+//! # A slideshow (lot PZ-04): empty (default) for none, `collection`, or a folder of pictures.
+//! slideshow = /home/me/Images/Walls
+//! # Minutes between two pictures (30 by default), or `login`: a new one at each session.
+//! interval = 30
+//! # true: in a shuffled order; false (default): in the order of their names.
+//! shuffle = false
 //! ```
 
 use sherlock_ui::wallpapers::{self, ThemeVariant};
@@ -86,7 +96,188 @@ pub struct Config {
     /// The wallpaper changes with the theme, to its pendant when it has one.
     pub follow_theme: bool,
     pub mode: Mode,
+    /// The images of the user's offered in Control Room's picker (lot PZ-03), most recent
+    /// first, `MAX_OWN` at most. Only Control Room reads it: what shows is `path`.
+    pub own: Vec<PathBuf>,
+    /// The picture of `path` in the light theme, when `follow_theme` (lot PZ-04): an own pair
+    /// of day and night.
+    pub path_light: Option<PathBuf>,
+    /// The pictures that follow one another, if any (lot PZ-04): they come before the rest.
+    pub slideshow: Slideshow,
+    pub interval: Interval,
+    pub shuffle: bool,
 }
+
+/// Where the pictures of a slideshow come from (lot PZ-04).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Slideshow {
+    /// No slideshow: one wallpaper.
+    #[default]
+    Off,
+    /// The wallpapers of the collection made for the theme of the moment (all of them when
+    /// the wallpaper does not follow the theme).
+    Collection,
+    /// The PNG and JPEG pictures of a folder of the user's, by name.
+    Folder(PathBuf),
+}
+
+/// How often a slideshow changes picture (lot PZ-04).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Interval {
+    /// Every so many minutes, at least one.
+    Minutes(u32),
+    /// At each start of a session.
+    Login,
+}
+
+impl Default for Interval {
+    fn default() -> Self {
+        Self::Minutes(30)
+    }
+}
+
+impl Interval {
+    /// What Control Room offers: 5 minutes to a day, then at each session.
+    pub const OFFERED: [Self; 7] = [
+        Self::Minutes(5),
+        Self::Minutes(15),
+        Self::Minutes(30),
+        Self::Minutes(60),
+        Self::Minutes(180),
+        Self::Minutes(1440),
+        Self::Login,
+    ];
+}
+
+impl fmt::Display for Interval {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Minutes(m) => write!(f, "{m}"),
+            Self::Login => f.write_str("login"),
+        }
+    }
+}
+
+impl FromStr for Interval {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, String> {
+        if s == "login" {
+            return Ok(Self::Login);
+        }
+        match s.parse::<u32>() {
+            Ok(m) if m > 0 => Ok(Self::Minutes(m)),
+            _ => Err(format!("expected minutes above 0 or login, not {s:?}")),
+        }
+    }
+}
+
+/// The pictures a folder slideshow takes, by their extension.
+const PICTURES: [&str; 3] = ["png", "jpg", "jpeg"];
+
+/// Most pictures of a folder a slideshow looks at: a folder of a photo library is cut there.
+pub const MAX_SLIDES: usize = 1000;
+
+/// The PNG and JPEG pictures of `dir`, sorted by name, `MAX_SLIDES` at most; hidden files left
+/// out. An unreadable folder has none.
+pub fn pictures(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut found: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| {
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or(".");
+            let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
+            !name.starts_with('.')
+                && PICTURES.iter().any(|x| x.eq_ignore_ascii_case(ext))
+                && p.is_file()
+        })
+        .take(MAX_SLIDES * 4)
+        .collect();
+    found.sort();
+    found.truncate(MAX_SLIDES);
+    found
+}
+
+/// The place in a slideshow of `count` pictures at `slot` (the number of intervals since the
+/// epoch, or of sessions): in order, or shuffled anew at each round, every picture once a
+/// round, the first of a round never the last of the one before.
+pub fn slide(count: usize, slot: u64, shuffle: bool) -> usize {
+    if count == 0 {
+        return 0;
+    }
+    let n = count as u64;
+    let (round, at) = (slot / n, (slot % n) as usize);
+    // Two pictures cannot be shuffled without one coming twice in a row: they alternate.
+    if !shuffle || count <= 2 {
+        return at;
+    }
+    let order = |round: u64| {
+        let mut order: Vec<usize> = (0..count).collect();
+        let mut seed = round ^ 0x5EED_5EED;
+        for i in (1..count).rev() {
+            seed = splitmix(seed);
+            order.swap(i, (seed % (i as u64 + 1)) as usize);
+        }
+        order
+    };
+    let mut this = order(round);
+    // The last of a round is never moved: the next round knows it.
+    if round > 0 && this[0] == order(round - 1)[count - 1] {
+        this.swap(0, 1);
+    }
+    this[at]
+}
+
+/// SplitMix64: a well-mixed number from another, the same on every machine.
+fn splitmix(x: u64) -> u64 {
+    let mut z = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+/// The file that counts the sessions, for the slideshows that change at each one:
+/// `$XDG_STATE_HOME/sherlockos/wallpaper-sessions` (`~/.local/state/…`).
+pub fn sessions_file(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let absolute = |key: &str| var(key).map(PathBuf::from).filter(|p| p.is_absolute());
+    let state =
+        absolute("XDG_STATE_HOME").or_else(|| absolute("HOME").map(|h| h.join(".local/state")));
+    state.map(|dir| dir.join("sherlockos/wallpaper-sessions"))
+}
+
+/// The number of sessions counted in `file`, 0 without one.
+pub fn sessions(file: &Path) -> u64 {
+    fs::read_to_string(file)
+        .ok()
+        .and_then(|t| t.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+/// Counts one more session in `file` (the compositor, at its start) and returns the number.
+pub fn count_session(file: &Path) -> io::Result<u64> {
+    let next = sessions(file).wrapping_add(1);
+    if let Some(dir) = file.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    mime_apps::write_bytes_atomically(file, format!("{next}\n").as_bytes(), Some(0o644))?;
+    Ok(next)
+}
+
+/// Seconds since 1970 now.
+pub fn epoch_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// The images of the user's the picker keeps.
+pub const MAX_OWN: usize = 12;
+
+/// Separates the images of `own`: a path holding it cannot be kept in the list.
+pub const OWN_SEPARATOR: char = ';';
 
 impl Default for Config {
     fn default() -> Self {
@@ -95,6 +286,11 @@ impl Default for Config {
             wallpaper: None,
             follow_theme: true,
             mode: Mode::default(),
+            own: Vec::new(),
+            path_light: None,
+            slideshow: Slideshow::Off,
+            interval: Interval::default(),
+            shuffle: false,
         }
     }
 }
@@ -114,6 +310,12 @@ impl Config {
     /// the theme and has one.
     pub fn choice(&self, variant: ThemeVariant) -> Choice {
         if let Some(path) = &self.path {
+            // An own pair of day and night (lot PZ-04).
+            if let (true, ThemeVariant::Light, Some(light)) =
+                (self.follow_theme, variant, &self.path_light)
+            {
+                return Choice::Path(light.clone());
+            }
             return Choice::Path(path.clone());
         }
         let id = self.wallpaper.as_deref().unwrap_or(wallpapers::DEFAULT);
@@ -123,6 +325,56 @@ impl Config {
             id
         };
         Choice::Installed(id.to_owned())
+    }
+
+    /// The slot of the slideshow at `epoch` (seconds since 1970) in the `sessions`-th session:
+    /// the number of intervals since the epoch, or of sessions.
+    pub fn slot(&self, epoch: i64, sessions: u64) -> u64 {
+        match self.interval {
+            Interval::Minutes(m) => epoch.max(0) as u64 / (u64::from(m.max(1)) * 60),
+            Interval::Login => sessions,
+        }
+    }
+
+    /// The pictures of the slideshow in the theme `variant`, none when it is off: the
+    /// collection's ids installed in `dirs`, or the pictures of the folder.
+    pub fn slides(&self, variant: ThemeVariant, dirs: &[PathBuf]) -> Vec<Choice> {
+        match &self.slideshow {
+            Slideshow::Off => Vec::new(),
+            Slideshow::Collection => wallpapers::ALL
+                .iter()
+                .filter(|w| !self.follow_theme || w.variant == variant)
+                .filter(|w| dirs.is_empty() || find(w.id, dirs).is_some())
+                .map(|w| Choice::Installed(w.id.to_owned()))
+                .collect(),
+            Slideshow::Folder(dir) => pictures(dir).into_iter().map(Choice::Path).collect(),
+        }
+    }
+
+    /// What shows in the theme `variant` at the `slot` of the slideshow (`slot`): its picture
+    /// of the moment, or `choice` without a slideshow or when it has no picture.
+    pub fn shown(&self, variant: ThemeVariant, dirs: &[PathBuf], slot: u64) -> Choice {
+        let mut slides = self.slides(variant, dirs);
+        if slides.is_empty() {
+            return self.choice(variant);
+        }
+        let at = slide(slides.len(), slot, self.shuffle);
+        slides.swap_remove(at)
+    }
+
+    /// `shown` now, the session counted by the compositor read from `var`'s state folder: what
+    /// the lock screen and the backdrops show.
+    pub fn shown_now(
+        &self,
+        variant: ThemeVariant,
+        var: impl Fn(&str) -> Option<OsString>,
+    ) -> Choice {
+        if self.slideshow == Slideshow::Off {
+            return self.choice(variant);
+        }
+        let sessions = sessions_file(&var).map_or(0, |f| sessions(&f));
+        let slot = self.slot(epoch_now(), sessions);
+        self.shown(variant, &dirs(&var), slot)
     }
 
     /// Reads `key = value` lines; `#` starts a comment line. Unknown keys and values are
@@ -159,6 +411,34 @@ impl Config {
                     .map_err(|_| format!("expected true or false, not {value:?}"))?;
             }
             "mode" => self.mode = value.parse()?,
+            "own" => {
+                self.own = value
+                    .split(OWN_SEPARATOR)
+                    .filter(|p| p.starts_with('/'))
+                    .map(PathBuf::from)
+                    .take(MAX_OWN)
+                    .collect();
+            }
+            "path-light" if value.is_empty() => self.path_light = None,
+            "path-light" => self.path_light = Some(value.into()),
+            "slideshow" => {
+                self.slideshow = match value {
+                    "" => Slideshow::Off,
+                    "collection" => Slideshow::Collection,
+                    dir if dir.starts_with('/') => Slideshow::Folder(dir.into()),
+                    other => {
+                        return Err(format!(
+                            "expected collection or a folder from /, not {other:?}"
+                        ));
+                    }
+                };
+            }
+            "interval" => self.interval = value.parse()?,
+            "shuffle" => {
+                self.shuffle = value
+                    .parse()
+                    .map_err(|_| format!("expected true or false, not {value:?}"))?;
+            }
             key => return Err(format!("unknown key {key:?}")),
         }
         Ok(())
@@ -185,14 +465,48 @@ impl Config {
     }
 
     /// Each key and its value as written in the file; an absent one is an empty value.
-    fn values(&self) -> [(&'static str, String); 4] {
+    fn values(&self) -> [(&'static str, String); 9] {
         let path = self.path.as_ref().map(|p| p.display().to_string());
+        let own: Vec<String> = self.own.iter().map(|p| p.display().to_string()).collect();
+        let light = self.path_light.as_ref().map(|p| p.display().to_string());
+        let slideshow = match &self.slideshow {
+            Slideshow::Off => String::new(),
+            Slideshow::Collection => String::from("collection"),
+            Slideshow::Folder(dir) => dir.display().to_string(),
+        };
         [
             ("wallpaper", self.wallpaper.clone().unwrap_or_default()),
             ("follow-theme", self.follow_theme.to_string()),
             ("path", path.unwrap_or_default()),
             ("mode", self.mode.to_string()),
+            ("own", own.join(&OWN_SEPARATOR.to_string())),
+            ("path-light", light.unwrap_or_default()),
+            ("slideshow", slideshow),
+            ("interval", self.interval.to_string()),
+            ("shuffle", self.shuffle.to_string()),
         ]
+    }
+
+    /// Shows the user's image `image`, kept first among the own images (lot PZ-03). A path
+    /// that the list cannot hold (with the separator, or relative) is shown without being kept.
+    pub fn show_own(&mut self, image: &Path) {
+        self.path = Some(image.to_owned());
+        let text = image.to_string_lossy();
+        if !image.is_absolute() || text.contains(OWN_SEPARATOR) {
+            return;
+        }
+        self.own.retain(|p| p != image);
+        self.own.insert(0, image.to_owned());
+        self.own.truncate(MAX_OWN);
+    }
+
+    /// Takes `image` out of the own images; shown, the collection's wallpaper comes back.
+    pub fn forget_own(&mut self, image: &Path) {
+        self.own.retain(|p| p != image);
+        if self.path.as_deref() == Some(image) {
+            self.path = None;
+            self.path_light = None;
+        }
     }
 
     /// `text`, the file as it is, with the keys whose value changed set again; everything
@@ -555,5 +869,189 @@ mod tests {
             dirs(env(&[("HOME", "/home/u"), (DIR_VAR, "target/wallpapers")])).len(),
             3
         );
+    }
+
+    /// Lot PZ-03: the user's images, kept most recent first, bounded, and taken away.
+    #[test]
+    fn own_images_are_kept_in_the_picker() {
+        let mut config = Config::default();
+        config.show_own(Path::new("/walls/sea.jpg"));
+        config.show_own(Path::new("/walls/hill.png"));
+        assert_eq!(config.path.as_deref(), Some(Path::new("/walls/hill.png")));
+        // Shown again: first, not twice.
+        config.show_own(Path::new("/walls/sea.jpg"));
+        let own: Vec<_> = config.own.iter().map(|p| p.to_str().unwrap()).collect();
+        assert_eq!(own, ["/walls/sea.jpg", "/walls/hill.png"]);
+        let text = config.write_into("# mine\n");
+        assert_eq!(
+            text,
+            "# mine\npath = /walls/sea.jpg\nown = /walls/sea.jpg;/walls/hill.png\n"
+        );
+        assert_eq!(Config::parse(&text).unwrap().own, config.own);
+        // A path the list cannot hold is shown, not kept.
+        config.show_own(Path::new("/walls/a;b.png"));
+        assert_eq!(config.path.as_deref(), Some(Path::new("/walls/a;b.png")));
+        assert_eq!(config.own.len(), 2);
+        // Bounded, the oldest going.
+        for i in 0..20 {
+            config.show_own(&PathBuf::from(format!("/walls/{i}.png")));
+        }
+        assert_eq!(config.own.len(), MAX_OWN);
+        assert_eq!(config.own[0], Path::new("/walls/19.png"));
+        // Taken away while shown: the collection comes back.
+        config.forget_own(Path::new("/walls/19.png"));
+        assert_eq!(config.path, None);
+        assert!(!config.own.iter().any(|p| p == Path::new("/walls/19.png")));
+        // Relative paths in the file are left out.
+        let read = Config::parse("own = walls/x.png;/walls/y.png").unwrap();
+        assert_eq!(read.own, [PathBuf::from("/walls/y.png")]);
+    }
+
+    /// Lot PZ-04: the slideshow's keys, read and written back.
+    #[test]
+    fn the_slideshow_is_read_and_written_back() {
+        let config = Config::parse(
+            "slideshow = /walls/holidays\ninterval = login\nshuffle = true\npath-light = /walls/day.png\n",
+        )
+        .unwrap();
+        assert_eq!(
+            config.slideshow,
+            Slideshow::Folder("/walls/holidays".into())
+        );
+        assert_eq!(config.interval, Interval::Login);
+        assert!(config.shuffle);
+        assert_eq!(
+            config.path_light.as_deref(),
+            Some(Path::new("/walls/day.png"))
+        );
+        assert_eq!(Config::parse(&config.write_into("")).unwrap(), config);
+        let collection = Config::parse("slideshow = collection\ninterval = 5\n").unwrap();
+        assert_eq!(collection.slideshow, Slideshow::Collection);
+        assert_eq!(collection.interval, Interval::Minutes(5));
+        // The defaults: no slideshow, half an hour, in order; nothing written.
+        let none = Config::default();
+        assert_eq!(
+            (none.slideshow.clone(), none.interval, none.shuffle),
+            (Slideshow::Off, Interval::Minutes(30), false)
+        );
+        assert_eq!(none.write_into(""), "");
+        for wrong in [
+            "interval = 0",
+            "interval = soon",
+            "slideshow = walls",
+            "shuffle = yes",
+        ] {
+            assert!(Config::parse(wrong).is_err(), "{wrong}");
+        }
+        for offered in Interval::OFFERED {
+            assert_eq!(offered.to_string().parse::<Interval>(), Ok(offered));
+        }
+    }
+
+    /// Lot PZ-04: an own pair of day and night follows the theme, unless the theme is not
+    /// followed; forgetting the picture forgets its pair.
+    #[test]
+    fn an_own_pair_follows_the_theme() {
+        use ThemeVariant::{Dark, Light};
+        let mut config = Config {
+            path: Some("/walls/night.png".into()),
+            path_light: Some("/walls/day.png".into()),
+            ..Config::default()
+        };
+        assert_eq!(config.choice(Dark), Choice::Path("/walls/night.png".into()));
+        assert_eq!(config.choice(Light), Choice::Path("/walls/day.png".into()));
+        config.follow_theme = false;
+        assert_eq!(
+            config.choice(Light),
+            Choice::Path("/walls/night.png".into())
+        );
+        config.forget_own(Path::new("/walls/night.png"));
+        assert_eq!((config.path, config.path_light), (None, None));
+    }
+
+    /// Lot PZ-04: in order, each picture once a round; shuffled, too, in another order each
+    /// round, never twice in a row across two rounds.
+    #[test]
+    fn the_slides_come_each_once_a_round() {
+        assert_eq!(
+            (0..7).map(|s| slide(3, s, false)).collect::<Vec<_>>(),
+            [0, 1, 2, 0, 1, 2, 0]
+        );
+        assert_eq!(slide(0, 5, true), 0);
+        assert_eq!(slide(1, 5, true), 0);
+        let mut previous = None;
+        let mut orders = std::collections::HashSet::new();
+        for round in 0..50_u64 {
+            let order: Vec<usize> = (0..6).map(|i| slide(6, round * 6 + i, true)).collect();
+            let mut sorted = order.clone();
+            sorted.sort_unstable();
+            assert_eq!(sorted, [0, 1, 2, 3, 4, 5], "round {round}");
+            assert_ne!(Some(order[0]), previous, "round {round}");
+            previous = order.last().copied();
+            orders.insert(order);
+        }
+        assert!(orders.len() > 40, "{}", orders.len());
+    }
+
+    /// Lot PZ-04: the slot counts intervals or sessions; the pictures of a folder are its PNG
+    /// and JPEG files by name; the collection's are those of the theme.
+    #[test]
+    fn the_slideshow_shows_its_picture_of_the_moment() {
+        use ThemeVariant::{Dark, Light};
+        let dir = std::env::temp_dir().join(format!("slideshow-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("sub.png")).unwrap();
+        for name in ["b.JPG", "a.png", "c.jpeg", "notes.txt", ".hidden.png"] {
+            fs::write(dir.join(name), b"").unwrap();
+        }
+        let names: Vec<_> = pictures(&dir)
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["a.png", "b.JPG", "c.jpeg"]);
+        let mut config = Config {
+            slideshow: Slideshow::Folder(dir.clone()),
+            interval: Interval::Minutes(15),
+            ..Config::default()
+        };
+        assert_eq!(config.slot(15 * 60 * 7 + 59, 3), 7);
+        assert_eq!(config.shown(Dark, &[], 7), Choice::Path(dir.join("b.JPG")));
+        config.interval = Interval::Login;
+        assert_eq!(config.slot(1_000_000, 3), 3);
+        assert_eq!(config.shown(Dark, &[], 3), Choice::Path(dir.join("a.png")));
+        // An empty folder: the wallpaper chosen.
+        config.slideshow = Slideshow::Folder(dir.join("sub.png"));
+        assert_eq!(config.shown(Dark, &[], 3), config.choice(Dark));
+        // The collection: the wallpapers of the theme, all of them without following it.
+        config.slideshow = Slideshow::Collection;
+        let ids = |c: &Config, v| -> Vec<String> {
+            c.slides(v, &[])
+                .into_iter()
+                .map(|s| match s {
+                    Choice::Installed(id) => id,
+                    Choice::Path(p) => p.display().to_string(),
+                })
+                .collect()
+        };
+        let dark = ids(&config, Dark);
+        assert!(dark.contains(&"ring".to_owned()) && !dark.contains(&"porcelain".to_owned()));
+        assert!(ids(&config, Light).contains(&"porcelain".to_owned()));
+        config.follow_theme = false;
+        assert_eq!(ids(&config, Dark).len(), wallpapers::ALL.len());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_sessions_are_counted_in_the_state_folder() {
+        let dir = std::env::temp_dir().join(format!("sessions-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let var = |key: &str| (key == "XDG_STATE_HOME").then(|| dir.clone().into_os_string());
+        let file = sessions_file(var).unwrap();
+        assert_eq!(file, dir.join("sherlockos/wallpaper-sessions"));
+        assert_eq!(sessions(&file), 0);
+        assert_eq!(count_session(&file).unwrap(), 1);
+        assert_eq!(count_session(&file).unwrap(), 2);
+        assert_eq!(sessions(&file), 2);
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

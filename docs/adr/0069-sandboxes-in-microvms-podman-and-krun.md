@@ -84,7 +84,9 @@ Why this one:
 1. **All in Arch's `extra`**: `podman`, `krun` (and through it `crun`, `libkrun`, `libkrunfw`),
    `passt`, `netavark`, `aardvark-dns`. Updated with the system, nothing to build, no kernel of
    ours to maintain: libkrunfw's is Arch's package. The Development module (ADR 0060) depends on
-   them; nothing is added to the base.
+   them; nothing is added to the base. *Amended by lot L-40*: Arch's archive at our date paired
+   libkrun 1.19.8 with libkrunfw 6, the ABI of libkrun 2, and no sandbox started; `libkrun` and
+   `libkrunfw5` are now ours, built in the kernel set and pinned together (`docs/sandboxes.md`).
 2. **Any image is a sandbox.** krun is an OCI runtime: Podman pulls, stores, layers and commits
    images as it does for containers. `docker.io/library/python:3-slim`, a private registry's,
    one built locally: all the same.
