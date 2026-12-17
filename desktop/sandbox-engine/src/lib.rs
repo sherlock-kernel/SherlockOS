@@ -11,11 +11,13 @@ pub mod logs;
 pub mod models;
 pub mod places;
 pub mod podman;
+pub mod probe;
 pub mod spec;
 pub mod text;
 
 pub use engine::{Engine, Fallback, Isolation, Readiness, Sandbox, Snapshot, State, Step, Usage};
 pub use podman::{Failure, Podman};
+pub use probe::ProbeFailure;
 pub use sandbox_guest::client::{Event, Input, Output, Session};
 pub use sandbox_guest::wire::{Request, Status};
 pub use spec::{Folder, Invalid, Network, Owner, PRESETS, Preset, PresetNetwork, Spec};

@@ -7,6 +7,7 @@ use crate::build::BuildError;
 use crate::engine::{Fallback, Isolation, Readiness, State, Step};
 use crate::places::Refusal;
 use crate::podman::Failure;
+use crate::probe::ProbeFailure;
 use crate::spec::{Invalid, Network};
 
 /// A failure, as a sentence that says what to do.
@@ -147,6 +148,20 @@ pub fn fallback(fallback: Fallback) -> String {
     match fallback {
         Fallback::NoKvm => t!("sandbox-fallback-nokvm"),
         Fallback::NoKrun => t!("sandbox-fallback-nokrun"),
+        Fallback::KrunFailed => t!("sandbox-fallback-krunfailed"),
+    }
+}
+
+/// Why the probe VM failed (lot L-41), and what to do.
+pub fn probe_failure(failure: &ProbeFailure) -> String {
+    match failure {
+        ProbeFailure::Kernel(_) => t!("sandbox-probe-kernel"),
+        ProbeFailure::Silent => t!("sandbox-probe-silent"),
+        ProbeFailure::Exited(words) if words.is_empty() => t!("sandbox-probe-exited-silent"),
+        ProbeFailure::Exited(words) => t!("sandbox-probe-exited", message = words.as_str()),
+        ProbeFailure::Refused(message) => {
+            t!("sandbox-probe-refused", message = message.as_str())
+        }
     }
 }
 
@@ -156,6 +171,7 @@ pub fn fallback_advice(fallback: Fallback) -> Option<String> {
     match fallback {
         Fallback::NoKrun => None,
         Fallback::NoKvm => Some(kvm_advice(crate::engine::kvm_cause_here())),
+        Fallback::KrunFailed => crate::probe::last_failure().map(|f| probe_failure(&f)),
     }
 }
 
