@@ -359,7 +359,7 @@ consent_check() {
     printf '%s\n' \
         '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"journey","version":"1"}}}' \
         "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"$tool\",\"arguments\":{\"$argument\":\"$file\"}}}" |
-        as_user timeout 120 sherlockd --proxy >"$out" 2>"$err" &
+        as_user timeout 120 /usr/lib/sherlockos/sherlockd --proxy >"$out" 2>"$err" &
     proxy=$!
     if wait_log "$mark" 'consent asked' 60; then
         sleep 2
@@ -370,11 +370,11 @@ consent_check() {
     fi
     wait "$proxy"
     say "sherlockd --proxy: $(grep '"id":2' "$out" | head -c 400)"
-    grep -E 'consent|ERROR' "$err" | tail -n 5 | sed 's/^/journey: sherlockd: /'
     if [[ ! -e "$file" && -f "$trashed" ]]; then
         say "Sherlock put $name in the trash once the window granted it"
     else
         fail "Sherlock's call through the consent window did not put $name in the trash"
+        tail -n 8 "$err" | sed 's/\x1b\[[0-9;]*m//g; s/^/journey: sherlockd: /'
         since "$mark" | grep -E 'consent' | tail -n 5 | sed 's/^/journey: session.log: /'
     fi
     rm -f "$out" "$err"
