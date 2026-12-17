@@ -27,7 +27,9 @@ pub const PADDING: (f32, f32) = metrics::TITLE_BAR_PADDING;
 /// Smallest gap between the end of the title and the buttons.
 pub const TITLE_GAP: f32 = metrics::GAP_ICON;
 /// The title: Inter, interface size, semibold, like the application name of the boards.
-pub const TITLE_SIZE: f32 = typography::UI_SIZE;
+pub fn title_size() -> f32 {
+    typography::ui_size()
+}
 pub const TITLE_WEIGHT: u16 = typography::WEIGHT_SEMIBOLD;
 /// What ends a title too long for its bar.
 pub const ELLIPSIS: char = '…';

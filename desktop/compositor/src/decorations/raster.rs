@@ -101,6 +101,8 @@ impl Look {
             (color.r, color.g, color.b, color.a.to_bits()).hash(&mut hasher);
         }
         (self.scale.to_bits(), self.radius.to_bits()).hash(&mut hasher);
+        // The title's size follows the text size (lot PZ-06): drawn again when it changes.
+        sherlock_ui::typography::generation().hash(&mut hasher);
         hasher.finish()
     }
 }
@@ -426,7 +428,7 @@ pub(crate) fn title(
         return;
     };
     // `PxScale` is the height from descent to ascent, not the size of the em.
-    let scale = PxScale::from(ui::TITLE_SIZE * s * font.height_unscaled() / units);
+    let scale = PxScale::from(ui::title_size() * s * font.height_unscaled() / units);
     let font = font.as_scaled(scale);
     let glyphs = layout(&font, text, end - start);
     let baseline = middle + (font.ascent() + font.descent()) / 2.0;
@@ -564,7 +566,7 @@ mod tests {
     fn a_long_title_ends_with_an_ellipsis() {
         let font = title_font().unwrap();
         let units = font.units_per_em().unwrap();
-        let scale = PxScale::from(ui::TITLE_SIZE * font.height_unscaled() / units);
+        let scale = PxScale::from(ui::title_size() * font.height_unscaled() / units);
         let font = font.as_scaled(scale);
         let short = layout(&font, "dock.rs", 300.0);
         assert_eq!(short.len(), 7);

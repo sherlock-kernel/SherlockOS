@@ -458,8 +458,11 @@ pub fn done_button<'a, Message: Clone + 'a>(
     done: &'a str,
     on_press: Option<Message>,
 ) -> Said<'a, Message> {
-    let content = container(swap(ui::body(label), done_label(done, typography::UI_SIZE)))
-        .center_y(Length::Fill);
+    let content = container(swap(
+        ui::body(label),
+        done_label(done, typography::ui_size()),
+    ))
+    .center_y(Length::Fill);
     let mut control = Control::new(content, theme::secondary, on_press, metrics::BUTTON_RADIUS);
     control.button = control
         .button
@@ -558,7 +561,7 @@ pub fn notice<'a, Message: 'a>(notice: &'a Notice) -> Pill<'a, Message> {
             side,
             p.accent_text,
         ))
-        .push(words(notice.words(), typography::UI_SIZE, p.text_primary))
+        .push(words(notice.words(), typography::ui_size(), p.text_primary))
         .spacing(metrics::GAP_TIGHT * 2.0)
         .align_y(Alignment::Center);
     let content = container(line)

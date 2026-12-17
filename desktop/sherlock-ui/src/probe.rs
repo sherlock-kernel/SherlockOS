@@ -32,8 +32,8 @@ impl<'a, Message: 'a> Probe<'a, Message> {
     pub fn new(view: impl Into<Element<'a, Message, Theme, Renderer>>, size: (f32, f32)) -> Self {
         let settings = iced::Settings {
             fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-            default_font: typography::UI,
-            default_text_size: typography::UI_SIZE.into(),
+            default_font: typography::ui(),
+            default_text_size: typography::ui_size().into(),
             ..iced::Settings::default()
         };
         // The fonts of the interface, loaded once for the process as the Simulator does.
@@ -42,7 +42,7 @@ impl<'a, Message: 'a> Probe<'a, Message> {
             Size::new(10.0, 10.0),
             iced::widget::Space::new(),
         );
-        let made = Renderer::new(typography::UI, typography::UI_SIZE.into(), None);
+        let made = Renderer::new(typography::ui(), typography::ui_size().into(), None);
         #[allow(clippy::expect_used)]
         let mut renderer =
             iced::futures::executor::block_on(made).expect("a renderer without a screen");

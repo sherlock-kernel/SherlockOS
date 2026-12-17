@@ -17,8 +17,8 @@ use sherlock_ui::{color, metrics, theme, typography};
 fn settings() -> Settings {
     Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     }
 }
@@ -95,7 +95,7 @@ fn rows_on_their_way_take_a_part_of_their_height() {
     // The places of the two rows on their way take 0.5 and 0.4 of a row: the last row is
     // 1.1 row higher than at rest.
     let row = (last[0] - last[1]) / 1.1;
-    let line = typography::UI_SIZE + 2.0 * metrics::GAP_ICON;
+    let line = typography::ui_size() + 2.0 * metrics::GAP_ICON;
     assert!(
         row > line && row < line + 12.0,
         "one row is about {line} px: {row} ({last:?})"

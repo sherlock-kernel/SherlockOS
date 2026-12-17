@@ -1416,7 +1416,7 @@ impl App {
             .push(note)
             .spacing(metrics::PREVIEW_GAP);
         // The window's height less the title, « Fermer », the panel's margins and the veil's.
-        let room = (self.size.height - more::PROPERTIES_CHROME).max(more::PROPERTIES_LEAST);
+        let room = (self.size.height - more::properties_chrome()).max(more::PROPERTIES_LEAST);
         let body = container(scroll(body).height(Length::Shrink)).max_height(room);
         let card = column![
             ui::body(name)

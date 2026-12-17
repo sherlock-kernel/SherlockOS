@@ -27,7 +27,9 @@ pub const TILE: f32 = 20.0;
 pub const TILE_RADIUS: f32 = 6.0;
 pub const TILE_LETTER_SIZE: f32 = 11.0;
 pub const HEADER_GAP: f32 = 8.0;
-pub const HEADER_SIZE: f32 = typography::SMALL_SIZE;
+pub fn header_size() -> f32 {
+    typography::small_size()
+}
 /// Action buttons: the board's compact buttons, their side padding, the gap between them and
 /// the room above them.
 pub const BUTTON_HEIGHT: f32 = metrics::BUTTON_COMPACT_HEIGHT;
@@ -192,9 +194,9 @@ mod styles {
         use iced::widget::{Column, Row};
         let one = |label: &'a str, primary: bool, message: Message| {
             let font = if primary {
-                typography::UI_SEMIBOLD
+                typography::ui_semibold()
             } else {
-                typography::UI
+                typography::ui()
             };
             let label = container(crate::ellipsis::ellipsis(label).font(font))
                 .center_x(Length::Fill)

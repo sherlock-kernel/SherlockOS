@@ -190,7 +190,7 @@ impl Quick {
         );
         let title = text(words::BLUETOOTH.get())
             .font(typography::TITLE)
-            .size(panels::TITLE_SIZE);
+            .size(panels::title_size());
         let switch: Option<fn(bool) -> Message> = read.map(|_| switch_bluetooth as fn(bool) -> _);
         let head = row![
             back,
@@ -318,7 +318,7 @@ impl Quick {
         };
         let code = text(code.as_str())
             .font(typography::TITLE)
-            .size(panels::CODE_SIZE);
+            .size(panels::code_size());
         let card = column![ui::body(line), code].spacing(panels::CARD_GAP);
         let mut buttons = row![].spacing(metrics::GAP_INLINE / 2.0);
         if confirm {

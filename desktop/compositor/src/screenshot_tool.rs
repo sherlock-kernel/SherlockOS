@@ -1254,7 +1254,7 @@ fn push_countdown(items: &mut Vec<Item>, state: &State, (output, view): (&Output
         size,
     );
     let mc = sherlock_ui::mission_control::Colors::of(color::palette());
-    let k = f64::from(ui::COUNTDOWN_SIZE / 2.0 / sherlock_ui::decorations::TITLE_SIZE);
+    let k = f64::from(ui::COUNTDOWN_SIZE / 2.0 / sherlock_ui::decorations::title_size());
     let mut paint = Painter {
         items,
         view,

@@ -97,20 +97,20 @@ pub fn card(whole: RectF, title: &str) -> Card {
     let room = ui::CARD_WIDTH - 2.0 * ui::PADDING;
     let (title, body) = match fonts() {
         Some(f) => (
-            two_lines(&f.semibold, ui::TITLE_SIZE, title, room),
-            two_lines(&f.regular, ui::BODY_SIZE, ui::text::BODY.get(), room),
+            two_lines(&f.semibold, ui::title_size(), title, room),
+            two_lines(&f.regular, ui::body_size(), ui::text::BODY.get(), room),
         ),
         None => (
             vec![title.to_owned()],
             vec![ui::text::BODY.get().to_owned()],
         ),
     };
-    let text = ui::TITLE_LINE * title.len() as f32 + 6.0 + ui::BODY_LINE * body.len() as f32;
+    let text = ui::title_line() * title.len() as f32 + 6.0 + ui::body_line() * body.len() as f32;
     let h = f64::from(2.0 * ui::PADDING + text + 16.0 + ui::BUTTON_HEIGHT);
     let center = whole.loc + whole.size.downscale(2.0).to_point();
     let loc: Point<f64, Logical> = (center.x - w / 2.0, center.y - h / 2.0).into();
     let width = |b: Button| {
-        let label = fonts().map_or(80.0, |f| measure(&f.semibold, ui::BODY_SIZE, b.label()));
+        let label = fonts().map_or(80.0, |f| measure(&f.semibold, ui::body_size(), b.label()));
         f64::from(label + 2.0 * ui::BUTTON_PADDING)
     };
     let bh = f64::from(ui::BUTTON_HEIGHT);
@@ -146,29 +146,29 @@ pub fn draw(card: &Card, scale: f32, hovered: Option<Button>) -> Option<Pixmap> 
     let pad = ui::PADDING * s;
     let mut y = pad;
     for line in &card.title {
-        let middle = y + ui::TITLE_LINE * s / 2.0;
+        let middle = y + ui::title_line() * s / 2.0;
         write(
             &mut pixmap,
             &fonts.semibold,
-            ui::TITLE_SIZE * s,
+            ui::title_size() * s,
             (pad, middle),
             line,
             colors.title,
         );
-        y += ui::TITLE_LINE * s;
+        y += ui::title_line() * s;
     }
     y += 6.0 * s;
     for line in &card.body {
-        let middle = y + ui::BODY_LINE * s / 2.0;
+        let middle = y + ui::body_line() * s / 2.0;
         write(
             &mut pixmap,
             &fonts.regular,
-            ui::BODY_SIZE * s,
+            ui::body_size() * s,
             (pad, middle),
             line,
             colors.body,
         );
-        y += ui::BODY_LINE * s;
+        y += ui::body_line() * s;
     }
     for (button, at) in &card.buttons {
         let x = (at.loc.x - card.rect.loc.x) as f32 * s;
@@ -186,7 +186,7 @@ pub fn draw(card: &Card, scale: f32, hovered: Option<Button>) -> Option<Pixmap> 
         crate::projection_draw::centered(
             &mut pixmap,
             &fonts.semibold,
-            ui::BODY_SIZE * s,
+            ui::body_size() * s,
             (x + bw / 2.0, y + bh / 2.0),
             button.label(),
             ink,
@@ -583,7 +583,7 @@ mod tests {
             };
             let pad = ui::PADDING;
             assert!(
-                inked((pad, pad, 300.0, pad + ui::TITLE_LINE)) > 50,
+                inked((pad, pad, 300.0, pad + ui::title_line())) > 50,
                 "title at {s}"
             );
             for (button, at) in &card.buttons {

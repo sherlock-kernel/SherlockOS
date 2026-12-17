@@ -16,7 +16,7 @@ fn main() -> iced::Result {
         .title("Galerie de sherlock-ui")
         .theme(|_: &Gallery| theme::theme())
         .subscription(Gallery::subscription)
-        .default_font(typography::UI)
+        .default_font(typography::ui())
         .window_size((width, height));
     typography::FONTS
         .into_iter()

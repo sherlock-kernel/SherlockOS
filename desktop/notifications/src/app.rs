@@ -723,7 +723,7 @@ fn card(b: &Bubble) -> Element<'_, Message> {
     let header = row![
         glyph,
         ellipsis(app_name(note))
-            .size(ui::HEADER_SIZE)
+            .size(ui::header_size())
             .style(ui::secondary_text)
             .width(Length::Fill)
     ]
@@ -818,7 +818,7 @@ fn card(b: &Bubble) -> Element<'_, Message> {
 
 /// The line under a pile of bubbles: « 2 autres notifications », « Afficher moins ».
 fn pile_button<'a>(label: String, message: Message) -> Element<'a, Message> {
-    sherlock_ui::component::text_link(text(label).size(ui::HEADER_SIZE), message)
+    sherlock_ui::component::text_link(text(label).size(ui::header_size()), message)
 }
 
 /// The logical height of the screen of the stack, from iced_exwlshell's reports.

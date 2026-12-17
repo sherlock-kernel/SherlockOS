@@ -148,8 +148,8 @@ pub struct Ellipsis<'a> {
 pub fn ellipsis<'a>(content: impl Into<Cow<'a, str>>) -> Ellipsis<'a> {
     Ellipsis {
         content: content.into(),
-        font: typography::UI,
-        size: typography::UI_SIZE,
+        font: typography::ui(),
+        size: typography::ui_size(),
         line_height: LineHeight::Relative(typography::LINE_HEIGHT),
         width: Length::Shrink,
         style: None,
@@ -339,7 +339,7 @@ mod tests {
         assert_eq!(at_least_a_pixel(f32::NAN), 1.0);
         assert_eq!(at_least_a_pixel(13.0), 13.0);
         // Measured by the text engine: no panic, a width of next to nothing.
-        assert!(super::width("Maison", typography::UI, 0.0) < 10.0);
+        assert!(super::width("Maison", typography::ui(), 0.0) < 10.0);
         assert_eq!(ellipsis("Maison").size(0.0).size, 1.0);
     }
 
