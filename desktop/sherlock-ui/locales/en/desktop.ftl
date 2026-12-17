@@ -14,11 +14,15 @@ desktop-align = Clean Up
 desktop-show-in-evidence = Show in Evidence
 desktop-change-wallpaper = Change Wallpaper…
 desktop-display-settings = Display Settings…
+desktop-settings = Desktop Settings…
 desktop-select-all = Select All
 
 # The items' menu.
 desktop-no-application = No Application
 desktop-get-info = Get Info
+
+# The places shown beside the files (lot DK-04).
+desktop-home = Home
 
 # What was done, at the bottom of the screen, with “Undo”.
 desktop-trashed = { $count ->
@@ -32,6 +36,18 @@ desktop-moved = { $count ->
 desktop-copied = { $count ->
     [one] “{ $name }” copied to the desktop.
    *[other] { $count } items copied to the desktop.
+}
+desktop-moved-into = { $count ->
+    [one] “{ $name }” moved to “{ $folder }”.
+   *[other] { $count } items moved to “{ $folder }”.
+}
+desktop-copied-into = { $count ->
+    [one] “{ $name }” copied to “{ $folder }”.
+   *[other] { $count } items copied to “{ $folder }”.
+}
+desktop-linked-into = { $count ->
+    [one] Link to “{ $name }” made in “{ $folder }”.
+   *[other] { $count } links made in “{ $folder }”.
 }
 desktop-items-copied = { $count ->
     [one] Item copied. Paste it with Ctrl+V.

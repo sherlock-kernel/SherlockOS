@@ -7,11 +7,13 @@
 pub mod actions;
 pub mod app;
 pub mod commands;
+pub mod drop;
 pub mod grid;
 pub mod items;
 pub mod label;
 pub mod menu;
 pub mod pictures;
+pub mod places;
 pub mod positions;
 pub mod view;
 

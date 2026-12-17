@@ -695,6 +695,14 @@ only the allowed folders:
 | `creer_dossier`, `creer_fichier`, `ecrire_fichier`, `renommer`, `deplacer`, `copier`, `mettre_a_la_corbeille` | action |
 | `supprimer_definitivement` | destructive |
 
+**What a write changed** (lot SH-07, `diff.rs`): `creer_fichier` and `ecrire_fichier` answer
+their sentence then the changes as a unified diff, 2 lines of context, « @@ -a,b +c,d @@ » over
+each hunk, what is taken off before what is added. `ecrire_fichier` reads what was there from the
+descriptor it then writes (1 MiB of text at most, else no diff); the middle that differs is
+compared line by line up to 4 million comparisons, past them a sentence gives the counts; a diff
+is cut at 16 KiB. The model sees what it did; the card of the call shows it (8 KiB of it,
+`shell::MAX_DIFF_OUTPUT`, each line masked as any output).
+
 Every refusal is an error of the tool: the broker journals the call (its arguments, the decision)
 and its outcome with that error (`"outcome": "error"` and, in `"error"`, « refusé : … est hors
 des dossiers autorisés »), so that an access out of the folders is refused and journaled.

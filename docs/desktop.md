@@ -35,7 +35,7 @@ takes, and in which lot.
 
 | | macOS | Windows 11 | GNOME (DING) | KDE (Folder View) | SherlockOS |
 | --- | --- | --- | --- | --- | --- |
-| Free places | Anywhere; « Aligner sur la grille » optional | Snapped to a grid; free if « Align to grid » off | Snapped to a grid | Snapped to a grid, can be locked | Snapped to a grid, the place of each file kept (DK-01) |
+| Free places | Anywhere; « Aligner sur la grille » optional | Snapped to a grid; free if « Align to grid » off | Snapped to a grid | Snapped to a grid, can be locked | Snapped to a grid, the place of each file kept (DK-01); anywhere when « Aligner sur la grille » is off (DK-04) |
 | Sort | Name, kind, date (modified, created, added, opened), size, tags; « Ranger » once or kept | Name, size, type, date; auto-arrange kept | Name, date, size, type, kept | Manual, name, size, type, date | « Ranger par » name, kind, date, size, kept until moved by hand; « Aligner » (DK-01) |
 | New items go | Next free place from the top right | Next free place from the top left | A corner chosen in the settings | Next free place | Next free place from the top right, a column downwards, under the bar (DK-01) |
 | Groups | Stacks by kind, date or tags, unfolded in place | None | Stacks by type (option) | None | Not yet: a later lot (see "What is not done yet") |
@@ -55,7 +55,7 @@ takes, and in which lot.
 | Rename | In place, Return | In place, F2 | A popover, F2 | In place, F2 | In place, F2, the extension left out of the first selection (DK-02) |
 | Trash | Cmd+Backspace, Cmd+Z undoes | Del, Ctrl+Z undoes | Del, a toast with « Annuler » | Del, Ctrl+Z | Del, a toast with « Annuler », Ctrl+Z (DK-02) |
 | Clipboard | Copy, paste (Cmd+Option+V moves) | Cut, copy, paste | Cut, copy, paste, with Nautilus | Cut, copy, paste, with Dolphin | Cut, copy, paste, the same clipboard as Evidence (DK-02) |
-| Drag and drop | Out to any app, in from any app, spring-loaded folders, to the Dock | Out, in, onto the taskbar | Out, in, with Nautilus | Out, in, with Dolphin | Out and in, with Evidence, the Dock and applications; onto folders and the trash (DK-03) |
+| Drag and drop | Out to any app, in from any app, spring-loaded folders, to the Dock | Out, in, onto the taskbar | Out, in, with Nautilus | Out, in, with Dolphin | Out and in, with Evidence, the Dock and applications; onto folders, spring-loaded, and the trash (DK-03) |
 | Downloads | Safari asks for a folder | The browser asks | The browser asks | The browser asks | AirDrop and downloads can land on the desktop, a setting (DK-05) |
 
 ### Menus
@@ -92,9 +92,10 @@ and not the compositor: ADR 0076.
 | File | Role |
 | --- | --- |
 | `src/lib.rs` | The surface (`surface()`: four anchors, background layer, keyboard on demand), the daemon on the shell socket |
-| `src/items.rs` | The folder (`XDG_DESKTOP_DIR` from `user-dirs.dirs`, else `~/Bureau`), read with Evidence's `listing::read_dir`, hidden files left out; the orders of « Ranger par » |
+| `src/items.rs` | The folder (`XDG_DESKTOP_DIR` from `user-dirs.dirs`, else `~/Bureau`), read with Evidence's `listing::read_dir`, hidden files left out unless the settings show them; the orders of « Ranger par » |
+| `src/places.rs` | The home folder, the trash, the disks and the servers shown beside the files (DK-04) |
 | `src/grid.rs` | The grid: cells from the icon and label sizes, slots counted from the right edge, placing kept slots first then the others on the nearest free cell, a group moved together, the arrows |
-| `src/positions.rs` | The places kept between sessions, in `$XDG_STATE_HOME/sherlockos/desktop-icons` |
+| `src/positions.rs` | The places kept between sessions, in `$XDG_STATE_HOME/sherlockos/desktop-icons`; a place between cells when the grid is off (DK-04) |
 | `src/label.rs` | Names on two lines, cut after a space, a dash, an underscore or a dot, the last line shortened in its middle (`sherlock_ui::ellipsis`); measured once and cached |
 | `src/pictures.rs` | Type icons from the icon theme (Evidence's `TypeIcons`), folder faces, thumbnails from Evidence's `thumbs` |
 | `src/app.rs` | The state: entries, slots, selection, pointer and keyboard, the watcher, arrivals |
@@ -114,17 +115,22 @@ free cell; a full grid piles what is left on its last cell. A new file takes the
 The file is written atomically, readable by the user only, at most 2 MiB and 8 shapes:
 
 ```text
-arranged = name
 17x8 ⇥ 0 ⇥ 0 ⇥ Notes.txt
+17x8 ⇥ 2.25 ⇥ 0.5 ⇥ Photo.jpg
+17x8 ⇥ 0 ⇥ 1 ⇥ /trash
 ```
 
 A name is written with `%` before the bytes that would break its line, so any name of the file
-system reads back, UTF-8 or not.
+system reads back, UTF-8 or not. A column or a row with decimals is a place between cells, left
+there with the grid off (DK-04); the places beside the files are kept under a key that starts
+with `/`, which no file name can: `/home`, `/trash`, `/disk<id>`, `/server/<address>`.
 
 **« Ranger par ».** Name, kind, date (newest first) or size (largest first), folders first, in the
 order of the grid: the order is kept, new files come in it, until an icon is moved by hand. «
 Aligner » packs the icons from the first cell in their current order, and keeps the places. Both
-come in the desktop's menu with DK-02.
+come in the desktop's menu with DK-02. The order chosen is a setting of `desktop.conf` (DK-04),
+the same in the menu and in Control Room; the places beside the files come first, in their own
+order.
 
 **Pictures.** The type icon of the theme, or the folder's face (Documents, Downloads…), at once from
 a cache, found on a thread in batches of 500 for the visible items only. Photos and videos get
@@ -217,6 +223,88 @@ windows' menus, in front of the windows and the bar, and gives them the pointer 
 (`render::push_low_popups`, `State::low_popup_hit`): a menu opened on the desktop beside a
 window shows over it, as on macOS. The toast is a popup too, which does not take the keyboard.
 
+## Drag and drop (lot DK-03)
+
+The desktop drags and drops as Evidence does, with Evidence's thread on its own Wayland
+connection (`evidence::dnd`, `text/uri-list` and `x-special/gnome-copied-files`), so that
+everything that takes files from Evidence takes them from the desktop (`src/drop.rs`).
+
+**Out.** Items pressed and moved past the threshold go out as a Wayland drag: the selection
+whole when the item pressed is in it, else that item alone, shown by the picture of Evidence's
+drags (the first three cards fanned, their icons or a photo's thumbnail, the count). They stay
+in their cells, dimmed, while the drag lasts. Dropped on Evidence, a folder of it or one of its
+places, they are moved or copied there; on the dock, an application opens them and the trash
+takes them; any application that takes files (a browser, a mail, a document) gets their paths.
+
+**Back on the desktop.** Dropped on the desktop itself, they land under the pointer, the group
+keeping its shape, as a move on the grid does: the files are not touched. With Ctrl they are
+copied there (« nom (copie) »), with Alt or Ctrl+Shift linked.
+
+**In.** Files dragged in from Evidence or another application land in the desktop's folder,
+from the cell they are dropped on, the nearest free cells after it, and are selected; the
+others keep their places. A move from another disk is a copy, as on macOS, unless Shift is held.
+Ctrl+Z takes them back.
+
+**Onto a folder.** A folder of the desktop under the pointer is lit, ringed with the accent,
+and takes the files: moved, copied or linked into it, said in a toast with « Annuler ». A folder
+is never dropped into itself. Held over it for `SPRING_DELAY` (0.8 s), the folder opens in
+Evidence under the pointer, where the drag goes on, as the Finder's spring-loaded folders.
+
+## Settings (lot DK-04)
+
+Control Room has a page « Bureau », in « Personnalisation » after « Apparence »
+(`control-room --page desktop`), found by its search (« bureau », « icônes », « corbeille »,
+« clé USB », « fichiers cachés »…). The desktop's menu ends with « Réglages du bureau… », which
+opens it, as GNOME's « Desktop Icons Settings » and the Finder's « Show View Options ».
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| « Afficher les icônes sur le bureau » | On | Off, the wallpaper alone: no icon, a menu of « Changer le fond d'écran… », « Réglages d'affichage… » and « Réglages du bureau… » |
+| « Taille des icônes du bureau » | 64 points | 32 to 128, by 4; Ctrl + the wheel on the desktop changes it by 8 a notch, as on Windows, and writes it |
+| « Taille des noms du bureau » | 12 points | 10 to 16, as the Finder's text size |
+| « Afficher l'aperçu des fichiers » | On | Photos, PDFs and videos show their content; off, their type icon |
+| « Ranger les icônes par » | « Aucun ordre » | Name, kind, date or size, as « Ranger par » in the desktop's menu; an icon moved by hand comes back to « Aucun ordre » |
+| « Aligner sur la grille » | On | Off, an icon stays where it is dropped, between cells, as on macOS: it holds the cell nearest to it, which new files leave free; dropped onto another icon, it takes the free cell nearest |
+| « Afficher les fichiers cachés du bureau » | Off | The files whose name begins with a dot |
+| « Dossier personnel », « Corbeille sur le bureau », « Disques externes », « Serveurs connectés » | On | The places shown beside the files, below |
+
+The file is `$XDG_CONFIG_HOME/sherlockos/desktop.conf` (`desktop_config::desktop`), lines of
+`key = value` that Control Room and the desktop both write, each only the keys it changed:
+
+```text
+icons = on
+icon-size = 64
+label-size = 12
+arrange = none
+snap = on
+previews = on
+hidden = off
+home = on
+trash = on
+disks = on
+servers = on
+```
+
+The desktop follows the file live, by Evidence's watcher on its folder: a change in Control Room
+shows at once, the grid laid again for new sizes. What the desktop writes itself (« Ranger par »,
+an icon moved by hand, Ctrl + the wheel) is not read back while it is being written.
+
+**The places beside the files.** As GNOME's desktop icons and the Finder's « Afficher ces
+éléments sur le bureau », with the pictures of SherlockOS's theme:
+
+- « Dossier personnel » opens the home folder in Evidence; « Corbeille » opens Evidence on
+  `trash:///`, its picture full or empty as the trash is (watched); files dropped on it go to the
+  trash, with « Annuler », and it never springs open.
+- The disks Evidence's sidebar shows as external (USB keys, external disks, memory cards, CDs),
+  mounted and unlocked, from UDisks live: they come when plugged in and go when ejected. Their
+  menu has « Éjecter » (or unmount when they cannot be ejected), as the Finder's.
+- The servers gvfs has mounted (Evidence's « Se connecter à un serveur »), with « Se
+  déconnecter ».
+
+A place opens, takes files dropped on it, can be moved on the grid and selected with the files;
+it is never renamed, copied, cut, sent nor put in the trash, nor dragged out of the desktop. Its
+menu is « Ouvrir », « Éjecter » or « Se déconnecter », « Lire les informations ».
+
 ## Accessibility
 
 - Every action of the pointer has its keys: the arrows, Home, End, Ctrl+A, type-select, Escape
@@ -245,6 +333,20 @@ window shows over it, as on macOS. The toast is a popup too, which does not take
   the item keeps its place, Delete and the toast's « Annuler », the menus on a right click and
   their keys, a new folder where the menu was opened, Ctrl+C; and the captures of the menus, the
   rename field and the toast.
+- `desktop/desktop-icons/tests/desktop.rs` (DK-03): a drag out of the selection or of the item
+  pressed alone, dropped back where the pointer is; a drop on a folder, its toast and its spring,
+  a folder never dropped on itself; files dropped from elsewhere in the cell of the drop, copied,
+  linked; and the capture of a drag over a folder.
+- `desktop/desktop-icons/tests/desktop.rs` (DK-04): the settings followed live (sizes, hidden
+  files, icons off and their menu, « Réglages du bureau… » opening Control Room on « Bureau »),
+  Ctrl + the wheel, an icon off the grid kept where it was dropped in the next session and back
+  on its cell with the grid on, the places (their order, a USB key mounted, the trash opened on
+  `trash:///`, never renamed nor copied nor dragged out, their menus, the trash never springing
+  open); and the capture of the places, `desktop-icons-places` (the home folder, the full trash, a
+  USB key, larger icons, a document left off the grid), written by the tests but not yet among the
+  references, as Control Room's `control-room-desktop-*`. `desktop/desktop-config/src/desktop.rs`: the file's
+  defaults, a write that keeps the other keys, sizes kept to their steps.
+  `desktop/control-room/src/search.rs`: the page and its settings found.
 - `desktop/compositor/tests/window_menus.rs`,
   `a_desktop_menu_over_a_window_is_drawn_in_front_and_takes_the_click`.
 - `desktop/compositor/tests/headless.rs`, `a_neutral_surface_mapped_first_leaves_the_bars_zone`:
@@ -262,6 +364,7 @@ window shows over it, as on macOS. The toast is a popup too, which does not take
 | The items' menu, « Ouvrir avec » open (DK-02) | ![](../desktop/visual-check/references/desktop-icons-menu.png) |
 | The desktop's menu, « Ranger par » open, light theme | ![](../desktop/visual-check/references/desktop-icons-desktop-menu-light.png) |
 | A rename in place, and the toast with « Annuler » | ![](../desktop/visual-check/references/desktop-icons-rename.png) |
+| A document dragged out, dimmed in its cell, over a folder lit to take it (DK-03) | ![](../desktop/visual-check/references/desktop-icons-drop.png) |
 
 ## The lots
 

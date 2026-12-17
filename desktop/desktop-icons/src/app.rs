@@ -1,5 +1,6 @@
-//! The desktop's state, messages and update (lots DK-01, DK-02). The view is in `view.rs`, the
-//! actions and menus in `commands.rs`.
+//! The desktop's state, messages and update (lots DK-01, DK-02, DK-04). The view is in
+//! `view.rs`, the actions and menus in `commands.rs`, the places beside the files in
+//! `places.rs`.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -7,7 +8,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use desktop_config::desktop::{self as settings, Config};
+use evidence::devices::Volume;
 use evidence::listing::Entry;
+use evidence::remote::Address;
 use evidence::selection::{Click, Selection};
 use iced::keyboard::{self, Key, key::Named};
 use iced::widget::image::Handle;
@@ -27,7 +31,11 @@ use crate::items::{self, Arrange};
 use crate::label;
 use crate::menu::{Action, Line, Sub};
 use crate::pictures::{self, Found, Pictures};
-use crate::positions::{self, Positions};
+use crate::places::{self, Place};
+use crate::positions::{self, Positions, Spot};
+
+/// How far an item lies from its cell, in columns and rows (lot DK-04).
+pub type Shift = (f32, f32);
 
 /// How long typed letters add up to one name to go to, as Evidence's type-ahead.
 pub const TYPE_AHEAD: Duration = Duration::from_secs(1);
@@ -39,6 +47,8 @@ pub struct Sources {
     pub folder: Option<PathBuf>,
     /// The file of the icons' places; none keeps them in memory (tests).
     pub positions: Option<PathBuf>,
+    /// `desktop.conf`, the desktop's settings (lot DK-04); none keeps them in memory (tests).
+    pub config: Option<PathBuf>,
     /// The freedesktop cache of thumbnails; none makes them in memory only (tests).
     pub thumbnails: Option<PathBuf>,
     pub home: Option<PathBuf>,
@@ -67,6 +77,14 @@ impl Sources {
                 .as_deref()
                 .map(|home| items::folder(home, user_dirs.as_deref())),
             positions: positions::file(|key| std::env::var_os(key)),
+            config: settings::config_file(|key| std::env::var_os(key)).inspect(|path| {
+                // Its folder watched from the start, the file written or not (lot DK-04).
+                if let Some(dir) = path.parent()
+                    && let Err(error) = std::fs::create_dir_all(dir)
+                {
+                    tracing::warn!(%error, ?dir, "the desktop's settings will not be followed");
+                }
+            }),
             thumbnails: home.as_deref().map(pictures::cache),
             faces: home
                 .as_deref()
@@ -112,6 +130,19 @@ pub enum Message {
     Surface(Id),
     /// Its size, from the compositor.
     Resized(Size),
+    /// Something changed in the folder of `desktop.conf`; the settings read, or written by the
+    /// desktop itself (lot DK-04).
+    ConfigChanged,
+    Config(Config),
+    ConfigWritten(Result<Config, String>),
+    /// The volumes UDisks knows, the servers gvfs has mounted, whether the trash holds
+    /// anything: the places shown beside the files (lot DK-04).
+    Volumes(Vec<Volume>),
+    Servers(Vec<(Address, PathBuf)>),
+    TrashChanged,
+    TrashFull(bool),
+    /// A disk ejected or a server disconnected: what to say, or why not.
+    PlaceDone(Result<Option<String>, String>),
     /// The desktop folder read, with the number of the read.
     Read(u64, Result<Arc<Vec<Entry>>, String>),
     /// Something changed in the desktop folder.
@@ -148,6 +179,32 @@ pub enum Message {
     Dnd(evidence::dnd::Event),
     /// A surface closed: a popup the compositor dismissed.
     Closed(Id),
+    /// The files dragged have stayed over the same folder since this hover began: it opens
+    /// (lot DK-03).
+    Spring(u64),
+}
+
+/// Items of the desktop dragged out through Wayland (lot DK-03): to an application, a folder,
+/// the dock, or back onto the desktop.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Out {
+    pub paths: Vec<PathBuf>,
+    /// The item pressed, and where: dropped back on the desktop, it lands under the pointer.
+    pub lead: PathBuf,
+    pub at: Point,
+    /// The drag is over; the drop on the desktop itself may still come.
+    pub ended: bool,
+}
+
+/// Files dragged over the desktop: from it or from elsewhere.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Over {
+    pub at: Point,
+    /// The folder of the desktop under the pointer, which they would go into.
+    pub target: Option<PathBuf>,
+    pub allowed: bool,
+    /// The number of this hover of `target`, for its spring.
+    pub hover: u64,
 }
 
 /// The menu open, at the point it was asked.
@@ -200,6 +257,8 @@ pub enum Pointer {
     Left,
     Pressed(mouse::Button),
     Released(mouse::Button),
+    /// The wheel turned, in lines, up positive: with Ctrl, the icons' size (lot DK-04).
+    Wheel(f32),
 }
 
 /// A key the desktop answers.
@@ -237,13 +296,24 @@ pub struct Desktop {
     pub surface: Option<Id>,
     pub size: Size,
     pub grid: Grid,
-    /// The icons' side and their labels' text size.
-    pub icon: f32,
-    pub label: f32,
-    /// The items, in the order their cells fill.
+    /// The settings of `desktop.conf` (lot DK-04): the icons' side, their labels' size, the
+    /// order, the grid, the places shown.
+    pub config: Config,
+    /// The items of the desktop folder, as read.
+    pub files: Vec<Entry>,
+    /// The places shown beside them, by the path of their item (lot DK-04), and what they are
+    /// made of: the volumes, the servers, whether the trash holds anything.
+    pub places: places::ByPath,
+    pub volumes: Vec<Volume>,
+    pub servers: Vec<(Address, PathBuf)>,
+    pub trash_full: bool,
+    /// The items, places first then files, in the order their cells fill.
     pub entries: Vec<Entry>,
     /// The cell of each item.
     pub slots: Vec<Slot>,
+    /// How far each item lies from its cell, in cells: none while the icons snap to the grid
+    /// (lot DK-04).
+    pub shifts: Vec<(f32, f32)>,
     pub positions: Positions,
     pub selection: Selection,
     /// The keyboard moved the selection last: the item it is on shows its ring.
@@ -255,8 +325,8 @@ pub struct Desktop {
     pub pictures: Pictures,
     /// When each item that arrived while the desktop was shown came: it fades in.
     pub arrived: HashMap<PathBuf, Duration>,
-    /// Items gone, drawn while they fade out: what they were, their cell, when they left.
-    pub leaving: Vec<(Entry, Slot, Duration)>,
+    /// Items gone, drawn while they fade out: what they were, where, when they left.
+    pub leaving: Vec<(Entry, Point, Duration)>,
     pub labels: RefCell<label::Cache>,
     pub theme: ThemeFade,
     double: DoubleClick<usize>,
@@ -290,6 +360,14 @@ pub struct Desktop {
     pub place_at: Option<Slot>,
     /// The programs started, when `Sources::launch` is off.
     pub launched: Vec<Launch>,
+    /// The drag started here, while it lasts; the files dragged over the desktop (lot DK-03).
+    pub out: Option<Out>,
+    pub over: Option<Over>,
+    pub(crate) hovers: u64,
+    /// Writes of `desktop.conf` under way: what is read meanwhile may be older (lot DK-04).
+    pub(crate) config_writes: u32,
+    /// The wheel turned with Ctrl, not yet a step of the icons' size.
+    wheel: f32,
 }
 
 impl Desktop {
@@ -299,17 +377,32 @@ impl Desktop {
             .as_deref()
             .map(positions::read)
             .unwrap_or_default();
+        let config = sources
+            .config
+            .as_deref()
+            .and_then(|path| Config::read(path).ok())
+            .unwrap_or_default();
         let size = Size::new(1280.0, 800.0);
-        let (icon, label) = (tokens::ICON_DEFAULT, tokens::LABEL_DEFAULT);
+        let mut pictures = Pictures::default();
+        pictures.previews = config.previews;
         Self {
             sources,
             surface: None,
             size,
-            grid: Grid::new(size, icon, label),
-            icon,
-            label,
+            grid: Grid::new(
+                size,
+                f32::from(config.icon_size),
+                f32::from(config.label_size),
+            ),
+            config,
+            files: Vec::new(),
+            places: places::ByPath::new(),
+            volumes: Vec::new(),
+            servers: Vec::new(),
+            trash_full: false,
             entries: Vec::new(),
             slots: Vec::new(),
+            shifts: Vec::new(),
             positions,
             selection: Selection::default(),
             keyboard: false,
@@ -317,7 +410,7 @@ impl Desktop {
             pointer: Point::ORIGIN,
             press: None,
             modifiers: keyboard::Modifiers::default(),
-            pictures: Pictures::default(),
+            pictures,
             arrived: HashMap::new(),
             leaving: Vec::new(),
             labels: RefCell::new(label::Cache::default()),
@@ -342,7 +435,12 @@ impl Desktop {
             select_after: Vec::new(),
             rename_after: None,
             place_at: None,
+            out: None,
+            over: None,
+            hovers: 0,
             launched: Vec::new(),
+            config_writes: 0,
+            wheel: 0.0,
         }
     }
 
@@ -367,7 +465,140 @@ impl Desktop {
             }
             None => Task::none(),
         };
-        Task::batch([self.read_folder(), finder, catalog, dnd])
+        Task::batch([self.read_folder(), finder, catalog, dnd, self.read_trash()])
+    }
+
+    /// Whether the trash holds anything, read off the interface thread (lot DK-04).
+    pub(crate) fn read_trash(&self) -> Task<Message> {
+        let Some(files) = self
+            .sources
+            .trash
+            .as_ref()
+            .map(|t| t.files_dir().to_path_buf())
+        else {
+            return Task::none();
+        };
+        Task::perform(
+            async move { places::trash_full(&files) },
+            Message::TrashFull,
+        )
+    }
+
+    /// Reads `desktop.conf` again, off the interface thread.
+    fn read_config(&self) -> Task<Message> {
+        let Some(path) = self.sources.config.clone() else {
+            return Task::none();
+        };
+        Task::perform(
+            async move { Config::read(&path).unwrap_or_default() },
+            Message::Config,
+        )
+    }
+
+    /// Changes `desktop.conf` as `change` says, from what it holds now: « Ranger par » from the
+    /// menu, an icon moved by hand, Ctrl + the wheel. The settings in memory are changed
+    /// already.
+    pub(crate) fn write_config(
+        &mut self,
+        change: impl FnOnce(&mut Config) + Send + 'static,
+    ) -> Task<Message> {
+        let Some(path) = self.sources.config.clone() else {
+            return Task::none();
+        };
+        self.config_writes += 1;
+        Task::perform(
+            async move { Config::update(&path, change).map_err(|e| e.to_string()) },
+            Message::ConfigWritten,
+        )
+    }
+
+    /// Takes settings read from `desktop.conf`: the icons shown or not, their sizes, the order,
+    /// the grid, the places; the folder read again when hidden files come or go.
+    pub fn take_config(&mut self, config: Config) -> Task<Message> {
+        if config == self.config {
+            return Task::none();
+        }
+        let before = std::mem::replace(&mut self.config, config);
+        self.pictures.previews = config.previews;
+        let mut tasks = Vec::new();
+        if before.hidden != config.hidden {
+            tasks.push(self.read_folder());
+        }
+        if !config.icons {
+            self.selection.clear();
+            tasks.push(self.close_menu());
+            self.renaming = None;
+        }
+        self.compose();
+        tasks.push(self.relayout());
+        Task::batch(tasks)
+    }
+
+    /// The items shown: the places the settings ask for, then the files of the folder; none
+    /// while the icons are hidden.
+    pub fn compose(&mut self) {
+        let entries = match self.config.icons {
+            false => {
+                self.places.clear();
+                Vec::new()
+            }
+            true => {
+                let trash = self
+                    .sources
+                    .trash
+                    .as_ref()
+                    .map(|t| (t.files_dir(), self.trash_full));
+                let found = places::places(
+                    &self.config,
+                    &places::Sources {
+                        home: self.sources.home.as_deref(),
+                        trash,
+                        volumes: &self.volumes,
+                        servers: &self.servers,
+                    },
+                );
+                self.places = found
+                    .iter()
+                    .map(|(e, p)| (e.path.clone(), p.clone()))
+                    .collect();
+                found
+                    .into_iter()
+                    .map(|(e, _)| e)
+                    .chain(self.files.iter().cloned())
+                    .collect()
+            }
+        };
+        self.take(entries);
+    }
+
+    /// The place an item is, if it is one.
+    pub fn place(&self, entry: &Entry) -> Option<&Place> {
+        self.places.get(&entry.path)
+    }
+
+    /// The key of an item among the places kept: its name, or its place's key.
+    pub fn kept_key(&self, entry: &Entry) -> Option<std::ffi::OsString> {
+        match self.place(entry) {
+            Some(place) => Some(place.key()),
+            None => entry.path.file_name().map(std::ffi::OsStr::to_os_string),
+        }
+    }
+
+    /// The top left corner of item `i`'s cell, where it lies.
+    pub fn origin_of(&self, i: usize) -> Point {
+        let slot = self.slots.get(i).copied().unwrap_or(Slot::new(0, 0));
+        let (dc, dr) = self.shifts.get(i).copied().unwrap_or_default();
+        self.grid
+            .origin_at(f32::from(slot.col) + dc, f32::from(slot.row) + dr)
+    }
+
+    /// The square of item `i`'s icon, and the room of its label.
+    pub fn icon_box_of(&self, i: usize) -> Rectangle {
+        self.grid.icon_box_at(self.origin_of(i))
+    }
+
+    pub fn label_box_of(&self, i: usize) -> Rectangle {
+        self.grid.label_box_at(self.origin_of(i))
     }
 
     /// The number of the last read of the folder asked: its answer is the one taken.
@@ -386,9 +617,10 @@ impl Desktop {
         };
         self.read += 1;
         let read = self.read;
+        let hidden = self.config.hidden;
         Task::perform(
             async move {
-                items::read(&dir)
+                items::read(&dir, hidden)
                     .map(Arc::new)
                     .map_err(|err| err.to_string())
             },
@@ -415,7 +647,8 @@ impl Desktop {
                 tracing::warn!(%error, folder = ?self.sources.folder, "desktop folder unreadable");
             }
             Message::Read(_, Ok(entries)) => {
-                self.take(entries.as_ref().clone());
+                self.files = entries.as_ref().clone();
+                self.compose();
                 // A renamed item gone from the folder: its rename ends.
                 if let Some(rename) = &self.renaming
                     && !self.entries.iter().any(|e| e.path == rename.path)
@@ -426,6 +659,51 @@ impl Desktop {
                 return Task::batch([laid, self.after_read()]);
             }
             Message::Changed => return self.read_folder(),
+            Message::ConfigChanged if self.config_writes == 0 => return self.read_config(),
+            Message::ConfigChanged => {}
+            // Read while the desktop wrote it: the write's own result counts.
+            Message::Config(_) if self.config_writes > 0 => {}
+            Message::Config(config) => return self.take_config(config),
+            Message::ConfigWritten(result) => {
+                self.config_writes = self.config_writes.saturating_sub(1);
+                if let Err(error) = result {
+                    tracing::warn!(%error, "the desktop's settings are not written");
+                }
+                if self.config_writes == 0 {
+                    return self.read_config();
+                }
+            }
+            Message::Volumes(volumes) => {
+                if volumes != self.volumes {
+                    self.volumes = volumes;
+                    self.compose();
+                    return self.relayout();
+                }
+            }
+            Message::Servers(servers) => {
+                if servers != self.servers {
+                    self.servers = servers;
+                    self.compose();
+                    return self.relayout();
+                }
+            }
+            Message::TrashChanged => return self.read_trash(),
+            Message::TrashFull(full) => {
+                if full != self.trash_full {
+                    self.trash_full = full;
+                    self.compose();
+                    return self.relayout();
+                }
+            }
+            Message::PlaceDone(Ok(Some(said))) => {
+                self.say(said, false);
+                return self.sync_popups();
+            }
+            Message::PlaceDone(Ok(None)) => {}
+            Message::PlaceDone(Err(error)) => {
+                self.say(error, false);
+                return self.sync_popups();
+            }
             Message::Finder(finder) => {
                 self.pictures.finder = Some(finder.clone());
                 let folders =
@@ -442,7 +720,10 @@ impl Desktop {
             }
             Message::Pointer(pointer) => return self.pointer(pointer),
             Message::Key(key) => return self.key(key),
-            Message::Modifiers(modifiers) => self.modifiers = modifiers,
+            Message::Modifiers(modifiers) => {
+                self.modifiers = modifiers;
+                self.prefer();
+            }
             Message::Frame(now) => {
                 self.theme.tick(now);
                 let at = self.now();
@@ -478,6 +759,7 @@ impl Desktop {
             }
             Message::Dnd(event) => return self.dnd_event(event),
             Message::Closed(id) => self.popup_closed(id),
+            Message::Spring(hover) => return self.spring(hover),
             _ => {}
         }
         Task::none()
@@ -497,8 +779,7 @@ impl Desktop {
             let after: HashSet<&PathBuf> = entries.iter().map(|e| &e.path).collect();
             for (i, entry) in self.entries.iter().enumerate() {
                 if !after.contains(&entry.path) {
-                    let slot = self.slots.get(i).copied().unwrap_or(Slot::new(0, 0));
-                    self.leaving.push((entry.clone(), slot, now));
+                    self.leaving.push((entry.clone(), self.origin_of(i), now));
                 }
             }
             let mut arriving = 0;
@@ -550,7 +831,11 @@ impl Desktop {
     /// place it keeps; the items in the order their cells fill, the places written back when
     /// they changed.
     pub fn relayout(&mut self) -> Task<Message> {
-        self.grid = Grid::new(self.size, self.icon, self.label);
+        self.grid = Grid::new(
+            self.size,
+            f32::from(self.config.icon_size),
+            f32::from(self.config.label_size),
+        );
         let shape = positions::shape(&self.grid);
         let selected: HashSet<PathBuf> = self.selected_paths().into_iter().collect();
         let cursor = self
@@ -558,56 +843,91 @@ impl Desktop {
             .cursor()
             .and_then(|i| self.entries.get(i))
             .map(|e| e.path.clone());
-        let slots = match self.positions.arranged {
+        let none = vec![(0.0, 0.0); self.entries.len()];
+        let (slots, shifts) = match self.config.arrange {
             Some(arrange) => {
-                arrange.sort(&mut self.entries);
-                grid::sequence(&self.grid, self.entries.len())
+                // The places first, in their own order, then the files in the one chosen.
+                let (mut first, mut files): (Vec<Entry>, Vec<Entry>) =
+                    std::mem::take(&mut self.entries)
+                        .into_iter()
+                        .partition(|e| self.places.contains_key(&e.path));
+                first.sort_by_key(|e| self.places.get(&e.path).map(place_rank));
+                items::sort(arrange, &mut files);
+                first.extend(files);
+                self.entries = first;
+                (grid::sequence(&self.grid, self.entries.len()), none)
             }
             None => {
-                let kept: Vec<Option<Slot>> = self
+                let grid = self.grid;
+                let kept: Vec<Option<Spot>> = self
                     .entries
                     .iter()
                     .map(|e| {
-                        e.path
-                            .file_name()
-                            .and_then(|name| self.positions.kept(&shape, name))
+                        self.kept_key(e)
+                            .and_then(|key| self.positions.kept(&shape, &key))
+                            .map(|spot| {
+                                // Brought onto the grid of this screen.
+                                let (col, row) = grid.spot_of(grid.origin_at(spot.col, spot.row));
+                                Spot::new(col, row)
+                            })
                     })
                     .collect();
-                grid::place(&self.grid, &kept)
+                let cells: Vec<Option<Slot>> = kept.iter().map(|k| k.map(Spot::slot)).collect();
+                let slots = grid::place(&self.grid, &cells);
+                // Off the grid, each lies where it was left (lot DK-04), when it holds the cell
+                // nearest to that place; moved to another one, it sits on that cell.
+                let shifts = match self.config.snap {
+                    true => none,
+                    false => kept
+                        .iter()
+                        .zip(&slots)
+                        .map(|(spot, slot)| match spot {
+                            Some(spot) if spot.slot() == *slot => spot.from_slot(*slot),
+                            _ => (0.0, 0.0),
+                        })
+                        .collect(),
+                };
+                (slots, shifts)
             }
         };
         // The items in the order their cells fill: Shift+click takes a range in that order.
-        let mut both: Vec<(Entry, Slot)> = std::mem::take(&mut self.entries)
+        let mut all: Vec<(Entry, (Slot, Shift))> = std::mem::take(&mut self.entries)
             .into_iter()
-            .zip(slots)
+            .zip(slots.into_iter().zip(shifts))
             .collect();
         let grid = self.grid;
-        both.sort_by_key(|(_, slot)| grid.order(*slot));
-        (self.entries, self.slots) = both.into_iter().unzip();
+        all.sort_by_key(|(_, (slot, _))| grid.order(*slot));
+        let (entries, cells): (Vec<Entry>, Vec<(Slot, Shift)>) = all.into_iter().unzip();
+        self.entries = entries;
+        (self.slots, self.shifts) = cells.into_iter().unzip();
         self.reselect(&selected, cursor.as_ref());
         Task::batch([self.keep_places(), self.picture_tasks()])
+    }
+
+    /// Where each item lies, by its key.
+    fn spots(&self) -> Vec<(std::ffi::OsString, Spot)> {
+        self.entries
+            .iter()
+            .enumerate()
+            .filter_map(|(i, e)| {
+                let shift = self.shifts.get(i).copied().unwrap_or_default();
+                Some((self.kept_key(e)?, Spot::at(*self.slots.get(i)?, shift)))
+            })
+            .collect()
     }
 
     /// Writes the places when they changed.
     fn keep_places(&mut self) -> Task<Message> {
         let shape = positions::shape(&self.grid);
-        let mut next = self.positions.clone();
-        next.set(
-            &shape,
-            self.entries
-                .iter()
-                .zip(&self.slots)
-                .filter_map(|(e, s)| Some((e.path.file_name()?, *s))),
-        );
-        let changed = self.entries.iter().zip(&self.slots).any(|(e, s)| {
-            e.path
-                .file_name()
-                .is_some_and(|name| self.positions.kept(&shape, name) != Some(*s))
-        });
-        if !changed && next.arranged == self.positions.arranged {
+        let spots = self.spots();
+        let changed = spots
+            .iter()
+            .any(|(key, spot)| self.positions.kept(&shape, key) != Some(*spot));
+        if !changed {
             return Task::none();
         }
-        self.positions = next;
+        self.positions
+            .set(&shape, spots.iter().map(|(k, s)| (k.as_os_str(), *s)));
         self.save()
     }
 
@@ -655,13 +975,19 @@ impl Desktop {
         shown
     }
 
-    /// The item under `point`: on its icon or its label.
+    /// The item under `point`: on its icon or its label; the one drawn last where two meet.
     pub fn item_at(&self, point: Point) -> Option<usize> {
-        let slot = self.grid.slot_at(point)?;
-        if !self.grid.hits(slot, point) {
-            return None;
+        if self.config.snap {
+            let slot = self.grid.slot_at(point)?;
+            if !self.grid.hits(slot, point) {
+                return None;
+            }
+            return self.slots.iter().rposition(|s| *s == slot);
         }
-        self.slots.iter().rposition(|s| *s == slot)
+        self.shown_items()
+            .into_iter()
+            .rev()
+            .find(|&i| self.grid.hits_at(self.origin_of(i), point))
     }
 
     /// Where an item is drawn, with the drag's offset when it is being moved.
@@ -688,16 +1014,23 @@ impl Desktop {
                 if !press.dragging && moved.x.hypot(moved.y) > tokens::DRAG_THRESHOLD {
                     press.dragging = true;
                     press.alone_at_release = false;
+                    // Items: dragged through Wayland, to anywhere (lot DK-03); moved on the
+                    // grid only without the clipboard's thread, and a place always: the home
+                    // folder or a disk never leaves the desktop (lot DK-04).
+                    let place = press
+                        .on
+                        .and_then(|i| self.entries.get(i))
+                        .is_some_and(|e| self.places.contains_key(&e.path));
+                    if press.on.is_some() && self.dnd.is_some() && !place {
+                        let press = self.press.take();
+                        return self.drag_out(press);
+                    }
                 }
                 if press.dragging && press.on.is_none() {
                     let lasso = rect(press.at, at);
                     let mut selection = press.base.clone();
-                    let crossed: Vec<usize> = self
-                        .slots
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, slot)| self.grid.meets(**slot, lasso))
-                        .map(|(i, _)| i)
+                    let crossed: Vec<usize> = (0..self.slots.len())
+                        .filter(|&i| self.grid.meets_at(self.origin_of(i), lasso))
                         .collect();
                     let base: Vec<usize> = selection.iter().collect();
                     selection.set(base.into_iter().chain(crossed.iter().copied()));
@@ -715,6 +1048,7 @@ impl Desktop {
             }
             Pointer::Pressed(mouse::Button::Left) => {
                 self.keyboard = false;
+                self.out = None;
                 let at = self.pointer;
                 let on = self.item_at(at);
                 // A click beside the field gives the name typed, as the Finder does.
@@ -767,17 +1101,49 @@ impl Desktop {
                     _ => {}
                 }
             }
-            Pointer::Pressed(_) | Pointer::Released(_) => {}
+            Pointer::Wheel(lines) if self.modifiers.control() && self.config.icons => {
+                return self.zoom(lines);
+            }
+            Pointer::Pressed(_) | Pointer::Released(_) | Pointer::Wheel(_) => {}
         }
         Task::none()
+    }
+
+    /// Ctrl + the wheel: the icons grow or shrink by a step of the slider of Control Room for
+    /// each notch, as the Finder's and Windows' desktops (lot DK-04), kept in `desktop.conf`.
+    fn zoom(&mut self, lines: f32) -> Task<Message> {
+        self.wheel += lines;
+        let steps = self.wheel.trunc();
+        if steps == 0.0 {
+            return Task::none();
+        }
+        self.wheel -= steps;
+        let step = f32::from(settings::ICON_SIZE_STEP) * 2.0;
+        let side = settings::icon_size(f32::from(self.config.icon_size) + steps * step);
+        if side == self.config.icon_size {
+            return Task::none();
+        }
+        self.config.icon_size = side;
+        let laid = self.relayout();
+        Task::batch([laid, self.write_config(move |c| c.icon_size = side)])
     }
 
     /// The selected items, dragged by `lead` by `offset`, land on the grid: the places are
     /// the user's from now on, « Ranger par » left.
     fn drop_moved(&mut self, lead: usize, offset: Vector) -> Task<Message> {
+        let moving: Vec<usize> = self.selection.iter().collect();
+        self.land(lead, &moving, offset)
+    }
+
+    /// The items `moving`, `lead` among them, moved by `offset` from their cells, land on the
+    /// grid; off the grid, each where it is dropped (lot DK-04).
+    pub(crate) fn land(&mut self, lead: usize, moving: &[usize], offset: Vector) -> Task<Message> {
         let Some(from) = self.slots.get(lead).copied() else {
             return Task::none();
         };
+        if !self.config.snap {
+            return self.land_free(lead, moving, offset);
+        }
         let center = self.grid.icon_box(from).center() + offset;
         let to = self.grid.slot_at(center).unwrap_or_else(|| {
             // Dropped on the edge of the screen: the nearest cell.
@@ -788,25 +1154,63 @@ impl Desktop {
             );
             self.grid.slot_at(inside).unwrap_or(from)
         });
-        let moving: Vec<usize> = self.selection.iter().collect();
-        let slots = grid::moved(&self.grid, &self.slots, &moving, lead, to);
-        self.fix_places(slots)
+        let slots = grid::moved(&self.grid, &self.slots, moving, lead, to);
+        let shifts = vec![(0.0, 0.0); slots.len()];
+        self.fix_places(slots, shifts)
     }
 
-    /// The items at `slots` from now on, the user's places: « Ranger par » left, the places
-    /// written at once.
-    fn fix_places(&mut self, slots: Vec<Slot>) -> Task<Message> {
-        self.positions.arranged = None;
+    /// The items `moving` dropped `offset` away, the grid off: each lies where it is dropped,
+    /// holding the cell nearest to it, the lead first; that cell taken, on the free cell
+    /// nearest, as the drop of an icon onto another.
+    fn land_free(&mut self, lead: usize, moving: &[usize], offset: Vector) -> Task<Message> {
+        let grid = self.grid;
+        let mut taken = vec![false; grid.count()];
+        for (i, slot) in self.slots.iter().enumerate() {
+            if !moving.contains(&i) && grid.holds(*slot) {
+                taken[grid.order(*slot)] = true;
+            }
+        }
+        let (mut slots, mut shifts) = (self.slots.clone(), self.shifts.clone());
+        let order = std::iter::once(lead).chain(moving.iter().copied().filter(|&i| i != lead));
+        for i in order {
+            if i >= slots.len() {
+                continue;
+            }
+            let (col, row) = grid.spot_of(self.origin_of(i) + offset);
+            let spot = Spot::new(col, row);
+            let near = grid.clamp(spot.slot());
+            if let Some(free) = grid::nearest_free(&grid, &taken, near) {
+                taken[grid.order(free)] = true;
+                slots[i] = free;
+                shifts[i] = match free == near {
+                    true => spot.from_slot(free),
+                    false => (0.0, 0.0),
+                };
+            }
+        }
+        self.fix_places(slots, shifts)
+    }
+
+    /// The items at `slots`, `shifts` away, from now on: the user's places, « Ranger par »
+    /// left, the places written at once.
+    fn fix_places(&mut self, slots: Vec<Slot>, shifts: Vec<(f32, f32)>) -> Task<Message> {
+        let mut tasks = Vec::new();
+        if self.config.arrange.is_some() {
+            self.config.arrange = None;
+            tasks.push(self.write_config(|c| c.arrange = None));
+        }
         let shape = positions::shape(&self.grid);
-        self.positions.set(
-            &shape,
-            self.entries
-                .iter()
-                .zip(&slots)
-                .filter_map(|(e, s)| Some((e.path.file_name()?, *s))),
-        );
-        let save = self.save();
-        Task::batch([save, self.relayout()])
+        let spots: Vec<(std::ffi::OsString, Spot)> = self
+            .entries
+            .iter()
+            .zip(slots.iter().zip(&shifts))
+            .filter_map(|(e, (slot, shift))| Some((self.kept_key(e)?, Spot::at(*slot, *shift))))
+            .collect();
+        self.positions
+            .set(&shape, spots.iter().map(|(k, s)| (k.as_os_str(), *s)));
+        tasks.push(self.save());
+        tasks.push(self.relayout());
+        Task::batch(tasks)
     }
 
     /// Writes the places, off the interface thread.
@@ -825,17 +1229,20 @@ impl Desktop {
         )
     }
 
-    /// « Ranger par »: the items in that order, kept so until one is moved by hand.
+    /// « Ranger par »: the items in that order, kept so until one is moved by hand; a setting
+    /// of `desktop.conf`, which Control Room shows (lot DK-04).
     pub fn arrange(&mut self, arrange: Arrange) -> Task<Message> {
-        self.positions.arranged = Some(arrange);
+        self.config.arrange = Some(arrange);
         let laid = self.relayout();
-        Task::batch([laid, self.save()])
+        Task::batch([laid, self.write_config(move |c| c.arrange = Some(arrange))])
     }
 
-    /// « Aligner »: the items packed in the order their cells fill, from the first cell.
+    /// « Aligner »: the items packed in the order their cells fill, from the first cell, on
+    /// the cells whether the grid is on or not.
     pub fn align(&mut self) -> Task<Message> {
         let slots = grid::sequence(&self.grid, self.entries.len());
-        self.fix_places(slots)
+        let shifts = vec![(0.0, 0.0); slots.len()];
+        self.fix_places(slots, shifts)
     }
 
     fn key(&mut self, key: KeyPress) -> Task<Message> {
@@ -866,8 +1273,8 @@ impl Desktop {
                     .selection
                     .cursor()
                     .filter(|&i| self.selection.contains(i));
-                let at = match on.and_then(|i| self.slots.get(i)) {
-                    Some(slot) => self.grid.icon_box(*slot).center(),
+                let at = match on.filter(|&i| i < self.slots.len()) {
+                    Some(i) => self.icon_box_of(i).center(),
                     None => self.pointer,
                 };
                 return self.open_menu(at, on);
@@ -968,7 +1375,35 @@ impl Desktop {
             Some(path) => Subscription::run_with(path, |path| appearance(path)).map(Message::Theme),
             None => Subscription::none(),
         };
-        Subscription::batch([frames, events, watch, appearance, closed])
+        // `desktop.conf` followed live (lot DK-04): its folder, where it is replaced by a
+        // rename; the places beside the files while they show.
+        let config = match self.sources.config.as_ref().and_then(|p| p.parent()) {
+            Some(dir) => Subscription::run_with(evidence::watch::Watched(dir.to_path_buf()), |w| {
+                evidence::watch::changes(w)
+            })
+            .map(|_| Message::ConfigChanged),
+            None => Subscription::none(),
+        };
+        let shown = self.config.icons;
+        let volumes = match shown && self.config.disks {
+            true => Subscription::run(evidence::udisks::stream).map(Message::Volumes),
+            false => Subscription::none(),
+        };
+        let servers = match shown && self.config.servers {
+            true => Subscription::run(evidence::remote::mounts_stream).map(Message::Servers),
+            false => Subscription::none(),
+        };
+        let trash = match (shown && self.config.trash, &self.sources.trash) {
+            (true, Some(trash)) => Subscription::run_with(
+                evidence::watch::Watched(trash.files_dir().to_path_buf()),
+                evidence::watch::changes,
+            )
+            .map(|_| Message::TrashChanged),
+            _ => Subscription::none(),
+        };
+        Subscription::batch([
+            frames, events, watch, appearance, closed, config, volumes, servers, trash,
+        ])
     }
 
     /// When the item at `i` arrived, if it is still arriving.
@@ -981,6 +1416,16 @@ impl Desktop {
     /// The face of a folder of the desktop, as Evidence draws it.
     pub fn face(&self, entry: &Entry) -> Folder {
         evidence::places::face(&self.sources.faces, &entry.path)
+    }
+}
+
+/// The order of the places on the desktop: the home folder, the trash, the disks, the servers.
+fn place_rank(place: &Place) -> u8 {
+    match place {
+        Place::Home => 0,
+        Place::Trash { .. } => 1,
+        Place::Disk { .. } => 2,
+        Place::Server(_) => 3,
     }
 }
 
@@ -1023,6 +1468,14 @@ fn on_event(event: iced::Event, status: iced::event::Status, id: Id) -> Option<(
         }
         Event::Mouse(mouse::Event::ButtonReleased(button)) => {
             Message::Pointer(Pointer::Released(button))
+        }
+        Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
+            let lines = match delta {
+                mouse::ScrollDelta::Lines { y, .. } => y,
+                // A touchpad: a notch for each 50 points.
+                mouse::ScrollDelta::Pixels { y, .. } => y / 50.0,
+            };
+            Message::Pointer(Pointer::Wheel(lines))
         }
         Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => {
             Message::Modifiers(modifiers)

@@ -112,9 +112,20 @@ pub enum Message {
     /// and SH-03).
     Settings,
     Model(desktop_config::sherlock::Model),
+    /// Whether Claude Code is installed and logged in (lot SH-08c), and the check asked again.
+    Setup(crate::setup::Setup),
+    CheckSetup,
+    /// The projects as a grid of cards, in place of the conversation (lot SH-08b).
+    ProjectGrid,
+    /// The user's MCP servers read for the settings (lot SH-08a).
+    Servers(Vec<crate::servers::Server>),
     /// The mode « Agir » or « Expliquer » (lot SH-06a), and « Ctrl + Maj + E » that swaps it.
     Explain(bool),
     ToggleExplain,
+    /// A mention with « @ » (lot SH-06b): the highlight moved in its list, an entry picked
+    /// (the highlighted one when `None`).
+    MentionMove(isize),
+    MentionPick(Option<usize>),
     /// « Joindre des fichiers » (lot SH-03, Ctrl + O): the portal's file chooser asked, and the
     /// files it gave, attached as a drop's.
     Attach,
@@ -216,9 +227,17 @@ pub struct App {
     /// Sherlock's settings, while they are shown in place of the conversation; the model
     /// chosen there, and the file that keeps it (lot A-53).
     pub prefs: bool,
+    /// The projects' grid shown (lot SH-08b).
+    pub grid: bool,
+    /// Claude Code's state, as the welcome shows it (lot SH-08c).
+    pub setup: crate::setup::Setup,
+    /// The user's MCP servers as the settings list them (lot SH-08a), read when they open.
+    pub servers: Vec<crate::servers::Server>,
     pub model: desktop_config::sherlock::Model,
     /// The next requests go in the mode « Expliquer » (lot SH-06a): only reads run.
     pub explain: bool,
+    /// The mention with « @ » being written, and what it offers (lot SH-06b).
+    pub mention: Option<crate::mention::Mention>,
     pub config_path: Option<std::path::PathBuf>,
     /// What the welcome knows of the machine (lot SH-03): nothing until it is read.
     pub machine: crate::welcome::Machine,
@@ -279,8 +298,12 @@ impl App {
             hovered: None,
             menu: None,
             prefs: false,
+            grid: false,
+            setup: crate::setup::Setup::Unknown,
+            servers: Vec::new(),
             model: desktop_config::sherlock::Model::default(),
             explain: false,
+            mention: None,
             config_path: desktop_config::sherlock::config_file(|key| std::env::var_os(key)),
             machine: crate::welcome::Machine::default(),
         };
@@ -307,7 +330,12 @@ impl App {
             },
             Message::Machine,
         );
-        (app, Task::batch([listed, projects, opened, focus, machine]))
+        // Whether Claude Code can answer (lot SH-08c): its exit code only, never its output.
+        let setup = Task::perform(crate::setup::check(), Message::Setup);
+        (
+            app,
+            Task::batch([listed, projects, opened, focus, machine, setup]),
+        )
     }
 
     /// Opens the window on Wayland (`shell::run`).
@@ -380,6 +408,7 @@ impl App {
             Message::New => {
                 self.settings = None;
                 self.prefs = false;
+                self.grid = false;
                 self.attached.clear();
                 self.renaming = None;
                 self.confirm_delete = false;
@@ -420,6 +449,7 @@ impl App {
             Message::Compose(text) => {
                 self.field = iced::widget::text_editor::Content::with_text(&text);
                 self.composer = text;
+                self.mention = None;
             }
             // Up in the empty field: the last request back in it, to change and send again
             // (lot A-47, as ChatGPT's).
@@ -433,9 +463,21 @@ impl App {
                 ));
             }
             Message::Edit(action) => {
+                let moved = !action.is_edit();
                 self.field.perform(action);
                 self.composer = self.field.text();
+                // A click or the arrows away from the mention close it; writing opens it.
+                match moved && self.mention.is_none() {
+                    true => {}
+                    false => self.mention = self.mention_here(),
+                }
             }
+            Message::MentionMove(step) => {
+                if let Some(mention) = &mut self.mention {
+                    mention.moved(step);
+                }
+            }
+            Message::MentionPick(index) => return self.pick_mention(index),
             Message::Send => return self.send(),
             Message::Retry => return self.retry(),
             Message::Created(Ok(summary), text) => {
@@ -503,8 +545,25 @@ impl App {
                 return self.call(move |c| c.rename(&id, &title), Message::Renamed);
             }
             Message::Settings => {
+                self.grid = false;
                 self.prefs = !self.prefs;
                 self.sidebar = false;
+                // The servers read each time the settings open: Control Room may have changed
+                // them.
+                if self.prefs {
+                    return Task::perform(crate::servers::read(), Message::Servers);
+                }
+            }
+            Message::Servers(servers) => self.servers = servers,
+            Message::Setup(setup) => self.setup = setup,
+            Message::ProjectGrid => {
+                self.grid = !self.grid;
+                self.prefs = false;
+                self.sidebar = false;
+            }
+            Message::CheckSetup => {
+                self.setup = crate::setup::Setup::Unknown;
+                return Task::perform(crate::setup::check(), Message::Setup);
             }
             Message::Model(model) => {
                 self.model = model;
@@ -515,15 +574,7 @@ impl App {
             Message::Machine(machine) => self.machine = machine,
             Message::Attach => {
                 // On the project's folder when the conversation has one, else the home folder.
-                let start = self
-                    .open_summary()
-                    .and_then(|s| s.project.as_ref())
-                    .or(self.project.as_ref())
-                    .and_then(|id| self.projects.iter().find(|p| &p.id == id))
-                    .and_then(|p| p.folder.clone())
-                    .map(std::path::PathBuf::from)
-                    .or_else(|| std::env::var_os("HOME").map(std::path::PathBuf::from))
-                    .unwrap_or_else(|| "/".into());
+                let start = self.base_folder();
                 let title = t::ATTACH_TITLE.get().to_owned();
                 return Task::perform(crate::chooser::files(title, start), Message::Chosen);
             }
@@ -751,7 +802,9 @@ impl App {
         match key {
             Shortcut::Escape => {
                 // One thing at a time, the one over the others first.
-                let closed = std::mem::take(&mut self.prefs)
+                let closed = self.mention.take().is_some()
+                    || std::mem::take(&mut self.grid)
+                    || std::mem::take(&mut self.prefs)
                     || self.menu.take().is_some()
                     || self.renaming.take().is_some()
                     || std::mem::take(&mut self.confirm_delete)
@@ -789,6 +842,64 @@ impl App {
 
     /// Sends the last request again, with the files of the conversation (« Réessayer »).
     /// `path` attached to the next request, once, `MAX_ATTACHMENTS` at most (lot A-28f).
+    /// The folder mentions start from (lot SH-06b), as « Joindre des fichiers »: the project's
+    /// folder when the conversation has one, else the home folder.
+    pub fn base_folder(&self) -> std::path::PathBuf {
+        self.open_summary()
+            .and_then(|s| s.project.as_ref())
+            .or(self.project.as_ref())
+            .and_then(|id| self.projects.iter().find(|p| &p.id == id))
+            .and_then(|p| p.folder.clone())
+            .map(std::path::PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(std::path::PathBuf::from))
+            .unwrap_or_else(|| "/".into())
+    }
+
+    /// The mention before the field's cursor, if any (lot SH-06b).
+    fn mention_here(&self) -> Option<crate::mention::Mention> {
+        let cursor = self.field.cursor();
+        if cursor.selection.is_some() {
+            return None;
+        }
+        let at = cursor.position;
+        crate::mention::Mention::at(&self.composer, at.line, at.column, &self.base_folder())
+    }
+
+    /// The entry `index` (the highlighted one when `None`) written in place of the mention: a
+    /// file attached, as one chosen with « Joindre des fichiers », and the mention ended; a
+    /// folder entered, its entries offered.
+    fn pick_mention(&mut self, index: Option<usize>) -> Task<Message> {
+        use iced::widget::text_editor::{Action, Motion};
+        let Some(mut mention) = self.mention.take() else {
+            return Task::none();
+        };
+        if let Some(index) = index {
+            mention.selected = index;
+        }
+        let Some(entry) = mention.chosen().cloned() else {
+            return Task::none();
+        };
+        let (text, line, column) = crate::mention::replaced(&self.composer, &mention, &entry);
+        if !entry.folder {
+            self.attach(&entry.path);
+        }
+        let _ = self.update(Message::Compose(text));
+        // The cursor after what was written: the line, then its bytes as characters.
+        self.field.perform(Action::Move(Motion::DocumentStart));
+        for _ in 0..line {
+            self.field.perform(Action::Move(Motion::Down));
+        }
+        self.field.perform(Action::Move(Motion::Home));
+        let written = self.composer.split('\n').nth(line).unwrap_or_default();
+        for _ in written[..column.min(written.len())].chars() {
+            self.field.perform(Action::Move(Motion::Right));
+        }
+        if entry.folder {
+            self.mention = self.mention_here();
+        }
+        iced::widget::operation::focus(crate::view::FIELD)
+    }
+
     fn attach(&mut self, path: &std::path::Path) {
         let path = path.display().to_string();
         if !self.attached.contains(&path)

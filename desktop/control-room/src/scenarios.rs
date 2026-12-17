@@ -958,6 +958,7 @@ fn captures_of_the_pages_in_both_themes() {
             (Page::Sound, "sound"),
             (Page::Appearance, "appearance"),
             (Page::Dock, "dock"),
+            (Page::Desktop, "desktop"),
             (Page::Keyboard, "keyboard"),
             (Page::Touchpad, "touchpad"),
             (Page::Lock, "lock"),

@@ -94,6 +94,36 @@ sherlock-app-model-haiku = Haiku
 sherlock-app-model-haiku-line = Le plus rapide, pour les questions simples.
 sherlock-app-more-settings = Ouvrir dans Control Room
 sherlock-app-more-settings-line = Alertes, présences, mémoire et serveurs MCP de Sherlock.
+sherlock-app-projects-line = Chaque projet a son dossier, ses consignes et sa mémoire. Choisis-en un pour voir ses conversations.
+sherlock-app-no-folder = Sans dossier
+sherlock-app-project-card-line = { $count ->
+    [one] 1 conversation
+   *[other] { $count } conversations
+} · { $when }
+sherlock-app-project-card-empty = Aucune conversation
+sherlock-app-setup-title = Prépare Sherlock
+sherlock-app-setup-line = Sherlock répond avec Claude Code, connecté à ton compte. Deux étapes avant ta première demande.
+sherlock-app-setup-installed = Claude Code installé
+sherlock-app-setup-installed-line = Le programme « claude », installé depuis sa page officielle.
+sherlock-app-setup-logged-in = Connecté à ton compte
+sherlock-app-setup-logged-in-line = Dans un terminal, « claude » puis « /login ». Sherlock ne se connecte jamais à ta place.
+sherlock-app-setup-ready = Sherlock prêt
+sherlock-app-setup-ready-line = Tes demandes partent alors vers Claude Code, chaque action avec ton accord.
+sherlock-app-setup-install = Installer Claude Code
+sherlock-app-setup-login = Me connecter
+sherlock-app-setup-check = Vérifier à nouveau
+sherlock-app-servers = Serveurs MCP
+sherlock-app-servers-line = Les outils que tu as ajoutés à Sherlock, en plus des siens.
+sherlock-app-no-servers = Aucun serveur ajouté.
+sherlock-app-server-on = Activé
+sherlock-app-server-off = Désactivé
+sherlock-app-server-address = Par adresse, pas démarré
+sherlock-app-permissions = Autorisations
+sherlock-app-permissions-read = Sherlock lit sans rien te demander : fichiers des dossiers autorisés, état du système, journaux.
+sherlock-app-permissions-act = Toute modification attend ton accord dans la fenêtre du système, jamais dans celle-ci. Le mode Expliquer ne fait que lire.
+sherlock-app-permissions-always = Ce que tu as choisi de « Toujours autoriser » se reprend dans Control Room.
+sherlock-app-about = À propos
+sherlock-app-about-line = Sherlock { $version }. Il répond avec Claude Code, connecté à ton compte ; il ne se connecte jamais à ta place.
 sherlock-app-no-settings = Impossible d'enregistrer le réglage de Sherlock.
 
 # The layout of lot SH-02: the list folded, the context panel and its sections.

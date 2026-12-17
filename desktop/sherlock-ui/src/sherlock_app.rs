@@ -242,6 +242,51 @@ pub mod text {
     ];
     pub const MORE_SETTINGS: Tr = Tr("sherlock-app-more-settings");
     pub const MORE_SETTINGS_LINE: Tr = Tr("sherlock-app-more-settings-line");
+    pub const PROJECTS_LINE: Tr = Tr("sherlock-app-projects-line");
+    pub const NO_FOLDER: Tr = Tr("sherlock-app-no-folder");
+    /// A project's card (lot SH-08b): « 3 conversations · Hier », or none yet.
+    pub fn project_card_line(count: usize, when: Option<&str>) -> String {
+        match when {
+            Some(when) => crate::t!("sherlock-app-project-card-line", count = count, when = when),
+            None => crate::t!("sherlock-app-project-card-empty"),
+        }
+    }
+    pub const SETUP_TITLE: Tr = Tr("sherlock-app-setup-title");
+    pub const SETUP_LINE: Tr = Tr("sherlock-app-setup-line");
+    /// The three steps before the first request (lot SH-08c), each a title and a line.
+    pub const SETUP_STEPS: [(Tr, Tr); 3] = [
+        (
+            Tr("sherlock-app-setup-installed"),
+            Tr("sherlock-app-setup-installed-line"),
+        ),
+        (
+            Tr("sherlock-app-setup-logged-in"),
+            Tr("sherlock-app-setup-logged-in-line"),
+        ),
+        (
+            Tr("sherlock-app-setup-ready"),
+            Tr("sherlock-app-setup-ready-line"),
+        ),
+    ];
+    pub const SETUP_INSTALL: Tr = Tr("sherlock-app-setup-install");
+    pub const SETUP_LOGIN: Tr = Tr("sherlock-app-setup-login");
+    pub const SETUP_CHECK: Tr = Tr("sherlock-app-setup-check");
+    pub const SERVERS: Tr = Tr("sherlock-app-servers");
+    pub const SERVERS_LINE: Tr = Tr("sherlock-app-servers-line");
+    pub const NO_SERVERS: Tr = Tr("sherlock-app-no-servers");
+    pub const SERVER_ON: Tr = Tr("sherlock-app-server-on");
+    pub const SERVER_OFF: Tr = Tr("sherlock-app-server-off");
+    pub const SERVER_ADDRESS: Tr = Tr("sherlock-app-server-address");
+    pub const PERMISSIONS: Tr = Tr("sherlock-app-permissions");
+    pub const PERMISSIONS_READ: Tr = Tr("sherlock-app-permissions-read");
+    pub const PERMISSIONS_ACT: Tr = Tr("sherlock-app-permissions-act");
+    pub const PERMISSIONS_ALWAYS: Tr = Tr("sherlock-app-permissions-always");
+    pub const ABOUT: Tr = Tr("sherlock-app-about");
+
+    /// « Sherlock 0.4.0 … »: the version and what answers (lot SH-08a).
+    pub fn about(version: &str) -> String {
+        crate::t!("sherlock-app-about-line", version = version)
+    }
     pub const NO_SETTINGS: Tr = Tr("sherlock-app-no-settings");
     pub const FOLD: Tr = Tr("sherlock-app-fold");
     /// The layout of lot SH-02: the list folded or shown, the context panel and its sections.

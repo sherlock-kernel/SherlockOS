@@ -10,6 +10,37 @@ use super::steps::{Line, State, Steps};
 /// The lines of output shown on an opened card, at most.
 pub const MAX_OUTPUT_LINES: usize = 12;
 
+/// The lines of a diff shown on an opened card, at most (lot SH-07).
+pub const MAX_DIFF_LINES: usize = 60;
+
+/// What a line of an output is, for its colour (lot SH-07): a diff's lines added, taken off,
+/// and the « @@ » that place them; any other line plain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Plain,
+    Added,
+    Gone,
+    Place,
+}
+
+/// The kind of `line` of `output`, a diff when one of its lines starts with « @@ ».
+pub fn kinds(output: &str) -> Vec<(&str, Kind)> {
+    let diff = output.lines().any(|l| l.starts_with("@@"));
+    output
+        .lines()
+        .map(|line| {
+            let kind = match line.as_bytes().first() {
+                _ if !diff => Kind::Plain,
+                Some(b'+') => Kind::Added,
+                Some(b'-') => Kind::Gone,
+                Some(b'@') if line.starts_with("@@") => Kind::Place,
+                _ => Kind::Plain,
+            };
+            (line, kind)
+        })
+        .collect()
+}
+
 /// A card: the calls it holds, by their places in `Steps::lines`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Card {
@@ -117,11 +148,16 @@ pub fn duration(seconds: i64) -> String {
     }
 }
 
-/// The start of an output, as an opened card shows it: `MAX_OUTPUT_LINES` lines at most.
+/// The start of an output, as an opened card shows it: `MAX_OUTPUT_LINES` lines at most, a
+/// diff's `MAX_DIFF_LINES`.
 pub fn excerpt(output: &str) -> (String, bool) {
     let lines: Vec<&str> = output.lines().collect();
-    let cut = lines.len() > MAX_OUTPUT_LINES;
-    (lines[..lines.len().min(MAX_OUTPUT_LINES)].join("\n"), cut)
+    let max = match lines.iter().any(|l| l.starts_with("@@")) {
+        true => MAX_DIFF_LINES,
+        false => MAX_OUTPUT_LINES,
+    };
+    let cut = lines.len() > max;
+    (lines[..lines.len().min(max)].join("\n"), cut)
 }
 
 #[cfg(feature = "iced")]
@@ -142,6 +178,30 @@ mod view {
 
     /// The cards of `steps` at `now`; `opened` says whether the card at an index is open,
     /// `toggle` makes the message that opens or closes it.
+    /// A diff's lines, each in the colour of its kind (lot SH-07).
+    fn diff_lines<'a, M: 'a>(shown: &str) -> Element<'a, M> {
+        let p = color::palette();
+        let spans: Vec<iced::widget::text::Span<'a, ()>> = super::kinds(shown)
+            .into_iter()
+            .enumerate()
+            .map(|(i, (line, kind))| {
+                let colour = match kind {
+                    super::Kind::Plain => p.text_code,
+                    super::Kind::Added => p.accent_text,
+                    super::Kind::Gone => p.salmon_text,
+                    super::Kind::Place => p.text_tertiary,
+                };
+                let end = if i == 0 { "" } else { "\n" };
+                iced::widget::span(format!("{end}{line}")).color(colour)
+            })
+            .collect();
+        iced::widget::rich_text(spans)
+            .font(typography::CODE)
+            .size(typography::CODE_SMALL_SIZE)
+            .wrapping(text::Wrapping::WordOrGlyph)
+            .into()
+    }
+
     pub fn view<'a, M: Clone + 'a>(
         steps: &'a Steps,
         now: Duration,
@@ -273,11 +333,20 @@ mod view {
                 }
                 if let Some(output) = line.output.as_deref().filter(|o| !o.is_empty()) {
                     let (shown, cut) = super::excerpt(output);
-                    let words = text(shown)
-                        .font(typography::CODE)
-                        .size(typography::CODE_SMALL_SIZE)
-                        .color(p.text_code)
-                        .wrapping(text::Wrapping::WordOrGlyph);
+                    // A diff's lines in their colours (lot SH-07): added in green, taken off
+                    // in salmon, their places quiet; any other output as plain text.
+                    let diff = super::kinds(&shown)
+                        .iter()
+                        .any(|(_, k)| *k != super::Kind::Plain);
+                    let words: Element<'a, M> = match diff {
+                        true => diff_lines(&shown),
+                        false => text(shown)
+                            .font(typography::CODE)
+                            .size(typography::CODE_SMALL_SIZE)
+                            .color(p.text_code)
+                            .wrapping(text::Wrapping::WordOrGlyph)
+                            .into(),
+                    };
                     let mut block = column![words];
                     if cut {
                         block = block.push(
@@ -289,8 +358,13 @@ mod view {
                     }
                     inside = inside.push(
                         container(
+                            // The room of Sherlock's code blocks, so a diff does not touch
+                            // its edges (lot SH-07).
                             container(block)
-                                .padding(metrics::GAP_TIGHT)
+                                .padding([
+                                    crate::sherlock_app::CODE_PADDING / 2.0,
+                                    crate::sherlock_app::CODE_PADDING,
+                                ])
                                 .width(Length::Fill)
                                 .style(theme::code_block),
                         )
@@ -383,5 +457,33 @@ mod tests {
         assert!(cut);
         assert_eq!(shown.lines().count(), MAX_OUTPUT_LINES);
         assert_eq!(excerpt("a\nb"), ("a\nb".to_owned(), false));
+    }
+
+    /// Lot SH-07: a diff keeps more lines, each told apart for its colour; an output that is
+    /// not a diff keeps its « - » lines plain.
+    #[test]
+    fn a_diff_s_lines_are_told_apart() {
+        let diff = format!(
+            "Fichier écrit : \"a\"\n@@ -1,1 +1,1 @@\n-un\n+deux\n{}",
+            " x\n".repeat(30)
+        );
+        let (shown, cut) = excerpt(&diff);
+        assert!(!cut && shown.lines().count() == 34);
+        let kinds: Vec<Kind> = kinds(&shown).into_iter().map(|(_, k)| k).take(5).collect();
+        assert_eq!(
+            kinds,
+            [
+                Kind::Plain,
+                Kind::Place,
+                Kind::Gone,
+                Kind::Added,
+                Kind::Plain
+            ]
+        );
+        assert_eq!(kinds_of("- une liste\n+ rien"), [Kind::Plain, Kind::Plain]);
+    }
+
+    fn kinds_of(output: &str) -> Vec<Kind> {
+        kinds(output).into_iter().map(|(_, k)| k).collect()
     }
 }

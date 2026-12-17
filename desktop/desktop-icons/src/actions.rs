@@ -115,24 +115,7 @@ pub fn paste(mode: Mode, paths: &[PathBuf], dest: &Path) -> Result<Done, String>
             })
         }
         Mode::Cut => {
-            let mut report = ops::Report::default();
-            for source in paths {
-                // Already on the desktop: stays where it is.
-                if source.parent() == Some(dest) {
-                    report.paths.push(source.clone());
-                    continue;
-                }
-                let is_dir = std::fs::symlink_metadata(source)
-                    .map_err(|e| reason(&e.into()))?
-                    .is_dir();
-                let name = source.file_name().ok_or_else(|| {
-                    reason(&ops::Error::Io(std::io::ErrorKind::InvalidInput.into()))
-                })?;
-                let target = dest.join(ops::free_name(dest, name, is_dir));
-                ops::move_path(source, &target, &mut report).map_err(|e| reason(&e))?;
-                report.moved.push((source.clone(), target.clone()));
-                report.paths.push(target);
-            }
+            let report = move_all(paths, dest)?;
             let count = report.moved.len();
             Ok(Done {
                 said: (count > 0).then(|| t::moved(count, &first)),
@@ -140,6 +123,111 @@ pub fn paste(mode: Mode, paths: &[PathBuf], dest: &Path) -> Result<Done, String>
             })
         }
     }
+}
+
+/// Moves `paths` into `dest`, a name already taken keeping both. One already there stays.
+fn move_all(paths: &[PathBuf], dest: &Path) -> Result<ops::Report, String> {
+    let mut report = ops::Report::default();
+    for source in paths {
+        if source.parent() == Some(dest) {
+            report.paths.push(source.clone());
+            continue;
+        }
+        let is_dir = std::fs::symlink_metadata(source)
+            .map_err(|e| reason(&e.into()))?
+            .is_dir();
+        let name = source
+            .file_name()
+            .ok_or_else(|| reason(&ops::Error::Io(std::io::ErrorKind::InvalidInput.into())))?;
+        let target = dest.join(ops::free_name(dest, name, is_dir));
+        ops::move_path(source, &target, &mut report).map_err(|e| reason(&e))?;
+        report.moved.push((source.clone(), target.clone()));
+        report.paths.push(target);
+    }
+    Ok(report)
+}
+
+/// What a drop does with its files (lot DK-03).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bring {
+    Copy,
+    Move,
+    /// Symbolic links to them: Alt, or Ctrl+Shift, held.
+    Link,
+}
+
+impl From<evidence::dnd::Action> for Bring {
+    fn from(action: evidence::dnd::Action) -> Self {
+        match action {
+            evidence::dnd::Action::Copy => Self::Copy,
+            evidence::dnd::Action::Move => Self::Move,
+            evidence::dnd::Action::Link => Self::Link,
+        }
+    }
+}
+
+/// The disk an item is on.
+fn device(path: &Path) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::symlink_metadata(path).ok().map(|m| m.dev())
+}
+
+/// Files dropped on the desktop or on one of its folders, `dest`: copied, moved, or linked.
+/// A move from another disk is a copy, as on macOS, unless `forced` (Shift held). A folder is
+/// never put inside itself. Said in a toast when they went into a folder, `into` being its
+/// name; dropped on the desktop, they show where they land.
+pub fn bring(
+    bring: Bring,
+    paths: &[PathBuf],
+    dest: &Path,
+    forced: bool,
+    into: Option<&str>,
+) -> Result<Done, String> {
+    let paths: Vec<PathBuf> = paths
+        .iter()
+        .filter(|p| !dest.starts_with(p))
+        .cloned()
+        .collect();
+    let first = paths.first().map(|p| name_of(p)).unwrap_or_default();
+    let elsewhere =
+        device(dest).is_some_and(|disk| paths.iter().any(|p| device(p).is_some_and(|d| d != disk)));
+    let bring = match bring {
+        Bring::Move if elsewhere && !forced => Bring::Copy,
+        other => other,
+    };
+    let (step, made, count) = match bring {
+        Bring::Copy => {
+            let report = ops::copy_into(&paths, dest).map_err(|e| reason(&e))?;
+            let count = report.paths.len();
+            (Step::Made(report.paths.clone()), report.paths, count)
+        }
+        Bring::Link => {
+            let report = ops::link_into(&paths, dest).map_err(|e| reason(&e))?;
+            let count = report.paths.len();
+            (Step::Made(report.paths.clone()), report.paths, count)
+        }
+        Bring::Move => {
+            let report = move_all(&paths, dest)?;
+            let count = report.moved.len();
+            (evidence::undo::moved(&report), report.paths, count)
+        }
+    };
+    let said = into.filter(|_| count > 0).map(|folder| match bring {
+        Bring::Copy => t::copied_into(count, &first, folder),
+        Bring::Move => t::moved_into(count, &first, folder),
+        Bring::Link => t::linked_into(count, &first, folder),
+    });
+    let select = match into {
+        // Gone into the folder: nothing to select on the desktop.
+        Some(_) => Vec::new(),
+        None => made,
+    };
+    Ok(Done {
+        said,
+        // Nothing moved (already there): nothing to undo.
+        step: (count > 0).then_some(step),
+        ..Done::new(Step::Made(Vec::new()), select)
+    })
 }
 
 /// « Nouveau dossier », renamed at once.

@@ -10,6 +10,7 @@ mod bar;
 mod bluetooth;
 mod clipboard;
 mod containers;
+pub(crate) mod desktop;
 pub(crate) mod displays;
 mod dock;
 mod energy;

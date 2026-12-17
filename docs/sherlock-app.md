@@ -47,6 +47,47 @@ Sherlock in the dock opens the application, whose windows give his icon its dot
 The consent window stays the compositor's: the application only shows what the broker decided,
 it never answers a consent.
 
+## Diffs on the cards (lot SH-07)
+
+`docs/design/sherlock-v2.md`, gap 5. A file Sherlock creates or writes gives back its changes as
+a unified diff (`docs/sherlockd.md`, files server); its card, opened, shows 60 lines of it at
+most (`cards::MAX_DIFF_LINES`), the lines added in green, those taken off in salmon, the « @@ »
+that place them quiet (`cards::kinds`). An output that is not a diff keeps its lines plain, its
+« - » too. The same cards in Inquiry's and Evidence's panels show it the same way.
+
+## Mentions with « @ » (lot SH-06b)
+
+`docs/design/sherlock-v2.md`, gap 6. A word of the field that starts with « @ » (at the start
+of a line or after a space, so never an address) names a path under the conversation's folder:
+its project's, else the home folder, as « Joindre des fichiers » (`App::base_folder`). A list in
+the composer offers 8 entries at most of the folder named up to the last « / », those whose name
+starts with what follows first, then those that contain it, folders first, hidden ones only
+after a « . » (`src/mention.rs`). Up and Down move in it, « Entrée » or « Tab » or a click
+picks, « Échap » closes it. A folder picked is written with its « / » and its entries offered;
+a file picked is written after « @ » and attached to the request, under the attached files'
+rules (`docs/sherlockd.md`). A path that climbs (« .. ») or starts at the root offers nothing.
+
+## Projects as cards (lot SH-08b)
+
+`docs/design/sherlock-v2.md`. « Projets », in the list, opens the projects as a grid of cards in
+place of the conversation: each its name, its folder (`~` for the home folder, « Sans dossier »
+without one), how many conversations it holds and the day of the last (« 2 conversations · Hier »);
+a click chooses it as the list does. « Nouveau projet » is the last card. « Échap », Ctrl + N or
+the settings close the grid.
+
+## Before the first request (lot SH-08c)
+
+`docs/design/sherlock-v2.md`, settings and setup. At the start, and on « Vérifier à nouveau »,
+the window runs `claude auth status` as `sherlockd` does before a request: its exit code alone
+(0 logged in, 1 not), its output, which names the account, never read, no key in its environment,
+10 s at most (`src/setup.rs`); the program missing is Claude Code not installed. Missing or not
+logged in, the welcome is three steps in place of the suggestions: « Claude Code installé »,
+« Connecté à ton compte », « Sherlock prêt », a check on each step done and its button on the first
+left: « Installer Claude Code » opens the installation page, « Me connecter » a terminal running
+`claude`, where the user logs in with `/login`. Sherlock never logs in in their place. Anything
+else said by the check leaves the welcome as usual; a failure of a request still says what to do
+(lot A-38).
+
 ## « Agir » or « Expliquer » (lot SH-06a)
 
 `docs/design/sherlock-v2.md`, gap 6. Two chips in the composer's row, beside the model: « Agir »
@@ -201,6 +242,15 @@ Claude Code `--model=<alias>` (`docs/sherlockd.md`), so it counts from the next 
 dans Control Room » opens Sherlock's page for the rest (alerts, presences, memory, MCP
 servers). Test `the_model_chosen_in_the_settings_is_written_in_sherlock_s_file`; capture
 `sherlock-app-settings`.
+
+The settings in sections (lot SH-08a, `docs/design/sherlock-v2.md`): « Modèle » as above;
+« Serveurs MCP », the user's servers by name with their state (« Activé », « Désactivé », « Par
+adresse, pas démarré »), read from `$XDG_CONFIG_HOME/sherlock/mcp.json` each time the settings
+open (`src/servers.rs`, read only: Control Room keeps them, its button beside them);
+« Autorisations », what runs without asking (the reads), what waits for the consent window of the
+system (every change, never asked in this window; the mode « Expliquer » only reads) and where
+« Toujours autoriser » is taken back; « À propos », the version and that Sherlock answers with
+Claude Code logged in to the user's account.
 
 ## The conversation view (lot A-34)
 

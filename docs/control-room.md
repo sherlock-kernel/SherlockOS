@@ -102,7 +102,7 @@ follows the rules of the board.
 | --- | --- |
 | « Connexions » ("Connections") | « Réseau », « Bluetooth » |
 | « Écrans et son » ("Displays and sound") | « Écrans », « Son » |
-| « Personnalisation » ("Personalization") | « Apparence », « Dock », « Barre » |
+| « Personnalisation » ("Personalization") | « Apparence », « Bureau », « Dock », « Barre » |
 | « Saisie » ("Input") | « Clavier », « Éclairage du clavier » (only with a lit device, below), « Pavé tactile et souris », « Langue et région », « Accessibilité » |
 | « Sécurité et comptes » ("Security and accounts") | « Utilisateurs », « Verrouillage », « Sécurité », « Presse-papiers » |
 | « Système » ("System") | « Recommandations », « Énergie », « Mises à jour », « Modules », « Applications par défaut », « Jeu et carte graphique », « Conteneurs », « Sherlock » |
@@ -138,6 +138,7 @@ parcel for « SherlockOS », « Arch Linux » and « Applications », the chip f
 | « Écrans » | Arrangement (dragged), resolution, refresh, scale (100 to 200 %), rotation, main screen, on or off | `$XDG_CONFIG_HOME/sherlockos/displays.conf`, per screen (EDID), written by the compositor | « Compositor », « through `wlr-output-management` (ADR 0025) » |
 | « Apparence » | Theme: Sombre, Clair, Auto, and the hours of Auto (half-hour steps) | `$XDG_CONFIG_HOME/appearance/appearance.conf` | « Every program (`appearance-config`) » |
 | « Apparence » | Wallpaper among the installed ones, « Suivre le thème » | `$XDG_CONFIG_HOME/sherlockos/wallpaper.conf` | « Compositor » |
+| « Bureau » | Icons on the desktop or not, their size (Ctrl + the wheel on the desktop too) and their text's, previews, « Ranger les icônes par », « Aligner sur la grille », hidden files, the home folder, the trash, the disks and the servers on the desktop (lot DK-04, `docs/desktop.md`) | `$XDG_CONFIG_HOME/sherlockos/desktop.conf` (`icons`, `icon-size`, `label-size`, `previews`, `arrange`, `snap`, `hidden`, `home`, `trash`, `disks`, `servers`) | « Desktop », « live » |
 | « Dock » | Size, magnification and its strength, hiding, edge (on « Apparence » until D-26l); Sherlock in the dock; the downloads stack in the dock, how it opens (fan, grid, list, automatic), shows (its files stacked or the folder) and sorts | `$XDG_CONFIG_HOME/dock/dock.conf` (`IconSize`… `ShowSherlock`, `Stack`, `StackView`, `StackDisplay`, `StackSort`) | « Dock », « live » |
 | « Barre » | The date before the time, the seconds, the battery's percentage (D-26s), the earbuds' battery (EB-10) | `$XDG_CONFIG_HOME/bar/bar.conf` (`[Bar]`: `ShowDate`, `ShowSeconds`, `BatteryPercent`, `EarbudsBattery`) | « Bar », « live (500 ms) » |
 | « Jeu et carte graphique » | The card that draws the desktop (on « Écrans » until D-26s) | `$XDG_CONFIG_HOME/sherlockos/graphics.conf` (`main-card`) | « Compositor », « at the next session (D-40) » |
@@ -279,7 +280,7 @@ under its network) and writes `network-saved-*`.
 ![The saved networks, one opened](../desktop/visual-check/references/control-room-network-saved-wide-dark.png)
 
 **One window (lot D-26n).** `control-room --page <id>` opens a page: `displays`, `network`,
-`bluetooth`, `energy`, `sound`, `appearance`, `dock`, `bar`, `keyboard`, `touchpad`, `lock`, `clipboard`, `accessibility`, `apps`, `containers`, `fans`, `graphics`, `modules`, `about`, `updates`, `users`. The first Control Room listens on
+`bluetooth`, `energy`, `sound`, `appearance`, `desktop`, `dock`, `bar`, `keyboard`, `touchpad`, `lock`, `clipboard`, `accessibility`, `apps`, `containers`, `fans`, `graphics`, `modules`, `about`, `updates`, `users`. The first Control Room listens on
 `$XDG_RUNTIME_DIR/sherlockos-control-room.sock`; a second one hands it its page (one line of at
 most 64 bytes) and leaves, and the window shows that page and takes the focus. The bar's
 « Ouvrir les Réglages », under a network it cannot join, runs `control-room --page network`.

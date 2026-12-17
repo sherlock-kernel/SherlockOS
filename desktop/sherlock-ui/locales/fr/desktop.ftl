@@ -14,11 +14,15 @@ desktop-align = Aligner
 desktop-show-in-evidence = Afficher dans Evidence
 desktop-change-wallpaper = Changer le fond d'écran…
 desktop-display-settings = Réglages d'affichage…
+desktop-settings = Réglages du bureau…
 desktop-select-all = Tout sélectionner
 
 # Le menu des éléments.
 desktop-no-application = Aucune application
 desktop-get-info = Lire les informations
+
+# Les lieux affichés à côté des fichiers (lot DK-04).
+desktop-home = Dossier personnel
 
 # Ce qui est fait, au bas de l'écran, avec « Annuler ».
 desktop-trashed = { $count ->
@@ -32,6 +36,18 @@ desktop-moved = { $count ->
 desktop-copied = { $count ->
     [one] « { $name } » copié sur le bureau.
    *[other] { $count } éléments copiés sur le bureau.
+}
+desktop-moved-into = { $count ->
+    [one] « { $name } » déplacé dans « { $folder } ».
+   *[other] { $count } éléments déplacés dans « { $folder } ».
+}
+desktop-copied-into = { $count ->
+    [one] « { $name } » copié dans « { $folder } ».
+   *[other] { $count } éléments copiés dans « { $folder } ».
+}
+desktop-linked-into = { $count ->
+    [one] Lien vers « { $name } » créé dans « { $folder } ».
+   *[other] { $count } liens créés dans « { $folder } ».
 }
 desktop-items-copied = { $count ->
     [one] Élément copié. Colle-le avec Ctrl+V.
