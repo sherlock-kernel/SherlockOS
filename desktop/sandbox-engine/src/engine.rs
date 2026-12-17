@@ -58,6 +58,9 @@ pub enum Fallback {
     NoKvm,
     /// `krun` not installed.
     NoKrun,
+    /// krun and KVM are there, but the probe VM failed (lot L-41): `probe::last_failure` says
+    /// why.
+    KrunFailed,
 }
 
 /// Why `/dev/kvm` cannot be opened, for what to do (lot L-25).
@@ -103,6 +106,7 @@ impl Isolation {
             Self::MicroVm => "microvm",
             Self::Container(Fallback::NoKvm) => "container-nokvm",
             Self::Container(Fallback::NoKrun) => "container-nokrun",
+            Self::Container(Fallback::KrunFailed) => "container-krunfailed",
         }
     }
 
@@ -110,6 +114,7 @@ impl Isolation {
         match label {
             "container-nokvm" => Self::Container(Fallback::NoKvm),
             "container-nokrun" => Self::Container(Fallback::NoKrun),
+            "container-krunfailed" => Self::Container(Fallback::KrunFailed),
             _ => Self::MicroVm,
         }
     }
@@ -156,6 +161,9 @@ pub struct Sandbox {
     pub started: i64,
     /// What it wrote on its disk, when asked (`list(true)`).
     pub disk: Option<u64>,
+    /// Why its last creation or start failed, said (lot L-42): kept in `<data>/failed/<name>`
+    /// until it starts or is removed, so that the Lab shows « Échec » after a restart too.
+    pub failed: Option<String>,
     key: String,
 }
 
@@ -253,6 +261,11 @@ pub struct Engine {
     pub guest: PathBuf,
     pub kvm: PathBuf,
     pub krun: PathBuf,
+    /// Where libkrun and libkrunfw are, for the probe's fingerprint (`/usr/lib`).
+    pub libs: PathBuf,
+    /// Whether krun is proved by a probe VM before it is trusted (lot L-41, `probe.rs`); off by
+    /// `SHERLOCKOS_SANDBOX_PROBE=0`, and in the tests' fake Podman.
+    pub probe_vm: bool,
     pub subuid: PathBuf,
     pub user: String,
     pub uid: u32,
@@ -284,6 +297,8 @@ impl Engine {
             guest: var("SHERLOCKOS_SANDBOX_GUEST").map_or_else(default_guest, PathBuf::from),
             kvm: PathBuf::from("/dev/kvm"),
             krun: PathBuf::from("/usr/bin/krun"),
+            libs: PathBuf::from("/usr/lib"),
+            probe_vm: var("SHERLOCKOS_SANDBOX_PROBE").is_none_or(|v| v != "0"),
             subuid: PathBuf::from("/etc/subuid"),
             user: var("USER")
                 .and_then(|u| u.into_string().ok())
@@ -296,7 +311,8 @@ impl Engine {
         }
     }
 
-    /// How sandboxes are isolated here.
+    /// How sandboxes are isolated here: a microVM when krun and KVM are there and no probe
+    /// kept for what is installed failed (`checked_readiness` probes first).
     pub fn isolation(&self) -> Isolation {
         if !self.krun.exists() {
             return Isolation::Container(Fallback::NoKrun);
@@ -306,9 +322,24 @@ impl Engine {
             .write(true)
             .open(&self.kvm);
         match kvm {
+            Ok(_) if self.probe_vm && self.probe_failed().is_some() => {
+                Isolation::Container(Fallback::KrunFailed)
+            }
             Ok(_) => Isolation::MicroVm,
             Err(_) => Isolation::Container(Fallback::NoKvm),
         }
+    }
+
+    /// `readiness`, krun proved first by a probe VM when none was kept for what is installed
+    /// (lot L-41): its failure makes sandboxes containers of `crun`, said « Isolation réduite ».
+    /// What `status`, the Lab, Sherlock and a creation ask.
+    pub fn checked_readiness(&self) -> Readiness {
+        let readiness = self.readiness();
+        if self.probe_vm && readiness == Readiness::Ready(Isolation::MicroVm) {
+            let _ = self.probe(false);
+            return self.readiness();
+        }
+        readiness
     }
 
     /// Whether sandboxes can be made: Podman, the guest, the account's `subuid` range.
@@ -326,7 +357,7 @@ impl Engine {
     }
 
     pub(crate) fn ready(&self) -> Result<Isolation, Failure> {
-        match self.readiness() {
+        match self.checked_readiness() {
             Readiness::Ready(isolation) => Ok(isolation),
             Readiness::NoPodman => Err(Failure::PodmanMissing),
             Readiness::NoGuest => Err(Failure::GuestMissing),
@@ -345,6 +376,12 @@ impl Engine {
         let answer = self.podman.run(&args, QUICK)?;
         let mut sandboxes = parse_list(&answer);
         sandboxes.sort_by(|a, b| a.spec.name.cmp(&b.spec.name));
+        for sandbox in &mut sandboxes {
+            sandbox.failed = std::fs::read_to_string(self.failed_file(&sandbox.spec.name))
+                .ok()
+                .map(|said| said.trim().to_owned())
+                .filter(|said| !said.is_empty());
+        }
         Ok(sandboxes)
     }
 
@@ -396,8 +433,37 @@ impl Engine {
         }
         step(Step::Starting);
         mountable(&spec)?;
-        self.podman.run(&starts(&spec), QUICK)?;
-        self.wait_guest(&spec.name)
+        let started = self
+            .podman
+            .run(&starts(&spec), QUICK)
+            .and_then(|_| self.wait_guest(&spec.name));
+        self.said_start(&spec.name, started)
+    }
+
+    /// Where a sandbox's failure is kept (lot L-42).
+    fn failed_file(&self, name: &str) -> PathBuf {
+        self.data.join("failed").join(name)
+    }
+
+    /// A start's result: its failure kept, said in the session's language, for the card's
+    /// « Échec » (the sandbox stays, a throwaway too, so that its journal can be read); a
+    /// success forgets the last failure.
+    fn said_start<T>(&self, name: &str, result: Result<T, Failure>) -> Result<T, Failure> {
+        let file = self.failed_file(name);
+        match &result {
+            Ok(_) => {
+                let _ = std::fs::remove_file(&file);
+            }
+            Err(failure) => {
+                let said = crate::text::failure(failure, &self.user);
+                if let Some(folder) = file.parent()
+                    && std::fs::create_dir_all(folder).is_ok()
+                {
+                    let _ = std::fs::write(&file, said);
+                }
+            }
+        }
+        result
     }
 
     /// Pulls an image, one pull of it at a time on the machine (a creation waits for the
@@ -509,8 +575,11 @@ impl Engine {
     pub fn start(&self, name: &str) -> Result<(), Failure> {
         let sandbox = self.get(name)?;
         mountable(&sandbox.spec)?;
-        self.podman.run(&starts(&sandbox.spec), QUICK)?;
-        self.wait_guest(name).map(|_| ())
+        let started = self
+            .podman
+            .run(&starts(&sandbox.spec), QUICK)
+            .and_then(|_| self.wait_guest(name));
+        self.said_start(name, started).map(|_| ())
     }
 
     /// Waits until the sandbox's guest answers a command: tried every 25 ms on its port, Podman
@@ -542,7 +611,12 @@ impl Engine {
                 }
             }
             if Instant::now() >= deadline {
-                return Err(last);
+                // What the VM wrote, when it says why (lot L-42): a kernel, a command missing.
+                let words = self.last_words(name);
+                return Err(match crate::text::cause(&words) {
+                    Some(_) => Failure::Guest(words),
+                    None => last,
+                });
             }
             std::thread::sleep(Duration::from_millis(25));
             if sandbox.state != State::Running || read.elapsed() >= Duration::from_secs(1) {
@@ -555,21 +629,15 @@ impl Engine {
         }
     }
 
-    /// The last line a sandbox's VM wrote, why it stopped.
+    /// The line of a sandbox's VM that says why it stopped: the VM's and the guest's words
+    /// are on Podman's standard error, which this read missed until lot L-42 (« … sans rien
+    /// écrire »). A line `text::cause` knows first, else the last.
     fn last_words(&self, name: &str) -> String {
-        self.podman
-            .run(&["logs", "--tail", "5", &container(name)], QUICK)
-            .map(|log| {
-                log.lines()
-                    .rev()
-                    .map(str::trim)
-                    .find(|l| !l.is_empty())
-                    .unwrap_or("")
-                    .chars()
-                    .take(300)
-                    .collect()
-            })
-            .unwrap_or_default()
+        let (out, err) = self
+            .podman
+            .output(&["logs", "--tail", "20", &container(name)], QUICK)
+            .unwrap_or_default();
+        telling_line(&format!("{out}\n{err}"))
     }
 
     /// Stops it: its disk written (`sync` through its guest), then its VM powered off at once,
@@ -605,19 +673,45 @@ impl Engine {
     }
 
     /// « Figer »: the VM paused, its memory kept; and thawed.
+    /// Said in the user's words when the sandbox is not running (lot L-42): Podman's own
+    /// refusal was English (« can't pause … is not running »).
     pub fn freeze(&self, name: &str) -> Result<(), Failure> {
-        self.podman.run(&["pause", &container(name)], QUICK)?;
+        match self.get(name)?.state {
+            State::Running => {}
+            State::Frozen => return Ok(()),
+            _ => return Err(Failure::State),
+        }
+        self.podman
+            .run(&["pause", &container(name)], QUICK)
+            .map_err(|e| self.state_refused(name, e))?;
         Ok(())
     }
 
     pub fn thaw(&self, name: &str) -> Result<(), Failure> {
-        self.podman.run(&["unpause", &container(name)], QUICK)?;
+        match self.get(name)?.state {
+            State::Frozen => {}
+            State::Running => return Ok(()),
+            _ => return Err(Failure::NotFrozen),
+        }
+        self.podman
+            .run(&["unpause", &container(name)], QUICK)
+            .map_err(|e| self.state_refused(name, e))?;
         Ok(())
     }
 
+    /// Podman's refusal of a pause or an unpause, when the sandbox stopped meanwhile: said as
+    /// its state.
+    fn state_refused(&self, name: &str, failure: Failure) -> Failure {
+        match self.get(name).map(|s| s.state) {
+            Ok(State::Running | State::Frozen) | Err(_) => failure,
+            Ok(_) => Failure::State,
+        }
+    }
+
     /// Deletes it whole, its VM powered off at once: its container and proxy, network and
-    /// snapshots.
+    /// snapshots; its failure kept is forgotten.
     pub fn remove(&self, name: &str) -> Result<(), Failure> {
+        let _ = std::fs::remove_file(self.failed_file(name));
         self.podman.run(
             &[
                 "rm",
@@ -1211,9 +1305,8 @@ pub fn create_args(
             push(&["--env", &format!("{}=1", wire::FIXED_MOUNTS_VAR)]);
         }
     }
-    if spec.throwaway {
-        push(&["--rm"]);
-    }
+    // A throwaway sandbox is deleted by `stop`, never by Podman's `--rm` (lot L-42): a VM that
+    // failed as it started vanished with its journal before its failure could be read.
     push(&[spec.runs(), "agent"]);
     if !service.is_empty() {
         push(&["--"]);
@@ -1269,6 +1362,7 @@ pub fn parse_list(answer: &str) -> Vec<Sandbox> {
                 created: item.get("Created").and_then(Value::as_i64).unwrap_or(0),
                 started: item.get("StartedAt").and_then(Value::as_i64).unwrap_or(0),
                 disk,
+                failed: None,
                 key,
             })
         })
@@ -1413,4 +1507,21 @@ impl From<Invalid> for Failure {
     fn from(invalid: Invalid) -> Self {
         Self::Invalid(invalid)
     }
+}
+
+/// The line of a VM's journal that says why it stopped: one `text::cause` knows, else the last
+/// line written; at most 300 characters.
+pub fn telling_line(journal: &str) -> String {
+    let lines: Vec<&str> = journal
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    lines
+        .iter()
+        .rev()
+        .find(|l| crate::text::cause(l).is_some())
+        .or(lines.last())
+        .map(|l| l.chars().take(300).collect())
+        .unwrap_or_default()
 }

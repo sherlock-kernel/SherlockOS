@@ -7,6 +7,7 @@ use crate::build::BuildError;
 use crate::engine::{Fallback, Isolation, Readiness, State, Step};
 use crate::places::Refusal;
 use crate::podman::Failure;
+use crate::probe::ProbeFailure;
 use crate::spec::{Invalid, Network};
 
 /// A failure, as a sentence that says what to do.
@@ -20,15 +21,52 @@ pub fn failure(failure: &Failure, user: &str) -> String {
         Failure::Invalid(invalid) => self::invalid(*invalid),
         Failure::Folder(refusal) => folder(refusal),
         Failure::State => t!("sandbox-not-running"),
+        Failure::NotFrozen => t!("sandbox-not-frozen"),
         Failure::Refused(message) => t!("sandbox-podman-refused", message = message.as_str()),
         Failure::TimedOut => t!("sandbox-podman-timeout"),
-        Failure::Guest(message) => t!("sandbox-guest-silent", message = message.as_str()),
-        Failure::Exited(message) if message.is_empty() => t!("sandbox-exited-silent"),
-        Failure::Exited(message) => t!("sandbox-exited", message = message.as_str()),
+        Failure::Guest(words) => match cause(words) {
+            Some(cause) => t!("sandbox-guest-silent-cause", cause = cause),
+            None => t!("sandbox-guest-silent"),
+        },
+        Failure::Exited(words) if words.is_empty() => t!("sandbox-exited-silent"),
+        Failure::Exited(words) => match cause(words) {
+            Some(cause) => t!(
+                "sandbox-exited-cause",
+                cause = cause,
+                message = words.as_str()
+            ),
+            None => t!("sandbox-exited", message = words.as_str()),
+        },
         Failure::Io(message) => t!("sandbox-io", message = message.as_str()),
         Failure::NotExport => t!("sandbox-not-export"),
         Failure::Build(error) => build(error),
     }
+}
+
+/// What a line of a VM's journal means, in the user's words, when it is one the engine knows
+/// (lot L-42): the kernel of the microVMs, a start command missing, the memory, KVM, the disk, a
+/// port taken, the `.git` that could not be kept read only. The line itself, often English, is
+/// said after it.
+pub fn cause(line: &str) -> Option<String> {
+    let line = line.to_ascii_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| line.contains(w));
+    Some(if has(&["libkrunfw"]) {
+        t!("sandbox-cause-kernel")
+    } else if has(&["the image's command", "executable file not found"]) {
+        t!("sandbox-cause-command")
+    } else if has(&["cannot allocate memory", "out of memory", "enomem"]) {
+        t!("sandbox-cause-memory")
+    } else if has(&["/dev/kvm"]) {
+        t!("sandbox-cause-kvm")
+    } else if has(&["no space left on device"]) {
+        t!("sandbox-cause-disk")
+    } else if has(&["address already in use"]) {
+        t!("sandbox-cause-port")
+    } else if has(&["mounts not fixed"]) {
+        t!("sandbox-cause-mounts")
+    } else {
+        return None;
+    })
 }
 
 /// Why a model's build failed (lot L-36), as the user can act on it.
@@ -147,6 +185,20 @@ pub fn fallback(fallback: Fallback) -> String {
     match fallback {
         Fallback::NoKvm => t!("sandbox-fallback-nokvm"),
         Fallback::NoKrun => t!("sandbox-fallback-nokrun"),
+        Fallback::KrunFailed => t!("sandbox-fallback-krunfailed"),
+    }
+}
+
+/// Why the probe VM failed (lot L-41), and what to do.
+pub fn probe_failure(failure: &ProbeFailure) -> String {
+    match failure {
+        ProbeFailure::Kernel(_) => t!("sandbox-probe-kernel"),
+        ProbeFailure::Silent => t!("sandbox-probe-silent"),
+        ProbeFailure::Exited(words) if words.is_empty() => t!("sandbox-probe-exited-silent"),
+        ProbeFailure::Exited(words) => t!("sandbox-probe-exited", message = words.as_str()),
+        ProbeFailure::Refused(message) => {
+            t!("sandbox-probe-refused", message = message.as_str())
+        }
     }
 }
 
@@ -156,6 +208,7 @@ pub fn fallback_advice(fallback: Fallback) -> Option<String> {
     match fallback {
         Fallback::NoKrun => None,
         Fallback::NoKvm => Some(kvm_advice(crate::engine::kvm_cause_here())),
+        Fallback::KrunFailed => crate::probe::last_failure().map(|f| probe_failure(&f)),
     }
 }
 
