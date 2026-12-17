@@ -181,6 +181,46 @@ mod fonts {
         }
         (proportional, monospaced)
     }
+
+    /// The advance of a glyph of the monospace family of the moment, in em: what a grid of
+    /// cells is laid on (the terminal, lot PZ-06). JetBrains Mono's, 0.6, for the house one;
+    /// another family is measured once, with iced's text engine, at each change of the fonts.
+    pub fn code_advance() -> f32 {
+        static MEASURED: std::sync::Mutex<Option<(u64, f32)>> = std::sync::Mutex::new(None);
+        const HOUSE: f32 = 0.6;
+        let Some(family) = super::chosen_monospace_family() else {
+            return HOUSE;
+        };
+        let generation = super::generation();
+        let mut measured = MEASURED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((at, advance)) = *measured
+            && at == generation
+        {
+            return advance;
+        }
+        let advance = advance_of(family).unwrap_or(HOUSE);
+        *measured = Some((generation, advance));
+        advance
+    }
+
+    /// The advance of `family`'s « M », in em, as iced's text engine shapes it.
+    pub fn advance_of(family: &str) -> Option<f32> {
+        use iced_renderer::graphics::text::cosmic_text as ct;
+        const EM: f32 = 1000.0;
+        const RUN: usize = 10;
+        let mut system = iced_renderer::graphics::text::font_system()
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let raw = system.raw();
+        let mut buffer = ct::Buffer::new(raw, ct::Metrics::new(EM, EM));
+        let attrs = ct::Attrs::new().family(ct::Family::Name(family));
+        buffer.set_text(raw, &"M".repeat(RUN), &attrs, ct::Shaping::Advanced, None);
+        buffer.shape_until_scroll(raw, false);
+        let width = buffer.layout_runs().next()?.line_w;
+        (width > 0.0).then(|| width / EM / RUN as f32)
+    }
 }
 
 const _: () = {

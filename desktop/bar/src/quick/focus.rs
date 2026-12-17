@@ -181,7 +181,7 @@ impl Quick {
         );
         let title = text(words::DO_NOT_DISTURB.get())
             .font(typography::TITLE)
-            .size(panels::TITLE_SIZE);
+            .size(panels::title_size());
         let switch: Option<fn(bool) -> Message> =
             self.settings.as_ref().map(|_| switch as fn(bool) -> _);
         let head = row![back, title, space::horizontal(), ui::toggle(on, switch)]

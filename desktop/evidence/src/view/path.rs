@@ -25,11 +25,11 @@ type TrailParts = (Vec<(String, f32)>, Vec<(String, Location)>, usize);
 /// Width of a label of the breadcrumb, shaped as it is drawn.
 fn label_width(label: &str, current: bool) -> f32 {
     let font = if current {
-        typography::UI_SEMIBOLD
+        typography::ui_semibold()
     } else {
-        typography::UI
+        typography::ui()
     };
-    ellipsis::width(label, font, typography::UI_SIZE)
+    ellipsis::width(label, font, typography::ui_size())
 }
 
 impl App {
@@ -56,7 +56,7 @@ impl App {
             let label = t::branch(branch);
             right += metrics::GAP_ICON
                 + 2.0 * padding
-                + ellipsis::width(&label, typography::CODE, typography::CODE_SMALL_SIZE);
+                + ellipsis::width(&label, typography::code(), typography::code_small_size());
         }
         (left, (self.size.width - left - right).max(0.0))
     }
@@ -353,8 +353,8 @@ impl App {
         let width = more::GO_TO_WIDTH.min(self.size.width - 2.0 * more::CHOOSER_MARGIN);
         let mut card = column![
             ui::body(t::GO_TO_FOLDER)
-                .font(typography::UI_SEMIBOLD)
-                .size(typography::CARD_TITLE_SIZE),
+                .font(typography::ui_semibold())
+                .size(typography::card_title_size()),
             self.path_field(edit),
         ]
         .spacing(metrics::PREVIEW_GAP)

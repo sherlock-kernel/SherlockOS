@@ -529,7 +529,7 @@ impl App {
         if self.column_width() >= look::HINT_FROM {
             controls = controls.push(
                 text(t::HINT.get())
-                    .size(look::HINT_SIZE)
+                    .size(look::hint_size())
                     .color(color::palette().text_tertiary),
             );
         }

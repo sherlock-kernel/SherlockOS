@@ -39,8 +39,8 @@ impl Clipboard for Kept {
 /// A field of `value`, 40 high at the top, and nothing under it.
 fn run(value: &str, events: &[Event], at: Point, clipboard: &mut Kept) -> Vec<String> {
     let Some(mut renderer) = iced::futures::executor::block_on(iced::Renderer::new(
-        typography::UI,
-        iced::Pixels(typography::UI_SIZE),
+        typography::ui(),
+        iced::Pixels(typography::ui_size()),
         Some("tiny-skia"),
     )) else {
         panic!("tiny-skia starts without a screen");
@@ -48,7 +48,7 @@ fn run(value: &str, events: &[Event], at: Point, clipboard: &mut Kept) -> Vec<St
     let field = text_input("", value)
         .on_input(|v| v)
         .padding(10)
-        .size(typography::UI_SIZE);
+        .size(typography::ui_size());
     let view = primary(column![field]);
     let mut ui = UserInterface::build(view, SIZE, Cache::default(), &mut renderer);
     let mut messages = Vec::new();

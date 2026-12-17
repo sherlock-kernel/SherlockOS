@@ -36,9 +36,9 @@ impl App {
         let mut about = vec![c.image.as_str()];
         about.extend(c.project.as_deref());
         let names = column![
-            ui::ellipsis(c.name.as_str()).font(typography::CODE),
+            ui::ellipsis(c.name.as_str()).font(typography::code()),
             ui::ellipsis(about.join(" · "))
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(p.text_secondary),
         ]
         .spacing(2)
@@ -52,8 +52,8 @@ impl App {
             let ports: Vec<String> = c.ports.iter().map(port).collect();
             state = state.push(
                 ui::ellipsis(ports.join(", "))
-                    .font(typography::CODE)
-                    .size(typography::CODE_SMALL_SIZE)
+                    .font(typography::code())
+                    .size(typography::code_small_size())
                     .color(p.text_secondary),
             );
         }
@@ -61,7 +61,7 @@ impl App {
             let last = usage.last;
             state = state.push(
                 ui::ellipsis(t::sbx_usage(usage.cpu, last.memory, last.limit))
-                    .size(typography::SMALL_SIZE)
+                    .size(typography::small_size())
                     .color(p.text_secondary),
             );
         }
@@ -227,10 +227,10 @@ impl App {
             None => ui::description(t::LOGS_READING.get()).into(),
             Some(Ok(lines)) if lines.is_empty() => ui::description(t::LOGS_EMPTY.get()).into(),
             Some(Ok(lines)) => text(lines.join("\n"))
-                .font(typography::CODE)
-                .size(typography::CODE_SMALL_SIZE)
+                .font(typography::code())
+                .size(typography::code_small_size())
                 .line_height(text::LineHeight::Absolute(
-                    typography::CODE_LINE_HEIGHT.into(),
+                    typography::code_line_height().into(),
                 ))
                 .color(p.text_code)
                 .into(),
@@ -295,7 +295,7 @@ pub(super) fn state_line<'a>(tint: Color, said: String) -> Element<'a, Message> 
         .width(look::DOT)
         .height(look::DOT)
         .style(look::dot(tint));
-    row![dot, ui::ellipsis(said).size(typography::SMALL_SIZE)]
+    row![dot, ui::ellipsis(said).size(typography::small_size())]
         .spacing(metrics::GAP_ICON)
         .align_y(Alignment::Center)
         .into()
@@ -346,7 +346,7 @@ fn details<'a>(
             let line = |label: &'static str, value: String| {
                 row![
                     ui::body(label)
-                        .font(typography::UI_MEDIUM)
+                        .font(typography::ui_medium())
                         .width(look::FIELD_LABEL_WIDTH),
                     ui::description(value).width(Length::Fill),
                 ]
@@ -366,9 +366,9 @@ fn details<'a>(
             );
             let identifier = row![
                 ui::body(t::CT_ID.get())
-                    .font(typography::UI_MEDIUM)
+                    .font(typography::ui_medium())
                     .width(look::FIELD_LABEL_WIDTH),
-                ui::description(short).font(typography::CODE),
+                ui::description(short).font(typography::code()),
                 copy,
             ]
             .spacing(metrics::GAP_ROW)

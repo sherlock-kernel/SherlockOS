@@ -494,8 +494,8 @@ fn window_renders_headless() {
 
     let settings = Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     still_or_stop(&app, "evidence");
@@ -614,8 +614,8 @@ fn header_shows_the_app_icon() {
         bench.app.settle();
         let settings = Settings {
             fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-            default_font: typography::UI,
-            default_text_size: Pixels(typography::UI_SIZE),
+            default_font: typography::ui(),
+            default_text_size: Pixels(typography::ui_size()),
             ..Settings::default()
         };
         let (width, height) = metrics::REFERENCE_WINDOW;
@@ -696,8 +696,8 @@ fn frame_cost() {
     app.settle();
     let settings = Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     let (width, height) = metrics::REFERENCE_WINDOW;
@@ -1338,8 +1338,8 @@ fn following_selected_rows_form_one_block() {
         bench.app.settle();
         let settings = Settings {
             fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-            default_font: typography::UI,
-            default_text_size: Pixels(typography::UI_SIZE),
+            default_font: typography::ui(),
+            default_text_size: Pixels(typography::ui_size()),
             ..Settings::default()
         };
         let (width, height) = metrics::REFERENCE_WINDOW;
@@ -1843,8 +1843,8 @@ fn still_or_stop(app: &App, name: &str) {
 pub(crate) fn capture_at(app: &App, name: &str, size: (f32, f32)) -> (::image::RgbImage, f32) {
     let settings = Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     still_or_stop(app, name);
@@ -3376,8 +3376,8 @@ fn the_menu_popup_is_clear_around_the_menu() {
     );
     let settings = Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     let view = bench.app.popup_view(popup).expect("the popup's view");
@@ -3603,8 +3603,8 @@ fn the_grid_renders_headless() {
     bench.send(Message::Click(1));
     let settings = Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     let dir = std::env::temp_dir().join("evidence-captures");
@@ -3721,8 +3721,8 @@ fn the_columns_render_headless() {
     drain(&mut bench.app, task);
     let settings = Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     let dir = std::env::temp_dir().join("evidence-captures");
@@ -3829,8 +3829,8 @@ fn the_gallery_renders_headless() {
     bench.send(Message::Click(docker));
     let settings = Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     let dir = std::env::temp_dir().join("evidence-captures");
@@ -3937,8 +3937,8 @@ fn the_unfolded_list_renders_headless() {
     bench.select("main.rs");
     let settings = Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     let out = std::env::temp_dir().join("evidence-captures");
@@ -4103,8 +4103,8 @@ fn the_grid_shows_the_thumbnails_of_what_is_in_sight() {
     // Captures at two sizes (`evidence-captures/thumbnails-*`).
     let settings = Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     let out = std::env::temp_dir().join("evidence-captures");
@@ -4173,8 +4173,8 @@ fn the_search_tokens_narrow_and_reach_the_subfolders() {
     bench.send(Message::Run(Command::FilterKind(KindFilter::Document)));
     let settings = Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     let out = std::env::temp_dir().join("evidence-captures");
@@ -4245,8 +4245,8 @@ fn the_list_groups_its_items_under_headers() {
     assert_eq!(bench.selected(), ["photo.png"]);
     let settings = Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     let out = std::env::temp_dir().join("evidence-captures");
@@ -4344,8 +4344,8 @@ fn the_sidebar_and_the_popups_ask_for_the_blur() {
     bench.send(Message::Resized(iced::Size::new(1366.0, 768.0)));
     let settings = Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     let mut ui =
@@ -4402,8 +4402,8 @@ fn the_sheets_are_a_popup_over_the_window() {
     assert_eq!(size, (1366, 768));
     let settings = Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     let view = bench.app.popup_view(sheet).expect("the sheet's view");
@@ -4841,8 +4841,8 @@ fn evidence_speaks_french_and_english() {
 fn through_widgets(bench: &mut Bench, at: (f32, f32), events: Vec<Event>) {
     let settings = Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     let mut ui = simulator::Simulator::with_size(settings, (1366.0, 768.0), bench.app.view());
@@ -5639,16 +5639,16 @@ fn over(app: &App, scale: f32, under: iced::Color) -> ::image::RgbaImage {
     let (width, height) = metrics::REFERENCE_WINDOW;
     let settings = Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     // The simulator loads the fonts of the settings, once for the process.
     let _ = simulator::Simulator::with_size(settings, (width, height), app.view());
     let mut renderer = iced_test::futures::futures::executor::block_on(
         <iced_test::renderer::Renderer as Headless>::new(
-            typography::UI,
-            Pixels(typography::UI_SIZE),
+            typography::ui(),
+            Pixels(typography::ui_size()),
             std::env::var("ICED_TEST_BACKEND").ok().as_deref(),
         ),
     )
@@ -5979,8 +5979,8 @@ fn transfers_go_on_after_what_they_did_and_outlive_the_window() {
     // The move on one disk: no « Pause » to press.
     let settings = Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     let view = next.app.transfers_layer().expect("open");

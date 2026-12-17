@@ -24,8 +24,8 @@ const SIZE: Size = Size::new(320.0, 60.0);
 fn renderer() -> Option<iced::Renderer> {
     use iced::advanced::renderer::Headless;
     iced::futures::executor::block_on(iced::Renderer::new(
-        typography::UI,
-        iced::Pixels(typography::UI_SIZE),
+        typography::ui(),
+        iced::Pixels(typography::ui_size()),
         Some("tiny-skia"),
     ))
 }

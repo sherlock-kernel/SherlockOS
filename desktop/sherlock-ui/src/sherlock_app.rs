@@ -44,7 +44,9 @@ pub const COMPOSER_MIN_HEIGHT: f32 = 46.0;
 /// The composer's row of controls (lot SH-03): its gap, the model's dropdown, the hint's size.
 pub const COMPOSER_ROW_GAP: f32 = crate::metrics::GAP_TIGHT * 3.0;
 pub const MODEL_WIDTH: f32 = 132.0;
-pub const HINT_SIZE: f32 = crate::typography::SMALL_SIZE - 0.5;
+pub fn hint_size() -> f32 {
+    crate::typography::small_size() - 0.5
+}
 /// The column's room from which the keys' hint shows in the composer's row (lot SH-03).
 pub const HINT_FROM: f32 = 700.0;
 /// The welcome around the composer (lot SH-03): his head, the cards of the suggestions.
@@ -405,7 +407,7 @@ mod styles {
             .map(|(words, found)| match found {
                 true => iced::widget::span(words)
                     .color(p.accent_text)
-                    .font(crate::typography::UI_SEMIBOLD),
+                    .font(crate::typography::ui_semibold()),
                 false => iced::widget::span(words).color(rest).font(font),
             })
             .collect();
@@ -431,11 +433,11 @@ mod styles {
         use iced::widget::column;
         let p = crate::color::palette();
         let font = match active {
-            true => crate::typography::UI_SEMIBOLD,
-            false => crate::typography::UI,
+            true => crate::typography::ui_semibold(),
+            false => crate::typography::ui(),
         };
         let title: iced::Element<'a, M> = match title.iter().any(|(_, found)| *found) {
-            true => found_line(title, crate::typography::UI_SIZE, font, p.text_primary),
+            true => found_line(title, crate::typography::ui_size(), font, p.text_primary),
             false => {
                 crate::ellipsis::ellipsis(title.into_iter().map(|(w, _)| w).collect::<String>())
                     .font(font)
@@ -450,7 +452,7 @@ mod styles {
                 lines = lines.push(found_line(
                     pieces,
                     super::EXCERPT_SIZE,
-                    crate::typography::UI,
+                    crate::typography::ui(),
                     p.text_tertiary,
                 ));
             }

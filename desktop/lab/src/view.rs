@@ -83,7 +83,7 @@ impl App {
         );
         let line = row![
             badge,
-            ui::body(t::APP_NAME.get()).font(typography::UI_SEMIBOLD),
+            ui::body(t::APP_NAME.get()).font(typography::ui_semibold()),
             ui::ellipsis(t::TAGLINE.get()).color(color::palette().text_tertiary),
             space::horizontal(),
             controls,
@@ -160,9 +160,12 @@ impl App {
             .width(look::DOT)
             .height(look::DOT)
             .style(look::dot(tint));
-        let title = row![dot, ui::body(t::DOCKER.get()).font(typography::UI_SEMIBOLD)]
-            .spacing(metrics::GAP_ICON)
-            .align_y(Alignment::Center);
+        let title = row![
+            dot,
+            ui::body(t::DOCKER.get()).font(typography::ui_semibold())
+        ]
+        .spacing(metrics::GAP_ICON)
+        .align_y(Alignment::Center);
         container(column![title, ui::description(state)].spacing(metrics::GAP_TIGHT))
             .width(Length::Fill)
             .padding(look::ENGINE_PADDING)
@@ -308,7 +311,7 @@ fn notice<'a>(
     action: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let mut lines = column![
-        ui::body(title).font(typography::UI_SEMIBOLD),
+        ui::body(title).font(typography::ui_semibold()),
         ui::description(line.into()),
     ]
     .spacing(metrics::GAP_TIGHT);

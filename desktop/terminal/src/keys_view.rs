@@ -24,8 +24,8 @@ fn send_id(message: IdMsg) -> Message {
 /// A fingerprint, in the code font.
 fn print<'a>(fingerprint: &str) -> Element<'a, Message> {
     ui::ellipsis(fingerprint.to_owned())
-        .font(typography::CODE)
-        .size(typography::CODE_SMALL_SIZE)
+        .font(typography::code())
+        .size(typography::code_small_size())
         .color(color::palette().text_secondary)
         .into()
 }
@@ -96,9 +96,9 @@ impl App {
             });
         }
         let names = column![
-            ui::ellipsis(identity.name.clone()).font(typography::UI_SEMIBOLD),
+            ui::ellipsis(identity.name.clone()).font(typography::ui_semibold()),
             ui::ellipsis(detail.join(" · "))
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(p.text_secondary),
         ]
         .spacing(2.0)
@@ -108,7 +108,7 @@ impl App {
                 ui::icon(Icon::Person, metrics::ICON_SIZE, p.text_secondary),
                 names,
                 text(sherlock_ui::t!("terminal-keys-used", count = used))
-                    .size(typography::SMALL_SIZE)
+                    .size(typography::small_size())
                     .color(p.text_tertiary),
                 ui::icon_button(
                     Icon::Compose,
@@ -127,14 +127,14 @@ impl App {
         let p = color::palette();
         let names = column![
             row![
-                ui::ellipsis(key.name()).font(typography::UI_SEMIBOLD),
+                ui::ellipsis(key.name()).font(typography::ui_semibold()),
                 ui::badge(&key.kind, theme::Tone::Neutral, false),
             ]
             .spacing(metrics::GAP_ICON)
             .align_y(Alignment::Center),
             print(&key.fingerprint),
             ui::ellipsis(key.comment.clone())
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(p.text_tertiary),
         ]
         .spacing(2.0)
@@ -201,7 +201,7 @@ impl App {
             entry.names.join(", ")
         };
         let mut title = row![
-            ui::ellipsis(name.clone()).font(typography::UI_SEMIBOLD),
+            ui::ellipsis(name.clone()).font(typography::ui_semibold()),
             ui::badge(&entry.kind, theme::Tone::Neutral, false),
         ]
         .spacing(metrics::GAP_ICON)
@@ -226,7 +226,7 @@ impl App {
             content = content
                 .push(
                     text(sherlock_ui::t!("terminal-known-ask", host = name))
-                        .size(typography::SMALL_SIZE)
+                        .size(typography::small_size())
                         .color(p.text_secondary),
                 )
                 .push(ui::secondary_button(

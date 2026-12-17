@@ -112,7 +112,7 @@ mod tests {
         let app = app_with("");
         let _ui = Simulator::with_size(terminal::settings(), size(), app.view());
         let sample = "M".repeat(64);
-        let measured = sherlock_ui::ellipsis::width(&sample, typography::CODE, look::FONT_SIZE);
+        let measured = sherlock_ui::ellipsis::width(&sample, typography::code(), look::FONT_SIZE);
         let (width, height) = cell_size(look::FONT_SIZE);
         assert!((measured / 64.0 - width).abs() < 0.01, "{measured}");
         assert_eq!(height, look::cell_height(look::FONT_SIZE));

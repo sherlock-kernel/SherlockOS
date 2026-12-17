@@ -41,7 +41,9 @@ pub const CELL_PADDING: f32 = 8.0;
 pub const LABEL_GAP: f32 = 6.0;
 pub const CELL_RADIUS: f32 = 14.0;
 /// Height of the line of a name.
-pub const LABEL_HEIGHT: f32 = crate::typography::UI_SIZE * crate::typography::LINE_HEIGHT;
+pub fn label_height() -> f32 {
+    crate::typography::ui_size() * crate::typography::LINE_HEIGHT
+}
 /// Room on the sides of the grid, inside the panel.
 pub const GRID_PADDING: f32 = 6.0;
 /// Columns of the grid: one at least, seven at most.
@@ -60,7 +62,7 @@ pub const MENU_MARGIN: f32 = 8.0;
 
 /// Height of a cell: its padding, the icon, the gap, one line of name.
 pub fn cell_height() -> f32 {
-    2.0 * CELL_PADDING + ICON + LABEL_GAP + LABEL_HEIGHT
+    2.0 * CELL_PADDING + ICON + LABEL_GAP + label_height()
 }
 
 /// Width of the name under an icon, cut with « … » past it.
@@ -288,9 +290,9 @@ mod styles {
         on_press: Message,
     ) -> Element<'a, Message> {
         let font = if active {
-            crate::typography::UI_SEMIBOLD
+            crate::typography::ui_semibold()
         } else {
-            crate::typography::UI
+            crate::typography::ui()
         };
         let content = container(crate::component::body(label).font(font)).center_y(Length::Fill);
         let mut control = Control::new(content, chip_style(active), Some(on_press), CHIP_HEIGHT);

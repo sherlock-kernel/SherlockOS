@@ -80,3 +80,16 @@ fn the_installed_families_are_offered_sorted_without_the_house_ones() {
     assert_eq!(proportional, ["cantarell", "Noto Sans"]);
     assert_eq!(monospaced, ["DejaVu Sans Mono", "Fira Code"]);
 }
+
+/// A monospace family is measured: the bundled JetBrains Mono, loaded, gives its own 0.6, the
+/// advance `code_advance` gives for the house font (not called here, where the other test
+/// changes the families).
+#[test]
+fn the_advance_of_the_monospace_font_is_measured() {
+    iced_renderer::graphics::text::font_system()
+        .write()
+        .unwrap()
+        .load_font(std::borrow::Cow::Borrowed(FONTS[2]));
+    let measured = advance_of(CODE_FAMILY).expect("a measure");
+    assert!((measured - 0.6).abs() < 0.01, "{measured}");
+}

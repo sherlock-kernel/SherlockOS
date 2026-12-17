@@ -46,10 +46,14 @@ pub enum GridEvent {
     Open(String),
 }
 
-/// The size of a cell for `size`: the advance of JetBrains Mono, bundled (a test measures it
-/// with the renderer), and a line of whole pixels.
+/// The size of a cell for `size`: the advance of the monospace font, JetBrains Mono's when it
+/// is the house one (a test measures it with the renderer), another measured (lot PZ-06), and a
+/// line of whole pixels.
 pub fn cell_size(size: f32) -> (f32, f32) {
-    (size * look::ADVANCE, look::cell_height(size))
+    (
+        size * sherlock_ui::typography::code_advance(),
+        look::cell_height(size),
+    )
 }
 
 /// The search's matches on the screen, and the one chosen.

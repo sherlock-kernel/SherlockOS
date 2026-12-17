@@ -378,7 +378,7 @@ mod view {
                         text(word)
                             .size(super::WORD_SIZE)
                             .color(p.text_on_accent)
-                            .font(crate::typography::UI_SEMIBOLD),
+                            .font(crate::typography::ui_semibold()),
                     )
                     .padding([2.0, 10.0])
                     .style(waiting_pill),

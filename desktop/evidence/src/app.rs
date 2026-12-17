@@ -3150,7 +3150,7 @@ impl App {
     /// Height of the list of the application chooser: as on the design, less in a window too
     /// low for it, never less than a few rows; the list scrolls.
     pub fn chooser_list_height(&self) -> f32 {
-        let room = self.size.height - more::CHOOSER_CHROME;
+        let room = self.size.height - more::chooser_chrome();
         let least = more::CHOOSER_MIN_ROWS * metrics::MENU_ITEM_HEIGHT;
         room.clamp(least, metrics::CHOOSER_LIST_HEIGHT)
     }

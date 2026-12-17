@@ -50,14 +50,16 @@ pub const BUS_ACTION_TIMEOUT: std::time::Duration = std::time::Duration::from_se
 /// the switch's two lines, button, the gaps between them, its padding) and a margin above and below it. The
 /// list takes the rest of the window's height, up to `metrics::CHOOSER_LIST_HEIGHT`, never
 /// less than `CHOOSER_MIN_ROWS` rows.
-pub const CHOOSER_CHROME: f32 = typography::CARD_TITLE_SIZE * 1.3
+pub fn chooser_chrome() -> f32 {
+    typography::card_title_size() * 1.3
     + metrics::FIELD_HEIGHT
     // The switch's sentence takes two lines.
-    + 2.0 * typography::UI_SIZE * 1.3
+    + 2.0 * typography::ui_size() * 1.3
     + metrics::BUTTON_HEIGHT
     + 4.0 * metrics::PREVIEW_GAP
     + 2.0 * metrics::PANEL_PADDING
-    + 2.0 * CHOOSER_MARGIN;
+    + 2.0 * CHOOSER_MARGIN
+}
 pub const CHOOSER_MARGIN: f32 = 24.0;
 /// Type-ahead (lot E-30): a pause this long starts a new name.
 pub const TYPE_AHEAD_PAUSE: std::time::Duration = std::time::Duration::from_millis(1000);
@@ -65,11 +67,13 @@ pub const TYPE_AHEAD_PAUSE: std::time::Duration = std::time::Duration::from_mill
 /// « Propriétés » (lot E-29): what its panel holds besides the part that scrolls (title,
 /// « Fermer », the gaps, its padding) and a margin above and below; the part that scrolls never
 /// shorter than `PROPERTIES_LEAST`.
-pub const PROPERTIES_CHROME: f32 = typography::CARD_TITLE_SIZE * 1.3
-    + metrics::BUTTON_HEIGHT
-    + 2.0 * metrics::PREVIEW_GAP
-    + 2.0 * metrics::PANEL_PADDING
-    + 2.0 * CHOOSER_MARGIN;
+pub fn properties_chrome() -> f32 {
+    typography::card_title_size() * 1.3
+        + metrics::BUTTON_HEIGHT
+        + 2.0 * metrics::PREVIEW_GAP
+        + 2.0 * metrics::PANEL_PADDING
+        + 2.0 * CHOOSER_MARGIN
+}
 pub const PROPERTIES_LEAST: f32 = 160.0;
 pub const CHOOSER_MIN_ROWS: f32 = 4.0;
 
@@ -297,8 +301,6 @@ mod style {
 // The lasso starts before a row is crossed, and scrolls from a band narrower than the
 // listing.
 const _: () = {
-    // The chooser keeps more than its fewest rows in the smallest window.
-    assert!(MIN_WINDOW.1 - CHOOSER_CHROME > CHOOSER_MIN_ROWS * metrics::MENU_ITEM_HEIGHT);
     assert!(LASSO_THRESHOLD < crate::metrics::LIST_ROW_HEIGHT / 2.0);
     assert!(LASSO_SCROLL / 60.0 < LASSO_EDGE);
 };
@@ -322,3 +324,10 @@ pub const TAG_OVERLAP: f32 = 4.0;
 pub const TAG_RING: f32 = 1.5;
 /// Gap between the dots of the menu.
 pub const TAG_MENU_GAP: f32 = 6.0;
+
+/// The chooser keeps more than its fewest rows in the smallest window, at the text size as
+/// designed (lot PZ-06: larger text gives it fewer).
+#[test]
+fn the_chooser_keeps_its_fewest_rows() {
+    assert!(MIN_WINDOW.1 - chooser_chrome() > CHOOSER_MIN_ROWS * metrics::MENU_ITEM_HEIGHT);
+}

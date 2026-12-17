@@ -679,7 +679,10 @@ The grid is one widget (`grid.rs`). Each line costs a few texts, not one per cel
 one style and plain ASCII make one run, drawn without shaping (no ligature ever joins two cells);
 other characters are drawn one by one, with shaping and font fallback, at their own cell, two
 cells for a wide one. The text is JetBrains Mono at 12.5 on lines of 20 pixels, as the board's
-blocks; the cell's width is the advance the renderer measures (0.6 em). The backgrounds of a line
+blocks; the cell's width is the advance the renderer measures (0.6 em). The text size and the
+monospace font of « Apparence » apply (lot PZ-06): the zoom of Ctrl + plus and minus is drawn at
+the text size (`App::shown_size`), and another monospace family is measured once with iced's
+text engine (`typography::code_advance`). The backgrounds of a line
 are merged where they agree. The whole box-drawing block (U+2500–U+257F: light, heavy, double,
 dashed lines, rounded corners) and the block elements (U+2580–U+259F: halves, eighths,
 quadrants, shades) are drawn, not taken from the font, each cell snapped to whole pixels so that

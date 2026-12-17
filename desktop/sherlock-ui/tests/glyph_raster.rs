@@ -58,28 +58,28 @@ fn a_glyph_does_not_depend_on_the_font_drawn_before() {
         &mut fonts,
         "Les clés sont dans le firmware. Langue et région",
         typography::UI_FAMILY,
-        typography::UI_SIZE,
+        typography::ui_size(),
         typography::WEIGHT_REGULAR,
     );
     let title = glyphs(
         &mut fonts,
         "Sécurité",
         typography::TITLE_FAMILY,
-        typography::TITLE_SIZE,
+        typography::title_size(),
         typography::WEIGHT_SEMIBOLD,
     );
     let code = glyphs(
         &mut fonts,
         "Boot",
         typography::CODE_FAMILY,
-        typography::CODE_SIZE,
+        typography::code_size(),
         typography::WEIGHT_REGULAR,
     );
     let medium = glyphs(
         &mut fonts,
         "Bluetooth",
         typography::UI_FAMILY,
-        typography::UI_SIZE,
+        typography::ui_size(),
         typography::WEIGHT_MEDIUM,
     );
 

@@ -59,7 +59,7 @@ pub fn os_badge<'a>(host: &Host, size: f32) -> Element<'a, Message> {
     let tint = crate::hosts::tint(host.color.or(mark.map(|(_, c)| c)).unwrap_or(Color::Grey));
     container(
         text(letters)
-            .font(typography::UI_SEMIBOLD)
+            .font(typography::ui_semibold())
             .size(size * 0.38)
             .color(tint),
     )
@@ -99,7 +99,7 @@ fn reach_line<'a>(status: Option<&Status>, last: String) -> Element<'a, Message>
     };
     line.push(
         ui::ellipsis(said)
-            .size(typography::SMALL_SIZE)
+            .size(typography::small_size())
             .color(p.text_tertiary),
     )
     .into()
@@ -315,10 +315,10 @@ impl App {
     fn host_card<'a>(&'a self, host: &'a Host, chosen: bool, now: u64) -> Element<'a, Message> {
         let p = color::palette();
         let names = column![
-            ui::ellipsis(host.name.clone()).font(typography::UI_SEMIBOLD),
+            ui::ellipsis(host.name.clone()).font(typography::ui_semibold()),
             ui::ellipsis(host.address())
-                .font(typography::CODE)
-                .size(typography::CODE_SMALL_SIZE)
+                .font(typography::code())
+                .size(typography::code_small_size())
                 .color(p.text_secondary),
         ]
         .spacing(2.0)
@@ -382,7 +382,7 @@ impl App {
         for (n, host) in hosts.into_iter().enumerate() {
             let heading = row![
                 os_badge(host, 24.0),
-                ui::body(host.name.clone()).font(typography::UI_SEMIBOLD),
+                ui::body(host.name.clone()).font(typography::ui_semibold()),
                 space::horizontal(),
                 ui::icon_button(
                     Icon::Compose,
@@ -399,13 +399,13 @@ impl App {
             for (index, forward) in host.forwards.iter().enumerate() {
                 let mut names = Column::new().spacing(2.0).width(Length::Fill);
                 if !forward.name.is_empty() {
-                    names =
-                        names.push(ui::ellipsis(forward.name.clone()).font(typography::UI_MEDIUM));
+                    names = names
+                        .push(ui::ellipsis(forward.name.clone()).font(typography::ui_medium()));
                 }
                 names = names.push(
                     ui::ellipsis(spec(forward))
-                        .font(typography::CODE)
-                        .size(typography::CODE_SMALL_SIZE)
+                        .font(typography::code())
+                        .size(typography::code_small_size())
                         .color(p.text_secondary),
                 );
                 let mut line = row![
@@ -456,7 +456,7 @@ impl App {
         }
         line = line.push(ui::body(name).width(Length::Fill)).push(
             text(format!("{by} · {}", ago(visit.at, now)))
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(p.text_tertiary),
         );
         if visit.failed {
@@ -485,9 +485,9 @@ impl App {
             p.text_secondary
         };
         let font = if active {
-            typography::UI_SEMIBOLD
+            typography::ui_semibold()
         } else {
-            typography::UI
+            typography::ui()
         };
         let cross = look::tab_close_button(send(HomeMsg::Close), 1.0, active);
         let name = row![

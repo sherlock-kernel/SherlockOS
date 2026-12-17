@@ -131,8 +131,8 @@ fn the_states_of_a_control_are_told_apart() {
 fn settings() -> Settings {
     Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     }
 }

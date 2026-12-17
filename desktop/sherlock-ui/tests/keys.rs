@@ -47,8 +47,8 @@ mod tests {
     fn software() -> iced::Renderer {
         use iced::advanced::renderer::Headless;
         iced::futures::executor::block_on(iced::Renderer::new(
-            typography::UI,
-            Pixels(typography::UI_SIZE),
+            typography::ui(),
+            Pixels(typography::ui_size()),
             Some("tiny-skia"),
         ))
         .expect("tiny-skia starts without a screen")

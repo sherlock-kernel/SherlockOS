@@ -21,7 +21,9 @@ pub const PANEL_GAP: f32 = 16.0;
 /// Notification centre: width, gap between its rows, title size, « Tout effacer » button.
 pub const CENTER_WIDTH: f32 = 320.0;
 pub const CENTER_GAP: f32 = 8.0;
-pub const TITLE_SIZE: f32 = typography::TITLE_SMALL_SIZE;
+pub fn title_size() -> f32 {
+    typography::title_small_size()
+}
 pub const CLEAR_HEIGHT: f32 = 26.0;
 pub const CLEAR_RADIUS: f32 = 8.0;
 pub const CLEAR_PADDING: f32 = 10.0;
@@ -156,7 +158,9 @@ pub const SEGMENT_HEIGHT: f32 = 30.0;
 pub const SEGMENT_RADIUS: f32 = 8.0;
 pub const SEGMENTED_RADIUS: f32 = 11.0;
 /// The code a Bluetooth device pairs with, in the question of the agent (D-20d).
-pub const CODE_SIZE: f32 = typography::TITLE_SMALL_SIZE + 5.0;
+pub fn code_size() -> f32 {
+    typography::title_small_size() + 5.0
+}
 
 /// The user row: the room under the line above it, the round buttons and their gap.
 pub const FOOTER_GAP: f32 = 12.0;
@@ -668,8 +672,8 @@ mod styles {
         on_press: Option<Message>,
     ) -> Control<'a, Message> {
         let label = text(label)
-            .font(typography::UI)
-            .size(typography::SMALL_SIZE);
+            .font(typography::ui())
+            .size(typography::small_size());
         let content = container(label).center_y(Length::Fill);
         let mut control = Control::new(content, clear_style, on_press, CLEAR_RADIUS);
         control.button = control
@@ -686,9 +690,9 @@ mod styles {
         on_press: Option<Message>,
     ) -> Control<'a, Message> {
         let font = if primary {
-            typography::UI_SEMIBOLD
+            typography::ui_semibold()
         } else {
-            typography::UI
+            typography::ui()
         };
         let content = container(crate::component::body(label).font(font)).center_y(Length::Fill);
         let style = crate::notifications::action(primary);
@@ -857,11 +861,11 @@ mod styles {
         // A long network name ends with « … » rather than being cut.
         let texts = iced::widget::column![
             ellipsis(title)
-                .font(typography::UI_SEMIBOLD)
+                .font(typography::ui_semibold())
                 .color(ink)
                 .width(Length::Fill),
             ellipsis(line)
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(under)
                 .width(Length::Fill),
         ];
@@ -990,7 +994,7 @@ mod styles {
         .align_y(iced::Alignment::Center);
         let end = row_state(
             ellipsis(line)
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(p.text_tertiary),
             busy,
         );
@@ -1084,7 +1088,7 @@ mod styles {
         if let Some(line) = line {
             content = content.push(row_state(
                 ellipsis(line)
-                    .size(typography::SMALL_SIZE)
+                    .size(typography::small_size())
                     .color(p.text_tertiary),
                 busy,
             ));

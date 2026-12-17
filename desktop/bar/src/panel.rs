@@ -257,7 +257,7 @@ pub fn center<'a>(
     };
     let title = text(words::NOTIFICATIONS.get())
         .font(typography::TITLE)
-        .size(panels::TITLE_SIZE);
+        .size(panels::title_size());
     let clear = panels::clear_button(
         words::CLEAR_ALL.get(),
         (!empty).then_some(Message::ClearHistory),
@@ -454,7 +454,7 @@ fn notification(entry: &Entry, timed: bool, options: bool) -> Element<'_, Messag
 pub fn calendar(month: Month, today: Option<Date>) -> Element<'static, Message> {
     let title = text(words::month_title(month.month, month.year))
         .font(typography::TITLE)
-        .size(panels::TITLE_SIZE);
+        .size(panels::title_size());
     let previous = ui::icon_button(
         Icon::Back,
         words::PREVIOUS_MONTH.get(),

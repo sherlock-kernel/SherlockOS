@@ -61,15 +61,15 @@ pub fn openable(url: &str) -> bool {
 pub fn settings(compact: bool) -> Settings {
     let p = color::palette();
     let style = Style {
-        font: typography::UI,
+        font: typography::ui(),
         inline_code_highlight: iced::advanced::text::Highlight {
             background: iced::Color::from(p.inset).into(),
             border: border::rounded(look::INLINE_CODE_PADDING * 2.0),
         },
         inline_code_padding: Padding::from([0.0, look::INLINE_CODE_PADDING]),
         inline_code_color: p.text_code.into(),
-        inline_code_font: typography::CODE,
-        code_block_font: typography::CODE,
+        inline_code_font: typography::code(),
+        code_block_font: typography::code(),
         link_color: p.blue_light.into(),
     };
     let (size, spacing) = match compact {
@@ -77,7 +77,7 @@ pub fn settings(compact: bool) -> Settings {
         false => (look::TEXT_SIZE, look::MARKDOWN_SPACING),
     };
     let mut settings = Settings::with_text_size(size, style);
-    settings.code_size = typography::CODE_SIZE.into();
+    settings.code_size = typography::code_size().into();
     settings.spacing = spacing.into();
     // Headings a step above the words, never as large as the window's titles (lot A-34).
     let [h1, h2, h3] = match compact {
@@ -120,7 +120,7 @@ impl<'a, M: Actions + Clone + 'a> markdown::Viewer<'a, M> for Viewer<M> {
                 .map(|(range, role)| iced::widget::span(&line[range]).color(role_color(role)))
                 .collect();
             rich_text(spans)
-                .font(typography::CODE)
+                .font(typography::code())
                 .size(settings.code_size)
                 .wrapping(text::Wrapping::None)
                 .into()
@@ -176,7 +176,7 @@ impl<'a, M: Actions + Clone + 'a> markdown::Viewer<'a, M> for Viewer<M> {
         let header = container(
             row![
                 text(language)
-                    .font(typography::CODE)
+                    .font(typography::code())
                     .size(look::ACTION_SIZE)
                     .color(color::palette().text_tertiary),
                 space::horizontal(),

@@ -24,8 +24,8 @@ enum Msg {
 fn settings() -> Settings {
     Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     }
 }
@@ -35,7 +35,7 @@ const ROW: f32 = 40.0;
 
 fn rows(count: usize, label: &'static str) -> Column<'static, Msg> {
     Column::with_children((1..=count).map(|i| {
-        container(text(format!("{label} {i}")).size(typography::UI_SIZE))
+        container(text(format!("{label} {i}")).size(typography::ui_size()))
             .padding([10.0, 16.0])
             .height(ROW)
             .width(Length::Fill)

@@ -45,6 +45,7 @@ impl Label {
     pub fn hash(&self) -> u64 {
         let mut hasher = DefaultHasher::new();
         (&self.text, self.size, self.scale.to_bits(), self.icon).hash(&mut hasher);
+        sherlock_ui::typography::generation().hash(&mut hasher);
         for c in [self.background, self.color] {
             (c.r, c.g, c.b, c.a.to_bits()).hash(&mut hasher);
         }
@@ -63,7 +64,7 @@ pub fn width(text: &str) -> f32 {
         return 2.0 * mc::LABEL_PADDING;
     };
     let font = font.as_scaled(PxScale::from(
-        ui::TITLE_SIZE * font.height_unscaled() / units,
+        ui::title_size() * font.height_unscaled() / units,
     ));
     let glyphs = raster::layout(&font, text, f32::INFINITY);
     let text = glyphs.last().map_or(0.0, |(id, x)| x + font.h_advance(*id));
