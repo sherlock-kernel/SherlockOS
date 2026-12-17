@@ -629,6 +629,57 @@ fn mention_list(mention: &crate::mention::Mention) -> Element<'_, Message> {
 }
 
 impl App {
+    /// The three steps before the first request (lot SH-08c), when Claude Code is missing or
+    /// not logged in: installed, logged in, Sherlock ready. A step done has its check; the
+    /// first one left has its button (the installation page, a terminal running `claude` to log
+    /// in), then « Vérifier à nouveau ».
+    fn setup_steps(&self) -> Option<Element<'_, Message>> {
+        use crate::setup::Setup;
+        use sherlock_ui::icon::Icon;
+        let p = color::palette();
+        let done = match self.setup {
+            Setup::Missing => 0,
+            Setup::LoggedOut => 1,
+            Setup::Unknown | Setup::Ready => return None,
+        };
+        let mut list = Column::new().spacing(look::SUGGESTION_GAP + metrics::GAP_TIGHT);
+        for (index, (title, line)) in t::SETUP_STEPS.iter().enumerate() {
+            // A step done, its check; one left, its number.
+            let mark: Element<'_, Message> = match index < done {
+                true => ui::icon(Icon::Check, metrics::ICON_SIZE, p.accent_text).into(),
+                false => container(
+                    text((index + 1).to_string())
+                        .font(typography::UI_MEDIUM)
+                        .color(p.text_tertiary),
+                )
+                .center(metrics::ICON_SIZE)
+                .into(),
+            };
+            let words = column![
+                text(title.get()).font(typography::UI_MEDIUM),
+                ui::description(line.get()),
+            ]
+            .spacing(2)
+            .width(Length::Fill);
+            let mut step = row![mark, words]
+                .spacing(metrics::GAP_ICON)
+                .align_y(Alignment::Center);
+            if index == done {
+                let (label, fix) = match done {
+                    0 => (t::SETUP_INSTALL, crate::outside::Fix::Install),
+                    _ => (t::SETUP_LOGIN, crate::outside::Fix::Login),
+                };
+                step = step.push(ui::primary_button(label.get(), Some(Message::Fix(fix))));
+            }
+            list = list.push(step);
+        }
+        list = list.push(row![
+            space::horizontal(),
+            ui::secondary_button(t::SETUP_CHECK.get(), Some(Message::CheckSetup)),
+        ]);
+        Some(ui::card(list).width(Length::Fill).into())
+    }
+
     /// Nothing open (lot SH-03): his head and « Que puis-je faire pour toi ? » over the
     /// composer in the middle of the column, four suggestions from the machine under it as
     /// cards (a click puts one in the field, to send or to change; nothing is sent), then the
@@ -670,6 +721,29 @@ impl App {
                 .into()
             })
             .collect();
+        // Claude Code missing or not logged in (lot SH-08c): the steps in place of the
+        // suggestions, each with its check or its button; the user logs in, never Sherlock.
+        if let Some(steps) = self.setup_steps() {
+            return container(
+                column![
+                    svg(svg::Handle::from_memory(head.as_bytes()))
+                        .width(look::WELCOME_MARK)
+                        .height(look::WELCOME_MARK),
+                    text(t::SETUP_TITLE.get())
+                        .font(typography::TITLE)
+                        .size(look::WELCOME_SIZE),
+                    ui::description(t::SETUP_LINE.get()),
+                    Space::new().height(metrics::GAP_TIGHT),
+                    steps,
+                ]
+                .spacing(metrics::GAP_TIGHT)
+                .max_width(look::THREAD_MAX_WIDTH)
+                .align_x(Alignment::Center),
+            )
+            .padding([0.0, look::THREAD_PADDING])
+            .center(Length::Fill)
+            .into();
+        }
         let mut grid = Column::new().spacing(look::SUGGESTION_GAP);
         let mut cards = cards.into_iter();
         while let Some(first) = cards.next() {

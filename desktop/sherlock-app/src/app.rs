@@ -112,6 +112,9 @@ pub enum Message {
     /// and SH-03).
     Settings,
     Model(desktop_config::sherlock::Model),
+    /// Whether Claude Code is installed and logged in (lot SH-08c), and the check asked again.
+    Setup(crate::setup::Setup),
+    CheckSetup,
     /// The user's MCP servers read for the settings (lot SH-08a).
     Servers(Vec<crate::servers::Server>),
     /// The mode « Agir » or « Expliquer » (lot SH-06a), and « Ctrl + Maj + E » that swaps it.
@@ -222,6 +225,8 @@ pub struct App {
     /// Sherlock's settings, while they are shown in place of the conversation; the model
     /// chosen there, and the file that keeps it (lot A-53).
     pub prefs: bool,
+    /// Claude Code's state, as the welcome shows it (lot SH-08c).
+    pub setup: crate::setup::Setup,
     /// The user's MCP servers as the settings list them (lot SH-08a), read when they open.
     pub servers: Vec<crate::servers::Server>,
     pub model: desktop_config::sherlock::Model,
@@ -289,6 +294,7 @@ impl App {
             hovered: None,
             menu: None,
             prefs: false,
+            setup: crate::setup::Setup::Unknown,
             servers: Vec::new(),
             model: desktop_config::sherlock::Model::default(),
             explain: false,
@@ -319,7 +325,12 @@ impl App {
             },
             Message::Machine,
         );
-        (app, Task::batch([listed, projects, opened, focus, machine]))
+        // Whether Claude Code can answer (lot SH-08c): its exit code only, never its output.
+        let setup = Task::perform(crate::setup::check(), Message::Setup);
+        (
+            app,
+            Task::batch([listed, projects, opened, focus, machine, setup]),
+        )
     }
 
     /// Opens the window on Wayland (`shell::run`).
@@ -537,6 +548,11 @@ impl App {
                 }
             }
             Message::Servers(servers) => self.servers = servers,
+            Message::Setup(setup) => self.setup = setup,
+            Message::CheckSetup => {
+                self.setup = crate::setup::Setup::Unknown;
+                return Task::perform(crate::setup::check(), Message::Setup);
+            }
             Message::Model(model) => {
                 self.model = model;
                 self.write_model(model);

@@ -577,6 +577,27 @@ mod tests {
         assert!(app.mention.is_none(), "never above the project's folder");
     }
 
+    /// Lot SH-08c: Claude Code missing or not logged in, the welcome is three steps, the
+    /// first left with its button; logged in, the welcome as usual.
+    #[test]
+    fn the_welcome_says_the_steps_left_before_the_first_request() {
+        use sherlock_app::setup::Setup;
+        let (mut app, _) = App::new(None, None);
+        let welcome = "Que puis-je faire pour toi\u{a0}?";
+        assert!(found(&app, welcome), "unknown: the welcome as usual");
+        let _ = app.update(Message::Setup(Setup::Missing));
+        assert!(found(&app, look::text::SETUP_INSTALL.get()));
+        assert!(!found(&app, look::text::SETUP_LOGIN.get()));
+        let _ = app.update(Message::Setup(Setup::LoggedOut));
+        assert!(found(&app, look::text::SETUP_TITLE.get()));
+        assert!(found(&app, look::text::SETUP_LOGIN.get()));
+        assert!(!found(&app, look::text::SETUP_INSTALL.get()));
+        assert!(found(&app, look::text::SETUP_CHECK.get()) && !found(&app, welcome));
+        capture(&mut app, "sherlock-app-setup");
+        let _ = app.update(Message::Setup(Setup::Ready));
+        assert!(found(&app, welcome));
+    }
+
     /// Lot SH-02: three zones. Ctrl + B folds the list away on a wide window and the header
     /// shows it again; Ctrl + Maj + P shows the context panel beside the conversation, or over
     /// it when both do not fit: the project, the plan as a checklist that follows the broker,
