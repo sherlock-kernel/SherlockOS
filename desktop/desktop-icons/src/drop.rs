@@ -235,13 +235,7 @@ impl Desktop {
         }
         // From elsewhere, copied or linked: into the desktop's folder, from the cell under the
         // drop.
-        self.place_at = self.grid.slot_at(at).or_else(|| {
-            let area = self.grid.area;
-            self.grid.slot_at(Point::new(
-                at.x.clamp(area.x, area.x + area.width - 1.0),
-                at.y.clamp(area.y, area.y + area.height - 1.0),
-            ))
-        });
+        self.place_at = Some(self.grid.nearest_slot(at));
         Task::perform(
             async move { actions::bring(action.into(), &paths, &desktop, forced, None) },
             Message::Done,

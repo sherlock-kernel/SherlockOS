@@ -16,7 +16,7 @@ use sherlock_ui::surface::Elevation;
 use sherlock_ui::typography;
 use sherlock_ui::{color, metrics};
 
-use crate::app::{Desktop, Message, OpenMenu, Toast};
+use crate::app::{Asking, Desktop, Message, OpenMenu, Toast};
 use crate::menu::Line;
 use crate::pictures::Picture;
 
@@ -32,6 +32,9 @@ impl Desktop {
             if menu.sub.as_ref().is_some_and(|s| s.popup == Some(id)) {
                 return in_popup(self.submenu_panel(menu));
             }
+        }
+        if let Some(asking) = self.asking.as_ref().filter(|a| a.popup == Some(id)) {
+            return in_popup(self.launcher_question(asking));
         }
         if let Some(shown) = self.toast.as_ref().filter(|t| t.popup == Some(id)) {
             return in_popup(toast(shown));
@@ -252,7 +255,7 @@ impl Desktop {
             tokens::LABEL_LINES
         };
         let lines = self.labels.borrow_mut().lines(
-            &evidence::pathbar::visible(&entry.name),
+            &evidence::pathbar::visible(self.shown_name(entry)),
             self.grid.label,
             width,
             max,
@@ -341,6 +344,70 @@ impl Desktop {
         .collect();
         layers.push(container(column(tint)).padding(at(o, o)).into());
         Stack::with_children(layers).into()
+    }
+
+    /// The question before a launcher not allowed yet runs (lot Q-318), as GNOME's « Lanceur
+    /// d'application non fiable »: its icon and its name, what it will run, « Annuler » and
+    /// « Autoriser et lancer ».
+    pub fn launcher_question<'a>(&'a self, asking: &'a Asking) -> Element<'a, Message> {
+        let words = sherlock_ui::desktop::text::launcher_title(asking.launcher.name());
+        let palette = color::palette();
+        let title = text(words)
+            .font(typography::UI_SEMIBOLD)
+            .size(typography::CARD_TITLE_SIZE)
+            .color(palette.text_primary);
+        let body = ui::description(sherlock_ui::desktop::text::LAUNCHER_BODY.get());
+        let command = text(shortened(
+            &asking.launcher.command(),
+            tokens::ASK_COMMAND_CHARS,
+        ))
+        .font(typography::CODE)
+        .size(typography::CODE_SMALL_SIZE)
+        .color(palette.text_primary)
+        .wrapping(text::Wrapping::None);
+        let command = container(command)
+            .padding([metrics::CODE_BLOCK_PADDING.0, metrics::CODE_BLOCK_PADDING.1])
+            .width(Length::Fill)
+            .style(sherlock_ui::theme::code_block);
+        let picture = match self.entries.iter().find(|e| e.path == asking.path) {
+            Some(entry) => match self.pictures.of(entry, self.face(entry)) {
+                Picture::Glyph(glyph) => {
+                    ui::icon(glyph, tokens::ASK_ICON, palette.text_primary).into()
+                }
+                _ => self.picture(entry, tokens::ASK_ICON),
+            },
+            None => ui::icon(
+                sherlock_ui::icon::Icon::Shield,
+                tokens::ASK_ICON,
+                palette.text_primary,
+            )
+            .into(),
+        };
+        let buttons = row![
+            space::horizontal(),
+            ui::secondary_button(
+                sherlock_ui::desktop::text::LAUNCHER_CANCEL.get(),
+                Some(Message::LauncherCancel),
+            ),
+            ui::primary_button(
+                sherlock_ui::desktop::text::LAUNCHER_ALLOW.get(),
+                Some(Message::LauncherAllow),
+            ),
+        ]
+        .spacing(metrics::GAP_INLINE)
+        .align_y(Alignment::Center);
+        let words = column![title, body, command]
+            .spacing(metrics::GAP_TIGHT * 2.0)
+            .width(Length::Fill);
+        let top = row![picture, words]
+            .spacing(metrics::GAP_INLINE * 2.0)
+            .align_y(Alignment::Start);
+        let card = container(column![top, space::vertical(), buttons].height(Length::Fill))
+            .width(tokens::ASK_WIDTH)
+            .height(tokens::ASK_HEIGHT)
+            .padding(metrics::MENU_ITEM_PADDING + metrics::MENU_PADDING * 2.0)
+            .style(sherlock_ui::theme::menu);
+        sherlock_ui::surface::shadowed(card, metrics::MENU_RADIUS, Elevation::Menu).into()
     }
 
     fn picture<'a>(&'a self, entry: &'a Entry, size: f32) -> Element<'a, Message> {
@@ -456,4 +523,14 @@ fn in_popup(panel: Element<'_, Message>) -> Element<'_, Message> {
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
+}
+
+/// `command` cut to `chars` characters, an ellipsis at the end when it is longer.
+pub fn shortened(command: &str, chars: usize) -> String {
+    let command = command.trim();
+    if command.chars().count() <= chars {
+        return command.to_owned();
+    }
+    let kept: String = command.chars().take(chars.saturating_sub(1)).collect();
+    format!("{}…", kept.trim_end())
 }

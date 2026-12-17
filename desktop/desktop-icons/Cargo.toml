@@ -33,6 +33,8 @@ icon-theme = { path = "../icon-theme" }
 mime-apps = { path = "../mime-apps" }
 # The shell socket, where layer-shell is offered (ADR 0021).
 shell-protocol = { path = "../shell-protocol", features = ["client"] }
+# The digest that remembers a launcher allowed to run (lot Q-318), at the workspace's version.
+sha2 = "=0.10.9"
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
     "env-filter",
