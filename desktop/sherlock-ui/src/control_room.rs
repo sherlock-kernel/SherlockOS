@@ -1779,6 +1779,15 @@ pub mod texts {
     pub const DESKTOP_SERVERS_HELP: Tr = Tr("cr-desktop-servers-help");
     pub const DESKTOP_WORDS: Tr = Tr("cr-desktop-words");
     pub const DESKTOP_ITEMS_WORDS: Tr = Tr("cr-desktop-items-words");
+    pub const DESKTOP_ARRIVALS_CARD: Tr = Tr("cr-desktop-arrivals-card");
+    pub const DESKTOP_AIRDROP: Tr = Tr("cr-desktop-airdrop");
+    pub const DESKTOP_AIRDROP_HELP: Tr = Tr("cr-desktop-airdrop-help");
+    pub const DESKTOP_DOWNLOADS: Tr = Tr("cr-desktop-downloads");
+    pub const DESKTOP_DOWNLOADS_HELP: Tr = Tr("cr-desktop-downloads-help");
+    pub const DESKTOP_MARK_NEW: Tr = Tr("cr-desktop-mark-new");
+    pub const DESKTOP_MARK_NEW_HELP: Tr = Tr("cr-desktop-mark-new-help");
+    pub const DESKTOP_ARRIVALS_WORDS: Tr = Tr("cr-desktop-arrivals-words");
+    pub const APPLE_DESKTOP: Tr = Tr("cr-apple-desktop");
     pub const DESKTOP_SHOW_CARD: Tr = Tr("cr-desktop-show-card");
     pub const DESKTOP_HOT_CORNER: Tr = Tr("cr-desktop-hot-corner");
     pub const DESKTOP_HOT_CORNER_HELP: Tr = Tr("cr-desktop-hot-corner-help");

@@ -251,7 +251,8 @@ pub fn run() -> Result<bool, iced_exwlshell::Error> {
         folder,
         system::device_name(),
         system::has_wireless(Path::new(NET)),
-    );
+    )
+    .landing_on(system::desktop_of_session());
     let worker = match std::thread::Builder::new()
         .name(String::from("share-agent"))
         .spawn(move || controller.run(received))

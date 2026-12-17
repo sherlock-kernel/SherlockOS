@@ -598,6 +598,51 @@ mod tests {
         assert!(found(&app, welcome));
     }
 
+    /// Lot SH-08b: « Projets » opens the projects as cards, each with its folder, its
+    /// conversations and their last day; a card chooses its project; « Échap » closes them.
+    #[test]
+    fn the_projects_show_as_cards_and_one_is_chosen() {
+        use sherlock_app::project::Edit;
+        use sherlock_conversations::Summary;
+        use sherlock_conversations::projects::Project;
+        let (mut app, _) = App::new(None, None);
+        let project = |name: &str, folder: Option<&str>| Project {
+            id: Id::new().unwrap().as_str().to_owned(),
+            name: name.into(),
+            folder: folder.map(str::to_owned),
+            instructions: String::new(),
+            created: 0,
+        };
+        let site = project("Site de Camille", Some("/srv/camille/site"));
+        let id = site.id.clone();
+        let summary = |title: &str| Summary {
+            id: Id::new().unwrap().as_str().to_owned(),
+            title: title.into(),
+            created: 0,
+            updated: 0,
+            project: Some(id.clone()),
+            source: Source::App,
+            pinned: false,
+        };
+        let _ = app.update(Message::Listed(Ok(vec![
+            summary("Corriger le menu"),
+            summary("La page de contact"),
+        ])));
+        let _ = app.update(Message::Project(Edit::Listed(Ok(vec![
+            site,
+            project("Notes de cours", None),
+        ]))));
+        let _ = app.update(Message::ProjectGrid);
+        assert!(found(&app, "/srv/camille/site") && found(&app, "2 conversations · Plus tôt"));
+        assert!(found(&app, look::text::NO_FOLDER.get()) && found(&app, "Aucune conversation"));
+        capture(&mut app, "sherlock-app-projects");
+        let _ = app.update(Message::Key(sherlock_app::app::Shortcut::Escape));
+        assert!(!app.grid);
+        let _ = app.update(Message::ProjectGrid);
+        let _ = app.update(Message::Project(Edit::Pick(Some(id.clone()))));
+        assert!(!app.grid && app.project.as_deref() == Some(id.as_str()));
+    }
+
     /// Lot SH-02: three zones. Ctrl + B folds the list away on a wide window and the header
     /// shows it again; Ctrl + Maj + P shows the context panel beside the conversation, or over
     /// it when both do not fit: the project, the plan as a checklist that follows the broker,

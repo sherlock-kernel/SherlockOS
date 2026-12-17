@@ -587,6 +587,25 @@ pub mod evidence {
     pub const ASK_RENAME: Tr = Tr("evidence-ask-rename");
     pub const ASK_CONVERT: Tr = Tr("evidence-ask-convert");
     pub const ASK_DUPLICATES: Tr = Tr("evidence-ask-duplicates");
+    /// Sherlock's panel beside the files (lot SH-10).
+    pub const SHERLOCK_TITLE: Tr = Tr("evidence-sherlock-title");
+    pub const SHERLOCK_CLOSE: Tr = Tr("evidence-sherlock-close");
+    pub const SHERLOCK_NOTHING: Tr = Tr("evidence-sherlock-nothing");
+    pub const SHERLOCK_EMPTY: Tr = Tr("evidence-sherlock-empty");
+    pub const SHERLOCK_LINE: Tr = Tr("evidence-sherlock-line");
+    pub const SHERLOCK_FIELD: Tr = Tr("evidence-sherlock-field");
+    pub const SHERLOCK_SEND: Tr = Tr("evidence-sherlock-send");
+    pub const SHERLOCK_CONSENT: Tr = Tr("evidence-sherlock-consent");
+    pub const SHERLOCK_TOGGLE: Tr = Tr("evidence-sherlock-toggle");
+    /// What the panel is about: « 3 éléments : a, b, c », « … et 2 autres ».
+    pub fn sherlock_about(count: usize, names: &str, others: usize) -> String {
+        crate::t!(
+            "evidence-sherlock-about",
+            count = count,
+            names = names,
+            others = others
+        )
+    }
     pub const DEFAULT_APP: Tr = Tr("evidence-default-app");
     pub const TERMINAL_HERE: Tr = Tr("evidence-terminal-here");
     pub const OPEN_IN_SANDBOX: Tr = Tr("evidence-open-in-sandbox");

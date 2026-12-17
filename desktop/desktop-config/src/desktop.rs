@@ -144,6 +144,12 @@ pub struct Config {
     pub trash: bool,
     pub disks: bool,
     pub servers: bool,
+    /// What AirDrop receives and what the browser downloads lands on the desktop instead of in
+    /// « Téléchargements » (lot DK-05): the owner's choice, off by default as on macOS.
+    pub airdrop_on_desktop: bool,
+    pub downloads_on_desktop: bool,
+    /// Items that arrive on the desktop are marked until looked at (lot DK-05).
+    pub mark_new: bool,
     /// The corner that shows the desktop (lot DK-06).
     pub corner: HotCorner,
 }
@@ -162,6 +168,9 @@ impl Default for Config {
             trash: true,
             disks: true,
             servers: true,
+            airdrop_on_desktop: false,
+            downloads_on_desktop: false,
+            mark_new: true,
             corner: HotCorner::BottomRight,
         }
     }
@@ -231,6 +240,9 @@ impl Config {
                 "trash" => switch(value).map(|on| config.trash = on),
                 "disks" => switch(value).map(|on| config.disks = on),
                 "servers" => switch(value).map(|on| config.servers = on),
+                "airdrop-on-desktop" => switch(value).map(|on| config.airdrop_on_desktop = on),
+                "downloads-on-desktop" => switch(value).map(|on| config.downloads_on_desktop = on),
+                "mark-new" => switch(value).map(|on| config.mark_new = on),
                 "hot-corner" => HotCorner::parse(value)
                     .map(|c| config.corner = c)
                     .ok_or_else(|| {
@@ -259,7 +271,7 @@ impl Config {
         }
     }
 
-    fn values(&self) -> [(&'static str, String); 12] {
+    fn values(&self) -> [(&'static str, String); 15] {
         [
             ("icons", word(self.icons)),
             ("icon-size", self.icon_size.to_string()),
@@ -275,6 +287,9 @@ impl Config {
             ("trash", word(self.trash)),
             ("disks", word(self.disks)),
             ("servers", word(self.servers)),
+            ("airdrop-on-desktop", word(self.airdrop_on_desktop)),
+            ("downloads-on-desktop", word(self.downloads_on_desktop)),
+            ("mark-new", word(self.mark_new)),
             ("hot-corner", self.corner.word().to_owned()),
         ]
     }
@@ -323,6 +338,8 @@ mod tests {
         assert!(config.home && config.trash && config.disks && config.servers);
         assert!(!config.hidden);
         assert_eq!(config.arrange, None);
+        // What arrives lands in « Téléchargements » unless the owner chooses the desktop.
+        assert!(!config.airdrop_on_desktop && !config.downloads_on_desktop && config.mark_new);
         assert_eq!(config.corner, HotCorner::BottomRight);
         assert_eq!(Config::parse_lenient("# nothing\n").0, config);
         let mine = Config {
@@ -337,6 +354,9 @@ mod tests {
             trash: false,
             disks: false,
             servers: false,
+            airdrop_on_desktop: true,
+            downloads_on_desktop: true,
+            mark_new: false,
             corner: HotCorner::TopLeft,
         };
         let written = mine.write_into("# mine\nicons = on\n");

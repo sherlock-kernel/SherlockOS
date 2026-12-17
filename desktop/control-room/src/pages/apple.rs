@@ -60,7 +60,12 @@ impl App {
                 Setting::AppleFolder,
                 width,
                 t::APPLE_FOLDER_HELP.get(),
-                ui::description(t::APPLE_DOWNLOADS.get()).into(),
+                // « Bureau » when the owner chose it on « Bureau » (lot DK-05).
+                ui::description(match self.settings.desktop.airdrop_on_desktop {
+                    true => t::APPLE_DESKTOP.get(),
+                    false => t::APPLE_DOWNLOADS.get(),
+                })
+                .into(),
                 false,
             ),
         ];

@@ -5,7 +5,7 @@ programs now open him with a request already written, and the context of where i
 
 | From | Entry | Request written in his panel |
 | --- | --- | --- |
-| Evidence, right click on files or folders | « Demander à Sherlock »: « Expliquer ce fichier », « Résumer », « Ranger ce dossier », « Renommer la sélection », « Convertir… », « Trouver les doublons » | One sentence each (`locales/*/sherlock.ftl`, `sherlock-ask-*`), the paths named between quotes |
+| Evidence, right click on files or folders | « Demander à Sherlock »: « Expliquer ce fichier », « Résumer », « Ranger ce dossier », « Renommer la sélection », « Convertir… », « Trouver les doublons » | One sentence each (`locales/*/sherlock.ftl`, `sherlock-ask-*`), the paths named between quotes, in Evidence's own panel beside the files (lot SH-10, `docs/evidence.md`), the files attached when sent |
 | Control Room, every page | « Demander à Sherlock » beside the title | « Aide-moi avec : Réseau » |
 | A failed unit or a full disk (`sherlockd --watch`) | « Expliquer », « Réparer » on the notification | Ask what happened without changing anything, or ask for a plan |
 | A failed update (`sherlockos-update-notify`) | « Expliquer », « Réparer » | The same, from the update's journal |
@@ -57,7 +57,9 @@ and its conversation is created and drawn through the shared pieces.
 - `sherlock_ui::ask`: one plain bounded line, the paths named as far as they fit, every question
   names its paths, the service gets exactly one `ask` line.
 - Evidence (`src/ask.rs`, `scenarios::ask_sherlock_names_the_selection_in_his_panel`): the entries
-  offered by what is selected, and the request received by a fake service.
+  offered by what is selected, and the request written in its panel's field;
+  `scenarios::sherlock_s_panel_asks_about_the_selection_and_shows_his_answer`: sent to a
+  conversations' service with a fake `sherlockd`, the file attached, his answer drawn.
 - Control Room: the button of the page sends « Aide-moi avec : <page> ».
 - `sherlockd` (`tests/watch.rs`): an error has both actions, each writes its own request, the
   other alerts keep one; `distro/update/tests/test-package.sh`: the notifier's actions run

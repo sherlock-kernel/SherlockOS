@@ -242,6 +242,15 @@ pub mod text {
     ];
     pub const MORE_SETTINGS: Tr = Tr("sherlock-app-more-settings");
     pub const MORE_SETTINGS_LINE: Tr = Tr("sherlock-app-more-settings-line");
+    pub const PROJECTS_LINE: Tr = Tr("sherlock-app-projects-line");
+    pub const NO_FOLDER: Tr = Tr("sherlock-app-no-folder");
+    /// A project's card (lot SH-08b): « 3 conversations · Hier », or none yet.
+    pub fn project_card_line(count: usize, when: Option<&str>) -> String {
+        match when {
+            Some(when) => crate::t!("sherlock-app-project-card-line", count = count, when = when),
+            None => crate::t!("sherlock-app-project-card-empty"),
+        }
+    }
     pub const SETUP_TITLE: Tr = Tr("sherlock-app-setup-title");
     pub const SETUP_LINE: Tr = Tr("sherlock-app-setup-line");
     /// The three steps before the first request (lot SH-08c), each a title and a line.

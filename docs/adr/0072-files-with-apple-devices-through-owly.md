@@ -158,7 +158,8 @@ same notification follows.
    that cuts the Wi-Fi, 15 minutes otherwise). That bound is `owlyd`'s own: the radio comes back
    at T whatever happens to the session. `ready` within 30 s, else the attempt fails and says
    so.
-2. `owly receive --json --dir` on the download folder (« Téléchargements », created if missing)
+2. `owly receive --json --dir` on the download folder (« Téléchargements », created if missing;
+   the desktop when the owner chose it, lot DK-05)
    with the computer's name; `ready` within 15 s, else the same.
 3. The window counts down in the tile and in the bar's indicator. Each `request` opens the
    request's sheet: the sender, the file names, the preview, « Accepter » and « Refuser ». The
