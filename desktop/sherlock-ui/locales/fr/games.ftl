@@ -305,6 +305,7 @@ games-options-proton-help = Proton fait fonctionner les jeux Windows. Change de 
 games-options-proton-running = Quitte d'abord le jeu en cours : Steam redémarre pour changer la version de Proton.
 games-options-counter = Compteur de performances
 games-options-counter-line = Affiche les images par seconde pendant le jeu (MangoHud).
+games-options-counter-next = S'applique au prochain lancement du jeu.
 games-options-sherlock-line = Il lit le journal du dernier lancement.
 games-options-sherlock-never = Lance le jeu une fois d'abord.
 games-uninstall-title = Désinstaller { $game } ?

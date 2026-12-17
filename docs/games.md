@@ -1104,16 +1104,22 @@ primary monitor.
   Steam has no address that pauses one download, so « Mettre en pause » is not offered.
 - **Starting a game**: the prefix's Documents are linked first (`documents`), then
   `steam://rungameid/<appid>` is handed to Steam's client through `Client::open` (lot J-44): a
-  client not running yet is started by the interface, with MangoHud's variables and
-  `PROTON_LOG=1`; the game's card is in its own launch options (lot J-43, below). While a game's
+  client not running yet is started by the interface, with `PROTON_LOG=1`; the game's card, and
+  MangoHud's variables when it is wanted, are in its own launch options (lots J-43 and Q-321,
+  below). A client running off the dedicated card (started from a terminal) is stopped first,
+  unless a game runs, and started again on it (lot Q-321). While a game's
   `reaper` process is there (`RunningAppID` may be missing during the game, or left after it,
   issues #866 and #875), the power profile is performance (`powerprofilesctl`), the running
   containers are paused (`docker pause`) and the game scheduler runs (`docs/game-scheduler.md`);
   all go back as found when it ends (lot J-25, `surroundings.rs`). The session runs no
   notification daemon: nothing pops up.
-- **Steam's client** starts with the interface in the session, silent, without a graphics
-  card's variables (issue #874: they kept the dedicated card awake for the client itself) and
-  with the environment the interface was started with (`gpu::for_child`, ADR 0018). Without an account signed in, a screen asks to sign in once:
+- **Steam's client** starts with the interface in the session, silent, as the desktop starts
+  it (lot Q-321): through `sherlockos-gpu-run` when its entry prefers the dedicated card
+  (`PrefersNonDefaultGPU=true`, Valve's `steam.desktop` and Flathub's), on a machine with one,
+  the rule of the dock and the launcher (`dock::launch::runner_for`, `offload::steam_runner`);
+  « Ouvrir Steam » and a game's page in Steam too. Otherwise with the environment the interface
+  was started with (`gpu::for_child`, ADR 0018), never the interface's renderer choice
+  (`games/tests/gpu_children.rs`). Without an account signed in, a screen asks to sign in once:
   it creates `$XDG_RUNTIME_DIR/sherlockos-steam-signin`, which lets the compositor show Steam's
   sign-in window (lot J-23), and removes it once `loginusers.vdf` names an account that signs in
   by itself. Without Steam installed, a screen says to add the Game module.
@@ -1500,10 +1506,14 @@ page « Limite d'images » (`fps-`), over the interface (`interface-`) and with 
 (`windows-`, lot J-47); the two of the board and the two of « Fenêtres » are visual references. **Not verified on a machine**: the panel over a real game in full screen, the
 counter's switch shown at once by MangoHud under Proton.
 
-- **Frame limit**: the gaming module brings MangoHud (`mangohud`, `lib32-mangohud`). Steam's
-  client starts with `MANGOHUD=1` and `MANGOHUD_CONFIGFILE=$XDG_STATE_HOME/sherlockos/mangohud.conf` (`~/.local/state` by default: Steam's container shares the home, not `$XDG_RUNTIME_DIR`)
-  (`no_display`, `fps_limit=…`), which its games inherit: MangoHud's overlay stays hidden, and it
-  reads the file again when the menu changes it. Without MangoHud, the row is not shown.
+- **Frame limit**: the gaming module brings MangoHud (`mangohud`, `lib32-mangohud`). A game
+  whose « Compteur de performances » is on, or any game while a frame limit is chosen, starts
+  with `MANGOHUD=1` and `MANGOHUD_CONFIGFILE=$XDG_STATE_HOME/sherlockos/mangohud.conf` (`~/.local/state` by default: Steam's container shares the home, not `$XDG_RUNTIME_DIR`)
+  (`no_display`, `fps_limit=…`) in its own launch options (lot Q-321), MangoHud's overlay hidden
+  unless its counter is on; MangoHud reads the file again when the menu changes it. Any other
+  game starts without MangoHud: a limit chosen over it applies at its next launch. The file is
+  written only when its values change: MangoHud 0.8.4 reloads it in every Vulkan instance at
+  once, without a lock (its issue 2253). Without MangoHud, the row is not shown.
 - **Discord**: never bundled. Its Flatpak (`com.discordapp.Discord`, user installation from
   Flathub) or the distribution's `discord`. Flathub is a remote of the system installation only
   (it comes with Arch's `flatpak` package), so the install (`quick::install_discord`, for the
@@ -2028,7 +2038,7 @@ chooses, B goes back one page then closes it, ≡ and X close it, the focus goes
 | « Ajouter aux favoris » / « Retirer des favoris » | Always | At once, the panel stays |
 | « Carte graphique » · the choice | Two cards, the dedicated one with its driver, a game of Steam (lot J-43), added by hand (G-14) or of Heroic (G-21) | Its page: « Automatique » (« Suit le réglage du Menu : carte graphique dédiée. », or the integrated chip when « Menu » says so, or beside an NVIDIA card for a game outside Steam, lot G-21), « Carte graphique dédiée », « Puce graphique intégrée » (« Consomme moins d'énergie. Moins rapide. »), the one made checked; help « S'applique au prochain lancement. Steam redémarre alors une fois. » for Steam's, « S'applique au prochain démarrage de Heroic. » for Heroic's, « S'applique au prochain lancement. » otherwise |
 | « Version de Proton » · « Celle de Steam » or the version | Not for a Linux game running natively | Its page: « Celle de Steam » and each version installed, the one chosen checked. Chosen: `CompatToolMapping` written with Steam's client stopped (« What is changed »); refused while a game runs, which the stop would end |
-| « Compteur de performances », a switch | MangoHud installed, a Steam game or a game added by hand (lot G-14e: the interface starts it with MangoHud's variables) | Kept in `$XDG_CONFIG_HOME/sherlockos/games-counter` (one id per line). MangoHud already runs hidden under every game Steam's client starts, with the frame limit's file (`$XDG_STATE_HOME/sherlockos/mangohud.conf`): « Jouer » writes `no_display` in it or not for that game, the end of the game writes it back, the frame limit kept. Switched over the game running, it shows or hides at once (MangoHud reads its file again) |
+| « Compteur de performances », a switch | MangoHud installed, a Steam game or a game added by hand (lot G-14e: the interface starts it with MangoHud's variables) | Kept in `$XDG_CONFIG_HOME/sherlockos/games-counter` (one id per line). On, MangoHud goes into the game's launch options at its next launch (Steam restarts once for it, lot Q-321); over a game running without it, the row says « S'applique au prochain lancement du jeu. ». With the frame limit's file (`$XDG_STATE_HOME/sherlockos/mangohud.conf`): « Jouer » writes `no_display` in it or not for that game, the end of the game writes it back, the frame limit kept. Switched over a game started with MangoHud, it shows or hides at once (MangoHud reads its file again) |
 | « Demander à Sherlock » | Installed, its source keeps a log. Never launched: shown, not chosen, « Lance le jeu une fois d'abord. » | Sherlock's sheet over the page |
 | « Vérifier les fichiers » | Installed, no download under way | `steam://validate/<appid>` |
 | « Ouvrir dans Steam » | The source opens a game's page | Steam's page of the game, in our frame |
@@ -2134,6 +2144,19 @@ stop would end: the game keeps its options then. The choice per game is kept in
 `$XDG_CONFIG_HOME/sherlockos/games-cards` (`<id> <card>` a line, « Automatique » not written).
 A game started from Steam's own interface before its first launch from ours has no card of
 ours.
+
+**Steam's client on the dedicated card (lot Q-321).** The launch options alone were not enough:
+on the owner's laptop (AMD Renoir, RTX 3060 Mobile, NVIDIA 620.85, Proton Experimental), Detroit:
+Become Human ended 6 to 10 s after its start, no window, `vkGetSwapchainImagesKHR` faulting in
+`win32u.so` under `winevulkan.so` in the game's own process, whenever Steam's client ran without
+the card's variables (the game mode's interface, or a terminal), and ran when the client was started
+through `sherlockos-gpu-run`, as the desktop's launcher starts it from `steam.desktop`
+(`PrefersNonDefaultGPU=true`). So the interface starts the client the same way (« Steam's client »
+above), and a client found running off its card (its `/proc/<pid>/environ` without the runner's
+variables) is stopped at « Jouer » and started again on it, unless a game runs. The cost of #874
+comes back: the client's web helper opens the RTX, which stays awake while Steam runs, as on the
+desktop. MangoHud's variables no longer go to the client (they hooked every game's swapchain, its
+counter off), only to a game that wants them (« Frame limit » below).
 
 **Read back after a launch.** 15, 45 and 105 s after the game's processes appear (the processes
 under Steam's `reaper` for it), until one read answers, the interface reads the memory they hold

@@ -585,8 +585,12 @@ pub struct App {
     discord_quit: bool,
     /// When Discord was started again after it went away.
     discord_restarts: Vec<Instant>,
-    /// The variables Steam's client gets, for the sources found again: never the card's.
+    /// The variables Steam's client gets, for the sources found again: never the card's nor
+    /// MangoHud's (lot Q-321).
     offload: Vec<(String, String)>,
+    /// The game last started with MangoHud's variables: its counter and its frame limit change
+    /// at once while it runs; another game's only at its next launch (lot Q-321).
+    pub mangohud_in: Option<Id>,
     /// The card of each game: chosen, given in its launch options, seen after a launch (lot
     /// J-43).
     pub gpu: crate::offload::Cards,
@@ -662,14 +666,11 @@ impl App {
         let drm = std::path::Path::new("/sys/class/drm");
         let offload = crate::offload::variables(drm);
         let quick_places = quick::Places::of_session();
-        // MangoHud under the games, hidden, for the Quick Access menu's frame limit.
-        let limiter = quick_places
-            .as_ref()
-            .map(quick::limiter_variables)
-            .unwrap_or_default();
-        // The card's variables go to each game in its launch options, not to Steam's client,
-        // which would keep the dedicated card awake (issue #874).
-        let variables: Vec<(String, String)> = limiter;
+        // Nothing for every game: MangoHud's variables go to each game alone, in its launch
+        // options with its card's (`game_variables`); on Steam's client they hooked every
+        // game's swapchain, its counter off. The client itself starts on the dedicated card
+        // through its runner, as the desktop starts it (`offload::steam_runner`, lot Q-321).
+        let variables: Vec<(String, String)> = Vec::new();
         let mut app = Self::with_sources(discover(places.as_ref(), &variables), session);
         app.offload = variables;
         app.quick_places = quick_places;
@@ -813,6 +814,7 @@ impl App {
             discord_restarts: Vec::new(),
             connected: None,
             offload: Vec::new(),
+            mangohud_in: None,
             gpu: crate::offload::Cards::default(),
             account_menu: None,
             options: None,
@@ -3325,6 +3327,8 @@ fn discover(places: Option<&source::Places>, variables: &[(String, String)]) -> 
     let settings = source::Settings {
         offload: variables.to_vec(),
         prepare: sherlock_ui::gpu::for_child,
+        // Steam's client on the dedicated card, as the desktop starts it (lot Q-321).
+        runner: places.and_then(|p| crate::offload::steam_runner(&p.home)),
     };
     let mut found = places.map(source::discover).unwrap_or_default();
     for source in &mut found {

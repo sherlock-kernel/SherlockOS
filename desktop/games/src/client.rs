@@ -1,6 +1,6 @@
-//! Steam's client, driven without a window (ADR 0062): started silent with the dedicated card's
-//! variables (the games it starts inherit them) and its web views off the card, stopped and
-//! waited for before its files are changed, handed `steam://` addresses.
+//! Steam's client, driven without a window (ADR 0062): started silent, on the dedicated card as
+//! the desktop starts it (its `Runner`, `sherlockos-gpu-run`, lot Q-321) and its web views off
+//! the card, stopped and waited for before its files are changed, handed `steam://` addresses.
 //!
 //! The client started here is watched (issue #863): its end is seen on the process spawned, not
 //! only on `steam.pid`; two ends in a row soon after the start stop the automatic starts; a
@@ -91,12 +91,26 @@ struct Watch {
     activity: Option<(u32, u64, Instant)>,
 }
 
+/// What starts the client on the dedicated card, as the desktop starts Steam from its entry
+/// (`PrefersNonDefaultGPU=true`, `sherlockos-gpu-run`, ADR 0062): `program` before the client's
+/// command, and the variables it gives, which a client running there holds (lot Q-321).
+///
+/// Detroit: Become Human (Proton, native Vulkan, on the RTX of a hybrid laptop) ended at once,
+/// `vkGetSwapchainImagesKHR` faulting in `win32u.so` under `winevulkan.so`, when the client ran
+/// without them, its own launch options holding the card's variables all the same; started
+/// through `sherlockos-gpu-run`, as the desktop's launcher starts it, it ran.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Runner {
+    pub program: PathBuf,
+    pub env: Vec<(String, String)>,
+}
+
 /// The client of a `Steam`, and the variables its games get.
 #[derive(Debug, Clone)]
 pub struct Client {
     pub steam: Steam,
-    /// The variables the client is started with, which its games inherit: never a graphics
-    /// card's, which would keep the dedicated card awake for the client (issue #874).
+    /// The variables the client is started with, which its games inherit: the game's journal.
+    /// Never MangoHud's, which went to every game (lot Q-321); the card's come from `runner`.
     pub offload: Vec<(String, String)>,
     /// Where `steam` and `flatpak` are looked for.
     pub path: Vec<PathBuf>,
@@ -107,6 +121,8 @@ pub struct Client {
     pub proc: PathBuf,
     /// The session runs in the game mode (`SHERLOCKOS_MODE=game`).
     pub game_mode: bool,
+    /// The client started on the dedicated card through it, as on the desktop (lot Q-321).
+    pub runner: Option<Runner>,
     watch: Arc<Mutex<Watch>>,
 }
 
@@ -122,6 +138,7 @@ impl Client {
             prepare: |command| command,
             proc: PathBuf::from("/proc"),
             game_mode: std::env::var_os("SHERLOCKOS_MODE").is_some_and(|mode| mode == "game"),
+            runner: None,
             watch: Arc::default(),
         }
     }
@@ -137,15 +154,25 @@ impl Client {
             .find(|p| p.is_file())
     }
 
-    /// The command that runs the client with `args`: `steam …` or `flatpak run … …`.
+    /// The command that runs the client with `args`: `steam …` or `flatpak run … …`, through
+    /// the `runner` when there is one.
     pub fn command(&self, args: &[&str]) -> Option<Command> {
-        let mut command = if self.steam.flatpak {
-            let mut command = Command::new(self.program("flatpak")?);
-            command.args(["run", FLATPAK]);
-            command
+        let program = self.program(if self.steam.flatpak {
+            "flatpak"
         } else {
-            Command::new(self.program("steam")?)
+            "steam"
+        })?;
+        let mut command = match &self.runner {
+            Some(runner) => {
+                let mut command = Command::new(&runner.program);
+                command.arg(program);
+                command
+            }
+            None => Command::new(program),
         };
+        if self.steam.flatpak {
+            command.args(["run", FLATPAK]);
+        }
         command
             .args(args)
             .stdin(Stdio::null())
@@ -163,6 +190,26 @@ impl Client {
             .ok()?;
         let comm = std::fs::read_to_string(self.proc.join(pid.to_string()).join("comm")).ok()?;
         (comm.trim().starts_with("steam") && activity(&self.proc, pid).is_some()).then_some(pid)
+    }
+
+    /// Whether the client running was started off the dedicated card: a `runner` is wanted and
+    /// the client's environment lacks one of its variables. `false` when it does not run or its
+    /// environment cannot be read (lot Q-321).
+    pub fn off_its_card(&self) -> bool {
+        let Some(runner) = self.runner.as_ref().filter(|r| !r.env.is_empty()) else {
+            return false;
+        };
+        let Some(pid) = self.pid() else {
+            return false;
+        };
+        let Ok(environ) = std::fs::read(self.proc.join(pid.to_string()).join("environ")) else {
+            return false;
+        };
+        let held: Vec<&[u8]> = environ.split(|b| *b == 0).collect();
+        !runner.env.iter().all(|(name, value)| {
+            let pair = format!("{name}={value}");
+            held.contains(&pair.as_bytes())
+        })
     }
 
     /// Whether the client's process is there, answering or not.
@@ -631,6 +678,87 @@ mod tests {
         other.kill().unwrap();
         other.wait().unwrap();
         drop(hung.stdin.take());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Lot Q-321: Detroit: Become Human ended at once in the game mode, Steam's client started
+    /// there without the dedicated card's variables, and ran when the client was started as the
+    /// desktop starts it, through `sherlockos-gpu-run`. The client now starts through its
+    /// runner, and one running without its variables is seen.
+    #[test]
+    fn the_client_starts_through_its_runner_and_one_off_its_card_is_seen() {
+        use std::os::unix::fs::PermissionsExt;
+        let (mut client, dir) = fake(
+            "runner",
+            "here=\"$(dirname \"$0\")\"\nprintf '%s\\n' \"$@\" > \"$here/args\"\n\
+             env > \"$here/env.part\" && mv \"$here/env.part\" \"$here/env\"",
+        );
+        let runner = dir.join("gpu-run");
+        std::fs::write(
+            &runner,
+            "#!/bin/sh\nexport __NV_PRIME_RENDER_OFFLOAD=1\nexec \"$@\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&runner, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let nv = ("__NV_PRIME_RENDER_OFFLOAD".to_owned(), "1".to_owned());
+        client.runner = Some(Runner {
+            program: runner.clone(),
+            env: vec![nv.clone()],
+        });
+        let command = client.command(&["-silent"]).unwrap();
+        assert_eq!(command.get_program(), runner.as_os_str());
+        client.open(Address::Run(1_222_140)).unwrap();
+        let start = Instant::now();
+        let env = loop {
+            if let Ok(env) = std::fs::read_to_string(dir.join("bin/env")) {
+                break env;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10), "never started");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert!(
+            env.lines().any(|l| l == "__NV_PRIME_RENDER_OFFLOAD=1"),
+            "{env}"
+        );
+        let args = std::fs::read_to_string(dir.join("bin/args")).unwrap();
+        assert!(
+            args.lines().any(|l| l == "steam://rungameid/1222140"),
+            "{args}"
+        );
+
+        // A client someone started without the variables (a terminal): off its card. One
+        // started with them, or without a runner wanted: not.
+        let idle = dir.join("idle/steam");
+        std::fs::create_dir_all(idle.parent().unwrap()).unwrap();
+        std::fs::write(&idle, "#!/bin/sh\nread line\n").unwrap();
+        std::fs::set_permissions(&idle, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let running = |with: bool| {
+            let mut command = Command::new(&idle);
+            command.stdin(Stdio::piped()).env_remove(&nv.0);
+            if with {
+                command.env(&nv.0, &nv.1);
+            }
+            let child = command.spawn().unwrap();
+            std::fs::write(dir.join("steam.pid"), child.id().to_string()).unwrap();
+            std::thread::sleep(Duration::from_millis(200));
+            child
+        };
+        let end = |mut child: Child| {
+            child.kill().unwrap();
+            child.wait().unwrap();
+        };
+        let off = running(false);
+        assert!(client.running());
+        assert!(client.off_its_card(), "started without the variables");
+        let runner_wanted = client.runner.take();
+        assert!(!client.off_its_card(), "no runner on this machine");
+        client.runner = runner_wanted;
+        end(off);
+        let on = running(true);
+        assert!(client.running());
+        assert!(!client.off_its_card(), "started with them");
+        end(on);
+        assert!(!client.off_its_card(), "not running");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

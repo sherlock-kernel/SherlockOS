@@ -1734,6 +1734,7 @@ dependencies = [
  "mime-apps",
  "serde_json",
  "sha2",
+ "sherlock-ui",
  "thiserror 2.0.21",
  "tracing",
 ]
@@ -1743,6 +1744,7 @@ name = "games-app"
 version = "2027.0.0"
 dependencies = [
  "appearance-config",
+ "dock",
  "games",
  "iced",
  "iced_exwlshell",

@@ -1485,6 +1485,8 @@ pub mod text {
     pub const OPTIONS_PROTON_RUNNING: Tr = Tr("games-options-proton-running");
     pub const OPTIONS_COUNTER: Tr = Tr("games-options-counter");
     pub const OPTIONS_COUNTER_LINE: Tr = Tr("games-options-counter-line");
+    /// The counter or the frame limit changed over a game started without MangoHud (lot Q-321).
+    pub const OPTIONS_COUNTER_NEXT: Tr = Tr("games-options-counter-next");
     pub const OPTIONS_SHERLOCK_LINE: Tr = Tr("games-options-sherlock-line");
     pub const OPTIONS_SHERLOCK_NEVER: Tr = Tr("games-options-sherlock-never");
     pub const UNINSTALL_FILES_UNSIZED: Tr = Tr("games-uninstall-files-unsized");

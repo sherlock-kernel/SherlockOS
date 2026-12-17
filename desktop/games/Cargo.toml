@@ -22,5 +22,16 @@ tracing = "=0.1.44"
 # The desktop entries of the games installed as applications (`source::applications`).
 mime-apps = { path = "../mime-apps" }
 
+[dev-dependencies]
+# The renderer choice of the Games interface given to a test process, and the check of what
+# Steam's client gets (lot Q-321, after Q-294). Without iced, as `sherlockos-gpu-run`.
+sherlock-ui = { path = "../sherlock-ui", default-features = false }
+
+# Starts Steam's client from a process given a renderer choice, which needs a single thread: no
+# libtest harness (lots Q-294, Q-321).
+[[test]]
+name = "gpu_children"
+harness = false
+
 [lints]
 workspace = true

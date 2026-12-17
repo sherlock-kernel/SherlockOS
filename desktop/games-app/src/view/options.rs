@@ -99,7 +99,18 @@ impl App {
                 }
             }
             Action::Counter => Choice {
-                line: Some((t::OPTIONS_COUNTER_LINE.get().to_owned(), false)),
+                // Over the game running started without MangoHud: at its next launch (lot
+                // Q-321).
+                line: Some((
+                    if self.mangohud_later(id) {
+                        t::OPTIONS_COUNTER_NEXT
+                    } else {
+                        t::OPTIONS_COUNTER_LINE
+                    }
+                    .get()
+                    .to_owned(),
+                    false,
+                )),
                 end: End::Switch(self.counter.on(id)),
                 ..plain(Lead::Icon(Icon::Gauge), t::OPTIONS_COUNTER.get().to_owned())
             },

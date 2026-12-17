@@ -16,6 +16,7 @@ use super::{App, Message, Picture, START_TIMEOUT, Target, Warning, spawn, steam_
 use crate::focus::Focus;
 use crate::notice::{self, Failure};
 use crate::pad::Press;
+use crate::quick;
 
 /// After this long without the game, the line says that the launch takes longer than usual.
 pub const SLOW: Duration = Duration::from_secs(30);
@@ -171,8 +172,13 @@ impl App {
         };
         let launch = source.launch(&id);
         let failure = Failure::Launcher(source.name().to_owned());
-        // The card chosen for the game, or in « Menu », given to it alone (issue #874).
-        let card = self.gpu.given(&id, self.saved.card);
+        // The card chosen for the game, or in « Menu », given to it alone (issue #874), and
+        // MangoHud when it is wanted for it (lot Q-321).
+        let card = self.game_variables(&id);
+        self.mangohud_in = card
+            .iter()
+            .any(|(name, _)| name == quick::MANGOHUD)
+            .then(|| id.clone());
         let now = Instant::now();
         if let Some(shown) = &mut self.launch {
             shown.phase = Phase::Starting;
@@ -205,6 +211,37 @@ impl App {
                 Err(reason) => Message::Done(Err(reason)),
             },
         )
+    }
+
+    /// The variables `id` is started with, given to it alone: in its launch options for Steam's
+    /// games, on its process for a game added by hand. MangoHud's when its « Compteur de
+    /// performances » is on or a frame limit is chosen, and only then (lot Q-321): given to
+    /// Steam's client, its Vulkan layer hooked the swapchain of every game, the counter off.
+    /// Then the card's, `CARD_MARK` last (lot J-43).
+    pub(crate) fn game_variables(&self, id: &Id) -> Vec<(String, String)> {
+        let card = self.gpu.given(id, self.saved.card);
+        let mangohud = match &self.quick_places {
+            Some(places) if self.mangohud_wanted(id) => quick::limiter_variables(places),
+            _ => Vec::new(),
+        };
+        crate::offload::with_mangohud(mangohud, card)
+    }
+
+    /// Whether `id` starts with MangoHud: it can (`counter_offered`), and its counter is on or
+    /// a frame limit is chosen in « Accès rapide ».
+    pub(crate) fn mangohud_wanted(&self, id: &Id) -> bool {
+        self.counter_offered(id)
+            && (self.counter.on(id)
+                || self
+                    .counter
+                    .mangohud
+                    .as_deref()
+                    .is_some_and(|file| quick::read_fps(file) > 0))
+    }
+
+    /// `id` runs, started without MangoHud: its counter shows at its next launch only.
+    pub(crate) fn mangohud_later(&self, id: &Id) -> bool {
+        self.quick.running.as_ref() == Some(id) && self.mangohud_in.as_ref() != Some(id)
     }
 
     /// Every second: the wait runs out, or the game ran long enough for the screen to leave.

@@ -2315,6 +2315,146 @@ fn the_new_buttons_do_what_their_hints_say() {
 
 /// Lot J-42: X opens the « Options » panel of the focused game, wherever it is; its rows do what
 /// they say, the Proton version on a second page, the counter kept and given to MangoHud.
+/// Lot Q-321: Detroit: Become Human ended at once in the game mode and ran on the desktop, whose
+/// launcher starts Steam's client on the dedicated card. The game mode's interface now starts it
+/// the same way, and gives MangoHud to a game in its own launch options when its counter is on or
+/// a frame limit is chosen, never otherwise, never to the client: what a game starts with, its
+/// launch options over its client's environment, is the same in both modes.
+#[test]
+fn a_game_starts_with_the_same_variables_in_both_modes_mangohud_only_when_wanted() {
+    use crate::offload::{CARD_MARK, Card, Cards};
+    let dir = std::env::temp_dir().join(format!("games-mangohud-q321-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    std::fs::write(dir.join("bin/mangohud"), "#!/bin/sh\n").unwrap();
+    let places = crate::quick::Places {
+        runtime: dir.join("run"),
+        home: dir.clone(),
+        state: dir.join("state"),
+        path: vec![dir.join("bin")],
+    };
+    let pair = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+    // The owner's laptop: the RTX's variables, as the Games interface writes them.
+    let rtx = vec![
+        pair("__NV_PRIME_RENDER_OFFLOAD", "1"),
+        pair("__VK_LAYER_NV_optimus", "NVIDIA_only"),
+        pair("__GLX_VENDOR_LIBRARY_NAME", "nvidia"),
+        pair("MESA_VK_DEVICE_SELECT", "10de:2520"),
+        pair("DXVK_FILTER_DEVICE_NAME", "NVIDIA"),
+        pair("VKD3D_FILTER_DEVICE_NAME", "NVIDIA"),
+    ];
+    let mut app = app();
+    app.quick_places = Some(places.clone());
+    app.counter.mangohud = Some(places.mangohud());
+    app.gpu = Cards {
+        dedicated: rtx.clone(),
+        ..Cards::default()
+    };
+    let detroit = id(1);
+    let mut card = rtx.clone();
+    card.push(pair(CARD_MARK, Card::Dedicated.key()));
+    let mangohud = vec![
+        pair("MANGOHUD", "1"),
+        pair(
+            "MANGOHUD_CONFIGFILE",
+            &places.mangohud().display().to_string(),
+        ),
+    ];
+
+    // Its counter off, no frame limit: no MangoHud, the card alone.
+    assert_eq!(app.game_variables(&detroit), card);
+    // Its counter on: MangoHud first, the card after it, the mark last.
+    app.counter.games.push(detroit.clone());
+    assert_eq!(
+        app.game_variables(&detroit),
+        [mangohud.clone(), card.clone()].concat()
+    );
+    app.counter.games.clear();
+    // A frame limit: MangoHud, which holds it, hidden.
+    crate::quick::write_fps(&places.mangohud(), 60).unwrap();
+    assert!(!crate::quick::read_shown(&places.mangohud()));
+    assert_eq!(
+        app.game_variables(&detroit),
+        [mangohud.clone(), card.clone()].concat()
+    );
+    crate::quick::write_fps(&places.mangohud(), 0).unwrap();
+    assert_eq!(app.game_variables(&detroit), card);
+    // A machine with one card: MangoHud alone, closed by the mark.
+    app.counter.games.push(detroit.clone());
+    app.gpu = Cards::default();
+    assert_eq!(
+        app.game_variables(&detroit),
+        [mangohud.clone(), vec![pair(CARD_MARK, "none")]].concat()
+    );
+    // Without MangoHud installed: nothing of it.
+    app.counter.mangohud = None;
+    assert!(app.game_variables(&detroit).is_empty());
+
+    // What the game starts with: its launch options over its client's environment. Both
+    // modes start Steam's client the same way, from its entry (`PrefersNonDefaultGPU=true`)
+    // through `sherlockos-gpu-run`, which gives it the dedicated card's offload: the desktop's
+    // launcher (`dock::launch::runner_for`), the game mode's interface (`offload::steam_runner`).
+    let started = |client: &[(String, String)], options: &[(String, String)]| {
+        let mut env: std::collections::BTreeMap<String, String> = client.iter().cloned().collect();
+        env.extend(options.iter().cloned());
+        env
+    };
+    let chips = [
+        sherlock_ui::gpu::Chip {
+            vendor: 0x10de,
+            driver: "nvidia".into(),
+            boot_vga: false,
+        },
+        sherlock_ui::gpu::Chip {
+            vendor: 0x1002,
+            driver: "amdgpu".into(),
+            boot_vga: true,
+        },
+    ];
+    let offload: Vec<(String, String)> = sherlock_ui::gpu::dedicated_environment(&chips)
+        .unwrap()
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .collect();
+    assert_eq!(offload, rtx[..3], "the RTX's offload");
+    let valve = "[Desktop Entry]\nType=Application\nName=Steam\nExec=steam %U\n\
+                 PrefersNonDefaultGPU=true\n";
+    let entry = mime_apps::entry::parse("steam.desktop", std::path::Path::new("/s"), valve, &[]);
+    let runner = crate::offload::runner_from(entry.as_ref(), "/gpu-run".into(), offload.clone())
+        .expect("Valve's entry prefers the dedicated card");
+    assert!(app.offload.is_empty(), "nothing else for every game");
+    let game_mode: Vec<(String, String)> = [runner.env.clone(), app.offload.clone()].concat();
+    let desktop = offload.clone();
+    app.counter.mangohud = Some(places.mangohud());
+    app.gpu = Cards {
+        dedicated: rtx.clone(),
+        ..Cards::default()
+    };
+    for on in [false, true] {
+        app.counter.games = if on {
+            vec![detroit.clone()]
+        } else {
+            Vec::new()
+        };
+        let options = app.game_variables(&detroit);
+        let (game, desk) = (started(&game_mode, &options), started(&desktop, &options));
+        assert_eq!(game, desk, "the counter {on}: the same in both modes");
+        assert_eq!(game.contains_key("MANGOHUD"), on, "{game:?}");
+        assert_eq!(
+            game.get("__NV_PRIME_RENDER_OFFLOAD").map(String::as_str),
+            Some("1")
+        );
+    }
+    // The interface starts the game with MangoHud: its counter and frame limit act at once over
+    // it; over a game started without it, at its next launch.
+    app.quick.running = Some(detroit.clone());
+    app.mangohud_in = None;
+    assert!(app.mangohud_later(&detroit));
+    app.mangohud_in = Some(detroit.clone());
+    assert!(!app.mangohud_later(&detroit));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn the_options_panel_sets_the_game() {
     use super::options::{Line, Page};
