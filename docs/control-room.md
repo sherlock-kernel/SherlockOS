@@ -145,7 +145,7 @@ parcel for « SherlockOS », « Arch Linux » and « Applications », the chip f
 | « Apparence » | Wallpaper among the installed ones, « Suivre le thème » | `$XDG_CONFIG_HOME/sherlockos/wallpaper.conf` | « Compositor » |
 | « Bureau » | Icons on the desktop or not, their size (Ctrl + the wheel on the desktop too) and their text's, previews, « Ranger les icônes par », « Aligner sur la grille », hidden files, the home folder, the trash, the disks and the servers on the desktop (lot DK-04, `docs/desktop.md`) | `$XDG_CONFIG_HOME/sherlockos/desktop.conf` (`icons`, `icon-size`, `label-size`, `previews`, `arrange`, `snap`, `hidden`, `home`, `trash`, `disks`, `servers`) | « Desktop », « live » |
 | « Dock » | Size, magnification and its strength, hiding, edge (on « Apparence » until D-26l); Sherlock in the dock; the downloads stack in the dock, how it opens (fan, grid, list, automatic), shows (its files stacked or the folder) and sorts | `$XDG_CONFIG_HOME/dock/dock.conf` (`IconSize`… `ShowSherlock`, `Stack`, `StackView`, `StackDisplay`, `StackSort`) | « Dock », « live » |
-| « Barre » | The date before the time, the seconds, the battery's percentage (D-26s), the earbuds' battery (EB-10) | `$XDG_CONFIG_HOME/bar/bar.conf` (`[Bar]`: `ShowDate`, `ShowSeconds`, `BatteryPercent`, `EarbudsBattery`) | « Bar », « live (500 ms) » |
+| « Barre » | The date before the time, the seconds, the battery's percentage (D-26s), the earbuds' battery (EB-10); 24 or 12 hours, the icons shown, the bar's glass (PZ-07) | `$XDG_CONFIG_HOME/bar/bar.conf` (`[Bar]`: `ShowDate`, `ShowSeconds`, `BatteryPercent`, `EarbudsBattery`; `Clock`, `ShowNetwork`, `ShowBluetooth`, `ShowSound`, `ShowBattery`, `ShowTray`, `Glass` of PZ-07; Sherlock's head in `sherlock.conf`) | « Bar », « live (500 ms) » |
 | « Jeu et carte graphique » | The card that draws the desktop (on « Écrans » until D-26s) | `$XDG_CONFIG_HOME/sherlockos/graphics.conf` (`main-card`) | « Compositor », « at the next session (D-40) » |
 | « Clavier » | Layout (a menu of common xkb layouts, or « Celle du système »), delay before repetition (150 to 1000 ms) and repeats per second (2 to 50), a field to try them, « Touches en arrière-plan » and « Verr. Num au démarrage » (below), the desktop's shortcuts listed | `$XDG_CONFIG_HOME/sherlockos/keyboard.conf` | « Compositor » |
 | « Pavé tactile et souris » | Right click: « Appuyer à deux doigts » (default) or « Coin en bas à droite »; tap to click; natural scrolling; speed; off while typing | `$XDG_CONFIG_HOME/sherlockos/touchpad.conf` | « Compositor » |
@@ -722,10 +722,15 @@ an account the installer made is read from `/etc/passwd` like any other.
 (`dock_config::bar`), which the bar follows live (`docs/bar.md`): « Afficher la date » (the short
 date before the time), « Afficher les secondes » (the clock ticks each second; the 12 or 24 hour
 format follows the region), « Afficher le pourcentage de la batterie », « Afficher la batterie des écouteurs » (lot EB-10:
-the connected earbuds' level before the indicators, on by default). Only the key that changes
-is written; the icons kept in the bar (`[Tray]`) stay as they are. A note says where the bar's
-other settings are: an icon of the notification area is kept by dragging it into the bar,
-Sherlock's head is on « Sherlock ».
+the connected earbuds' level before the indicators, on by default). Lot PZ-07 adds « Format de
+l'heure » (« Selon la région », « 24 heures », « 12 heures »), the card « Icônes de la barre »
+(« Afficher le réseau », « Afficher Bluetooth », « Afficher le son », « Afficher la batterie »,
+« Afficher Sherlock », « Afficher la zone de notification ») and « Verre de la barre »
+(« Transparent », « Teinté », « Opaque »). « Afficher Sherlock » is `bar` of `sherlock.conf`,
+the same switch as « Dans la barre » on « Sherlock ». Only the key that changes is written; the
+icons kept in the bar (`[Tray]`) stay as they are. A note says that an icon of the notification
+area is kept by dragging it into the bar, and that the control centre keeps its button when
+every status icon is hidden.
 
 | Captures | |
 | --- | --- |

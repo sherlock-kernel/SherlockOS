@@ -188,6 +188,13 @@ ShowDate=true
 ShowSeconds=false
 BatteryPercent=true
 EarbudsBattery=true
+Clock=auto
+ShowNetwork=true
+ShowBluetooth=true
+ShowSound=true
+ShowBattery=true
+ShowTray=true
+Glass=translucent
 ```
 
 - `ShowDate`: the short date before the time (« mar. 24 nov. »), on by default.
@@ -197,8 +204,21 @@ EarbudsBattery=true
 - `BatteryPercent`: the charge in figures beside the battery's gauge, on by default.
 - `EarbudsBattery`: the connected earbuds' battery before the indicators (lot EB-10), on by
   default.
+- `Clock` (lot PZ-07): `auto`, the region's hours (the default), `24h` or `12h`, whatever the
+  region (`LocalTime::time_as`): « 21:46 » or « 9:46 PM ».
+- `ShowNetwork`, `ShowBluetooth`, `ShowSound`, `ShowBattery` (lot PZ-07): each indicator shown,
+  all by default. With every one hidden, the control centre keeps a button of its own, the two
+  sliders of the launcher's settings glyph, and its stop of Tab.
+- `ShowTray` (lot PZ-07): the notification area, the icons kept in the bar and the chevron of
+  the others, shown by default; hidden, it leaves Tab's order too.
+- `Glass` (lot PZ-07): `translucent`, the glass of « Verre » on « Apparence » as always;
+  `tinted`, that glass frosted and tinted with the accent (`theme::top_bar_fill`: a fifth of its
+  colour the accent's on the dark glass, an eighth on the light one, where the amber of a low
+  battery has the least contrast to give; every text and indicator stays at 4.5 to 1 over every
+  desktop, for each accent, `the_bar_tinted_or_opaque_stays_legible`); `opaque`, its colour
+  without transparency, its edge kept while it floats, and no blur asked behind it.
 
-Every key is optional; a value other than `true` or `false` gives the default and a line in the
+Every key is optional; a value the file gets wrong gives the default and a line in the
 log. The file is followed live (`source::settings`): its modification time and length are looked
 at every 500 ms, and it is read again when they change. An absent file is the bar as it always
 was. Sherlock's head in the bar stays in `sherlock.conf` (lot A-24c).

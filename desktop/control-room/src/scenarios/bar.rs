@@ -30,6 +30,7 @@ fn the_bar_page_writes_what_the_bar_shows_beside_its_icons() {
             show_seconds: true,
             battery_percent: false,
             earbuds_battery: false,
+            ..BarConfig::default()
         }
     );
     // Back as it was: only the keys that change are written.
@@ -64,4 +65,79 @@ fn the_bar_page_writes_what_the_bar_shows_beside_its_icons() {
     set_thread_language(Some(Language::English));
     capture(&app, "bar-en-wide-light", SIZES[0].0);
     set_thread_language(None);
+}
+
+/// Lot PZ-07: the clock's hours, the icons shown and the bar's glass written in `bar.conf`
+/// from the page, Sherlock's head in `sherlock.conf`; each found by the search. Capture:
+/// `bar-look-wide-dark`.
+#[test]
+fn the_bar_s_hours_icons_and_glass() {
+    use dock_config::bar::{BarGlass, ClockFormat};
+    let (_tmp, mut app) = bench_with("bar-look", &[("bar/bar.conf", "[Tray]\nPinned=vpn\n")]);
+    let _ = app.update(Message::Go(Page::Bar));
+    {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 2000.0));
+        for shown in [
+            t::BAR_ICONS_CARD.get(),
+            t::BAR_NETWORK.get(),
+            t::BAR_SHERLOCK.get(),
+            t::BAR_TRAY.get(),
+            t::BAR_GLASS.get(),
+        ] {
+            assert!(ui.find(shown).is_ok(), "{shown}");
+        }
+        ui.click(t::BAR_CLOCK_12.get()).expect("12 hours");
+        ui.click(t::BAR_GLASS_TINTED.get()).expect("tinted");
+        for message in ui.into_messages().collect::<Vec<_>>() {
+            let _ = app.update(message);
+        }
+    }
+    for change in [
+        Change::BarNetwork(false),
+        Change::BarBluetooth(false),
+        Change::BarSound(false),
+        Change::BarBattery(false),
+        Change::BarTray(false),
+        Change::Presence(crate::app::Presence::Bar(false)),
+    ] {
+        let _ = app.update(Message::Set(change));
+    }
+    let _ = app.flush();
+    app.finish_writes();
+    let text = fs::read_to_string(&app.paths.bar).expect("bar.conf");
+    assert!(text.starts_with("[Tray]\nPinned=vpn\n"), "{text}");
+    assert_eq!(
+        BarConfig::parse(&text).0,
+        BarConfig {
+            clock: ClockFormat::Twelve,
+            show_network: false,
+            show_bluetooth: false,
+            show_sound: false,
+            show_battery: false,
+            show_tray: false,
+            glass: BarGlass::Tinted,
+            ..BarConfig::default()
+        }
+    );
+    let sherlock = desktop_config::sherlock::Config::read(&app.paths.sherlock).expect("read");
+    assert!(!sherlock.bar, "the head out of the bar");
+    app.settle();
+    capture(&app, "bar-look-wide-dark", SIZES[0].0);
+    for (query, setting) in [
+        ("12 heures", Setting::BarClock),
+        ("format de l'heure", Setting::BarClock),
+        ("wifi", Setting::BarNetwork),
+        ("barre bluetooth", Setting::BarBluetooth),
+        ("volume", Setting::BarSound),
+        ("afficher la batterie", Setting::BarBattery),
+        ("afficher sherlock", Setting::BarSherlock),
+        ("zone de notification", Setting::BarTray),
+        ("discord", Setting::BarTray),
+        ("barre teinte", Setting::BarGlass),
+        ("verre de la barre", Setting::BarGlass),
+    ] {
+        let hits = crate::search::search(query);
+        assert!(hits.iter().any(|h| h.setting == setting), "{query}");
+    }
+    assert_eq!(Setting::BarSherlock.file(), Some(File::Sherlock));
 }

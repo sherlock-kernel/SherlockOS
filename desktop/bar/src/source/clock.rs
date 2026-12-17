@@ -38,9 +38,20 @@ impl LocalTime {
 
     /// Time, such as « 21:46 », or « 21:46:07 » with the `seconds`.
     pub fn time(&self, seconds: bool) -> String {
+        self.time_as(seconds, None)
+    }
+
+    /// Time with the 12-hour clock (`Some(true)`), the 24-hour one (`Some(false)`), or the
+    /// region's (`None`), as `bar.conf`'s `Clock` asks (lot PZ-07): « 9:46 PM ».
+    pub fn time_as(&self, seconds: bool, twelve_hours: Option<bool>) -> String {
+        let region = sherlock_ui::i18n::Region::current();
+        let region = sherlock_ui::i18n::Region {
+            twelve_hours: twelve_hours.unwrap_or(region.twelve_hours),
+            ..region
+        };
         match seconds {
-            true => strings::clock_seconds(self.hour, self.minute, self.second),
-            false => strings::clock(self.hour, self.minute),
+            true => region.clock_seconds(self.hour, self.minute, self.second),
+            false => region.clock(self.hour, self.minute),
         }
     }
 }
@@ -146,6 +157,11 @@ mod tests {
         // With the seconds the bar may show (lot D-26s).
         assert_eq!(time.with_second(7).time(true), "21:46:07");
         assert_eq!(time.with_second(60).second, 59);
+        // The hours the user chose, whatever the region (lot PZ-07).
+        assert_eq!(time.time_as(false, Some(true)), "9:46 PM");
+        assert_eq!(time.with_second(7).time_as(true, Some(true)), "9:46:07 PM");
+        assert_eq!(time.time_as(false, Some(false)), "21:46");
+        assert_eq!(time.time_as(false, None), time.time(false));
     }
 
     #[test]

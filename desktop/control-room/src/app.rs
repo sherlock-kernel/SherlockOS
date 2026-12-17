@@ -480,6 +480,15 @@ pub enum Change {
     BarPercent(bool),
     /// The earbuds' battery in the bar (lot EB-10).
     BarEarbuds(bool),
+    /// The clock's hours, the icons shown, the glass (lot PZ-07); Sherlock's head is
+    /// `Presence::Bar`.
+    BarClock(dock_config::bar::ClockFormat),
+    BarNetwork(bool),
+    BarBluetooth(bool),
+    BarSound(bool),
+    BarBattery(bool),
+    BarTray(bool),
+    BarGlass(dock_config::bar::BarGlass),
     Click(Click),
     TapToClick(bool),
     NaturalScroll(bool),
@@ -1982,7 +1991,14 @@ pub(crate) fn file_of(change: Change) -> File {
         Change::BarDate(_)
         | Change::BarSeconds(_)
         | Change::BarPercent(_)
-        | Change::BarEarbuds(_) => File::Bar,
+        | Change::BarEarbuds(_)
+        | Change::BarClock(_)
+        | Change::BarNetwork(_)
+        | Change::BarBluetooth(_)
+        | Change::BarSound(_)
+        | Change::BarBattery(_)
+        | Change::BarTray(_)
+        | Change::BarGlass(_) => File::Bar,
         Change::DesktopIcons(_)
         | Change::DesktopIconSize(_)
         | Change::DesktopLabelSize(_)
@@ -2096,6 +2112,13 @@ fn apply(s: &mut Settings, change: Change) {
         Change::BarSeconds(on) => s.bar.show_seconds = on,
         Change::BarPercent(on) => s.bar.battery_percent = on,
         Change::BarEarbuds(on) => s.bar.earbuds_battery = on,
+        Change::BarClock(clock) => s.bar.clock = clock,
+        Change::BarNetwork(on) => s.bar.show_network = on,
+        Change::BarBluetooth(on) => s.bar.show_bluetooth = on,
+        Change::BarSound(on) => s.bar.show_sound = on,
+        Change::BarBattery(on) => s.bar.show_battery = on,
+        Change::BarTray(on) => s.bar.show_tray = on,
+        Change::BarGlass(glass) => s.bar.glass = glass,
         Change::Click(click) => s.touchpad.click = click,
         Change::TapToClick(on) => s.touchpad.tap_to_click = on,
         Change::NaturalScroll(on) => s.touchpad.natural_scroll = on,

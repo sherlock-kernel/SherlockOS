@@ -136,6 +136,11 @@ the theme again), `theme_now` before the first frame:
 - the focus: on a motion over another window, the compositor focuses it and brings it forward,
   as a click would, unless a button is held, a drag runs, the window is an X11 menu or a panel
   keeps the keyboard (`appearance_config::focus_follows_pointer`).
+**The bar (lot PZ-07).** « Barre » takes « Format de l'heure » (the region's, 24 or 12 hours),
+the icons shown (network, Bluetooth, sound, battery, Sherlock, the notification area) and
+« Verre de la barre » (transparent, tinted with the accent, opaque), in `[Bar]` of `bar.conf`,
+which the bar reads again within 500 ms (`docs/bar.md`).
+
 **A wallpaper that changes (lot PZ-04).** « Fond d'écran » on « Apparence » offers « Faire
 défiler »: no (the default), the collection, or a folder of the user's chosen through the file
 chooser; « Changer d'image », every 5, 15 or 30 minutes, every hour, every 3 hours, every day,
