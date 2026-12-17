@@ -47,6 +47,9 @@ pub enum Event {
     /// The look of the windows changed (lot PZ-05): already applied to the process
     /// (`Look::apply`); the theme comes again after it.
     Look(crate::Look),
+    /// The text's size or fonts changed (lot PZ-06): already applied to the process
+    /// (`Text::apply`); the theme comes again after it.
+    Text(crate::Text),
     /// The icon theme of the applications (lot PZ-11), `None` for SherlockOS's: told at start
     /// and at each change, for the programs to look their icons up again.
     IconTheme(Option<String>),
@@ -91,7 +94,11 @@ pub fn follow_themes(
 ) -> io::Result<()> {
     follow(path, move |event| match event {
         Event::Theme(theme) => on_theme(theme),
-        Event::Accessibility(_) | Event::Accent(_) | Event::Look(_) | Event::IconTheme(_) => true,
+        Event::Accessibility(_)
+        | Event::Accent(_)
+        | Event::Look(_)
+        | Event::Text(_)
+        | Event::IconTheme(_) => true,
         Event::Problem(problem) => {
             tracing::warn!(%problem, "appearance file");
             true
@@ -115,6 +122,7 @@ fn run(path: &Path, timer: &Timer, mut on_event: impl FnMut(Event) -> bool) {
     let mut accessibility = None;
     let mut accent = None;
     let mut look = None;
+    let mut text = None;
     let mut icons: Option<Option<String>> = None;
     loop {
         if watch.is_none() {
@@ -159,6 +167,15 @@ fn run(path: &Path, timer: &Timer, mut on_event: impl FnMut(Event) -> bool) {
                         config.look.apply();
                         last = None;
                         if !on_event(Event::Look(config.look)) {
+                            return;
+                        }
+                    }
+                    // The text the same way (lot PZ-06).
+                    if text.as_ref() != Some(&config.text) {
+                        text = Some(config.text.clone());
+                        config.text.apply();
+                        last = None;
+                        if !on_event(Event::Text(config.text.clone())) {
                             return;
                         }
                     }

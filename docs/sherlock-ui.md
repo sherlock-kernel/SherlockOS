@@ -95,7 +95,11 @@ All tokens are named by their role, in English like the rest of the code.
   dock, spacings by role (`GAP_TIGHT`, `GAP_ICON`, `GAP_INLINE`, `GAP_SECTION`, `GAP_ROW`,
   `PAGE_PADDING`) and durations. The ranges of the design (button from 28 to 36, radius from 8
   to 10, icon stroke from 1.6 to 1.7…) are checked at compile time.
-- **`typography`**: families, sizes, weights, and the three font files to load.
+- **`typography`**: families, sizes, weights, and the three font files to load. The constants
+  are the design at a text size of 100 %; the functions of the same names in lower case
+  (`ui_size()`, `ui()`, `code()`…) are those of the moment, which follow the text size and fonts
+  chosen on « Apparence » (lot PZ-06, `set_scale`, `set_interface_family`,
+  `set_monospace_family`, applied by `appearance-config`). What draws reads the functions.
 
 **The scales do not grow apart (lot UX-14a).** A program that writes its own number beside the
 scales (`const CARD_GAP: f32 = 14.0;`) is how a card's padding came to be 12 in one window and
