@@ -44,6 +44,10 @@ pub const NETWORK_MENU_WIDTH: f32 = 180.0;
 pub const RAIL_WIDTH: f32 = 12.0;
 /// A sandbox's state, network and usage, on the right of its card.
 pub const FACTS_WIDTH: f32 = 300.0;
+/// The width of a snapshot's note and age, its buttons beside it (lot L-43).
+pub const MOMENT_TEXT_WIDTH: f32 = 360.0;
+/// The width of a sandbox's « Plus » menu (lot L-43).
+pub const MORE_MENU_WIDTH: f32 = 260.0;
 /// The widest a fact of a sandbox's page reads, its bars included (lot L-23).
 pub const FACT_MAX_WIDTH: f32 = 520.0;
 /// Narrower than this, a tool's buttons go under its texts.
@@ -162,6 +166,11 @@ pub mod text {
     pub const SBX_KEPT: Tr = Tr("lab-sbx-kept");
     /// A sandbox whose last creation or start failed (lot L-42).
     pub const SBX_FAILED: Tr = Tr("lab-sbx-failed");
+    /// « Plus » and « Moins »: a sandbox's other actions (lot L-43).
+    pub const SBX_MORE: Tr = Tr("lab-sbx-more");
+    pub const SBX_NAME_LABEL: Tr = Tr("lab-sbx-name-label");
+    pub const SBX_LESS: Tr = Tr("lab-sbx-less");
+    pub const SBX_MORE_TIP: Tr = Tr("lab-sbx-more-tip");
     pub const SBX_BROWSE: Tr = Tr("lab-sbx-browse");
     pub const SBX_DISK_FULL: Tr = Tr("lab-sbx-disk-full");
     pub const SBX_START: Tr = Tr("lab-sbx-start");
@@ -433,6 +442,11 @@ pub mod text {
             true => crate::t!("lab-sbx-folder-rw", folder = folder),
             false => crate::t!("lab-sbx-folder-ro", folder = folder),
         }
+    }
+
+    /// A sandbox's port, its address left to « Ouvrir dans le navigateur » (lot L-43).
+    pub fn sbx_port(port: u16) -> String {
+        crate::t!("lab-sbx-port", port = port.to_string())
     }
 
     pub fn sbx_folder_inside(inside: &str) -> String {

@@ -9,7 +9,6 @@ use sherlock_ui::component as ui;
 use sherlock_ui::lab::{self as look, text as t};
 use sherlock_ui::{color, metrics, theme, typography};
 
-use super::containers::state_line;
 use super::sandboxes::{advanced, folder_line, network_line, preset_texts};
 use crate::app::{Act, App, Bac, Message, Page, Tab, Transfer};
 
@@ -123,22 +122,24 @@ impl App {
             true => t::SBX_THROWAWAY.get(),
             false => t::SBX_KEPT.get(),
         };
-        let tint = match sandbox.state {
-            State::Running => p.accent.into(),
-            State::Frozen => p.amber.into(),
-            _ => p.text_tertiary.into(),
-        };
-        let state = match sandbox.state {
+        // Since when it runs, beside its state's pill (lot L-43).
+        let since = match sandbox.state {
             State::Running if sandbox.started > 0 => {
-                t::running_since(self.now_or_clock() - sandbox.started)
+                Some(t::running_since(self.now_or_clock() - sandbox.started))
             }
-            other => sandbox_engine::text::state(other).to_owned(),
+            _ => None,
         };
         row![
+            self.state_pill(sandbox),
             ui::badge(isolation, tone, false),
             ui::badge(kind, theme::Tone::Neutral, false),
-            state_line(tint, state),
         ]
+        .extend(since.map(|since| {
+            ui::ellipsis(since)
+                .size(typography::SMALL_SIZE)
+                .color(p.text_secondary)
+                .into()
+        }))
         .spacing(metrics::GAP_ICON)
         .align_y(Alignment::Center)
         .wrap()

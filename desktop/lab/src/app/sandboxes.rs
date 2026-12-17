@@ -91,6 +91,9 @@ pub enum Bac {
     /// An action on a sandbox, and the engine's answer.
     Do(String, Act),
     Done(String, Result<(), Failure>),
+    /// « Plus » of a sandbox's actions, opened or closed (lot L-43): the actions past the
+    /// first ones, « Supprimer » apart at the end.
+    More(String),
     /// « Supprimer », then its confirmation.
     AskRemove(String),
     CancelRemove,
@@ -501,6 +504,8 @@ pub struct Sandboxes {
     pub failed: Option<(String, String)>,
     /// The sandbox whose « Supprimer » waits for its confirmation.
     pub confirm: Option<String>,
+    /// The sandbox whose « Plus » menu is open (lot L-43).
+    pub more: Option<String>,
     /// The sandbox whose page is open (lot L-23), and the one whose terminal opens once it
     /// started (« Terminal » on a stopped sandbox starts it first).
     pub page: Option<Page>,
@@ -552,6 +557,7 @@ impl Sandboxes {
             busy: None,
             failed: None,
             confirm: None,
+            more: None,
             page: None,
             shell_after: None,
             open_made: false,
@@ -892,6 +898,7 @@ impl App {
                 }
             }
             Bac::AskModel => {
+                s.more = None;
                 if let Some(page) = s.page.as_mut() {
                     page.model_name = Some(page.name.clone());
                 }
@@ -1067,9 +1074,21 @@ impl App {
                 }
                 return Task::batch([self.sandboxes.read(), self.read_images()]);
             }
-            Bac::AskRemove(name) if s.busy.is_none() => s.confirm = Some(name),
+            Bac::More(name) => {
+                s.more = match s.more.as_deref() == Some(name.as_str()) {
+                    true => None,
+                    false => Some(name),
+                }
+            }
+            Bac::AskRemove(name) if s.busy.is_none() => {
+                s.more = None;
+                s.confirm = Some(name)
+            }
             Bac::CancelRemove => s.confirm = None,
-            Bac::Do(name, act) => return self.act(name, act),
+            Bac::Do(name, act) => {
+                s.more = None;
+                return self.act(name, act);
+            }
             Bac::Done(name, done) => {
                 let act = s.busy.take().map(|(_, act)| act);
                 s.confirm = None;
@@ -1102,6 +1121,8 @@ impl App {
                 return self.sandboxes.read();
             }
             Bac::Shell(name) => {
+                // Chosen from « Plus »: the menu closes (lot L-43).
+                s.more = None;
                 // A stopped or frozen sandbox is started first, its terminal opened once it
                 // runs: « Terminal » works at the first click.
                 let first = match s.get(&name).map(|f| f.state) {
@@ -1119,6 +1140,8 @@ impl App {
                 return self.act(name, first);
             }
             Bac::Install(name, id) => {
+                // Chosen from « Plus »: the menu closes (lot L-43).
+                self.sandboxes.more = None;
                 let command = self
                     .sandboxes
                     .get(&name)
@@ -1271,6 +1294,8 @@ impl App {
             }
             Bac::Dropped(_) => {}
             Bac::Export(name) => {
+                // Chosen from « Plus »: the menu closes (lot L-43).
+                s.more = None;
                 if s.busy.is_some() || s.get(&name).is_none() {
                     return Task::none();
                 }

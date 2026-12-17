@@ -45,7 +45,7 @@ as it reads (`on_every_page_the_focus_goes_down_as_it_reads_and_is_seen`);
 | --- | --- |
 | Title bar | The Lab's icon, « Labo », « Tout pour développer, déjà en place », the three window buttons; a drag moves it, a double click maximizes it |
 | Sections, on the left (208) | One entry per section: « Bacs à sable » and « Conteneurs » with their count (how many of each Docker lists), « Modèles de projet », « Outils ». Only the sections that do something are there: no « bientôt » entry; each later lot adds its own |
-| Docker's card, at the foot | A dot and the engine's state: « En marche · 29.1.0 » (green), « Pas installé » (grey), « Arrêté », « Sans accès » (amber), « Lecture de Docker… » until Docker answers |
+| Docker's card, at the foot (on « Conteneurs » only since lot L-43) | A dot and the engine's state: « En marche · 29.1.0 » (green), « Pas installé » (grey), « Arrêté », « Sans accès » (amber), « Lecture de Docker… » until Docker answers |
 | The section open | Its title in Space Grotesk and its line, then its content |
 
 ### Docker's states
@@ -199,23 +199,40 @@ agent's, the browser's: hundreds of Mio). A preparation that fails says so under
 « L'image de « Python » n'a pas pu être téléchargée. » and why; the others go on. The disk's
 sizes are not read while an image comes down.
 
-**Each sandbox is a card.**
+**Each sandbox is a card** (redrawn in lot L-43).
 
-- Its name, the badge of its isolation (« microVM », or « conteneur » in amber) and of its kind
-  (« jetable », « persistant »), its preset, its image.
-- On the right, its state (« en marche », « figé », « arrêté »), its network (« Réseau
-  limité à 10 domaines »), and while it runs « Processeur 12 % · 340 Mio sur 4 Gio », read from
-  its cgroup at each read (its path asked of Podman once per start); the processor once read
-  twice.
-- Its folder (« ~/Projets/site partagé en écriture »), each published port with « Ouvrir dans le
-  navigateur » (`xdg-open http://127.0.0.1:<port>/`; the guest's port is not offered).
-- Its actions: « Terminal », « Figer », « Arrêter » while it runs; « Reprendre » frozen;
-  « Démarrer » stopped; « Instantanés » and « Supprimer » always, the last asking « Supprimer
-  <name> avec son disque et ses instantanés ? » first. The AI agent's preset adds « Installer
-  Claude Code » and « Installer Codex ».
+- Its first line: its name, its state as a pill (« en marche » green, « figé » amber,
+  « arrêté » grey, « échec » in salmon while its last start failed, lot L-42), the badge of its
+  isolation (« microVM », or « conteneur » in amber) and of its kind (« jetable »,
+  « persistant »). Nothing on the right: no gap across a large screen.
+- Under it, in small grey: its preset, its image and its network (« Réseau limité à 10
+  domaines »); while it runs « Processeur 12 % · 340 Mio sur 4 Gio », read from its cgroup at
+  each read (its path asked of Podman once per start); the processor once read twice.
+- Its folder (« ~/Projets/site partagé en écriture »), each published port as « Port 5800 » with
+  « Ouvrir dans le navigateur » (`xdg-open http://127.0.0.1:<port>/`, the host's port is the
+  browser's business; the guest's port is not offered).
+- What failed, in salmon, from the VM's own words (lot L-42).
+- Its actions: one first, for its state (« Terminal » while it runs, « Reprendre » frozen,
+  « Démarrer » stopped), then « Arrêter » while it runs and « Détails », then « Plus ». « Plus »
+  (« Moins » once open) shows the rest in a menu under them: « Figer » while it runs, and apart
+  under a line, « Supprimer » in salmon, which asks « Supprimer <name> avec son disque et ses
+  instantanés ? » first. A choice in the menu closes it.
 - One action at a time; on its card meanwhile, a spinner and what is done (« Démarrage… »,
   « Arrêt… », « Suppression… »); the engine's refusal under it.
   A sandbox stopped for its disk says so.
+
+The presets and the models are tiles drawn as cards, the chosen one's border in the accent; the
+form names its field « Nom », labelled as « Dossier partagé » is, above « Créer et démarrer ».
+Docker's card, at the sidebar's foot, is on « Conteneurs » only: on the sandboxes' pages it
+spoke of an engine they do not use.
+
+What the others do, which the cards follow (lot L-43; from their releases as known when it was
+written, not measured side by side): OrbStack lists its machines with a state dot and one obvious
+way in (a terminal), the rest in a context menu; Docker Desktop gives each container row
+start or stop and a « ⋮ » menu, the bin last; GNOME Boxes shows a state under each machine's name
+and puts pause, properties and delete in a menu, delete undoable; UTM has one large « play » per
+machine and edit, share and delete in its toolbar, delete confirmed. All four: one primary action
+at most, the state next to the name, deleting set apart and never beside the primary action.
 
 **An image of one's own (lot L-31).** « Options avancées » of « Nouveau bac à sable » ends
 with « Image »: the preset's image in grey, or any image of a registry written as Docker writes
@@ -243,12 +260,14 @@ its code), the step's last lines under it in the code font (`docs/sandboxes.md`)
 
 **A sandbox's page** (lot L-23): « Détails » on its card opens it, « Retour » or Escape
 closes it. Its title is the sandbox's name, its preset and image; a card says its isolation,
-kind and state (« En marche depuis 3 h ») with its actions: « Terminal » always, which starts a
-stopped sandbox (or thaws a frozen one) and opens its shell once it runs; « Figer » or
-« Reprendre », « Redémarrer », « Arrêter » or « Démarrer », an agent's installs, « Dupliquer »
-(lot L-25: a new sandbox, `<name>-2`, from its disk now), « Exporter » (lot L-29: written to the
-downloads folder as `<name>.sandbox.tar`, « Exportation… » meanwhile, then « Exporté dans
-~/Téléchargements/site.sandbox.tar. » above the list), « Supprimer ». « Importer… », beside
+kind and state (its pill, then « En marche depuis 3 h ») with its actions (lot L-43): the
+first for its state, as on the card; « Arrêter » and « Redémarrer » while it runs, « Terminal »
+stopped (it starts the sandbox, or thaws a frozen one, and opens its shell once it runs); then
+« Plus »: « Figer » while it runs, an agent's installs, « Dupliquer » (lot L-25: a new sandbox,
+`<name>-2`, from its disk now), « Exporter » (lot L-29: written to the downloads folder as
+`<name>.sandbox.tar`, « Exportation… » meanwhile, then « Exporté dans
+~/Téléchargements/site.sandbox.tar. » above the list), « Enregistrer comme modèle », and apart
+« Supprimer ». « Importer… », beside
 « Nouveau bac à sable », asks the portal for an export and makes it again (« Importation du bac
 à sable… », then « Bac à sable « site-2 » importé. » or why not).
 The list's cards keep the first actions and « Détails »; the installs and the snapshots are on

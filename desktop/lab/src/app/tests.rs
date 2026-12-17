@@ -326,6 +326,24 @@ fn captures_of_the_lab() {
             &format!("sandboxes-{theme}-small"),
             (760.0, 520.0),
         );
+        // A sandbox whose start failed, and microVMs that do not start here (lots L-41 to
+        // L-43): « échec » on its card, the probe's « Isolation réduite » above them all.
+        let mut failed = with_sandboxes();
+        failed.now = 1_765_790_180;
+        failed.sandboxes.readiness = Some(Readiness::Ready(Isolation::Container(
+            sandbox_engine::Fallback::KrunFailed,
+        )));
+        failed.sandboxes.failed = Some((
+            "facture-pdf".into(),
+            "La machine virtuelle s'est arrêtée en démarrant. Le noyau des microVM (libkrunfw) \
+             manque ou ne va pas avec libkrun\u{a0}: mets à jour le système dans Control Room. \
+             Elle a écrit\u{a0}: «\u{a0}Error: krun: could not load libkrunfw.so.5\u{a0}»"
+                .into(),
+        ));
+        let _ = failed.update(bac(Bac::More("agent-site".into())));
+        for (name, size) in [("1080p", (1920.0, 1080.0)), ("small", (760.0, 520.0))] {
+            capture(&failed, &format!("sandboxes-failed-{theme}-{name}"), size);
+        }
         let _ = sandboxes.update(bac(Bac::NewFrom("agent")));
         // The presets' images: Python's and the agent's there, Linux's prepared (lot L-21).
         sandboxes.sandboxes.images = Some(vec![
@@ -1201,7 +1219,7 @@ fn the_sandboxes_show_their_state_isolation_network_and_usage() {
         "Processeur 12\u{202F}% · 340 Mio sur 4 Gio",
         "Réseau limité à 10 domaines",
         "~/Projets/site partagé en écriture",
-        "5800 → 127.0.0.1:41234",
+        "Port 5800",
     ] {
         assert!(shows(&app, line), "{line} missing");
     }
@@ -1375,6 +1393,8 @@ fn a_new_sandbox_takes_its_preset_then_what_is_changed() {
 fn a_sandbox_s_page_shows_what_it_is_and_uses_in_its_tabs() {
     let mut app = with_sandboxes();
     let _ = app.update(bac(Bac::Open("agent-site".into())));
+    // The installs, « Dupliquer » and « Supprimer » in « Plus » (lot L-43).
+    let _ = app.update(bac(Bac::More("agent-site".into())));
     for line in [
         "agent-site",
         "Agent IA · docker.io/library/node:22",
@@ -1548,7 +1568,8 @@ fn a_sandbox_s_journal_is_read_live_and_it_can_be_duplicated() {
     assert!(shows(&app, "[app] Firefox prêt"));
     let _ = app.update(bac(Bac::Logs("navigateur".into(), Ok(Vec::new()))));
     assert!(shows(&app, "Rien n'a été écrit pour l'instant."));
-    // « Dupliquer »: a copy under a free name, from its disk now.
+    // « Dupliquer »: a copy under a free name, from its disk now, in « Plus » (lot L-43).
+    let _ = app.update(bac(Bac::More("navigateur".into())));
     let mut ui = simulator(&app);
     ui.click("Dupliquer").unwrap();
     for message in ui.into_messages() {
@@ -1566,6 +1587,7 @@ fn a_sandbox_is_exported_to_the_downloads_and_an_export_imported() {
     let mut app = with_sandboxes();
     let home = app.sandboxes.engine.home.clone();
     let _ = app.update(bac(Bac::Open("navigateur".into())));
+    let _ = app.update(bac(Bac::More("navigateur".into())));
     let mut ui = simulator(&app);
     ui.click("Exporter").unwrap();
     for message in ui.into_messages() {
@@ -1612,6 +1634,7 @@ fn a_sandbox_is_exported_to_the_downloads_and_an_export_imported() {
 fn a_sandbox_is_kept_as_a_model_and_a_sandbox_made_from_it() {
     let mut app = with_sandboxes();
     let _ = app.update(bac(Bac::Open("agent-site".into())));
+    let _ = app.update(bac(Bac::More("agent-site".into())));
     let mut ui = simulator(&app);
     ui.click("Enregistrer comme modèle").unwrap();
     for message in ui.into_messages() {
@@ -1847,14 +1870,15 @@ fn a_sandbox_s_variables_and_start_command_are_set_in_its_settings() {
         assert!(shows(&app, line), "{line} missing");
     }
     // The variables are under the sizes and the network, beyond the window's edge: the wheel
-    // brings « Ajouter une variable » into sight first, as a person would (lot L-38).
-    let mut ui = simulator(&app);
+    // brings « Ajouter une variable » into sight first, as a person would (lot L-38). The
+    // page's actions take one line since lot L-43: a lower window keeps them out of sight.
+    let low = (sherlock_ui::lab::WINDOW.0, 560.0);
+    let mut ui = Simulator::with_size(settings(), low, view_in_place(&app));
     assert!(
         ui.click("Ajouter une variable").is_err(),
         "out of sight at first"
     );
-    sherlock_ui::probe::click_seen(&mut ui, "Ajouter une variable", sherlock_ui::lab::WINDOW)
-        .unwrap();
+    sherlock_ui::probe::click_seen(&mut ui, "Ajouter une variable", low).unwrap();
     for message in ui.into_messages() {
         let _ = app.update(message);
     }
@@ -2185,10 +2209,13 @@ fn the_sandboxes_speak_english_too() {
         "throwaway",
         "Open in the browser",
         "Details",
-        "Delete",
+        "More",
     ] {
         assert!(shows(&app, line), "{line} missing");
     }
+    let mut app = app;
+    let _ = app.update(bac(Bac::More("agent-site".into())));
+    assert!(shows(&app, "Delete"), "in « More », apart");
     sherlock_ui::i18n::set_thread_language(None);
 }
 
