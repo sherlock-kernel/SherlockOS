@@ -5188,9 +5188,9 @@ mod tests {
         let (bg, fg) = (p.window, p.text_primary);
         let mut pixels = vec![[bg.r, bg.g, bg.b].map(f32::from); (w * ht) as usize];
         let font = FontRef::try_from_slice(sherlock_ui::typography::FONTS[2]).unwrap();
-        let px = PxScale::from(sherlock_ui::typography::CODE_SIZE * k);
+        let px = PxScale::from(sherlock_ui::typography::code_size() * k);
         let advance = font.as_scaled(px).h_advance(font.glyph_id('m'));
-        let line = sherlock_ui::typography::CODE_LINE_HEIGHT * k;
+        let line = sherlock_ui::typography::code_line_height() * k;
         let mut draw_line = |text: &str, left: f32, baseline: f32| {
             for (column, c) in text.chars().enumerate() {
                 let at = point(left + (column as f32 + 1.0) * advance, baseline);

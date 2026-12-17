@@ -22,7 +22,7 @@ from pathlib import Path
 
 # The highest count each kind may reach. Lower them as the constants move to the kit's scales.
 CEILINGS = {
-    "text and icon sizes": 62,
+    "text and icon sizes": 20,
     "spacings": 193,
     "radii": 77,
     "sidebar widths": 6,

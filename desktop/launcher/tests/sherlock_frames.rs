@@ -90,8 +90,8 @@ mod tests {
         sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
         let mut renderer =
             iced_test::futures::futures::executor::block_on(iced_test::renderer::Renderer::new(
-                typography::UI,
-                typography::UI_SIZE.into(),
+                typography::ui(),
+                typography::ui_size().into(),
                 std::env::var("ICED_TEST_BACKEND").ok().as_deref(),
             ))
             .unwrap();
@@ -196,8 +196,8 @@ mod tests {
         };
         let mut renderer =
             iced_test::futures::futures::executor::block_on(iced_test::renderer::Renderer::new(
-                typography::UI,
-                typography::UI_SIZE.into(),
+                typography::ui(),
+                typography::ui_size().into(),
                 Some("wgpu"),
             ))
             .unwrap();

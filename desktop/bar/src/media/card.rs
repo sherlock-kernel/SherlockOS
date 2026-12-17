@@ -406,7 +406,7 @@ impl Card {
     ) -> Element<'a, app::Message> {
         let icon = crate::app::tray::icon_view(icon, panels::MEDIA_ICON, name);
         let name = ui::ellipsis(name.to_owned())
-            .size(typography::SMALL_SIZE)
+            .size(typography::small_size())
             .style(panels::secondary_text)
             .width(Length::Fill);
         let mut header = row![icon, name]
@@ -489,14 +489,14 @@ impl Card {
         };
         let mut lines = column![
             ui::ellipsis(title)
-                .font(typography::UI_SEMIBOLD)
+                .font(typography::ui_semibold())
                 .width(Length::Fill)
         ]
         .spacing(2.0);
         if let Some(subtitle) = player.track.subtitle() {
             lines = lines.push(
                 ui::ellipsis(subtitle)
-                    .size(typography::SMALL_SIZE)
+                    .size(typography::small_size())
                     .style(panels::secondary_text)
                     .width(Length::Fill),
             );
@@ -559,8 +559,8 @@ impl Card {
     fn progress<'a>(&self, player: &Player) -> Element<'a, app::Message> {
         let time = |line: String| {
             text(line)
-                .font(typography::UI)
-                .size(typography::SMALL_SIZE)
+                .font(typography::ui())
+                .size(typography::small_size())
                 .style(panels::secondary_text)
         };
         let Some(length) = player.track.length else {

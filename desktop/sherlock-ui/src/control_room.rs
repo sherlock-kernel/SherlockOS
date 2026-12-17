@@ -22,7 +22,9 @@ pub const SECTION_GAP: f32 = metrics::NAV_SECTION_PADDING.0 + metrics::NAV_SECTI
 pub const CARD_GAP: f32 = metrics::GAP_SECTION;
 pub const TITLE_GAP: f32 = metrics::GAP_TIGHT;
 /// Size of the subtitle under the title of a page (board).
-pub const SUBTITLE_SIZE: f32 = 14.0;
+pub fn subtitle_size() -> f32 {
+    crate::typography::scaled(14.0)
+}
 /// Widest the content of a page grows: on a wide window, its cards stay readable.
 pub const CONTENT_MAX_WIDTH: f32 = 760.0;
 /// Below this window width the sidebar folds away and a button in the title bar brings it

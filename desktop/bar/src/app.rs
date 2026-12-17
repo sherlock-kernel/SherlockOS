@@ -1623,7 +1623,7 @@ impl Bar {
             let (pad_left, pad_right) = metrics::APP_NAME_PADDING;
             // A long name ends with « … »: where the left half of the bar ends, or at
             // APP_NAME_MAX when the application's menus follow it.
-            let name = ui::ellipsis(app).font(typography::UI_SEMIBOLD);
+            let name = ui::ellipsis(app).font(typography::ui_semibold());
             let mut name = container(name).padding(Padding {
                 left: pad_left,
                 right: pad_right,
@@ -1815,7 +1815,7 @@ impl Bar {
                 self.settings.show_seconds,
                 self.settings.clock.twelve_hours(),
             ))
-            .font(typography::UI_SEMIBOLD)
+            .font(typography::ui_semibold())
             .color(p.text_primary);
             let line = row![]
                 .push(date)

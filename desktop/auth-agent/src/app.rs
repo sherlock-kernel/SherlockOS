@@ -842,8 +842,8 @@ impl Sheet {
         let p = color::palette();
         let asking = question.phase == Phase::Asking;
         let title = text(question.title())
-            .font(typography::TITLE)
-            .size(typography::TITLE_SMALL_SIZE)
+            .font(typography::title())
+            .size(typography::title_small_size())
             .align_x(Alignment::Center)
             .width(Length::Fill);
         let needed = ui::description(question.needed())
@@ -997,8 +997,8 @@ fn view_code<'a>(code: Option<String>) -> Element<'a, Message> {
     };
     container(
         text(code)
-            .font(typography::CODE_MEDIUM)
-            .size(look::bluetooth::CODE_SIZE),
+            .font(typography::code_medium())
+            .size(look::bluetooth::code_size()),
     )
     .center_x(Length::Fill)
     .padding(look::bluetooth::CODE_PADDING)
@@ -1087,11 +1087,11 @@ fn view_details<'a>(lines: Vec<(&'static str, String)>) -> Element<'a, Message> 
         list = list.push(
             column![
                 text(label)
-                    .size(typography::SECTION_LABEL_SIZE)
+                    .size(typography::section_label_size())
                     .color(p.text_secondary),
                 text(value)
-                    .font(typography::CODE)
-                    .size(typography::CODE_SMALL_SIZE)
+                    .font(typography::code())
+                    .size(typography::code_small_size())
                     .wrapping(text::Wrapping::WordOrGlyph),
             ]
             .spacing(metrics::GAP_TIGHT),
@@ -1116,8 +1116,8 @@ pub fn view_warm_up<'a>() -> Element<'a, Message> {
     let content = row![
         ui::icon(Icon::Lock, look::LOCK_GLYPH, p.accent_text),
         text(texts::PASSWORD.get())
-            .font(typography::TITLE)
-            .size(typography::TITLE_SMALL_SIZE),
+            .font(typography::title())
+            .size(typography::title_small_size()),
         ui::description(texts::ALLOW.get()),
     ];
     shadowed(content, 0.0, Elevation::Flat).into()

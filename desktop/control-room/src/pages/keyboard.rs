@@ -126,10 +126,10 @@ impl App {
     /// The field where the keyboard is tried, under its name: no setting of the search.
     fn try_row<'a>(&self, width: f32, field: Element<'a, Message>) -> Element<'a, Message> {
         let label = Column::new()
-            .push(ui::body(t::TRY_KEYS).font(typography::UI_MEDIUM))
+            .push(ui::body(t::TRY_KEYS).font(typography::ui_medium()))
             .push(
                 ui::body(t::TRY_KEYS_HELP)
-                    .size(typography::SMALL_SIZE)
+                    .size(typography::small_size())
                     .color(color::palette().text_secondary),
             )
             .width(Length::Fill);
@@ -174,7 +174,7 @@ pub(crate) fn num_lock_help(numlock: NumLock) -> &'static str {
 /// A slider with its value on its right.
 fn valued<'a>(slider: Element<'a, Message>, value: String) -> Element<'a, Message> {
     let value = ui::ellipsis(value)
-        .size(typography::SMALL_SIZE)
+        .size(typography::small_size())
         .color(color::palette().text_secondary);
     row![
         iced::widget::container(slider).width(Length::Fill),
@@ -192,7 +192,7 @@ pub(crate) fn line<'a>(what: &'a str, how: &'a str) -> Element<'a, Message> {
     row![
         ui::ellipsis(what).color(p.text_primary).width(Length::Fill),
         ui::ellipsis(how)
-            .font(typography::UI_MEDIUM)
+            .font(typography::ui_medium())
             .color(p.text_secondary),
     ]
     .spacing(metrics::GAP_ROW)

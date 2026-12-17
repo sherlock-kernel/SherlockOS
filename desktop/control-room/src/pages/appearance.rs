@@ -483,7 +483,7 @@ impl App {
                     .padding(ring)
                     .style(theme::picture_ring(current, cr::WALLPAPER_RADIUS + ring));
                 let name = ui::ellipsis(choice.name)
-                    .size(typography::SMALL_SIZE)
+                    .size(typography::small_size())
                     .color(color::palette().text_secondary)
                     .width(tile + 2.0 * ring);
                 let content = column![ringed, name].spacing(metrics::GAP_TIGHT);
@@ -537,7 +537,7 @@ impl App {
                     .padding(ring)
                     .style(theme::picture_ring(current, cr::WALLPAPER_RADIUS + ring));
                 let name = ui::ellipsis(allure.name().get())
-                    .size(typography::SMALL_SIZE)
+                    .size(typography::small_size())
                     .color(color::palette().text_secondary)
                     .width(tile + 2.0 * ring);
                 let content = column![ringed, name].spacing(metrics::GAP_TIGHT);
@@ -765,7 +765,7 @@ fn picture_tile<'a>(
             .padding(ring)
             .style(theme::picture_ring(chosen, cr::WALLPAPER_RADIUS + ring));
         let name = ui::ellipsis(name)
-            .size(typography::SMALL_SIZE)
+            .size(typography::small_size())
             .color(color::palette().text_secondary)
             .width(width + 2.0 * ring);
         let content = column![ringed, name].spacing(metrics::GAP_TIGHT);

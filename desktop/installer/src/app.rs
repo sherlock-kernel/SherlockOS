@@ -650,7 +650,7 @@ impl Installer {
         };
         let saying = container(
             text(self.saying())
-                .size(ui::SAYING_SIZE)
+                .size(ui::saying_size())
                 .color(palette.text_on_cream),
         )
         .padding(ui::SAYING_PADDING)
@@ -729,13 +729,13 @@ impl Installer {
         };
         let head = column![
             text(Tr(title).get())
-                .font(typography::TITLE)
-                .size(ui::TITLE_SIZE),
+                .font(typography::title())
+                .size(ui::title_size()),
             text(match self.page {
                 Page::Network => self.net.intro(self.network_required),
                 _ => Tr(intro).get(),
             })
-            .size(ui::INTRO_SIZE)
+            .size(ui::intro_size())
             .color(color::palette().text_secondary),
         ]
         .spacing(ui::TEXT_GAP);
@@ -940,7 +940,7 @@ impl Installer {
                     })
                     .get()
                 )
-                .size(ui::LEGEND_SIZE)
+                .size(ui::legend_size())
                 .color(palette.text_secondary),
             ]
             .spacing(ui::TEXT_GAP / 2.0),
@@ -1002,7 +1002,7 @@ impl Installer {
                 ))
                 .color(palette.text_secondary),
                 text(t!("installer-beside-advised", size = texts::size(advised)))
-                    .size(ui::LEGEND_SIZE)
+                    .size(ui::legend_size())
                     .color(palette.text_tertiary),
             ]
             .spacing(ui::LEGEND_GAP)
@@ -1020,7 +1020,7 @@ impl Installer {
         let field = |label: &'static str, value: &str, on: fn(String) -> Message, secure: bool| {
             column![
                 text(Tr(label).get())
-                    .size(ui::LEGEND_SIZE)
+                    .size(ui::legend_size())
                     .color(color::palette().text_secondary),
                 component::text_field("", value, Some(on))
                     .secure(secure)
@@ -1036,7 +1036,7 @@ impl Installer {
                 false
             ),
             text(Tr("installer-account-hostname-help").get())
-                .size(ui::LEGEND_SIZE)
+                .size(ui::legend_size())
                 .color(color::palette().text_tertiary),
         ]
         .spacing(ui::TEXT_GAP / 2.0);
@@ -1168,8 +1168,8 @@ impl Installer {
         for line in ui::recovery_key_lines(key) {
             lines = lines.push(
                 text(line)
-                    .font(typography::CODE)
-                    .size(ui::RECOVERY_KEY_SIZE)
+                    .font(typography::code())
+                    .size(ui::recovery_key_size())
                     .color(palette.text_on_cream),
             );
         }
@@ -1178,7 +1178,7 @@ impl Installer {
                 text(Tr("installer-recovery-title").get()).color(palette.text_on_cream),
                 lines,
                 text(Tr("installer-recovery-text").get())
-                    .size(ui::LEGEND_SIZE)
+                    .size(ui::legend_size())
                     .color(palette.text_on_cream),
             ]
             .spacing(ui::TEXT_GAP),
@@ -1257,11 +1257,11 @@ fn choice<'a>(
     message: Message,
 ) -> Element<'a, Message> {
     let palette = color::palette();
-    let mut texts = column![text(label).size(ui::CHOICE_TITLE_SIZE)];
+    let mut texts = column![text(label).size(ui::choice_title_size())];
     if let Some(detail) = detail {
         texts = texts.push(
             text(detail)
-                .size(typography::DESCRIPTION_SIZE)
+                .size(typography::description_size())
                 .color(palette.text_secondary),
         );
     }
@@ -1428,7 +1428,7 @@ fn before_after<'a>(disk: &Disk, windows: Option<&(PathBuf, u64)>) -> Element<'a
                 row![
                     dot,
                     text(shown)
-                        .size(ui::LEGEND_SIZE)
+                        .size(ui::legend_size())
                         .color(palette.text_secondary)
                 ]
                 .spacing(ui::TEXT_GAP / 2.0)

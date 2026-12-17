@@ -256,7 +256,7 @@ pub fn center<'a>(
         _ => Vec::new(),
     };
     let title = text(words::NOTIFICATIONS.get())
-        .font(typography::TITLE)
+        .font(typography::title())
         .size(panels::title_size());
     let clear = panels::clear_button(
         words::CLEAR_ALL.get(),
@@ -318,7 +318,7 @@ fn card<'a>(
             .into(),
         None => container(
             text(initial)
-                .font(typography::UI_SEMIBOLD)
+                .font(typography::ui_semibold())
                 .size(panels::TILE_LETTER_SIZE),
         )
         .center(panels::TILE)
@@ -327,14 +327,14 @@ fn card<'a>(
     };
     let small = |s: &str| -> Element<'a, Message> {
         text(s.to_owned())
-            .font(typography::UI)
-            .size(typography::SMALL_SIZE)
+            .font(typography::ui())
+            .size(typography::small_size())
             .style(panels::secondary_text)
             .into()
     };
     let single = group.entries.len() == 1;
     let app = ui::ellipsis(group.app.as_str())
-        .size(typography::SMALL_SIZE)
+        .size(typography::small_size())
         .style(panels::secondary_text)
         .width(Length::Fill);
     let mut header = row![tile, app]
@@ -385,8 +385,8 @@ fn card<'a>(
 /// A line of small secondary text that does something when clicked.
 fn link<'a>(label: String, message: Message) -> Element<'a, Message> {
     let label = text(label)
-        .font(typography::UI)
-        .size(typography::SMALL_SIZE);
+        .font(typography::ui())
+        .size(typography::small_size());
     ui::text_link(label, message)
 }
 
@@ -395,15 +395,15 @@ fn link<'a>(label: String, message: Message) -> Element<'a, Message> {
 fn notification(entry: &Entry, timed: bool, options: bool) -> Element<'_, Message> {
     // A long title ends with « … »; the body below wraps.
     let title = ui::ellipsis(entry.summary.as_str())
-        .font(typography::UI_SEMIBOLD)
+        .font(typography::ui_semibold())
         .width(Length::Fill);
     let mut head = row![title.width(Length::Fill)]
         .spacing(panels::HEADER_GAP)
         .align_y(Alignment::Center);
     if timed {
         let when = text(entry.when.as_str())
-            .font(typography::UI)
-            .size(typography::SMALL_SIZE)
+            .font(typography::ui())
+            .size(typography::small_size())
             .style(panels::secondary_text);
         head = head
             .push(when)
@@ -453,7 +453,7 @@ fn notification(entry: &Entry, timed: bool, options: bool) -> Element<'_, Messag
 /// marked, then the slot of the future agenda.
 pub fn calendar(month: Month, today: Option<Date>) -> Element<'static, Message> {
     let title = text(words::month_title(month.month, month.year))
-        .font(typography::TITLE)
+        .font(typography::title())
         .size(panels::title_size());
     let previous = ui::icon_button(
         Icon::Back,
@@ -471,8 +471,8 @@ pub fn calendar(month: Month, today: Option<Date>) -> Element<'static, Message> 
         .height(panels::MONTH_ROW);
     let weekdays = row(words::WEEKDAYS.iter().map(|day| {
         let day = text(*day)
-            .font(typography::UI_MEDIUM)
-            .size(typography::SMALL_SIZE)
+            .font(typography::ui_medium())
+            .size(typography::small_size())
             .style(panels::weekday_text);
         container(day)
             .center_x(panels::DAY_CELL)
@@ -483,10 +483,10 @@ pub fn calendar(month: Month, today: Option<Date>) -> Element<'static, Message> 
     let weeks = cells.chunks(7).map(|week| {
         row(week.iter().map(|cell| {
             let label = text(cell.date.day.to_string())
-                .font(typography::UI)
-                .size(typography::UI_SIZE);
+                .font(typography::ui())
+                .size(typography::ui_size());
             let day: Element<'static, Message> = if Some(cell.date) == today {
-                container(label.font(typography::UI_SEMIBOLD))
+                container(label.font(typography::ui_semibold()))
                     .center(panels::DAY_MARK)
                     .style(panels::today)
                     .into()

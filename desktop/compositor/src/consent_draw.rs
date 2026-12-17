@@ -247,18 +247,18 @@ pub fn draw(layout: &ConsentLayout, colors: &Colors, look: Look) -> Option<Pixma
     svg_at(&mut pixmap, HEAD, (pad, pad), ui::HEAD * s);
     let text_x = pad + (ui::HEAD + ui::HEAD_GAP) * s;
     let title_line = ui::HEAD * s / 2.0;
-    let y = baseline(&fonts.title, ui::TITLE_SIZE * s, pad, title_line);
+    let y = baseline(&fonts.title, ui::title_size() * s, pad, title_line);
     write(
         &mut pixmap,
         &fonts.title,
-        ui::TITLE_SIZE * s,
+        ui::title_size() * s,
         (text_x, y),
         &layout.title,
         colors.text,
     );
     let y = baseline(
         &fonts.regular,
-        ui::SUMMARY_SIZE * s,
+        ui::summary_size() * s,
         pad + title_line,
         title_line,
     );
@@ -266,7 +266,7 @@ pub fn draw(layout: &ConsentLayout, colors: &Colors, look: Look) -> Option<Pixma
     write(
         &mut pixmap,
         &fonts.regular,
-        ui::SUMMARY_SIZE * s,
+        ui::summary_size() * s,
         (text_x, y),
         summary.0,
         summary.1,
@@ -330,11 +330,11 @@ pub fn draw(layout: &ConsentLayout, colors: &Colors, look: Look) -> Option<Pixma
     for (i, line) in layout.hint.iter().enumerate() {
         let (x, y) = local(layout.hint_at.x, layout.hint_at.y);
         let top = y + i as f32 * ui::META_LINE * s;
-        let y = baseline(&fonts.regular, ui::META_SIZE * s, top, ui::META_LINE * s);
+        let y = baseline(&fonts.regular, ui::meta_size() * s, top, ui::META_LINE * s);
         write(
             &mut pixmap,
             &fonts.regular,
-            ui::META_SIZE * s,
+            ui::meta_size() * s,
             (x, y),
             line,
             colors.secondary,
@@ -382,7 +382,7 @@ pub fn draw(layout: &ConsentLayout, colors: &Colors, look: Look) -> Option<Pixma
         };
         rect(&mut pixmap, (x, y, bw, bh), ui::BUTTON_RADIUS * s, bg);
         let font = &fonts.semibold;
-        let size = ui::BUTTON_SIZE * s;
+        let size = ui::button_size() * s;
         let ring_room = if choice == Choice::Allow && layout.destructive {
             (ui::RING + ui::RING_GAP) * s
         } else {
@@ -450,14 +450,14 @@ fn draw_row(
     icon(pixmap, row.icon, center, disc * ui::ICON_SHARE, tint);
     // The sentence, its values in pills.
     let left = x + pad + disc + ui::ICON_GAP * s;
-    let size = ui::TEXT_SIZE * s;
+    let size = ui::text_size() * s;
     for (i, line) in row.lines.iter().enumerate() {
         let top = y + pad + i as f32 * ui::TEXT_LINE * s;
         draw_line(pixmap, fonts, colors, line, (left, top), s, size);
     }
     // The level, and « Détails ».
     let top = y + pad + row.lines.len() as f32 * ui::TEXT_LINE * s;
-    let meta = ui::META_SIZE * s;
+    let meta = ui::meta_size() * s;
     let base = baseline(&fonts.medium, meta, top, ui::META_LINE * s);
     let mut pen = left;
     if let Some((label, danger)) = &row.level {
@@ -504,7 +504,7 @@ fn draw_row(
         );
         for (i, line) in lines.iter().enumerate() {
             let line_top = box_top + ui::DETAILS_GAP * s + i as f32 * ui::DETAILS_LINE * s;
-            let size = ui::DETAILS_SIZE * s;
+            let size = ui::details_size() * s;
             let base = baseline(&fonts.mono, size, line_top, ui::DETAILS_LINE * s);
             write(
                 pixmap,
@@ -547,7 +547,7 @@ fn draw_row(
                 colors.on_button,
             );
         }
-        let size = ui::HOLD_TEXT_SIZE * s;
+        let size = ui::hold_text_size() * s;
         let base = baseline(&fonts.semibold, size, by, bh);
         let text_x = center.0 + (ui::RING / 2.0 + ui::RING_GAP) * s;
         write(
@@ -610,7 +610,7 @@ pub fn wrap(segments: &[Segment], room: f64) -> Vec<Line> {
     let Some(fonts) = Fonts::get() else {
         return Vec::new();
     };
-    let size = ui::TEXT_SIZE;
+    let size = ui::text_size();
     let chip_size = size * ui::CHIP_TEXT;
     // The tokens: each word with its space, each value whole.
     let mut tokens: Vec<(Segment, f64)> = Vec::new();

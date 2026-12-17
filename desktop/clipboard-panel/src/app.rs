@@ -326,7 +326,7 @@ impl Panel {
         let field = text_input(texts::PLACEHOLDER.get(), &self.query)
             .id(QUERY)
             .on_input(Message::Query)
-            .size(glass::QUERY_SIZE)
+            .size(glass::query_size())
             .padding(0)
             .style(glass::query);
         let search = row![
@@ -350,7 +350,7 @@ impl Panel {
                 if let Some(second) = second {
                     words = words.push(
                         text(second)
-                            .size(typography::SMALL_SIZE)
+                            .size(typography::small_size())
                             .color(p.text_tertiary),
                     );
                 }
@@ -394,7 +394,7 @@ impl Panel {
         let clear = sherlock_ui::component::pressable(
             button(
                 text(texts::CLEAR.get())
-                    .size(look::FOOTER_SIZE)
+                    .size(look::footer_size())
                     .color(clear_tint),
             )
             .on_press_maybe(clearable.then_some(Message::Clear))
@@ -404,7 +404,7 @@ impl Panel {
         );
         let footer = row![
             text(texts::FOOTER.get())
-                .size(look::FOOTER_SIZE)
+                .size(look::footer_size())
                 .color(p.text_secondary),
             Space::new().width(Length::Fill),
             clear,
@@ -447,7 +447,7 @@ impl Panel {
         for line in lines.by_ref().take(look::PREVIEW_LINES) {
             words = words.push(
                 ellipsis(line)
-                    .font(typography::UI_MEDIUM)
+                    .font(typography::ui_medium())
                     .color(p.text_primary)
                     .width(Length::Fill),
             );
@@ -465,7 +465,7 @@ impl Panel {
         };
         words = words.push(
             ellipsis(meta)
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(p.text_secondary)
                 .width(Length::Fill),
         );
@@ -579,7 +579,7 @@ fn action<'a>(glyph: Glyph, label: &'a str, on: bool, message: Message) -> Eleme
     );
     iced::widget::tooltip(
         button,
-        text(label).size(typography::SMALL_SIZE),
+        text(label).size(typography::small_size()),
         Default::default(),
     )
     .into()
@@ -588,7 +588,7 @@ fn action<'a>(glyph: Glyph, label: &'a str, on: bool, message: Message) -> Eleme
 /// A key name in its cap.
 fn key_cap(name: &str) -> Element<'_, Message> {
     let (vertical, side) = glass::KEY_PADDING;
-    container(text(name).size(glass::KEY_SIZE))
+    container(text(name).size(glass::key_size()))
         .padding([vertical, side])
         .style(glass::key(false))
         .into()
@@ -812,8 +812,8 @@ mod tests {
             fonts: sherlock_ui::typography::FONTS
                 .map(std::borrow::Cow::Borrowed)
                 .to_vec(),
-            default_font: sherlock_ui::typography::UI,
-            default_text_size: sherlock_ui::typography::UI_SIZE.into(),
+            default_font: sherlock_ui::typography::ui(),
+            default_text_size: sherlock_ui::typography::ui_size().into(),
             ..iced::Settings::default()
         };
         let backdrop = container(view)

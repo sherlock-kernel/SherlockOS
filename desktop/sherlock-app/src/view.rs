@@ -79,7 +79,7 @@ impl App {
                 Some(Message::Sidebar)
             ),
             badge(),
-            ui::body(t::APP_NAME.get()).font(typography::UI_SEMIBOLD),
+            ui::body(t::APP_NAME.get()).font(typography::ui_semibold()),
             space::horizontal(),
         ]
         .spacing(metrics::GAP_ICON)
@@ -144,8 +144,8 @@ impl App {
         let mut last_day = None;
         let label = |said: &str| {
             let label = text(said.to_owned())
-                .size(look::EXCERPT_SIZE)
-                .font(typography::UI_SEMIBOLD)
+                .size(look::excerpt_size())
+                .font(typography::ui_semibold())
                 .color(color::palette().text_tertiary);
             container(label).padding(Padding {
                 top: look::DAY_PADDING,
@@ -370,8 +370,8 @@ impl App {
         let mut heading = iced::widget::Row::new()
             .push(
                 ui::ellipsis(title)
-                    .font(typography::UI_SEMIBOLD)
-                    .size(look::HEADER_TITLE_SIZE)
+                    .font(typography::ui_semibold())
+                    .size(look::header_title_size())
                     .color(color::palette().text_primary),
             )
             .spacing(metrics::GAP_TIGHT)
@@ -379,7 +379,7 @@ impl App {
         if let Some(place) = place {
             heading = heading.push(
                 ui::ellipsis(format!("· {place}"))
-                    .size(look::HEADER_TITLE_SIZE)
+                    .size(look::header_title_size())
                     .color(color::palette().text_tertiary),
             );
         }
@@ -414,8 +414,8 @@ impl App {
                 let open = Message::Project(Edit::Open(Some(project.id.clone())));
                 let welcome = column![
                     text(project.name.clone())
-                        .font(typography::TITLE)
-                        .size(look::WELCOME_SIZE),
+                        .font(typography::title())
+                        .size(look::welcome_size()),
                     ui::description(t::PROJECT_LINE.get()),
                     ui::secondary_button(t::PROJECT_SETTINGS.get(), Some(open)),
                 ]
@@ -476,8 +476,8 @@ impl App {
             .placeholder(t::FIELD.get())
             .on_action(Message::Edit)
             .key_binding(move |press| composer_keys(press, mentioning))
-            .size(look::TEXT_SIZE)
-            .font(typography::UI)
+            .size(look::text_size())
+            .font(typography::ui())
             .height(Length::Shrink)
             .min_height(look::COMPOSER_MIN_HEIGHT)
             .max_height(look::COMPOSER_MAX_HEIGHT)
@@ -497,8 +497,8 @@ impl App {
         let model = iced::widget::pick_list(models, Some(ModelChoice(self.model)), |m| {
             Message::Model(m.0)
         })
-        .font(typography::UI)
-        .text_size(look::ACTION_SIZE)
+        .font(typography::ui())
+        .text_size(look::action_size())
         .padding([4.0, metrics::GAP_TIGHT])
         .width(look::MODEL_WIDTH)
         .style(look::quiet_dropdown)
@@ -678,14 +678,14 @@ impl App {
                 true => ui::icon(Icon::Check, metrics::ICON_SIZE, p.accent_text).into(),
                 false => container(
                     text((index + 1).to_string())
-                        .font(typography::UI_MEDIUM)
+                        .font(typography::ui_medium())
                         .color(p.text_tertiary),
                 )
                 .center(metrics::ICON_SIZE)
                 .into(),
             };
             let words = column![
-                text(title.get()).font(typography::UI_MEDIUM),
+                text(title.get()).font(typography::ui_medium()),
                 ui::description(line.get()),
             ]
             .spacing(2)
@@ -724,10 +724,10 @@ impl App {
                     .style(theme::inset);
                 let words = column![
                     ui::ellipsis(suggestion.title)
-                        .font(typography::UI_SEMIBOLD)
+                        .font(typography::ui_semibold())
                         .width(Length::Fill),
                     ui::ellipsis(suggestion.line)
-                        .size(look::EXCERPT_SIZE)
+                        .size(look::excerpt_size())
                         .color(p.text_tertiary)
                         .width(Length::Fill),
                 ]
@@ -759,8 +759,8 @@ impl App {
                         .width(look::WELCOME_MARK)
                         .height(look::WELCOME_MARK),
                     text(t::SETUP_TITLE.get())
-                        .font(typography::TITLE)
-                        .size(look::WELCOME_SIZE),
+                        .font(typography::title())
+                        .size(look::welcome_size()),
                     ui::description(t::SETUP_LINE.get()),
                     Space::new().height(metrics::GAP_TIGHT),
                     steps,
@@ -789,15 +789,15 @@ impl App {
                 .width(look::WELCOME_MARK)
                 .height(look::WELCOME_MARK),
             text(t::WELCOME.get())
-                .font(typography::TITLE)
-                .size(look::WELCOME_SIZE),
+                .font(typography::title())
+                .size(look::welcome_size()),
             Space::new().height(metrics::GAP_TIGHT),
             self.composer_card(),
             Space::new().height(metrics::GAP_TIGHT),
             grid,
             Space::new().height(metrics::GAP_TIGHT),
             text(t::WELCOME_LINE.get())
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(p.text_tertiary),
         ]
         .spacing(metrics::GAP_TIGHT)
@@ -872,7 +872,7 @@ fn thread_in(
     let p = color::palette();
     let words = |said: &str| {
         text(said.to_owned())
-            .size(look::TEXT_SIZE)
+            .size(look::text_size())
             .wrapping(text::Wrapping::WordOrGlyph)
     };
     let mut parts = Column::new().spacing(look::PART_GAP).width(Length::Fill);
@@ -1070,7 +1070,7 @@ fn work<'a>(
                 t::PANEL_PLAN.get(),
                 t::plan_progress(done, plan.len())
             ))
-            .size(stream::TEXT_SIZE)
+            .size(stream::text_size())
             .color(p.text_secondary),
             ui::icon(
                 sherlock_ui::icon::Icon::Chevron,
@@ -1128,7 +1128,7 @@ fn folded_steps(steps: &stream::Steps, open: bool, place: usize) -> Element<'sta
     let line = row![
         ui::icon(glyph, stream::MARK, tint),
         text(t::steps_count(steps.lines.len()))
-            .size(stream::TEXT_SIZE)
+            .size(stream::text_size())
             .color(p.text_secondary),
         ui::icon(chevron, stream::MARK, p.text_tertiary),
     ]
@@ -1146,7 +1146,7 @@ fn folded_steps(steps: &stream::Steps, open: bool, place: usize) -> Element<'sta
                 .style(theme::icon_button),
             true,
         ),
-        container(text(label).size(typography::SMALL_SIZE))
+        container(text(label).size(typography::small_size()))
             .padding(metrics::GAP_TIGHT)
             .style(theme::tooltip),
         iced::widget::tooltip::Position::Bottom,
@@ -1173,7 +1173,7 @@ fn action(
 fn failure_card(failure: Failure, actions: bool) -> Element<'static, Message> {
     let p = color::palette();
     let said = text(failure_text(failure))
-        .size(look::TEXT_SIZE)
+        .size(look::text_size())
         .wrapping(text::Wrapping::WordOrGlyph);
     if matches!(failure, Failure::Stopped | Failure::Interrupted) {
         return said.color(p.text_secondary).into();
@@ -1435,14 +1435,14 @@ impl App {
                 .unwrap_or_else(|| t::NO_FOLDER.get().to_owned());
             let words = column![
                 ui::ellipsis(project.name.as_str())
-                    .font(typography::UI_SEMIBOLD)
+                    .font(typography::ui_semibold())
                     .width(Length::Fill),
                 ui::ellipsis(folder)
-                    .size(look::EXCERPT_SIZE)
+                    .size(look::excerpt_size())
                     .color(p.text_secondary)
                     .width(Length::Fill),
                 ui::ellipsis(line)
-                    .size(look::EXCERPT_SIZE)
+                    .size(look::excerpt_size())
                     .color(p.text_tertiary)
                     .width(Length::Fill),
             ]
@@ -1456,7 +1456,7 @@ impl App {
         cards.push(project_card(
             Icon::Plus,
             text(t::NEW_PROJECT.get())
-                .font(typography::UI_SEMIBOLD)
+                .font(typography::ui_semibold())
                 .into(),
             Message::Project(Edit::Open(None)),
         ));
@@ -1474,8 +1474,8 @@ impl App {
         }
         let page = column![
             text(t::PROJECTS.get())
-                .font(typography::TITLE)
-                .size(look::WELCOME_SIZE),
+                .font(typography::title())
+                .size(look::welcome_size()),
             ui::description(t::PROJECTS_LINE.get()),
             Space::new().height(metrics::GAP_TIGHT),
             grid,
@@ -1503,8 +1503,8 @@ impl App {
         }
         let mut form = column![
             text(t::PROJECT_SETTINGS.get())
-                .font(typography::TITLE)
-                .size(look::WELCOME_SIZE),
+                .font(typography::title())
+                .size(look::welcome_size()),
             ui::section_label(t::PROJECT_NAME.get()),
             ui::text_field(t::PROJECT_NAME.get(), &settings.name, Some(name)),
             ui::section_label(t::PROJECT_FOLDER_LABEL.get()),
@@ -1587,8 +1587,8 @@ impl App {
         use desktop_config::sherlock::Model;
         let mut form = column![
             text(t::SETTINGS_TITLE.get())
-                .font(typography::TITLE)
-                .size(look::WELCOME_SIZE),
+                .font(typography::title())
+                .size(look::welcome_size()),
             ui::section_label(t::MODEL.get()),
             ui::description(t::MODEL_LINE.get()),
         ]
@@ -1617,7 +1617,7 @@ impl App {
             servers = servers.push(
                 row![
                     text(server.name.as_str())
-                        .font(typography::UI_MEDIUM)
+                        .font(typography::ui_medium())
                         .width(Length::Fill),
                     ui::description(server.state.said()),
                 ]
@@ -1671,8 +1671,8 @@ impl App {
     fn context_panel(&self) -> Element<'_, Message> {
         let head = row![
             text(t::PANEL.get())
-                .font(typography::UI_SEMIBOLD)
-                .size(look::HEADER_TITLE_SIZE),
+                .font(typography::ui_semibold())
+                .size(look::header_title_size()),
             space::horizontal(),
             ui::toolbar_button(
                 sherlock_ui::icon::Icon::Close,
@@ -1756,7 +1756,7 @@ impl App {
         if !plan.is_empty() {
             title = title.push(
                 text(t::plan_progress(done, plan.len()))
-                    .size(typography::SMALL_SIZE)
+                    .size(typography::small_size())
                     .color(p.text_tertiary),
             );
         }
@@ -1798,7 +1798,7 @@ impl App {
             };
             let mut words = column![
                 text(line.text.as_str())
-                    .size(stream::TEXT_SIZE)
+                    .size(stream::text_size())
                     .color(tint)
                     .wrapping(text::Wrapping::WordOrGlyph)
             ];
@@ -1808,7 +1808,7 @@ impl App {
                     State::Failed | State::Refused => p.salmon_text,
                     _ => p.text_tertiary,
                 };
-                words = words.push(text(word).size(stream::WORD_SIZE).color(tint));
+                words = words.push(text(word).size(stream::word_size()).color(tint));
             }
             section = section.push(
                 row![
@@ -1853,7 +1853,7 @@ impl App {
                     column![
                         ui::ellipsis(name).width(Length::Fill),
                         ui::ellipsis(folder)
-                            .size(look::EXCERPT_SIZE)
+                            .size(look::excerpt_size())
                             .color(p.text_tertiary)
                             .width(Length::Fill),
                     ]
@@ -1900,11 +1900,11 @@ impl App {
             list = list.push(
                 row![
                     text(crate::journal::time(entry))
-                        .size(typography::SMALL_SIZE)
+                        .size(typography::small_size())
                         .color(p.text_tertiary)
                         .width(look::JOURNAL_TIME),
                     text(crate::journal::line(entry))
-                        .size(typography::SMALL_SIZE)
+                        .size(typography::small_size())
                         .wrapping(text::Wrapping::WordOrGlyph)
                         .width(Length::Fill),
                 ]
@@ -1920,8 +1920,8 @@ impl App {
 /// (lot SH-02; the kit's section labels are in capitals).
 fn panel_label(words: &str) -> Element<'static, Message> {
     text(words.to_owned())
-        .size(look::EXCERPT_SIZE + 0.5)
-        .font(typography::UI_SEMIBOLD)
+        .size(look::excerpt_size() + 0.5)
+        .font(typography::ui_semibold())
         .color(color::palette().text_secondary)
         .into()
 }

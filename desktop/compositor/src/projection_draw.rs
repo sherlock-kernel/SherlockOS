@@ -210,7 +210,7 @@ pub fn panel(panel: RectF, cards: &[RectF; 4], colors: &Colors, look: &Look) -> 
     centered(
         &mut pixmap,
         &fonts.title,
-        ui::TITLE_SIZE * s,
+        ui::title_size() * s,
         (width / 2.0, pad + ui::TITLE_HEIGHT * s / 2.0),
         &look.title,
         colors.text,
@@ -256,7 +256,7 @@ pub fn panel(panel: RectF, cards: &[RectF; 4], colors: &Colors, look: &Look) -> 
             colors,
             (cx + (cw - pw) / 2.0, cy + ui::PICTOGRAM_TOP * s, pw, ph),
         );
-        let size = ui::LABEL_SIZE * s;
+        let size = ui::label_size() * s;
         let font = if i == look.selected {
             &fonts.semibold
         } else {
@@ -302,7 +302,7 @@ pub fn panel(panel: RectF, cards: &[RectF; 4], colors: &Colors, look: &Look) -> 
     centered(
         &mut pixmap,
         &fonts.regular,
-        ui::OPTION_SIZE * s,
+        ui::option_size() * s,
         (width / 2.0, option_middle),
         &look.option,
         colors.secondary,
@@ -328,7 +328,7 @@ pub fn bubble(
     let text_x = pad + icon * 1.6 + 10.0 * s;
     let bx = (button.loc.x - bubble.loc.x) as f32 * s;
     let room = bx - text_x - 8.0 * s;
-    let size = ui::BUBBLE_TEXT_SIZE * s;
+    let size = ui::bubble_text_size() * s;
     let lines = two_lines(&fonts.regular, size, sentence, room);
     let line = size * 1.3;
     let top = h / 2.0 - line * lines.len() as f32 / 2.0;

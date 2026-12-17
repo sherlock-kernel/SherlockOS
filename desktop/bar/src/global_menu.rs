@@ -78,11 +78,11 @@ pub type Measure<'a> = &'a dyn Fn(&str, bool) -> f32;
 /// The width of `label` in the interface font of the bar.
 pub fn measure(label: &str, bold: bool) -> f32 {
     let font = if bold {
-        typography::UI_SEMIBOLD
+        typography::ui_semibold()
     } else {
-        typography::UI
+        typography::ui()
     };
-    sherlock_ui::ellipsis::width(label, font, typography::UI_SIZE)
+    sherlock_ui::ellipsis::width(label, font, typography::ui_size())
 }
 
 /// Where the bar's buttons of the global menu sit: x and width of each, in the bar surface.

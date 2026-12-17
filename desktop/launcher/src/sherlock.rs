@@ -390,10 +390,10 @@ pub fn view<'a, M: Clone + sherlock_ui::sherlock::markdown::Actions + 'a>(
     });
     let title = column![
         text(tokens::text::TITLE.get())
-            .size(look::QUERY_SIZE)
-            .font(typography::UI_SEMIBOLD),
+            .size(look::query_size())
+            .font(typography::ui_semibold()),
         ui::ellipsis(tokens::text::SUBTITLE.get())
-            .size(tokens::SMALL_SIZE)
+            .size(tokens::small_size())
             .color(p.text_secondary)
             .width(Length::Fill),
     ]
@@ -418,7 +418,7 @@ pub fn view<'a, M: Clone + sherlock_ui::sherlock::markdown::Actions + 'a>(
         .height(tokens::HEADER_HEIGHT);
     let words = |said: &'a str, tint: color::Color| {
         text(said)
-            .size(tokens::TEXT_SIZE)
+            .size(tokens::text_size())
             .color(tint)
             .wrapping(text::Wrapping::WordOrGlyph)
     };
@@ -510,11 +510,11 @@ pub fn view<'a, M: Clone + sherlock_ui::sherlock::markdown::Actions + 'a>(
         for entry in shown {
             let line = row![
                 text(crate::journal::time(entry))
-                    .size(tokens::SMALL_SIZE)
+                    .size(tokens::small_size())
                     .color(p.text_tertiary)
                     .width(tokens::JOURNAL_TIME),
                 ui::ellipsis(crate::journal::line(entry))
-                    .size(tokens::TEXT_SIZE)
+                    .size(tokens::text_size())
                     .width(Length::Fill),
             ]
             .spacing(look::GAP)
@@ -534,7 +534,7 @@ pub fn view<'a, M: Clone + sherlock_ui::sherlock::markdown::Actions + 'a>(
         .width(Length::Fill);
     let mut input = text_input(tokens::text::FIELD.get(), field.text)
         .id(field.id)
-        .size(look::QUERY_SIZE)
+        .size(look::query_size())
         .padding(0)
         .style(look::query);
     if !conversation.running() {

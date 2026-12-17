@@ -29,7 +29,9 @@ pub const PANEL_GAP: f32 = 20.0;
 pub const THREAD_PADDING: f32 = 24.0;
 pub const PART_GAP: f32 = 14.0;
 /// Sherlock's words and the requests.
-pub const TEXT_SIZE: f32 = 14.0;
+pub fn text_size() -> f32 {
+    crate::typography::scaled(14.0)
+}
 /// A request's bubble: its padding and radius; it takes at most this share of the width.
 pub const REQUEST_PADDING: f32 = 12.0;
 pub const REQUEST_RADIUS: f32 = 14.0;
@@ -58,7 +60,9 @@ pub const SEND_SIZE: f32 = 34.0;
 pub const SEND_GLYPH: f32 = 18.0;
 /// The quiet buttons under an answer (« Copier », « Réessayer »): their text size, the
 /// padding of each, the room above them (lot A-34).
-pub const ACTION_SIZE: f32 = 12.5;
+pub fn action_size() -> f32 {
+    crate::typography::scaled(12.5)
+}
 pub const ACTION_PADDING: f32 = 6.0;
 pub const ACTION_GAP: f32 = 2.0;
 /// The headings in Sherlock's words: never as large as the window's titles (lot A-34).
@@ -71,7 +75,9 @@ pub const SIDEBAR_PADDING: f32 = 12.0;
 pub const DAY_PADDING: f32 = 8.0;
 /// The empty conversation: Sherlock's welcome, its title size; his head above it, and the
 /// widest its suggestions run (lot A-38).
-pub const WELCOME_SIZE: f32 = 26.0;
+pub fn welcome_size() -> f32 {
+    crate::typography::scaled(26.0)
+}
 pub const WELCOME_HEAD: f32 = 64.0;
 pub const WELCOME_WIDTH: f32 = 560.0;
 /// A failure in the conversation (lot A-38): its padding, its radius.
@@ -86,14 +92,18 @@ pub const INLINE_CODE_PADDING: f32 = 2.0;
 /// height, its padding on the sides, its title.
 pub const HEADER_HEIGHT: f32 = 52.0;
 pub const HEADER_PADDING: f32 = 12.0;
-pub const HEADER_TITLE_SIZE: f32 = 14.5;
+pub fn header_title_size() -> f32 {
+    crate::typography::scaled(14.5)
+}
 /// Sherlock's head beside his thinking (lots A-31, A-34, SH-04), where the spinner was.
 pub const MARK_SIZE: f32 = crate::metrics::SPINNER;
 /// The dot under the words being written (lot SH-04): they are still coming.
 pub const CARET_WIDTH: f32 = 8.0;
 pub const CARET_HEIGHT: f32 = 8.0;
 /// The excerpt under a conversation found.
-pub const EXCERPT_SIZE: f32 = 12.0;
+pub fn excerpt_size() -> f32 {
+    crate::typography::scaled(12.0)
+}
 /// A project's settings (lot A-28g): their width at most, and the instructions' height.
 pub const SETTINGS_MAX_WIDTH: f32 = 640.0;
 pub const INSTRUCTIONS_HEIGHT: f32 = 160.0;
@@ -451,7 +461,7 @@ mod styles {
             Some(pieces) if pieces.iter().any(|(_, found)| *found) => {
                 lines = lines.push(found_line(
                     pieces,
-                    super::EXCERPT_SIZE,
+                    super::excerpt_size(),
                     crate::typography::ui(),
                     p.text_tertiary,
                 ));
@@ -460,7 +470,7 @@ mod styles {
                 let line: String = pieces.into_iter().map(|(words, _)| words).collect();
                 lines = lines.push(
                     crate::ellipsis::ellipsis(line)
-                        .size(super::EXCERPT_SIZE)
+                        .size(super::excerpt_size())
                         .color(p.text_tertiary)
                         .width(Length::Fill),
                 );

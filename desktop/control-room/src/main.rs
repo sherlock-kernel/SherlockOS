@@ -47,7 +47,7 @@ fn main() -> iced::Result {
         .title(App::title)
         .theme(|_: &App| theme::window_theme())
         .subscription(App::subscription)
-        .default_font(typography::UI)
+        .default_font(typography::ui())
         .window(iced::window::Settings {
             size: iced::Size::new(width, height),
             min_size: Some(iced::Size::from(cr::MIN_WINDOW)),

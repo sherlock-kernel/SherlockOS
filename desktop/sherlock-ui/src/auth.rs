@@ -342,7 +342,9 @@ pub mod bluetooth {
     pub const SERVICE: &str = "org.sherlockos.bluetooth.service";
 
     /// The size of the code, and the room between its two halves.
-    pub const CODE_SIZE: f32 = 32.0;
+    pub fn code_size() -> f32 {
+        crate::typography::scaled(32.0)
+    }
     pub const CODE_PADDING: f32 = 14.0;
     /// How long the question shows before its answer can be clicked: it comes without
     /// having been asked for, and a click meant for what was under it must not accept.

@@ -680,7 +680,7 @@ impl Bar {
             Some((title, text)) => {
                 let mut line = row![
                     ui::ellipsis(title)
-                        .font(typography::UI_SEMIBOLD)
+                        .font(typography::ui_semibold())
                         .color(p.text_primary)
                 ]
                 .spacing(metrics::GAP_INLINE)
@@ -725,7 +725,7 @@ pub fn icon_view<'a>(icon: Option<&Icon>, side: f32, name: &str) -> Element<'a, 
         None => {
             let letter = name.chars().next().map_or('?', |c| c.to_ascii_uppercase());
             let letter = ui::body(letter.to_string())
-                .font(typography::UI_SEMIBOLD)
+                .font(typography::ui_semibold())
                 .color(color::palette().text_secondary);
             return container(letter).center(side).into();
         }

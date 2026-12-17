@@ -17,8 +17,12 @@ pub const MAX_HEIGHT: f32 = 0.82;
 /// Sherlock's head, top left, and the title beside it.
 pub const HEAD: f32 = 40.0;
 pub const HEAD_GAP: f32 = 14.0;
-pub const TITLE_SIZE: f32 = 17.0;
-pub const SUMMARY_SIZE: f32 = 13.0;
+pub fn title_size() -> f32 {
+    crate::typography::scaled(17.0)
+}
+pub fn summary_size() -> f32 {
+    crate::typography::scaled(13.0)
+}
 /// Between the title block and the steps, and between the steps and the buttons.
 pub const SECTION_GAP: f32 = 18.0;
 
@@ -29,9 +33,13 @@ pub const ROW_GAP: f32 = 6.0;
 pub const ROW_RADIUS: f32 = 12.0;
 pub const ICON_DISC: f32 = 32.0;
 pub const ICON_GAP: f32 = 12.0;
-pub const TEXT_SIZE: f32 = 13.5;
+pub fn text_size() -> f32 {
+    crate::typography::scaled(13.5)
+}
 pub const TEXT_LINE: f32 = 22.0;
-pub const META_SIZE: f32 = 11.5;
+pub fn meta_size() -> f32 {
+    crate::typography::scaled(11.5)
+}
 pub const META_LINE: f32 = 18.0;
 /// Lines of a step's sentence at most: the rest ends with « … ».
 pub const TEXT_LINES: usize = 3;
@@ -51,7 +59,9 @@ pub const DETAILS_CHEVRON: f32 = 13.0;
 pub const ICON_SHARE: f32 = 0.6;
 
 /// The « Détails » of a step: its arguments as they came, in the code font.
-pub const DETAILS_SIZE: f32 = 12.0;
+pub fn details_size() -> f32 {
+    crate::typography::scaled(12.0)
+}
 pub const DETAILS_LINE: f32 = 18.0;
 pub const DETAILS_COLUMNS: usize = 58;
 pub const DETAILS_LINES: usize = 8;
@@ -63,7 +73,9 @@ pub const DETAILS_RADIUS: f32 = 8.0;
 /// The button of a destructive step, at its right, with its ring that fills while held.
 pub const HOLD_WIDTH: f32 = 140.0;
 pub const HOLD_HEIGHT: f32 = 30.0;
-pub const HOLD_TEXT_SIZE: f32 = 12.5;
+pub fn hold_text_size() -> f32 {
+    crate::typography::scaled(12.5)
+}
 /// The ring: its side, its stroke, its margin in the button, the gap before the text, and the
 /// opacity of its track.
 pub const RING: f32 = 14.0;
@@ -77,7 +89,9 @@ pub const BUTTON_WIDTH: f32 = 124.0;
 pub const BUTTON_HEIGHT: f32 = 34.0;
 pub const BUTTON_GAP: f32 = 10.0;
 pub const BUTTON_RADIUS: f32 = 10.0;
-pub const BUTTON_SIZE: f32 = 13.5;
+pub fn button_size() -> f32 {
+    crate::typography::scaled(13.5)
+}
 /// Room on each side of « Toujours autoriser »'s words (lot A-59).
 pub const ALWAYS_PADDING: f32 = 16.0;
 

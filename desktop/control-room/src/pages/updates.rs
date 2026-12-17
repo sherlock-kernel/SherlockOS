@@ -352,9 +352,9 @@ impl App {
             .map(|transaction| {
                 let when = sherlock_ui::texts::full_date(transaction.when);
                 let entry = column![
-                    ui::body(when).font(typography::UI_MEDIUM),
+                    ui::body(when).font(typography::ui_medium()),
                     ui::body(changed(transaction))
-                        .size(typography::SMALL_SIZE)
+                        .size(typography::small_size())
                         .color(color::palette().text_secondary),
                 ]
                 .width(Length::Fill);
@@ -384,10 +384,10 @@ impl App {
         let lines: Vec<String> = lines.into_iter().filter(|l| !l.is_empty()).collect();
         let mut text = column![
             ui::body(head.title)
-                .size(typography::CARD_TITLE_SIZE)
-                .font(typography::UI_SEMIBOLD),
+                .size(typography::card_title_size())
+                .font(typography::ui_semibold()),
             ui::body(lines.join("\n"))
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(color::palette().text_secondary),
         ]
         .spacing(metrics::GAP_TIGHT)

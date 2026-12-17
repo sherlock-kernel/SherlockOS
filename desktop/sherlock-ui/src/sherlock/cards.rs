@@ -249,7 +249,7 @@ mod view {
         let mut head = row![
             container(mark(state)).center(steps::MARK_BOX),
             crate::ellipsis::ellipsis(card.sentence(steps))
-                .size(steps::TEXT_SIZE)
+                .size(steps::text_size())
                 .color(match state {
                     State::Done | State::Stopped => p.text_secondary,
                     _ => p.text_primary,
@@ -266,7 +266,7 @@ mod view {
             };
             head = head.push(
                 text(word)
-                    .size(steps::WORD_SIZE)
+                    .size(steps::word_size())
                     .font(typography::ui_semibold())
                     .color(tint),
             );
@@ -274,7 +274,7 @@ mod view {
         if let Some(seconds) = card.seconds(steps) {
             head = head.push(
                 text(super::duration(seconds))
-                    .size(steps::WORD_SIZE)
+                    .size(steps::word_size())
                     .color(p.text_tertiary),
             );
         }
@@ -304,7 +304,7 @@ mod view {
             inside = inside.push(
                 container(
                     text(steps::text::WAITING_LINE.get())
-                        .size(steps::NOTE_SIZE)
+                        .size(steps::note_size())
                         .color(p.text_secondary)
                         .wrapping(text::Wrapping::WordOrGlyph),
                 )
@@ -323,7 +323,7 @@ mod view {
                         row![
                             container(mark(line.shown(now))).center(steps::MARK_BOX),
                             crate::ellipsis::ellipsis(line.text.as_str())
-                                .size(steps::NOTE_SIZE)
+                                .size(steps::note_size())
                                 .color(p.text_secondary)
                                 .width(Length::Fill),
                         ]

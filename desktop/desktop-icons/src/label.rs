@@ -75,7 +75,7 @@ impl Cache {
         if self.kept.len() >= KEPT && !self.kept.contains_key(&key) {
             self.kept.clear();
         }
-        let font = sherlock_ui::typography::UI_MEDIUM;
+        let font = sherlock_ui::typography::ui_medium();
         self.kept
             .entry(key)
             .or_insert_with(|| lines(name, width, max, |t| ellipsis::width(t, font, size)))

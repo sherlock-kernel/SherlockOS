@@ -220,7 +220,7 @@ impl App {
         if let Some(problem) = memory.problem {
             rows.push(
                 text(problem)
-                    .size(sherlock_ui::typography::SMALL_SIZE)
+                    .size(sherlock_ui::typography::small_size())
                     .style(sherlock_ui::panels::error_text)
                     .into(),
             );
@@ -263,7 +263,7 @@ impl App {
         if card.problem {
             rows.push(
                 text(t::ALLOWED_PROBLEM.get())
-                    .size(typography::SMALL_SIZE)
+                    .size(typography::small_size())
                     .style(sherlock_ui::panels::error_text)
                     .into(),
             );
@@ -281,7 +281,7 @@ impl App {
         let card = &self.mcp;
         let error = |words: String| -> Element<'_, Message> {
             text(words)
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .style(sherlock_ui::panels::error_text)
                 .into()
         };
@@ -344,9 +344,9 @@ impl App {
         let name = entry.name.clone();
         let line = card.line(&name, &entry.server);
         let words = column![
-            ui::body(name.clone()).font(typography::UI_SEMIBOLD),
+            ui::body(name.clone()).font(typography::ui_semibold()),
             ui::ellipsis(line)
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(color::palette().text_secondary)
                 .width(Length::Fill),
         ]
@@ -410,9 +410,9 @@ impl App {
         for (tool, description) in tools {
             let offered = server.offers(tool);
             let words = column![
-                ui::body(tool.clone()).font(typography::CODE),
+                ui::body(tool.clone()).font(typography::code()),
                 ui::ellipsis(description.clone())
-                    .size(typography::SMALL_SIZE)
+                    .size(typography::small_size())
                     .color(color::palette().text_secondary)
                     .width(Length::Fill),
             ]
@@ -439,8 +439,8 @@ impl App {
         };
         under = under.push(
             text(log)
-                .font(typography::CODE)
-                .size(typography::CODE_SMALL_SIZE)
+                .font(typography::code())
+                .size(typography::code_small_size())
                 .color(color::palette().text_secondary),
         );
         column![
@@ -463,8 +463,8 @@ fn mcp_form(form: &crate::mcp::Form) -> Element<'_, Message> {
         |name: &'static str, value: &str, placeholder: &str, change: fn(String) -> Message| {
             row![
                 label(name)
-                    .font(typography::UI)
-                    .size(typography::UI_SIZE)
+                    .font(typography::ui())
+                    .size(typography::ui_size())
                     .width(Length::Fixed(FORM_LABEL)),
                 ui::text_field(placeholder, value, Some(change)).width(Length::Fill),
             ]
@@ -488,8 +488,8 @@ fn mcp_form(form: &crate::mcp::Form) -> Element<'_, Message> {
         form_rows.push(
             row![
                 label(t::MCP_TOKEN.get())
-                    .font(typography::UI)
-                    .size(typography::UI_SIZE)
+                    .font(typography::ui())
+                    .size(typography::ui_size())
                     .width(Length::Fixed(FORM_LABEL)),
                 ui::text_field(
                     t::MCP_TOKEN_PLACEHOLDER.get(),
@@ -513,7 +513,7 @@ fn mcp_form(form: &crate::mcp::Form) -> Element<'_, Message> {
     if let Some(problem) = form.problem {
         form_rows = form_rows.push(
             text(problem)
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .style(sherlock_ui::panels::error_text),
         );
     }

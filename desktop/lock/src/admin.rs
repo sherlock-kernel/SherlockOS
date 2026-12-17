@@ -196,7 +196,7 @@ impl Form {
                     .secure(true)
                     .on_input(move |typed| map(Message::Typed(Secret::new(typed))))
                     .on_submit(map(Message::Submit))
-                    .size(ui::FIELD_TEXT_SIZE)
+                    .size(ui::field_text_size())
                     .padding(Padding::default().left(ui::FIELD_RADIUS - 4.0))
                     .style(move |_, _| text_input::Style {
                         background: Background::Color(IcedColor::TRANSPARENT),
@@ -260,7 +260,7 @@ impl Form {
             fade(colors.text, presence),
         );
         // Under a press the words go back to their grey, and sink (lot UX-32c).
-        let cancel = button(text(ui::ADMIN_CANCEL.get()).size(ui::HINT_SIZE))
+        let cancel = button(text(ui::ADMIN_CANCEL.get()).size(ui::hint_size()))
             .on_press(map(Message::Cancel))
             .padding(0)
             .style(move |_, status| button::Style {
@@ -273,14 +273,14 @@ impl Form {
         let cancel = component::pressable(cancel, true);
         column![
             text(warning)
-                .size(ui::HINT_SIZE)
+                .size(ui::hint_size())
                 .width(ui::ADMIN_WIDTH)
                 .align_x(Alignment::Center)
                 .color(fade(colors.warning, presence)),
             pill,
             text(refusal)
-                .size(ui::HINT_SIZE)
-                .height(ui::HINT_SIZE * typography::LINE_HEIGHT)
+                .size(ui::hint_size())
+                .height(ui::hint_size() * typography::LINE_HEIGHT)
                 .color(fade(colors.error, presence)),
             cancel,
         ]

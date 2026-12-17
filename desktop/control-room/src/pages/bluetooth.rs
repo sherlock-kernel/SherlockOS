@@ -96,8 +96,8 @@ impl App {
         let searching = state.scanning.is_some().then(|| {
             row![
                 ui::body(t::NEARBY)
-                    .size(typography::CARD_TITLE_SIZE)
-                    .font(typography::UI_SEMIBOLD),
+                    .size(typography::card_title_size())
+                    .font(typography::ui_semibold()),
                 space::horizontal(),
                 busy_line(t::SEARCHING),
             ]
@@ -287,7 +287,7 @@ impl App {
             Asked::Show(code) => (words::type_code(name), code, false),
         };
         let code = text(code.as_str())
-            .font(typography::TITLE)
+            .font(typography::title())
             .size(panels::code_size());
         let mut buttons = row![].spacing(metrics::GAP_TIGHT * 3.0);
         if confirm {
@@ -312,11 +312,11 @@ impl App {
 /// The glyph of a kind of device, its name (« … » when too long) and `line` under it.
 fn device_head<'a>(device: &'a Device, line: String) -> Element<'a, Message> {
     let p = color::palette();
-    let mut texts = column![ellipsis(device.name.as_str()).font(typography::UI_MEDIUM)];
+    let mut texts = column![ellipsis(device.name.as_str()).font(typography::ui_medium())];
     if !line.is_empty() {
         texts = texts.push(
             ellipsis(line)
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(p.text_secondary),
         );
     }

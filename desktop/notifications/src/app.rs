@@ -713,7 +713,7 @@ fn card(b: &Bubble) -> Element<'_, Message> {
         Glyph::Letter(letter) => container(
             text(letter.to_string())
                 .size(ui::TILE_LETTER_SIZE)
-                .font(typography::UI_SEMIBOLD),
+                .font(typography::ui_semibold()),
         )
         .center(ui::TILE)
         .style(ui::tile)
@@ -731,7 +731,7 @@ fn card(b: &Bubble) -> Element<'_, Message> {
     .align_y(Alignment::Center);
     let mut content = column![header].spacing(ui::ROW_GAP);
     if !note.summary.is_empty() {
-        content = content.push(ellipsis(note.summary.as_str()).font(typography::UI_SEMIBOLD));
+        content = content.push(ellipsis(note.summary.as_str()).font(typography::ui_semibold()));
     }
     if !note.body.is_empty() {
         let secondary = color::palette().text_secondary;
@@ -750,7 +750,7 @@ fn card(b: &Bubble) -> Element<'_, Message> {
                     } else {
                         Style::Normal
                     },
-                    ..typography::UI
+                    ..typography::ui()
                 };
                 span(s.text.as_str()).font(font).color(secondary)
             })
@@ -760,14 +760,14 @@ fn card(b: &Bubble) -> Element<'_, Message> {
             .wrapping(text::Wrapping::WordOrGlyph)
             .line_height(ui::BODY_LINE_HEIGHT)
             .width(Length::Fill);
-        let lines = ui::BODY_LINES * typography::UI_SIZE * ui::BODY_LINE_HEIGHT;
+        let lines = ui::BODY_LINES * typography::ui_size() * ui::BODY_LINE_HEIGHT;
         content = content.push(container(body).max_height(lines.ceil()).clip(true));
     }
     // A task under way (the `value` hint, lot UX-18a): the kit's bar and its share.
     if let Some(value) = note.progress {
         let bar = sherlock_ui::component::progress_bar(f32::from(value) / 100.0);
         let share = text(sherlock_ui::strings::percent(value))
-            .size(typography::SMALL_SIZE)
+            .size(typography::small_size())
             .style(ui::secondary_text);
         let line = row![container(bar).width(Length::Fill), share]
             .spacing(ui::HEADER_GAP)

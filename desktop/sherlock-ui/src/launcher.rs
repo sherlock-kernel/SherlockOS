@@ -19,12 +19,16 @@ pub const SEARCH_HEIGHT: f32 = 52.0;
 pub const SEARCH_PADDING: f32 = 10.0;
 pub const GAP: f32 = 12.0;
 pub const SEARCH_ICON: f32 = 20.0;
-pub const QUERY_SIZE: f32 = 18.0;
+pub fn query_size() -> f32 {
+    crate::typography::scaled(18.0)
+}
 /// Key cap (« Échap », « Entrée »): vertical and side padding, radius, text size.
 pub const KEY_PADDING: (f32, f32) = (3.0, 8.0);
 pub const KEY_PADDING_ROW: (f32, f32) = (2.0, 7.0);
 pub const KEY_RADIUS: f32 = 6.0;
-pub const KEY_SIZE: f32 = 11.5;
+pub fn key_size() -> f32 {
+    crate::typography::scaled(11.5)
+}
 /// Section label above the results: top, sides, bottom padding.
 pub const SECTION_PADDING: (f32, f32, f32) = (10.0, 10.0, 4.0);
 /// Result row: height, side padding, radius; its tile, the tile radius, the initial in it.
@@ -33,7 +37,9 @@ pub const ROW_PADDING: f32 = 10.0;
 pub const ROW_RADIUS: f32 = 10.0;
 pub const TILE: f32 = 30.0;
 pub const TILE_RADIUS: f32 = 8.0;
-pub const TILE_LETTER_SIZE: f32 = 14.0;
+pub fn tile_letter_size() -> f32 {
+    crate::typography::scaled(14.0)
+}
 /// Side of an application icon drawn on a tile, and the glyph drawn on a colored tile.
 pub const APP_ICON: f32 = TILE;
 pub const TILE_GLYPH: f32 = 16.0;
@@ -719,8 +725,12 @@ pub mod sherlock {
     pub const STEP_RADIUS: f32 = 10.0;
     pub const STEP_PADDING: f32 = 10.0;
     /// Text sizes: Sherlock's texts and the request, the lines of a step.
-    pub const TEXT_SIZE: f32 = 14.0;
-    pub const SMALL_SIZE: f32 = 12.0;
+    pub fn text_size() -> f32 {
+        crate::typography::scaled(14.0)
+    }
+    pub fn small_size() -> f32 {
+        crate::typography::scaled(12.0)
+    }
     /// How long Sherlock is happy, or sorry, before he rests again.
     pub const MOOD_HOLD: Duration = Duration::from_millis(2500);
     /// A new part of the conversation fades in and rises by this much.

@@ -68,7 +68,7 @@ impl Geometry {
 
     /// Height of the label: its text and its padding.
     pub fn label_height() -> f32 {
-        2.0 * dock::LABEL_PADDING.0 + dock::LABEL_SIZE * typography::LINE_HEIGHT
+        2.0 * dock::LABEL_PADDING.0 + dock::label_size() * typography::LINE_HEIGHT
     }
 
     /// Scale of icon `index` among `count` when the pointer is at `p` along the bar, 0 at its

@@ -323,8 +323,8 @@ impl Picker {
     fn view_panel(&self, width: f32) -> Element<'_, Message> {
         let app = look::app_name(&self.request.app_id).unwrap_or(texts::SOME_APP.get());
         let title = text(texts::title(app))
-            .font(typography::UI_SEMIBOLD)
-            .size(typography::TITLE_SMALL_SIZE);
+            .font(typography::ui_semibold())
+            .size(typography::title_small_size());
         let mut parts: Vec<Element<'_, Message>> = vec![title.into()];
         if self.both_kinds() {
             let choice = |label, kind| (label, self.kind == kind, Some(Message::Kind(kind)));
@@ -399,7 +399,7 @@ impl Picker {
             .align_x(Alignment::Center);
         if let Some(detail) = detail {
             let detail = ellipsis(detail)
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .width(look::THUMB_WIDTH)
                 .style(sherlock_ui::panels::secondary_text);
             lines = lines.push(detail);
@@ -535,8 +535,8 @@ pub fn run(request: Request) -> Result<(), Error> {
         })
         .settings(iced::Settings {
             fonts: typography::FONTS.map(std::borrow::Cow::Borrowed).to_vec(),
-            default_font: typography::UI,
-            default_text_size: typography::UI_SIZE.into(),
+            default_font: typography::ui(),
+            default_text_size: typography::ui_size().into(),
             ..iced::Settings::default()
         })
         .wl_settings(ExWlSettings {
@@ -702,8 +702,8 @@ mod tests {
             fonts: sherlock_ui::typography::FONTS
                 .map(std::borrow::Cow::Borrowed)
                 .to_vec(),
-            default_font: sherlock_ui::typography::UI,
-            default_text_size: sherlock_ui::typography::UI_SIZE.into(),
+            default_font: sherlock_ui::typography::ui(),
+            default_text_size: sherlock_ui::typography::ui_size().into(),
             ..iced::Settings::default()
         };
         let backdrop = container(view)

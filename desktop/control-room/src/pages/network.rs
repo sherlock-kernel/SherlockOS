@@ -629,7 +629,7 @@ impl App {
                 Some((_, password, _)) => row![
                     iced::widget::column![
                         ui::body(t::WIFI_PASSWORD.get()),
-                        ui::body(password.as_str()).font(sherlock_ui::typography::CODE),
+                        ui::body(password.as_str()).font(sherlock_ui::typography::code()),
                     ]
                     .spacing(metrics::GAP_TIGHT)
                     .width(Length::Fill),

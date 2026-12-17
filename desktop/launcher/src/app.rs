@@ -1751,7 +1751,7 @@ impl Launcher {
         let field = text_input(texts::PLACEHOLDER.get(), &self.query)
             .id(QUERY)
             .on_input(Message::Query)
-            .size(look::QUERY_SIZE)
+            .size(look::query_size())
             .padding(0)
             .style(look::query);
         let search = row![
@@ -1871,9 +1871,9 @@ impl Launcher {
         let sherlock = hit.tile == Tile::Sherlock;
         let p = color::palette();
         let (title_font, title_color, line_color) = if sherlock {
-            (typography::UI_SEMIBOLD, p.text_primary, p.text_secondary)
+            (typography::ui_semibold(), p.text_primary, p.text_secondary)
         } else {
-            (typography::UI_MEDIUM, p.text_primary, p.text_secondary)
+            (typography::ui_medium(), p.text_primary, p.text_secondary)
         };
         // One line each, ending with « … » when too long: a long file name or path never
         // wraps in its row nor pushes the key cap out (L-2).
@@ -1887,7 +1887,7 @@ impl Launcher {
         if let Some(subtitle) = self.subtitle(hit, index) {
             words = words.push(
                 ui::ellipsis(subtitle)
-                    .size(typography::SMALL_SIZE)
+                    .size(typography::small_size())
                     .color(line_color)
                     .width(Length::Fill),
             );
@@ -1953,8 +1953,8 @@ pub fn view_warm_up<'a, M: 'a>() -> Element<'a, M> {
     let p = color::palette();
     let content = row![
         ui::icon(Icon::Search, look::SEARCH_ICON, p.accent_text),
-        text(texts::PLACEHOLDER.get()).size(look::QUERY_SIZE),
-        ui::body(texts::APPLICATIONS.get()).font(typography::UI_MEDIUM),
+        text(texts::PLACEHOLDER.get()).size(look::query_size()),
+        ui::body(texts::APPLICATIONS.get()).font(typography::ui_medium()),
         ui::section_label(texts::FILES.get()),
     ];
     shadowed(content, 0.0, Elevation::Flat).into()
@@ -1992,8 +1992,8 @@ fn tile<'a>(tile: &Tile, title: &str) -> Element<'a, Message> {
                 .unwrap_or('?');
             container(
                 text(initial.to_string())
-                    .font(typography::UI_SEMIBOLD)
-                    .size(look::TILE_LETTER_SIZE),
+                    .font(typography::ui_semibold())
+                    .size(look::tile_letter_size()),
             )
             .center(look::TILE)
             .style(look::tile)
@@ -2058,7 +2058,7 @@ fn key_cap<'a>(name: &'a str, in_row: bool) -> Element<'a, Message> {
     } else {
         look::KEY_PADDING
     };
-    container(text(name).size(look::KEY_SIZE))
+    container(text(name).size(look::key_size()))
         .padding([vertical, side])
         .style(look::key(in_row))
         .into()
