@@ -104,7 +104,7 @@ impl History {
     pub fn read(&self) -> Result<Snapshot, String> {
         let unreachable = || String::from("l'historique du presse-papiers est injoignable");
         let stream = UnixStream::connect(&self.path).map_err(|_| unreachable())?;
-        if !peer_is(&stream, self.peer.as_deref()) {
+        if !peer_is(&stream, &self.path, self.peer.as_deref()) {
             tracing::error!(path = ?self.path, "shell socket held by another program");
             return Err(unreachable());
         }

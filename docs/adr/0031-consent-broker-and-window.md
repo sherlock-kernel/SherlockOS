@@ -151,3 +151,83 @@ What it does not change: the threat model above. A program of the session can al
 without Sherlock; it could also write the file, but only for action-level tools. The model cannot
 reach the file through Sherlock's own tools without a consent of its own, and a kept tool that
 writes files is the user's choice, revocable.
+
+## Amendment: the compositor recognised while it is not dumpable (lot Q-319)
+
+- Status: accepted (2026-12-17)
+
+**What broke.** Since lot Q-293 (ADR 0023), the compositor, the lock screen, the password sheet
+and the login screen are not dumpable: their files are mode 0711, and the compositor calls
+`PR_SET_DUMPABLE` 0. The kernel then shows the executable of such a process,
+`/proc/<pid>/exe`, only to a process allowed to trace it (`PTRACE_MODE_READ_FSCREDS`), which no
+process of the user is. `sherlockd` named the peer of the consent socket by that link: reading it
+failed, the compositor was taken for another program (`consent socket held by another program`),
+and every request was `Unavailable`. In Evidence's Sherlock panel, `mettre_a_la_corbeille`
+ended « Action impossible », without a window, as did every action of Sherlock, the windows server
+(A-12) and the clipboard server (A-26), which check their sockets the same way.
+
+**The check now** (`window::peer_is`). The peer of a private socket of the compositor is
+accepted when all three hold:
+
+1. Its uid is this user's (`SO_PEERCRED`), as before.
+2. It runs `compositor`: the name of its executable when the kernel shows it (a compositor built
+   by hand, in a window, stays dumpable), else its name, `/proc/<pid>/comm`, which the kernel sets
+   from the file at `execve` and shows to everyone, dumpable or not.
+3. It is the process that serves the Wayland socket beside the private one (`wayland-1` for
+   `wayland-1-consent`, `-sherlock` or `-shell`): `sherlockd` connects to it, without waiting,
+   reads the pid of its listener (`SO_PEERCRED`) and closes; the compositor sees a client come and
+   go. The compositor binds both, in one process.
+
+The compositor stays not dumpable: nothing of Q-293 is given back.
+
+**Why not weaker, why not stronger.** The name alone is weaker than before: `PR_SET_NAME`
+renames a process without any `execve`, where the old check asked for a binary named
+`compositor` (which any user can also make, as the end-to-end test of A-11d does). The third
+condition makes up for it: a program that took the path of the consent socket first, whatever
+it is named and whether it is dumpable, is not the process that serves the user's display; to
+be, it must take the Wayland socket too, and then it is the screen the user sees, the consent
+window included. Options weighed:
+
+- `/proc/<pid>/stat` or `status` alone: the same name, the same weakness.
+- A pidfd (`SO_PEERPIDFD`) and `PIDFD_GET_INFO`: pid, uids, cgroup, no executable; the cgroup is
+  the user's to choose. It would close the window between the credentials and the read of
+  `/proc` (a pid reused); that window was already there, and the compositor holds its sockets
+  for the whole session.
+- A secret or a descriptor handed by the compositor when the session starts: `sherlockd` is
+  started by the session, not by the compositor, and anything the user's processes can read (an
+  environment, a file of the runtime folder) a program of the user can read as well. The path
+  ADR 0031 left open, a socket inherited from the compositor, still needs the session to be
+  rebuilt around it.
+- A folder only the compositor creates: the runtime folder is the user's, any of their processes
+  can create, rename or remove in it.
+- Comparing `/proc/<pid>/exe` with `/usr/lib/sherlockos/compositor`: the link is the very thing
+  closed now.
+
+**What others do.** None names the shell by its executable. polkit takes an authentication agent
+for the session that registered it (the caller's session, through logind) and trusts a password
+only from its setuid helper, `polkit-agent-helper-1`, which answers as root. xdg-desktop-portal
+trusts its backends by the name they own on the session bus, and recognises a sandboxed caller by
+its `/.flatpak-info`; an application of the host is not told apart from another. GNOME Shell
+guards its private D-Bus interfaces (screenshots, introspection) by a list of allowed bus names,
+and its clients trust `org.gnome.Shell` on the bus: first come, first served, a process of the
+user being trusted. Being the display server of the session is the same kind of anchor.
+
+**Threat model, unchanged.** The broker protects the user against the model, not against a
+program already running as the user: such a program can call the servers without the broker,
+preload a library into `sherlockd` or trace it (`sherlockd` is dumpable, `ptrace_scope` 0), or
+write `sherlock-allowed.conf`. The peer check stops the plain case, a program that takes a path
+first; nothing short of a separate user stops the rest.
+
+**Elsewhere.** The other readings of `/proc/<pid>/{exe,environ,maps,fd,root}` in the tree read
+processes that stay dumpable (`sherlockd` and the portal, which the compositor checks; the
+applications that the dock, the notifications, the sheet and the earbuds name; Wine's and the
+launchers' processes the games read), or run as root (the boot marker), or are written by the
+compositor or the lock themselves, which may read others. None aimed at the four programs is
+left.
+
+**Tested.** `window`'s tests: a fake compositor, not dumpable, is asked (it failed before), one of
+another name or that does not serve the display is not. The end-to-end test of A-11d
+(`sherlock_end_to_end.rs`, in `verify`) makes its compositor not dumpable and serve its Wayland
+socket, as in the session: `sherlockd` of before refuses it. The user's journey on an installed
+system makes one round trip against the real compositor, its files mode 0711: a
+`mettre_a_la_corbeille` of `sherlockd --proxy`, granted with Enter, the file in the trash.

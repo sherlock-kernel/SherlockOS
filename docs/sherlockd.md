@@ -608,8 +608,13 @@ server, through the agent loop obeying an injection.
 request to `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY-consent`, the compositor's consent socket
 (`docs/compositor.md`, "Sherlock's consent window"): the request as one line of JSON (`id`,
 `tool`, `level`, `arguments`), the answer read as one. The socket's peer must be the compositor of
-this user (`SO_PEERCRED`, `/proc/<pid>/exe` named `compositor`): a process that took the path
-first is told nothing. When the broker stops waiting, the future that holds the connection is
+this user (`window::peer_is`, lot Q-319): its uid (`SO_PEERCRED`); its program `compositor`, by
+`/proc/<pid>/exe` when the kernel shows it, else by `/proc/<pid>/comm` (the compositor is not
+dumpable since Q-293, ADR 0023: its executable is closed to the user's processes, and reading it
+there refused every action of Sherlock); and the process that serves the Wayland socket beside
+it (`wayland-1` for `wayland-1-consent`, the pid a connection to it gives). A process that took
+the path first is told nothing. The windows (A-12) and clipboard (A-26) servers check their
+sockets the same way. ADR 0031's amendment of Q-319 says what this protects against. When the broker stops waiting, the future that holds the connection is
 dropped, the socket closes, and the compositor withdraws the window. Any failure (no socket,
 another program, connection lost, an answer that cannot be read or for another id) is
 `Decision::Unavailable`: refused. Outside a Wayland session, `broker::Nobody`: reads only.
@@ -626,7 +631,9 @@ that showed its arguments, journaled with its outcome.
 
 **From end to end** (`desktop/compositor/tests/sherlock_end_to_end.rs`, lot A-11d): the real
 `sherlockd --proxy --consent`, as Claude Code starts it, in front of the compositor's consent
-window, in a process named `compositor` so that both peer checks pass as in the session. The test
+window, in a process named `compositor` so that both peer checks pass as in the session, not
+dumpable and serving its Wayland socket as the session's is (lot Q-319: `sherlockd` of main
+refuses it). The test
 plays Claude Code and asks twice for `vider_corbeille`; the compositor shows the window each time
 and answers through the input entry points of the session's backend: Escape, then « Autoriser »
 held. The refused call runs nothing, the granted one runs, and the journal has the refusal, the

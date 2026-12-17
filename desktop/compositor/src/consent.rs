@@ -400,6 +400,7 @@ impl State {
             self.consent_reply(conn, asked.id, true, None);
             return true;
         }
+        tracing::info!(tool, "consent asked");
         let was_shown = self.consent_shown();
         self.consent.queue.push_back(Pending {
             conn,
@@ -443,6 +444,7 @@ impl State {
             return true;
         }
         let was_shown = self.consent_shown();
+        let plan_length = plan.plan.len();
         let level = plan
             .plan
             .iter()
@@ -459,6 +461,7 @@ impl State {
                 confirmed: false,
             })
             .collect();
+        tracing::info!(steps = plan_length, "consent asked: a plan");
         self.consent.queue.push_back(Pending {
             conn,
             id: plan.id,

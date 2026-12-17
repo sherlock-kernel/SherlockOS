@@ -61,6 +61,12 @@ In order, each step reported on the serial port as `journey: …`:
    dumpable (their `/proc/<pid>/environ` is root's) and a process of the user cannot read one
    byte of their memory (`/proc/<pid>/mem`); it can read the memory of another process of the
    user that is not its descendant, as Wine and Proton's launchers do.
+   Then, unlocked, **Sherlock's consent window** against the real compositor (lot Q-319): a
+   `sherlockd --proxy` of the user is sent, as MCP, a call of `mettre_a_la_corbeille` on a file
+   of Documents, as Evidence's Sherlock panel makes it; the compositor must write
+   `consent asked` in `session.log` within 60 s (`journey-consent.png`), Enter grants it, and the
+   file must be in `~/.local/share/Trash/files`. The compositor, not dumpable since Q-293, was
+   taken for another program and every action of Sherlock was refused without a window.
 6. **Every application of the menu**: the entries read as the launcher reads them (the
    `applications` folder of each data folder of the session, the user's first, then
    `/usr/share/sherlockos` before `/usr/share`; the first entry of an id kept), of type
@@ -114,6 +120,7 @@ These bugs were found by hand on the installed beta 1; each fails a step:
 | No user folders (#688) | 4: no `user-dirs.dirs`; 7: no documents folder |
 | The login screen's time and form gone until the mouse moves (seen on a real machine, not in QEMU) | 2: the screens before any input miss their bright pixels |
 | The lock screen showed the login name (#694) | 5: `journey-lock-refused.png` would show `bench`; it is read on the screenshot, not by the test |
+| Every action of Sherlock « Action impossible », its consent window never asked (Q-319) | 5: no `consent asked`, the file not in the trash |
 
 The first run on a system with every fix found two more: `qv4l2` and `qvidcap`, webcam test
 tools of v4l-utils (pulled by mpv's ffmpeg), were in the menu; the first cannot start
@@ -125,7 +132,7 @@ tools of v4l-utils (pulled by mpv's ffmpeg), were in the menu; the first cannot 
 In `distro/tests/output/install/journey/`, uploaded with the `install` artifact: `serial.log`
 (the whole journey), `screenshot.png` (the end), and one screenshot per step:
 `greeter-3s.png`, `journey-login.png`, `journey-login-key.png`, `journey-desktop.png`, `journey-locked.png`, `journey-lock-refused.png`,
-`journey-unlocked.png`, `journey-app-<entry>.png` for each application, and
+`journey-unlocked.png`, `journey-consent.png`, `journey-app-<entry>.png` for each application, and
 `journey-evidence-documents.png`.
 
 ## Not done yet
