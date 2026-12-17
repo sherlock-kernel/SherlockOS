@@ -74,7 +74,7 @@ _target="${SHERLOCKOS_CARGO_TARGET_DIR:-target}"
 
 # The binaries of the workspace that the packages ship.
 _programs=(
-  compositor bar dock launcher apps clipboard-panel companion auth-agent share-agent
+  compositor bar dock desktop-icons launcher apps clipboard-panel companion auth-agent share-agent
   notifications lock autostart dynamic-lock
   evidence control-room portal sherlockd toolkit-theme greeter install-engine installer
   sherlock-app sherlock-conversations games-app gpu-run terminal lab store sandbox-engine
@@ -170,7 +170,7 @@ package_sherlockos-shell() {
   )
   backup=(etc/pam.d/sherlockos-lock)
   cd "sherlockos-$pkgver"
-  _install_programs bar dock launcher sherlockos-apps sherlockos-gpu-run sherlockos-clipboard sherlockos-companion \
+  _install_programs bar dock desktop-icons launcher sherlockos-apps sherlockos-gpu-run sherlockos-clipboard sherlockos-companion \
     sherlockos-share sherlockos-dynamic-lock notifications sherlockos-autostart sherlock-app \
     sherlock-conversations sherlockos-games sherlockos-earbuds
   _install_private_programs sherlockos-auth sherlockos-lock

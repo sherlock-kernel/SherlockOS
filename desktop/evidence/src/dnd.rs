@@ -167,9 +167,10 @@ impl Link {
         }
     }
 
-    /// A link to no thread: the commands come out of the receiver.
-    #[cfg(test)]
-    pub(crate) fn for_tests() -> (Self, mpsc::Receiver<Command>) {
+    /// A link to no thread: the commands come out of the receiver (the tests of Evidence and
+    /// of the desktop, lot DK-03).
+    #[doc(hidden)]
+    pub fn for_tests() -> (Self, mpsc::Receiver<Command>) {
         let (commands, received) = mpsc::channel();
         (Self { commands }, received)
     }

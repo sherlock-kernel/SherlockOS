@@ -57,6 +57,12 @@ pub const MENU_WIDTH: f32 = 300.0;
 /// Sherlock's panel beside the panes, and its padding.
 pub const PANEL_WIDTH: f32 = 380.0;
 pub const PANEL_PADDING: f32 = 16.0;
+/// Sherlock's head in the title bar, the button of his panel (lot SH-09), and its opacity
+/// while the panel is hidden.
+pub const PANEL_BUTTON_ICON: f32 = 18.0;
+pub const PANEL_BUTTON_REST: f32 = 0.75;
+/// The characters of a command the panel's choice names.
+pub const PANEL_COMMAND_MAX: usize = 40;
 /// A block's output folds past this many rows, keeping its last rows: one for a success (its
 /// summary), more for a failure (the error is at its end). The Terminal board.
 pub const FOLD_FROM: usize = 12;
@@ -495,6 +501,19 @@ pub mod text {
     pub const PANEL_CLOSE: Tr = Tr("terminal-panel-close");
     pub const PANEL_LINE: Tr = Tr("terminal-panel-line");
     pub const PANEL_OPEN: Tr = Tr("terminal-panel-open");
+    /// The panel of the tab (lot SH-09): its button, its field, its empty state, the choice
+    /// of what goes with a question.
+    pub const PANEL_SHOW: Tr = Tr("terminal-panel-show");
+    pub const PANEL_HIDE: Tr = Tr("terminal-panel-hide");
+    pub const PANEL_FIELD: Tr = Tr("terminal-panel-field");
+    pub const PANEL_SEND: Tr = Tr("terminal-panel-send");
+    pub const PANEL_EMPTY: Tr = Tr("terminal-panel-empty");
+    pub const PANEL_CONTEXT: Tr = Tr("terminal-panel-context");
+    pub const PANEL_NO_CONTEXT: Tr = Tr("terminal-panel-no-context");
+    pub const PANEL_UNQUOTE: Tr = Tr("terminal-panel-unquote");
+    pub const RUN_CONFIRM: Tr = Tr("terminal-run-confirm");
+    pub const RUN_KEYS: Tr = Tr("terminal-run-keys");
+    pub const ASK_SELECTION: Tr = Tr("terminal-ask-selection");
     pub const NO_SHELL: Tr = Tr("terminal-no-shell");
     pub const BLOCK_COPY: Tr = Tr("terminal-block-copy");
     pub const BLOCK_RERUN: Tr = Tr("terminal-block-rerun");
@@ -990,6 +1009,22 @@ mod styles {
     }
 
     /// Sherlock's panel: the side panel's color, a line on its left.
+    /// The title bar's button of Sherlock's panel (lot SH-09): veiled while the panel shows.
+    pub fn panel_button(_: &Theme, status: button::Status, shown: bool) -> button::Style {
+        let p = color::palette();
+        let veil = match status {
+            button::Status::Hovered => Some(p.chip_hover),
+            button::Status::Pressed => Some(p.pressed),
+            _ if shown => Some(p.neutral_soft),
+            _ => None,
+        };
+        button::Style {
+            background: veil.map(|v| Background::Color(v.into())),
+            border: border::rounded(metrics::ICON_BUTTON_RADIUS),
+            ..button::Style::default()
+        }
+    }
+
     pub fn panel(_: &Theme) -> container::Style {
         let p = color::palette();
         container::Style {

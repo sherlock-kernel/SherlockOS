@@ -163,6 +163,7 @@ pub mod text {
     pub const COPY: Tr = Tr("sherlock-app-copy");
     /// A code block's « Insérer » (lot SH-04): the code put in the field, never run.
     pub const INSERT: Tr = Tr("sherlock-app-insert");
+    pub const RUN: Tr = Tr("sherlock-app-run");
     /// Under an answer (lot A-34): its words copied, the request sent again; a code block
     /// without a language.
     pub const COPY_ANSWER: Tr = Tr("sherlock-app-copy-answer");
