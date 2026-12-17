@@ -259,29 +259,31 @@ pub fn text_link<'a, Message: Clone + 'a>(
 
 /// Body text of the interface.
 pub fn body<'a>(content: impl text::IntoFragment<'a>) -> Text<'a> {
-    text(content).font(typography::UI).size(typography::UI_SIZE)
+    text(content)
+        .font(typography::ui())
+        .size(typography::ui_size())
 }
 
 /// Secondary text: description, value.
 pub fn description<'a>(content: impl text::IntoFragment<'a>) -> Text<'a> {
     text(content)
-        .font(typography::UI)
-        .size(typography::DESCRIPTION_SIZE)
+        .font(typography::ui())
+        .size(typography::description_size())
         .color(color::palette().text_secondary)
 }
 
 /// Page title, in Space Grotesk.
 pub fn title<'a>(content: impl text::IntoFragment<'a>) -> Text<'a> {
     text(content)
-        .font(typography::TITLE)
-        .size(typography::TITLE_SIZE)
+        .font(typography::title())
+        .size(typography::title_size())
 }
 
 /// Section label: small grey capitals.
 pub fn section_label<'a>(content: &str) -> Text<'a> {
     text(content.to_uppercase())
-        .font(typography::UI_SEMIBOLD)
-        .size(typography::SECTION_LABEL_SIZE)
+        .font(typography::ui_semibold())
+        .size(typography::section_label_size())
         .line_height(text::LineHeight::Relative(typography::LINE_HEIGHT))
         .color(color::palette().text_tertiary)
 }
@@ -389,7 +391,7 @@ pub fn primary_block<'a, Message: Clone + 'a>(
     label: &'a str,
     on_press: Option<Message>,
 ) -> Control<'a, Message> {
-    block_button(label, typography::UI_SEMIBOLD, theme::primary, on_press)
+    block_button(label, typography::ui_semibold(), theme::primary, on_press)
 }
 
 /// Full-width secondary button, centred label.
@@ -397,7 +399,7 @@ pub fn secondary_block<'a, Message: Clone + 'a>(
     label: &'a str,
     on_press: Option<Message>,
 ) -> Control<'a, Message> {
-    block_button(label, typography::UI, theme::secondary, on_press)
+    block_button(label, typography::ui(), theme::secondary, on_press)
 }
 
 /// Icon button of a toolbar (back, forward): veiled background when it acts, faded when it
@@ -462,7 +464,7 @@ pub fn search_field_submit<'a, Message: Clone + 'a>(
     width: f32,
 ) -> Element<'a, Message> {
     let inset = metrics::FIELD_PADDING + metrics::ICON_SIZE_SMALL + metrics::SEARCH_ICON_GAP;
-    let line = typography::UI_SIZE * typography::LINE_HEIGHT;
+    let line = typography::ui_size() * typography::LINE_HEIGHT;
     let vertical = (metrics::FIELD_HEIGHT - line) / 2.0;
     let field = text_field(placeholder, value, on_input)
         .id(id)
@@ -493,7 +495,7 @@ pub fn primary_button<'a, Message: Clone + 'a>(
     label: &'a str,
     on_press: Option<Message>,
 ) -> Control<'a, Message> {
-    label_button(label, typography::UI_SEMIBOLD, theme::primary, on_press)
+    label_button(label, typography::ui_semibold(), theme::primary, on_press)
 }
 
 /// Secondary button, outlined.
@@ -501,7 +503,7 @@ pub fn secondary_button<'a, Message: Clone + 'a>(
     label: &'a str,
     on_press: Option<Message>,
 ) -> Control<'a, Message> {
-    label_button(label, typography::UI, theme::secondary, on_press)
+    label_button(label, typography::ui(), theme::secondary, on_press)
 }
 
 /// Destructive button: secondary, salmon text. To empty, delete, discard.
@@ -509,7 +511,7 @@ pub fn danger_button<'a, Message: Clone + 'a>(
     label: &'a str,
     on_press: Option<Message>,
 ) -> Control<'a, Message> {
-    label_button(label, typography::UI, theme::danger, on_press)
+    label_button(label, typography::ui(), theme::danger, on_press)
 }
 
 /// Icon-only button. `label` is mandatory: it is its name for whoever cannot see the icon.
@@ -613,8 +615,8 @@ pub fn menu_item_with<'a, Message: Clone + 'a>(
     let end: Element<'a, Message> = match trailing {
         Trailing::None => space().into(),
         Trailing::Shortcut(keys) => text(keys)
-            .font(typography::UI)
-            .size(typography::SMALL_SIZE)
+            .font(typography::ui())
+            .size(typography::small_size())
             .color(color::palette().text_tertiary)
             .into(),
         Trailing::Submenu => icon(
@@ -741,12 +743,12 @@ pub fn text_field<'a, Message: Clone + 'a>(
     value: &str,
     on_input: Option<fn(String) -> Message>,
 ) -> TextInput<'a, Message> {
-    let line = typography::UI_SIZE * typography::LINE_HEIGHT;
+    let line = typography::ui_size() * typography::LINE_HEIGHT;
     let vertical = (metrics::FIELD_HEIGHT - line) / 2.0;
     text_input(placeholder, value)
         .on_input_maybe(on_input)
-        .font(typography::UI)
-        .size(typography::UI_SIZE)
+        .font(typography::ui())
+        .size(typography::ui_size())
         .line_height(text::LineHeight::Relative(typography::LINE_HEIGHT))
         .padding([vertical, metrics::FIELD_PADDING])
         .style(theme::text_field)
@@ -768,11 +770,11 @@ pub fn setting_row<'a, Message: Clone + 'a>(
     control: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let help = text(help)
-        .font(typography::UI)
-        .size(typography::SMALL_SIZE)
+        .font(typography::ui())
+        .size(typography::small_size())
         .color(color::palette().text_secondary);
     row![
-        column![body(label).font(typography::UI_MEDIUM), help],
+        column![body(label).font(typography::ui_medium()), help],
         space::horizontal(),
         control.into(),
     ]
@@ -863,9 +865,9 @@ pub fn nav_item_with<'a, Message: Clone + 'a>(
     on_press: Option<Message>,
 ) -> Control<'a, Message> {
     let font = if active {
-        typography::UI_SEMIBOLD
+        typography::ui_semibold()
     } else {
-        typography::UI
+        typography::ui()
     };
     let mut line = row![picture.into(), body(label).font(font)]
         .spacing(metrics::GAP_ICON)
@@ -923,8 +925,8 @@ pub fn badge<'a, Message: 'a>(
     let (vertical, horizontal) = metrics::BADGE_PADDING;
     container(
         text(label)
-            .font(typography::UI)
-            .size(typography::BADGE_SIZE),
+            .font(typography::ui())
+            .size(typography::badge_size()),
     )
     .padding([vertical, horizontal])
     .style(theme::badge(tone, selected))
@@ -936,8 +938,8 @@ pub fn branch_chip<'a, Message: 'a>(label: String) -> Element<'a, Message> {
     let (vertical, horizontal) = metrics::BRANCH_CHIP_PADDING;
     container(
         text(label)
-            .font(typography::CODE)
-            .size(typography::CODE_SMALL_SIZE),
+            .font(typography::code())
+            .size(typography::code_small_size()),
     )
     .padding([vertical, horizontal])
     .style(theme::branch_chip)
@@ -985,9 +987,9 @@ pub fn crumb<'a, Message: Clone + 'a>(
     on_press: Option<Message>,
 ) -> Control<'a, Message> {
     let font = if current {
-        typography::UI_SEMIBOLD
+        typography::ui_semibold()
     } else {
-        typography::UI
+        typography::ui()
     };
     let mut control = Control::new(
         body(label).font(font),
@@ -1008,8 +1010,8 @@ pub fn column_header<'a, Message: Clone + 'a>(
     on_press: Option<Message>,
 ) -> Control<'a, Message> {
     let label = text(label.to_uppercase())
-        .font(typography::UI_SEMIBOLD)
-        .size(typography::COLUMN_HEADER_SIZE);
+        .font(typography::ui_semibold())
+        .size(typography::column_header_size());
     let mut line = row![label]
         .spacing(metrics::GAP_TIGHT)
         .align_y(Alignment::Center);
@@ -1060,10 +1062,10 @@ pub fn code_block<'a, Message: 'a>(lines: &'a [Vec<(String, CodeRole)>]) -> Cont
             .map(|(piece, role)| iced::widget::span(piece.as_str()).color(role.color()))
             .collect();
         iced::widget::rich_text(spans)
-            .font(typography::CODE)
-            .size(typography::CODE_SMALL_SIZE)
+            .font(typography::code())
+            .size(typography::code_small_size())
             .line_height(text::LineHeight::Absolute(
-                typography::CODE_LINE_HEIGHT.into(),
+                typography::code_line_height().into(),
             ))
             .wrapping(text::Wrapping::None)
             .into()
@@ -1095,9 +1097,9 @@ pub fn workspace_chip<'a, Message: Clone + 'a>(
     on_press: Option<Message>,
 ) -> Control<'a, Message> {
     let font = if active {
-        typography::UI_SEMIBOLD
+        typography::ui_semibold()
     } else {
-        typography::UI
+        typography::ui()
     };
     let content = container(body(label).font(font)).center_y(Length::Fill);
     let style = theme::workspace_chip(active, occupied);
@@ -1229,8 +1231,8 @@ pub fn failure<'a, Message: Clone + 'a>(
         all = all.push(
             container(
                 text(raw)
-                    .font(typography::CODE)
-                    .size(typography::CODE_SMALL_SIZE)
+                    .font(typography::code())
+                    .size(typography::code_small_size())
                     .color(p.text_secondary),
             )
             .padding(metrics::GAP_INLINE)
@@ -1295,13 +1297,13 @@ pub fn menu_header<'a, Message: 'a>(
     .height(metrics::MENU_AVATAR)
     .opacity(color::opacity());
     let subtitle = text(subtitle)
-        .font(typography::UI)
-        .size(typography::SMALL_SIZE)
+        .font(typography::ui())
+        .size(typography::small_size())
         .color(color::palette().text_secondary);
     let (top, side, bottom) = metrics::MENU_HEADER_PADDING;
     row![
         avatar,
-        column![body(title).font(typography::UI_SEMIBOLD), subtitle]
+        column![body(title).font(typography::ui_semibold()), subtitle]
     ]
     .spacing(metrics::GAP_ICON)
     .align_y(Alignment::Center)
@@ -1463,9 +1465,9 @@ pub fn segmented<'a, Message: Clone + 'a, Label: Into<&'a str>>(
     let chosen = choices.iter().position(|(_, active, _)| *active);
     let segments = choices.into_iter().map(|(label, active, on_press)| {
         let font = if active {
-            typography::UI_SEMIBOLD
+            typography::ui_semibold()
         } else {
-            typography::UI
+            typography::ui()
         };
         let label = ellipsis(label.into()).font(font);
         let content = container(label).center(Length::Fill);
@@ -1550,7 +1552,7 @@ where
     T: ToString + PartialEq + Clone + 'a,
     Message: Clone + 'a,
 {
-    let line = typography::UI_SIZE * typography::LINE_HEIGHT;
+    let line = typography::ui_size() * typography::LINE_HEIGHT;
     let vertical = (metrics::BUTTON_HEIGHT - line) / 2.0;
     let on_choose = std::rc::Rc::new(on_choose);
     let index = chosen
@@ -1559,8 +1561,8 @@ where
     let all = choices.clone();
     let choose = on_choose.clone();
     let list = iced::widget::pick_list(choices, chosen, move |choice| on_choose(choice))
-        .font(typography::UI)
-        .text_size(typography::UI_SIZE)
+        .font(typography::ui())
+        .text_size(typography::ui_size())
         .text_line_height(text::LineHeight::Relative(typography::LINE_HEIGHT))
         .padding([vertical, metrics::BUTTON_PADDING])
         .width(width)
@@ -1607,13 +1609,13 @@ pub fn list_item<'a, Message: Clone + 'a>(
 ) -> Control<'a, Message> {
     let mut texts = column![
         ellipsis(title)
-            .font(typography::UI_MEDIUM)
+            .font(typography::ui_medium())
             .width(Length::Fill)
     ];
     if let Some(detail) = detail {
         texts = texts.push(
             ellipsis(detail)
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(color::palette().text_secondary)
                 .width(Length::Fill),
         );

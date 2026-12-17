@@ -288,7 +288,7 @@ impl App {
         };
         let code = text(code.as_str())
             .font(typography::TITLE)
-            .size(panels::CODE_SIZE);
+            .size(panels::code_size());
         let mut buttons = row![].spacing(metrics::GAP_TIGHT * 3.0);
         if confirm {
             buttons = buttons.push(ui::primary_button(

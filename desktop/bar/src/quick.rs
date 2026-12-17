@@ -1486,7 +1486,7 @@ impl Quick {
         );
         let title = text(words::WIFI.get())
             .font(typography::TITLE)
-            .size(panels::TITLE_SIZE)
+            .size(panels::title_size())
             .line_height(LineHeight::Relative(typography::LINE_HEIGHT));
         let switch: Option<fn(bool) -> Message> = wifi.map(|_| switch_wifi as fn(bool) -> _);
         let head = row![

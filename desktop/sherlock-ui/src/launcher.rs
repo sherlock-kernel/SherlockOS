@@ -72,7 +72,7 @@ pub const LIST_PRECISION: f64 = 0.5;
 /// Height of a section label, its padding included.
 pub fn label_height() -> f32 {
     let (top, _, bottom) = SECTION_PADDING;
-    top + crate::typography::SECTION_LABEL_SIZE * crate::typography::LINE_HEIGHT + bottom
+    top + crate::typography::section_label_size() * crate::typography::LINE_HEIGHT + bottom
 }
 
 /// Height of the panel holding `sections` section labels and `rows` result rows: its border

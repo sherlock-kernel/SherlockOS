@@ -588,7 +588,7 @@ pub fn stack_cell<'a, Message: Clone + 'a>(
 ) -> iced::Element<'a, Message> {
     use iced::widget::column;
     // As wide as the name, at most the cell: centered, or ended with « … ».
-    let name = crate::ellipsis::ellipsis(name).size(crate::typography::SMALL_SIZE);
+    let name = crate::ellipsis::ellipsis(name).size(crate::typography::small_size());
     let name = iced::widget::container(name)
         .width(iced::Length::Fill)
         .align_x(iced::alignment::Horizontal::Center);

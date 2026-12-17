@@ -196,8 +196,8 @@ mod view {
             })
             .collect();
         iced::widget::rich_text(spans)
-            .font(typography::CODE)
-            .size(typography::CODE_SMALL_SIZE)
+            .font(typography::code())
+            .size(typography::code_small_size())
             .wrapping(text::Wrapping::WordOrGlyph)
             .into()
     }
@@ -267,7 +267,7 @@ mod view {
             head = head.push(
                 text(word)
                     .size(steps::WORD_SIZE)
-                    .font(typography::UI_SEMIBOLD)
+                    .font(typography::ui_semibold())
                     .color(tint),
             );
         }
@@ -341,8 +341,8 @@ mod view {
                     let words: Element<'a, M> = match diff {
                         true => diff_lines(&shown),
                         false => text(shown)
-                            .font(typography::CODE)
-                            .size(typography::CODE_SMALL_SIZE)
+                            .font(typography::code())
+                            .size(typography::code_small_size())
                             .color(p.text_code)
                             .wrapping(text::Wrapping::WordOrGlyph)
                             .into(),
@@ -351,8 +351,8 @@ mod view {
                     if cut {
                         block = block.push(
                             text("…")
-                                .font(typography::CODE)
-                                .size(typography::CODE_SMALL_SIZE)
+                                .font(typography::code())
+                                .size(typography::code_small_size())
                                 .color(p.text_tertiary),
                         );
                     }

@@ -46,11 +46,11 @@ where
     let label = index
         .and_then(|i| labels.get(i).cloned())
         .unwrap_or_default();
-    let line = typography::UI_SIZE * typography::LINE_HEIGHT;
+    let line = typography::ui_size() * typography::LINE_HEIGHT;
     let vertical = (metrics::BUTTON_HEIGHT - line) / 2.0;
     let field = container(
         row![
-            ellipsis(label).font(typography::UI),
+            ellipsis(label).font(typography::ui()),
             space().width(Length::Fill),
             crate::component::icon(
                 Icon::SortDown,

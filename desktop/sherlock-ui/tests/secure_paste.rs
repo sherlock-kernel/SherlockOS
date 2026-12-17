@@ -46,8 +46,8 @@ fn typed(value: String) -> String {
 /// bar's Wi-Fi menu and Control Room's pages are; the messages it sends after `events`.
 fn run(value: &str, events: &[Event], clipboard: &mut Kept) -> Vec<String> {
     let Some(mut renderer) = iced::futures::executor::block_on(iced::Renderer::new(
-        typography::UI,
-        iced::Pixels(typography::UI_SIZE),
+        typography::ui(),
+        iced::Pixels(typography::ui_size()),
         Some("tiny-skia"),
     )) else {
         panic!("tiny-skia starts without a screen");

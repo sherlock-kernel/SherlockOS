@@ -868,7 +868,7 @@ Room's search, kept in its program's settings file, and keeps today's look by de
 | PZ-05 | Windows: corner radius (square to round), glass transparency and blur strength, animation speed (slow, normal, fast) beside « Réduire les animations », focus follows the pointer; the compositor and the shell follow live | Done (#1344) |
 | PZ-06 | Text: interface size (90 to 150 %), the interface font and the monospace font among the installed ones, for the shell (sherlock-ui's typography made live) and GTK and Qt (`text-scaling-factor`, `font-name`, `monospace-font-name`) | In progress |
 | PZ-06a | The live source: sherlock-ui's `typography` gives the sizes and families of the moment (`ui_size()`, `ui()`, `scaled`, `generation`), `TextSize`, `InterfaceFont` and `MonospaceFont` of `appearance.conf` applied to every process by `follow` and `theme_now` | Done |
-| PZ-06b | sherlock-ui's components and screens read the live typography | Planned |
+| PZ-06b | sherlock-ui's components read the live typography (`typography::ui_size()`, `ui()`…), and the measures derived from it become functions (`decorations::title_size()`, `panels::title_size()`, `unresponsive::title_line()`…); the compositor draws its titles again when the text changes | Done |
 | PZ-06c | Evidence, the terminal and the lab read it | Planned |
 | PZ-06d | The games and the store read it | Planned |
 | PZ-06e | Control Room, the bar, the dock, the launcher, Sherlock's application and the other shell programs read it | Planned |

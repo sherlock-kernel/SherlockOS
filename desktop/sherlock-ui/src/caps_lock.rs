@@ -122,7 +122,7 @@ pub fn hint<'a, Message: 'a>(
     row![
         component::icon(Icon::CapsLock, size, tint),
         text(ON.get())
-            .font(typography::UI)
+            .font(typography::ui())
             .size(size)
             .color(iced::Color::from(tint)),
     ]

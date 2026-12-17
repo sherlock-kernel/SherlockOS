@@ -20,10 +20,20 @@ pub const WAIT: Duration = Duration::from_secs(10);
 pub const CARD_WIDTH: f32 = 400.0;
 pub const PADDING: f32 = 20.0;
 pub const RADIUS: f32 = crate::metrics::PANEL_RADIUS;
-pub const TITLE_SIZE: f32 = crate::typography::CARD_TITLE_SIZE;
-pub const TITLE_LINE: f32 = 20.0;
-pub const BODY_SIZE: f32 = crate::typography::UI_SIZE;
-pub const BODY_LINE: f32 = 17.0;
+/// The title's size and line, at the text size of the moment (lot PZ-06).
+pub fn title_size() -> f32 {
+    crate::typography::card_title_size()
+}
+pub fn title_line() -> f32 {
+    crate::typography::scaled(20.0)
+}
+/// The sentence's size and line.
+pub fn body_size() -> f32 {
+    crate::typography::ui_size()
+}
+pub fn body_line() -> f32 {
+    crate::typography::scaled(17.0)
+}
 pub const BUTTON_HEIGHT: f32 = 30.0;
 pub const BUTTON_GAP: f32 = crate::metrics::BUTTON_STACK_GAP;
 /// A button's padding on each side of its label.

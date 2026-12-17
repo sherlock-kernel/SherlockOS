@@ -277,8 +277,8 @@ impl Gallery {
             row![
                 column![
                     ui::body("Pilote NVIDIA")
-                        .font(typography::UI_SEMIBOLD)
-                        .size(typography::CARD_TITLE_SIZE),
+                        .font(typography::ui_semibold())
+                        .size(typography::card_title_size()),
                     ui::description("Version [VERSION ÉPINGLÉE], validée sur cette machine."),
                 ],
                 space::horizontal(),

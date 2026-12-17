@@ -149,7 +149,7 @@ fn the_edges_of_an_icon_are_smooth_without_a_dark_fringe() {
                 .width(side as f32)
                 .height(side as f32)
         };
-        let label = |s: &'static str| text(s).size(typography::SMALL_SIZE);
+        let label = |s: &'static str| text(s).size(typography::small_size());
         let sheet = row![
             column![label("Avant"), picture(&old)].spacing(4),
             column![label("Après"), picture(&new)].spacing(4),
@@ -165,8 +165,8 @@ fn the_edges_of_an_icon_are_smooth_without_a_dark_fringe() {
         });
         let settings = Settings {
             fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-            default_font: typography::UI,
-            default_text_size: Pixels(typography::UI_SIZE),
+            default_font: typography::ui(),
+            default_text_size: Pixels(typography::ui_size()),
             ..Settings::default()
         };
         let mut ui = Simulator::with_size(settings, (240.0, 140.0), page);

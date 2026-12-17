@@ -24,8 +24,8 @@ const FULL_HEIGHT: f32 = 2900.0;
 fn settings() -> Settings {
     Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     }
 }
@@ -354,8 +354,8 @@ fn send(ui: &mut Ui<'_>, events: &[Event], renderer: &mut iced::Renderer, out: &
 fn software() -> Option<iced::Renderer> {
     use iced::advanced::renderer::Headless;
     iced::futures::executor::block_on(iced::Renderer::new(
-        typography::UI,
-        Pixels(typography::UI_SIZE),
+        typography::ui(),
+        Pixels(typography::ui_size()),
         Some("tiny-skia"),
     ))
 }

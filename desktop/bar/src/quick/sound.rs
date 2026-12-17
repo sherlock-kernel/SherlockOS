@@ -158,7 +158,7 @@ impl Quick {
         );
         let title = text(words::SOUND.get())
             .font(typography::TITLE)
-            .size(panels::TITLE_SIZE);
+            .size(panels::title_size());
         let head = row![back, title, space::horizontal()]
             .spacing(metrics::GAP_ICON)
             .align_y(Alignment::Center);
