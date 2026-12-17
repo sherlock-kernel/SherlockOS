@@ -843,7 +843,7 @@ Control Room and « Afficher le bureau ».
 | DK-03 | Drag and drop out of the desktop and into it, with Evidence, the dock and the applications (`text/uri-list`, Evidence's thread); dropped back on the desktop under the pointer, from elsewhere in the cell of the drop, a move from another disk a copy; onto a folder, lit, with a toast and « Annuler », spring-loaded into Evidence; the trash through the dock | Done (#1324) |
 | DK-04 | Control Room › Bureau and `desktop.conf`, followed live: icons on or off, icon and label sizes (Ctrl + the wheel too), previews, « Ranger les icônes par », « Aligner sur la grille » (off: icons stay where dropped), hidden files; the home folder, the trash, external disks and servers beside the files, opened, taking drops, ejected or disconnected from their menu; « Réglages du bureau… » in the desktop's menu | Done (#1329) |
 | DK-05 | AirDrop and downloads landing on the desktop, when the owner chooses it (Control Room › Bureau › « Ce qui arrive »: share-agent receives into the desktop folder, Firefox's profiles told by `user.js`), new items marked by a dot of the accent until selected, a ring as they land | Done (#1332) |
-| DK-06 | « Afficher le bureau »: Super+D and a hot corner | To do |
+| DK-06 | « Afficher le bureau »: Super + D and a hot corner (bottom right by default, any corner or none in Control Room › Bureau) slide the windows of the workspace aside, each to its nearer side, and back with the keyboard; a window activated or Mission Control brings them back | Done (#1334) |
 
 ## Beyond the first beta
 
