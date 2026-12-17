@@ -44,6 +44,9 @@ pub enum Event {
     /// The accent colour changed (lot PZ-01), `None` for the green: already applied to the
     /// process (`AppearanceConfig::apply_accent`); the theme comes again after it.
     Accent(Option<sherlock_ui::color::Color>),
+    /// The look of the windows changed (lot PZ-05): already applied to the process
+    /// (`Look::apply`); the theme comes again after it.
+    Look(crate::Look),
     /// A value of the file was ignored.
     Problem(Problem),
     /// The file, the local time or the timer cannot be read, or the file cannot be watched.
@@ -73,7 +76,7 @@ pub fn follow_themes(
 ) -> io::Result<()> {
     follow(path, move |event| match event {
         Event::Theme(theme) => on_theme(theme),
-        Event::Accessibility(_) | Event::Accent(_) => true,
+        Event::Accessibility(_) | Event::Accent(_) | Event::Look(_) => true,
         Event::Problem(problem) => {
             tracing::warn!(%problem, "appearance file");
             true
@@ -96,6 +99,7 @@ fn run(path: &Path, timer: &Timer, mut on_event: impl FnMut(Event) -> bool) {
     let mut last = None;
     let mut accessibility = None;
     let mut accent = None;
+    let mut look = None;
     loop {
         if watch.is_none() {
             match Watch::new(dir, name) {
@@ -130,6 +134,15 @@ fn run(path: &Path, timer: &Timer, mut on_event: impl FnMut(Event) -> bool) {
                         config.apply_accent();
                         last = None;
                         if !on_event(Event::Accent(fill)) {
+                            return;
+                        }
+                    }
+                    // The look of the windows the same way (lot PZ-05).
+                    if look != Some(config.look) {
+                        look = Some(config.look);
+                        config.look.apply();
+                        last = None;
+                        if !on_event(Event::Look(config.look)) {
                             return;
                         }
                     }
@@ -533,6 +546,46 @@ mod tests {
         std::fs::write(&path, "[Appearance]\nAccent=green\n").unwrap();
         assert_eq!(next(), (Some(None), None));
         assert_eq!(next(), (None, None));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Lot PZ-05: a new look is applied to the process (the radius of the windows, the speed,
+    /// the focus), then the theme comes again for the program to redraw with it.
+    #[test]
+    fn the_look_follows_the_file() {
+        use sherlock_ui::{metrics, motion};
+        let dir = std::env::temp_dir().join(format!("appearance-look-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("appearance.conf");
+        std::fs::write(&path, "[Appearance]\nWindowCorners=square\n").unwrap();
+        let (sender, events) = mpsc::channel();
+        follow(path.clone(), move |event| match event {
+            Event::Look(look) => sender
+                .send((
+                    look,
+                    metrics::window_radius(),
+                    motion::speed(),
+                    crate::focus_follows_pointer(),
+                ))
+                .is_ok(),
+            _ => true,
+        })
+        .unwrap();
+        let next = || events.recv_timeout(Duration::from_secs(5)).unwrap();
+        let (look, radius, _, _) = next();
+        assert_eq!((look.corners, radius), (crate::Corners::Square, 0.0));
+        std::fs::write(
+            &path,
+            "[Appearance]\nWindowCorners=rounder\nAnimationSpeed=fast\nFocusFollowsPointer=true\n",
+        )
+        .unwrap();
+        let (_, radius, speed, focus) = next();
+        assert_eq!((radius, speed, focus), (24.0, 1.5, true));
+        std::fs::write(&path, "[Appearance]\n").unwrap();
+        let (look, radius, speed, focus) = next();
+        assert_eq!(look, crate::Look::default());
+        assert_eq!((radius, speed, focus), (metrics::WINDOW_RADIUS, 1.0, false));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

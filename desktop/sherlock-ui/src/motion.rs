@@ -101,9 +101,11 @@ impl Animation {
         if still() {
             return (self.to, 0.0);
         }
-        let t = now.saturating_sub(self.start).as_secs_f64();
+        let pace = f64::from(speed());
+        let t = paced(now.saturating_sub(self.start)).as_secs_f64();
         let (offset, speed) = self.spring.solve(self.from - self.to, self.velocity, t);
-        (self.to + offset, speed)
+        // Units per second of the clock, not of the paced time.
+        (self.to + offset, speed * pace)
     }
 
     /// Value at the instant `now`.
@@ -212,7 +214,7 @@ impl Fade {
         if self.duration.is_zero() || self.cut() {
             return 1.0;
         }
-        let t = now.saturating_sub(self.start).as_secs_f32() / self.duration.as_secs_f32();
+        let t = paced(now.saturating_sub(self.start)).as_secs_f32() / self.duration.as_secs_f32();
         self.ease.apply(t)
     }
 
@@ -227,7 +229,7 @@ impl Fade {
     }
 
     pub fn is_done(&self, now: Duration) -> bool {
-        self.cut() || now >= self.start + self.duration
+        self.cut() || paced(now.saturating_sub(self.start)) >= self.duration
     }
 
     /// Restarts from the value at `now` towards `to`. The duration is that of the full run,
@@ -442,6 +444,52 @@ pub fn set_effects(effects: Effects) {
 pub fn effects() -> Effects {
     let value = EFFECTS.load(std::sync::atomic::Ordering::Relaxed);
     Effects::ALL[usize::from(value).min(Effects::ALL.len() - 1)]
+}
+
+/// The speed of the animations chosen on « Apparence » (lot PZ-05), in hundredths: 100 is the
+/// speed of the tokens.
+static SPEED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
+
+/// Sets the speed of every animation of the process (lot PZ-05): `Animation` and `Fade` run
+/// their time that much faster, so that every motion built on them follows. 1 is the speed of
+/// the tokens; bounded between a quarter and four times.
+pub fn set_speed(speed: f32) {
+    let hundredths = if speed.is_finite() {
+        (speed.clamp(0.25, 4.0) * 100.0).round()
+    } else {
+        100.0
+    };
+    SPEED.store(hundredths as u32, std::sync::atomic::Ordering::Relaxed);
+}
+
+thread_local! {
+    /// `speed`, chosen for this thread by a test, in hundredths.
+    static SPEED_HERE: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+}
+
+/// Chooses for this thread only the speed of the animations, or forgets it: for the tests, as
+/// `set_thread_still`.
+pub fn set_thread_speed(speed: Option<f32>) {
+    SPEED_HERE.with(|cell| cell.set(speed.map(|s| (s.clamp(0.25, 4.0) * 100.0).round() as u32)));
+}
+
+fn hundredths() -> u32 {
+    SPEED_HERE
+        .with(std::cell::Cell::get)
+        .unwrap_or_else(|| SPEED.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// The speed of the animations of the process: 1 unless the appearance file says otherwise.
+pub fn speed() -> f32 {
+    hundredths() as f32 / 100.0
+}
+
+/// `elapsed`, as the animations count it at the speed of the moment.
+fn paced(elapsed: Duration) -> Duration {
+    match hundredths() {
+        100 => elapsed,
+        hundredths => elapsed.mul_f32(hundredths as f32 / 100.0),
+    }
 }
 
 /// `duration`, or nothing when nothing may move (`still`).
@@ -1090,5 +1138,26 @@ mod tests {
         assert_eq!(fade.value(ms(40)), midway);
         assert!(fade.is_done(ms(40) + FADE.mul_f32(midway)));
         assert_eq!(fade.value(ms(1000)), 0.0);
+    }
+
+    /// Lot PZ-05: « Vitesse des animations » runs every fade and spring faster or slower.
+    #[test]
+    fn the_speed_paces_every_animation() {
+        set_thread_still(Some(false));
+        let start = Duration::from_secs(10);
+        let fade = Fade::new(0.0, 1.0, start, Duration::from_millis(200));
+        let spring = Animation::new(SNAP_SPRING, 0.0, 1.0, start);
+        let at = |ms| start + Duration::from_millis(ms);
+        let (normal_fade, normal_spring) = (fade.value(at(100)), spring.value(at(100)));
+        assert!(!fade.is_done(at(150)));
+        set_thread_speed(Some(2.0));
+        assert_eq!(speed(), 2.0);
+        assert!(fade.is_done(at(100)));
+        assert_eq!(fade.value(at(50)), normal_fade);
+        assert!((spring.value(at(50)) - normal_spring).abs() < 1e-9);
+        set_thread_speed(Some(0.5));
+        assert!(!fade.is_done(at(399)) && fade.is_done(at(400)));
+        set_thread_speed(None);
+        set_thread_still(None);
     }
 }

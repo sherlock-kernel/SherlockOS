@@ -1205,7 +1205,7 @@ pub fn push_items(items: &mut Vec<Item>, state: &State, (output, view): (&Output
                     r.w + 2.0 * width,
                     r.h + 2.0 * width,
                 );
-                let radius = sherlock_ui::metrics::WINDOW_RADIUS + ui::HIGHLIGHT_WIDTH;
+                let radius = sherlock_ui::metrics::window_radius() + ui::HIGHLIGHT_WIDTH;
                 let tint = colors.chosen;
                 paint.shape(&outer, tint, (colors.accent, ui::HIGHLIGHT_WIDTH), radius);
             }

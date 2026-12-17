@@ -90,6 +90,7 @@ impl App {
             self.card(None, theme_rows),
             self.card(None, vec![self.accent(width)]),
             self.card(Some(t::WALLPAPER.get()), wallpaper_rows),
+            self.windows_look(width),
             self.more_looks(),
         ]
     }
@@ -330,6 +331,68 @@ impl App {
             ));
         }
         self.row(Setting::LockPicture, width, help, buttons.into(), false)
+    }
+
+    /// « Fenêtres » (lot PZ-05): their corners, the glass, the blur behind it, the focus.
+    fn windows_look(&self, width: f32) -> Element<'_, Message> {
+        use appearance_config::{BlurStrength, Corners, Glass};
+        let look = self.settings.appearance.look;
+        let corners = [
+            (t::CORNERS_SQUARE, Corners::Square),
+            (t::CORNERS_SMALL, Corners::Small),
+            (t::CORNERS_ROUND, Corners::Round),
+            (t::CORNERS_ROUNDER, Corners::Rounder),
+        ]
+        .map(|(label, c)| (label, look.corners == c, self.message(Change::Corners(c))));
+        let glass = [
+            (t::GLASS_CLEAR, Glass::Clear),
+            (t::GLASS_FROSTED, Glass::Frosted),
+            (t::GLASS_SOLID, Glass::Solid),
+        ]
+        .map(|(label, g)| (label, look.glass == g, self.message(Change::Glass(g))));
+        let blur = [
+            (t::BLUR_LIGHT, BlurStrength::Light),
+            (t::BLUR_NORMAL, BlurStrength::Normal),
+            (t::BLUR_STRONG, BlurStrength::Strong),
+        ]
+        .map(|(label, b)| (label, look.blur == b, self.message(Change::Blur(b))));
+        let focus = ui::toggle(
+            look.focus_follows_pointer,
+            self.enabled(File::Appearance, |on| {
+                Message::Set(Change::FocusFollows(on))
+            }),
+        );
+        let rows = vec![
+            self.row(
+                Setting::WindowCorners,
+                width,
+                t::CORNERS_HELP.get(),
+                ui::segmented(corners.to_vec()),
+                true,
+            ),
+            self.row(
+                Setting::Glass,
+                width,
+                t::GLASS_HELP.get(),
+                ui::segmented(glass.to_vec()),
+                true,
+            ),
+            self.row(
+                Setting::Blur,
+                width,
+                t::BLUR_HELP.get(),
+                ui::segmented(blur.to_vec()),
+                true,
+            ),
+            self.row(
+                Setting::FocusFollows,
+                width,
+                t::FOCUS_FOLLOWS_HELP.get(),
+                focus.into(),
+                false,
+            ),
+        ];
+        self.card(Some(t::WINDOWS_CARD.get()), rows)
     }
 
     /// « Personnaliser aussi »: the pages that hold the rest of the look, a button each.

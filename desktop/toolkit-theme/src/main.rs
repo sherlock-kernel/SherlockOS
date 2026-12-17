@@ -89,7 +89,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             appearance_config::follow(path, move |event| match event {
                 Event::Theme(theme) => send.send(Change::Theme(theme)).is_ok(),
                 Event::Accent(fill) => send.send(Change::Accent(fill)).is_ok(),
-                Event::Accessibility(_) => true,
+                Event::Accessibility(_) | Event::Look(_) => true,
                 Event::Problem(problem) => {
                     tracing::warn!(%problem, "appearance file");
                     true

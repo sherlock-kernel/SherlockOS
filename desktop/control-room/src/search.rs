@@ -344,6 +344,11 @@ pub enum Setting {
     OwnWallpaper,
     WallpaperFit,
     LockPicture,
+    /// The windows (lot PZ-05).
+    WindowCorners,
+    Glass,
+    Blur,
+    FocusFollows,
     /// The slideshow, its interval and order; the light theme's own picture (lot PZ-04).
     Slideshow,
     SlideshowInterval,
@@ -414,6 +419,8 @@ pub enum Setting {
     ClipboardHistory,
     ClipboardKeep,
     ReduceMotion,
+    /// The speed of the animations (lot PZ-05), beside « Réduire les animations ».
+    AnimationSpeed,
     ReduceTransparency,
     IncreaseContrast,
     Effects,
@@ -487,7 +494,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 178] = [
+    pub const ALL: [Self; 183] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -523,6 +530,10 @@ impl Setting {
         Self::OwnWallpaper,
         Self::WallpaperFit,
         Self::LockPicture,
+        Self::WindowCorners,
+        Self::Glass,
+        Self::Blur,
+        Self::FocusFollows,
         Self::Slideshow,
         Self::SlideshowInterval,
         Self::Shuffle,
@@ -591,6 +602,7 @@ impl Setting {
         Self::ClipboardHistory,
         Self::ClipboardKeep,
         Self::ReduceMotion,
+        Self::AnimationSpeed,
         Self::ReduceTransparency,
         Self::IncreaseContrast,
         Self::Effects,
@@ -714,6 +726,14 @@ impl Setting {
             Self::Wallpaper => (Appearance, t::WALLPAPER.get(), t::WALLPAPER_WORDS.get()),
             Self::OwnWallpaper => (Appearance, t::OWN_IMAGES.get(), t::OWN_IMAGES_WORDS.get()),
             Self::WallpaperFit => (Appearance, t::FIT.get(), t::FIT_WORDS.get()),
+            Self::WindowCorners => (Appearance, t::CORNERS.get(), t::CORNERS_WORDS.get()),
+            Self::Glass => (Appearance, t::GLASS.get(), t::GLASS_WORDS.get()),
+            Self::Blur => (Appearance, t::BLUR.get(), t::BLUR_WORDS.get()),
+            Self::FocusFollows => (
+                Appearance,
+                t::FOCUS_FOLLOWS.get(),
+                t::FOCUS_FOLLOWS_WORDS.get(),
+            ),
             Self::Slideshow => (Appearance, t::SLIDESHOW.get(), t::SLIDESHOW_WORDS.get()),
             Self::SlideshowInterval => (Appearance, t::INTERVAL.get(), t::INTERVAL_WORDS.get()),
             Self::Shuffle => (Appearance, t::SHUFFLE.get(), t::SHUFFLE_WORDS.get()),
@@ -841,6 +861,11 @@ impl Setting {
             ),
             Self::ClipboardKeep => (Clipboard, t::CLIPBOARD_KEEP.get(), t::CLIPBOARD_WORDS.get()),
             Self::ReduceMotion => (Accessibility, t::REDUCE_MOTION.get(), t::MOTION_WORDS.get()),
+            Self::AnimationSpeed => (
+                Accessibility,
+                t::ANIM_SPEED.get(),
+                t::ANIM_SPEED_WORDS.get(),
+            ),
             Self::ReduceTransparency => (
                 Accessibility,
                 t::REDUCE_TRANSPARENCY.get(),
@@ -1010,7 +1035,14 @@ impl Setting {
     pub fn file(self) -> Option<File> {
         let file = match self.page() {
             Page::Appearance => match self {
-                Self::Theme | Self::LightFrom | Self::DarkFrom | Self::Accent => File::Appearance,
+                Self::Theme
+                | Self::LightFrom
+                | Self::DarkFrom
+                | Self::Accent
+                | Self::WindowCorners
+                | Self::Glass
+                | Self::Blur
+                | Self::FocusFollows => File::Appearance,
                 Self::LockPicture => File::Lock,
                 _ => File::Wallpaper,
             },
