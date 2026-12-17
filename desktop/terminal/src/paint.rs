@@ -334,9 +334,9 @@ pub fn fill(renderer: &mut Renderer, bounds: Rectangle, tint: Color) {
 /// The face of JetBrains Mono for `flags`: its own bold and italic, bundled.
 pub fn face(flags: Flags) -> Font {
     let base = if flags.contains(Flags::BOLD) {
-        typography::CODE_BOLD
+        typography::code_bold()
     } else {
-        typography::CODE
+        typography::code()
     };
     Font {
         style: if flags.contains(Flags::ITALIC) {
@@ -895,8 +895,8 @@ mod tests {
 
     #[test]
     fn bold_and_italic_take_their_own_faces() {
-        assert_eq!(face(Flags::BOLD).weight, typography::CODE_BOLD.weight);
-        assert_eq!(face(Flags::empty()).weight, typography::CODE.weight);
+        assert_eq!(face(Flags::BOLD).weight, typography::code_bold().weight);
+        assert_eq!(face(Flags::empty()).weight, typography::code().weight);
         assert_eq!(face(Flags::ITALIC | Flags::BOLD).style, font::Style::Italic);
     }
 }

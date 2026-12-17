@@ -439,7 +439,7 @@ impl App {
         let Some((_, name)) = host else {
             let content = column![
                 ui::icon(Icon::Folder, 32.0, p.text_tertiary),
-                ui::body(text::LOCAL.get()).font(typography::UI_SEMIBOLD),
+                ui::body(text::LOCAL.get()).font(typography::ui_semibold()),
                 ui::description(text::LOCAL_LINE.get()).align_x(Alignment::Center),
                 ui::secondary_button(
                     crate::servers::text::TITLE.get(),
@@ -450,7 +450,7 @@ impl App {
             .align_x(Alignment::Center);
             return self.files_frame(
                 ui::body(text::ACTION.get())
-                    .font(typography::UI_SEMIBOLD)
+                    .font(typography::ui_semibold())
                     .into(),
                 container(content).center(Length::Fill).padding(16.0).into(),
             );
@@ -487,14 +487,14 @@ impl App {
             row![
                 ui::icon(Icon::Folder, metrics::ICON_SIZE, p.accent_text),
                 ui::ellipsis(name)
-                    .font(typography::UI_SEMIBOLD)
+                    .font(typography::ui_semibold())
                     .width(Length::Fill),
             ]
             .spacing(metrics::GAP_ICON)
             .align_y(Alignment::Center),
             ui::ellipsis(path)
-                .font(typography::CODE)
-                .size(typography::SMALL_SIZE)
+                .font(typography::code())
+                .size(typography::small_size())
                 .color(p.text_secondary),
             tools,
         ]
@@ -545,7 +545,7 @@ impl App {
                     };
                     let size: Option<Element<'_, Message>> = (!entry.folder).then(|| {
                         ui::description(size_label(entry.size))
-                            .size(typography::SMALL_SIZE)
+                            .size(typography::small_size())
                             .into()
                     });
                     let mut item = ui::list_item(

@@ -146,7 +146,7 @@ impl App {
         let line = row![
             self.entry_picture(entry, metrics::LIST_ICON),
             ellipsis(crate::pathbar::visible(&entry.name))
-                .font(typography::UI_MEDIUM)
+                .font(typography::ui_medium())
                 .width(Length::Fill),
             ui::body(size).color(color::palette().text_secondary),
         ]

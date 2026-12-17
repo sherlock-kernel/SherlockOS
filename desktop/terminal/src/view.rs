@@ -60,8 +60,8 @@ pub fn cells_width(width: f32, blocks: bool) -> f32 {
 /// A small text of the interface.
 fn small<'a>(content: impl text::IntoFragment<'a>, tint: color::Color) -> text::Text<'a> {
     text(content)
-        .font(typography::UI)
-        .size(typography::SMALL_SIZE)
+        .font(typography::ui())
+        .size(typography::small_size())
         .color(tint)
 }
 
@@ -76,8 +76,8 @@ fn pill<'a>(kind: Pill, icon: Option<Icon>, label: String) -> Element<'a, Messag
     }
     line = line.push(
         text(label)
-            .font(typography::CODE_MEDIUM)
-            .size(look::PILL_TEXT)
+            .font(typography::code_medium())
+            .size(typography::scaled(look::PILL_TEXT))
             .color(ink)
             .wrapping(text::Wrapping::None),
     );
@@ -122,10 +122,10 @@ fn copy_button<'a>(label: &'a str, height: f32, message: Message) -> Element<'a,
     let words = confirm::swap(
         confirm::words(
             label,
-            typography::SMALL_SIZE,
+            typography::small_size(),
             color::palette().text_secondary,
         ),
-        confirm::done_label(confirm::COPIED.get(), typography::SMALL_SIZE),
+        confirm::done_label(confirm::COPIED.get(), typography::small_size()),
     );
     let button = button(container(words).center_y(Length::Fill))
         .height(height)
@@ -245,7 +245,7 @@ impl App {
         );
         let mut line = row![
             badge,
-            ui::body(t::APP_NAME.get()).font(typography::UI_SEMIBOLD),
+            ui::body(t::APP_NAME.get()).font(typography::ui_semibold()),
             ui::ellipsis(label).color(p.text_tertiary),
             space::horizontal(),
         ]
@@ -385,9 +385,9 @@ impl App {
                 ));
             }
             let font = if active {
-                typography::UI_SEMIBOLD
+                typography::ui_semibold()
             } else {
-                typography::UI
+                typography::ui()
             };
             name = name.push(container(ui::ellipsis(label).font(font)).max_width(
                 look::tab_name_room(dot || host.is_some(), flask || host.is_some()),
@@ -531,7 +531,7 @@ impl App {
         focused: bool,
         highlights: Option<Highlights>,
     ) -> Element<'a, Message> {
-        let font_size = self.font_size;
+        let font_size = self.shown_size();
         let keys = focused
             && !self.panel.as_ref().is_some_and(|p| p.shown && p.typing)
             && !(self.files.shown && self.files.keys)
@@ -593,7 +593,7 @@ impl App {
                 Vec::new(),
             );
             let (first, rows) = pane.output_rows(running.start);
-            let live = grid::grid(pane, keys, self.font_size, None, size)
+            let live = grid::grid(pane, keys, self.shown_size(), None, size)
                 .rows(rows)
                 .from_row(first);
             list = list.push(Placed::height(
@@ -658,8 +658,8 @@ impl App {
         }
         line = line.push(
             ui::ellipsis(command.to_owned())
-                .font(typography::CODE_MEDIUM)
-                .size(look::FONT_SIZE)
+                .font(typography::code_medium())
+                .size(typography::scaled(look::FONT_SIZE))
                 .color(p.text_primary)
                 .width(Length::Fill),
         );
@@ -720,7 +720,7 @@ impl App {
             body = body.push(
                 crate::output::output(
                     rows,
-                    self.font_size,
+                    self.shown_size(),
                     (id, block.id),
                     block.directory.as_deref(),
                 )
@@ -766,8 +766,8 @@ impl App {
         let ink = p.text_on_cream;
         let words = |content: String| {
             text(content)
-                .font(typography::UI)
-                .size(typography::UI_SIZE)
+                .font(typography::ui())
+                .size(typography::ui_size())
                 .color(ink)
                 .width(Length::Fill)
         };
@@ -776,8 +776,8 @@ impl App {
                 button(
                     container(
                         text(label.to_owned())
-                            .font(typography::UI_SEMIBOLD)
-                            .size(typography::UI_SIZE),
+                            .font(typography::ui_semibold())
+                            .size(typography::ui_size()),
                     )
                     .center_y(Length::Fill),
                 )
@@ -847,15 +847,15 @@ impl App {
                     ))
                     .push(
                         text(command.clone())
-                            .font(typography::CODE_MEDIUM)
-                            .size(look::FONT_SIZE)
+                            .font(typography::code_medium())
+                            .size(typography::scaled(look::FONT_SIZE))
                             .color(ink),
                     );
                 if *destructive {
                     said = said.push(
                         text(t::SHERLOCK_DESTRUCTIVE.get())
-                            .font(typography::UI)
-                            .size(typography::SMALL_SIZE)
+                            .font(typography::ui())
+                            .size(typography::small_size())
                             // On the cream, the light theme's salmon reads in both themes.
                             .color(color::Palette::LIGHT.salmon_text),
                     );
@@ -952,11 +952,11 @@ impl App {
                 .as_ref()
                 .and_then(|(t, _)| crate::help::words(t))
                 .is_some();
-        let live = grid::grid(pane, keys, self.font_size, None, size)
+        let live = grid::grid(pane, keys, self.shown_size(), None, size)
             .rows(pane.used_rows())
             .prompt(ghost)
             .words(words);
-        let line = grid::cell_size(self.font_size).1;
+        let line = grid::cell_size(self.shown_size()).1;
         let chevron = container(path_icon(
             Icon::Chevron.path(),
             look::CHEVRON,
@@ -972,8 +972,8 @@ impl App {
             input = input.push(
                 container(
                     text(t::SUGGEST_ACCEPT.get())
-                        .font(typography::UI)
-                        .size(typography::BADGE_SIZE),
+                        .font(typography::ui())
+                        .size(typography::badge_size()),
                 )
                 .padding([vertical, horizontal])
                 .style(look::chip),
@@ -981,8 +981,8 @@ impl App {
         } else if hint {
             input = input.push(
                 text(t::WORDS_HINT.get())
-                    .font(typography::UI)
-                    .size(typography::BADGE_SIZE)
+                    .font(typography::ui())
+                    .size(typography::badge_size())
                     .color(p.text_tertiary),
             );
         }
@@ -1015,14 +1015,14 @@ impl App {
                     .style(look::dot(p.accent));
                     let mut words = Column::new().push(
                         ui::ellipsis(recipe.command())
-                            .font(typography::CODE)
-                            .size(look::FONT_SIZE)
+                            .font(typography::code())
+                            .size(typography::scaled(look::FONT_SIZE))
                             .color(p.text_primary),
                     );
                     if let Some(description) = &recipe.description {
                         words = words.push(
                             ui::ellipsis(description.clone())
-                                .size(typography::BADGE_SIZE)
+                                .size(typography::badge_size())
                                 .color(p.text_secondary),
                         );
                     }
@@ -1064,8 +1064,8 @@ impl App {
                         .height(look::CONTAINER_DOT)
                         .style(look::dot(tint)),
                     ui::ellipsis(service.name.clone())
-                        .font(typography::CODE)
-                        .size(look::FONT_SIZE)
+                        .font(typography::code())
+                        .size(typography::scaled(look::FONT_SIZE))
                         .color(p.text_primary)
                         .width(Length::Fill),
                     small(state, p.text_secondary),
@@ -1107,8 +1107,8 @@ impl App {
             side = side.push(
                 container(
                     text(look::recipes_note(&file))
-                        .font(typography::UI)
-                        .size(typography::SMALL_SIZE)
+                        .font(typography::ui())
+                        .size(typography::small_size())
                         .line_height(text::LineHeight::Relative(1.45))
                         .color(p.text_secondary),
                 )
@@ -1225,9 +1225,9 @@ impl App {
                     Entry::NewHost | Entry::ImportHosts => (entry.label(), None, false),
                 };
                 let font = if code {
-                    typography::CODE
+                    typography::code()
                 } else {
-                    typography::UI
+                    typography::ui()
                 };
                 let mut line = Row::new()
                     .spacing(metrics::GAP_ICON)
@@ -1338,8 +1338,8 @@ impl App {
         let p = color::palette();
         let mut head = row![
             text(t::PANEL_TITLE.get())
-                .font(typography::UI_SEMIBOLD)
-                .size(typography::UI_SIZE)
+                .font(typography::ui_semibold())
+                .size(typography::ui_size())
                 .color(p.text_primary),
             space::horizontal(),
         ]
@@ -1393,8 +1393,8 @@ impl App {
                     Some(Message::PanelContext)
                 ),
                 text(format!("$ {}", ellipsized(&command)))
-                    .font(typography::CODE)
-                    .size(typography::SMALL_SIZE)
+                    .font(typography::code())
+                    .size(typography::small_size())
                     .color(p.text_tertiary)
                     .wrapping(text::Wrapping::None),
             ]
@@ -1427,11 +1427,11 @@ impl App {
                     row![
                         column![
                             text(sherlock_ui::t!("terminal-panel-quote", lines = lines))
-                                .size(typography::SMALL_SIZE)
+                                .size(typography::small_size())
                                 .color(p.text_secondary),
                             text(ellipsized(quote))
-                                .font(typography::CODE)
-                                .size(typography::SMALL_SIZE)
+                                .font(typography::code())
+                                .size(typography::small_size())
                                 .color(p.text_tertiary)
                                 .wrapping(text::Wrapping::None),
                         ]
@@ -1476,11 +1476,11 @@ impl App {
         let p = color::palette();
         let mut said = column![
             text(t::RUN_CONFIRM.get())
-                .size(typography::UI_SIZE)
+                .size(typography::ui_size())
                 .color(p.text_primary),
             text(format!("$ {command}"))
-                .font(typography::CODE)
-                .size(typography::SMALL_SIZE)
+                .font(typography::code())
+                .size(typography::small_size())
                 .color(p.text_secondary)
                 .wrapping(text::Wrapping::WordOrGlyph),
         ]
@@ -1488,13 +1488,13 @@ impl App {
         if crate::help::destructive(command) {
             said = said.push(
                 text(t::SHERLOCK_DESTRUCTIVE.get())
-                    .size(typography::SMALL_SIZE)
+                    .size(typography::small_size())
                     .color(p.amber_text),
             );
         }
         let buttons = row![
             text(t::RUN_KEYS.get())
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(p.text_tertiary),
             space::horizontal(),
             ui::secondary_button(t::SHERLOCK_CANCEL.get(), Some(Message::RunCancelled)),

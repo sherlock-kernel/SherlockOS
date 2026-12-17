@@ -96,9 +96,9 @@ impl App {
                 running => t::dk_project_running(running, project.total, &dir),
             };
             let names = column![
-                ui::ellipsis(project.name).font(typography::CODE),
+                ui::ellipsis(project.name).font(typography::code()),
                 ui::ellipsis(line)
-                    .size(typography::SMALL_SIZE)
+                    .size(typography::small_size())
                     .color(p.text_secondary),
             ]
             .spacing(2)
@@ -144,7 +144,7 @@ impl App {
             free.then_some((|n| Message::Docker(Dock::PullName(n))) as fn(String) -> Message),
         )
         .on_submit_maybe(free.then_some(Message::Docker(Dock::Pull)))
-        .font(typography::CODE)
+        .font(typography::code())
         .width(look::NAME_FIELD_WIDTH);
         let action: Element<'_, Message> = match &d.pulling {
             Some(image) => ui::description(t::dk_pulling(image)).into(),
@@ -212,9 +212,9 @@ impl App {
             return self.confirm_line(t::dk_remove_ask(&name));
         }
         let names = column![
-            ui::ellipsis(name).font(typography::CODE),
+            ui::ellipsis(name).font(typography::code()),
             ui::ellipsis(line)
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(p.text_secondary),
         ]
         .spacing(2)

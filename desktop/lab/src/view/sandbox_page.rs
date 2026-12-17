@@ -76,7 +76,7 @@ impl App {
                 .vertical_spacing(metrics::GAP_ICON),
             );
             head = head
-                .push(ui::description(t::SBX_MODEL_SAVE_LINE.get()).size(typography::SMALL_SIZE));
+                .push(ui::description(t::SBX_MODEL_SAVE_LINE.get()).size(typography::small_size()));
         }
         let tabs = Tab::ALL
             .iter()
@@ -136,7 +136,7 @@ impl App {
         ]
         .extend(since.map(|since| {
             ui::ellipsis(since)
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(p.text_secondary)
                 .into()
         }))
@@ -159,7 +159,7 @@ impl App {
             .filter(|_| sandbox.state == State::Running);
         let small = |said: String| {
             ui::description(said)
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(p.text_secondary)
         };
         let mut facts = Column::new().spacing(metrics::GAP_ICON);
@@ -232,8 +232,8 @@ impl App {
         facts = facts.push(fact(
             t::SBX_FACT_IMAGE.get(),
             ui::ellipsis(spec.image.as_str())
-                .font(typography::CODE)
-                .size(typography::CODE_SMALL_SIZE),
+                .font(typography::code())
+                .size(typography::code_small_size()),
         ));
         if sandbox.created > 0 {
             facts = facts.push(fact(
@@ -275,8 +275,8 @@ impl App {
         let up = (files.dir != "/").then(|| bac(Bac::Dir(parent(&files.dir))));
         let bar = row![
             ui::ellipsis(files.dir.as_str())
-                .font(typography::CODE)
-                .size(typography::CODE_SMALL_SIZE)
+                .font(typography::code())
+                .size(typography::code_small_size())
                 .width(Length::Fill),
             ui::secondary_button(t::SBX_UP.get(), up),
             ui::secondary_button(t::SBX_SEND.get(), idle.then(|| bac(Bac::Send))),
@@ -405,15 +405,15 @@ impl App {
 /// A sandbox's variables, one field each with its « Retirer », « Ajouter une variable »; its
 /// start command (lot L-28).
 fn environment(form: &crate::app::Form, free: bool) -> Element<'_, Message> {
-    let small = |said: &'static str| ui::description(said).size(typography::SMALL_SIZE);
+    let small = |said: &'static str| ui::description(said).size(typography::small_size());
     let mut variables = column![
-        ui::body(t::SBX_VARIABLES.get()).font(typography::UI_MEDIUM),
+        ui::body(t::SBX_VARIABLES.get()).font(typography::ui_medium()),
         small(t::SBX_VARIABLES_LINE.get()),
     ]
     .spacing(metrics::GAP_TIGHT);
     for (at, variable) in form.variables.iter().enumerate() {
         let mut input = ui::text_field(t::SBX_VARIABLE.get(), variable, None)
-            .font(typography::CODE)
+            .font(typography::code())
             .width(Length::Fill);
         if free {
             input = input.on_input(move |v| bac(Bac::Variable(at, v)));
@@ -437,13 +437,13 @@ fn environment(form: &crate::app::Form, free: bool) -> Element<'_, Message> {
         (free && room).then(|| bac(Bac::AddVariable)),
     ));
     let command = column![
-        ui::body(t::SBX_COMMAND.get()).font(typography::UI_MEDIUM),
+        ui::body(t::SBX_COMMAND.get()).font(typography::ui_medium()),
         ui::text_field(
             t::SBX_COMMAND_HINT.get(),
             &form.command,
             free.then_some((|c| bac(Bac::Command(c))) as fn(String) -> Message),
         )
-        .font(typography::CODE),
+        .font(typography::code()),
         small(t::SBX_COMMAND_LINE.get()),
     ]
     .spacing(metrics::GAP_TIGHT);
@@ -457,7 +457,7 @@ fn environment(form: &crate::app::Form, free: bool) -> Element<'_, Message> {
 /// in red.
 fn logs(page: &Page) -> Element<'_, Message> {
     let p = color::palette();
-    let lines = column![ui::description(t::SBX_LOGS_LINE.get()).size(typography::SMALL_SIZE)]
+    let lines = column![ui::description(t::SBX_LOGS_LINE.get()).size(typography::small_size())]
         .spacing(metrics::GAP_ICON);
     let read = match &page.logs {
         None => {
@@ -484,10 +484,10 @@ fn logs(page: &Page) -> Element<'_, Message> {
     };
     let code = |said: &'_ str| {
         iced::widget::text(said.to_owned())
-            .font(typography::CODE)
-            .size(typography::CODE_SMALL_SIZE)
+            .font(typography::code())
+            .size(typography::code_small_size())
             .line_height(iced::widget::text::LineHeight::Absolute(
-                typography::CODE_LINE_HEIGHT.into(),
+                typography::code_line_height().into(),
             ))
     };
     let mut journal = Column::new();
@@ -519,7 +519,7 @@ fn logs(page: &Page) -> Element<'_, Message> {
 fn fact<'a>(label: &'static str, value: impl Into<Element<'a, Message>>) -> Row<'a, Message> {
     row![
         ui::body(label)
-            .font(typography::UI_MEDIUM)
+            .font(typography::ui_medium())
             .width(look::FIELD_LABEL_WIDTH),
         iced::widget::container(value)
             .width(Length::Fill)
@@ -552,8 +552,8 @@ fn ports(sandbox: &Sandbox) -> Element<'_, Message> {
         };
         let mut line = row![
             ui::ellipsis(shown)
-                .font(typography::CODE)
-                .size(typography::CODE_SMALL_SIZE)
+                .font(typography::code())
+                .size(typography::code_small_size())
         ]
         .spacing(metrics::GAP_ICON)
         .align_y(Alignment::Center);

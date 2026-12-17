@@ -162,8 +162,8 @@ impl App {
     /// it, or slid, at the screen's edge. It leaves the keyboard where it is.
     pub(crate) fn tooltip_popup(&self, main: window::Id, target: HintTarget) -> Option<Planned> {
         let edge = 2.0 * (metrics::MENU_PADDING + metrics::BORDER_WIDTH);
-        let width = ellipsis::width(target.label(), typography::UI, typography::UI_SIZE) + edge;
-        let height = typography::UI_SIZE * typography::LINE_HEIGHT + edge;
+        let width = ellipsis::width(target.label(), typography::ui(), typography::ui_size()) + edge;
+        let height = typography::ui_size() * typography::LINE_HEIGHT + edge;
         let margins = Elevation::Menu.margins();
         let at = self.hint_anchor(target);
         let button = (

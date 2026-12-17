@@ -33,7 +33,7 @@ impl App {
                 let mut said = column![ui::warning(sandbox_engine::text::fallback(fallback))]
                     .spacing(metrics::GAP_TIGHT);
                 if let Some(advice) = sandbox_engine::text::fallback_advice(fallback) {
-                    said = said.push(ui::description(advice).size(typography::SMALL_SIZE));
+                    said = said.push(ui::description(advice).size(typography::small_size()));
                 }
                 content = content.push(ui::card(said).width(Length::Fill));
             }
@@ -184,7 +184,7 @@ impl App {
             shown = shown.push(ui::progress_bar(f32::from(percent) / 100.0));
         }
         shown
-            .push(ui::description(t::SBX_CREATING_LINE.get()).size(typography::SMALL_SIZE))
+            .push(ui::description(t::SBX_CREATING_LINE.get()).size(typography::small_size()))
             .into()
     }
 
@@ -203,8 +203,8 @@ impl App {
             for line in lines {
                 said = said.push(
                     ui::ellipsis(line)
-                        .font(typography::CODE)
-                        .size(typography::CODE_SMALL_SIZE)
+                        .font(typography::code())
+                        .size(typography::code_small_size())
                         .color(p.text_secondary),
                 );
             }
@@ -224,7 +224,7 @@ impl App {
         }
         row![
             ui::secondary_button(t::SBX_PREPARE_ALL.get(), Some(bac(Bac::PrepareAll))),
-            ui::description(t::SBX_PREPARE_LINE.get()).size(typography::SMALL_SIZE),
+            ui::description(t::SBX_PREPARE_LINE.get()).size(typography::small_size()),
         ]
         .spacing(metrics::GAP_ICON)
         .align_y(Alignment::Center)
@@ -244,7 +244,7 @@ impl App {
         let name = sandbox.name();
         let head = row![
             ui::ellipsis(name)
-                .font(typography::CODE)
+                .font(typography::code())
                 .width(Length::Shrink),
             self.state_pill(sandbox),
             ui::badge(
@@ -281,11 +281,11 @@ impl App {
         let mut line = Row::new().spacing(metrics::GAP_TIGHT);
         for (i, said) in what.into_iter().enumerate() {
             if i > 0 {
-                line = line.push(ui::description("·").size(typography::SMALL_SIZE));
+                line = line.push(ui::description("·").size(typography::small_size()));
             }
             line = line.push(
                 iced::widget::text(said)
-                    .size(typography::SMALL_SIZE)
+                    .size(typography::small_size())
                     .color(p.text_secondary)
                     .wrapping(iced::widget::text::Wrapping::None),
             );
@@ -298,7 +298,7 @@ impl App {
                     live.last.memory,
                     u64::from(sandbox.spec.memory_mib) << 20,
                 ))
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(p.text_secondary),
             );
         }
@@ -308,7 +308,7 @@ impl App {
                     &self.shown_path(&folder.host),
                     folder.writable,
                 ))
-                .size(typography::SMALL_SIZE),
+                .size(typography::small_size()),
             );
         }
         if sandbox.state == State::Running {
@@ -349,8 +349,8 @@ impl App {
             let (vertical, horizontal) = metrics::BADGE_PADDING;
             return container(
                 iced::widget::text(t::SBX_FAILED.get())
-                    .font(typography::UI_SEMIBOLD)
-                    .size(typography::BADGE_SIZE)
+                    .font(typography::ui_semibold())
+                    .size(typography::badge_size())
                     .color(color::palette().salmon_text),
             )
             .padding([vertical, horizontal])
@@ -638,12 +638,12 @@ impl App {
             false => snapshot.note.clone(),
         };
         let texts = column![
-            ui::ellipsis(note).font(typography::UI_MEDIUM),
+            ui::ellipsis(note).font(typography::ui_medium()),
             ui::ellipsis(t::sbx_taken(
                 self.now_or_clock() - snapshot.created,
                 snapshot.size
             ))
-            .size(typography::SMALL_SIZE)
+            .size(typography::small_size())
             .color(p.text_secondary),
         ]
         .spacing(2)
@@ -689,8 +689,8 @@ pub(super) fn owned_badge<'a>(label: String, tone: theme::Tone) -> Element<'a, M
     let (vertical, horizontal) = metrics::BADGE_PADDING;
     container(
         iced::widget::text(label)
-            .font(typography::UI)
-            .size(typography::BADGE_SIZE),
+            .font(typography::ui())
+            .size(typography::badge_size()),
     )
     .padding([vertical, horizontal])
     .style(theme::badge(tone, false))
@@ -758,7 +758,7 @@ fn presets<'a>(s: &'a Sandboxes, form: Option<&Form>, free: bool) -> Element<'a,
         let mut title = Row::new()
             .push(
                 ui::ellipsis(name)
-                    .font(typography::UI_SEMIBOLD)
+                    .font(typography::ui_semibold())
                     .width(Length::Fill),
             )
             .spacing(metrics::GAP_TIGHT)
@@ -771,14 +771,14 @@ fn presets<'a>(s: &'a Sandboxes, form: Option<&Form>, free: bool) -> Element<'a,
                 ui::progress_bar(done.min(total) as f32 / total as f32)
             }
             _ => ui::ellipsis(network_word(preset))
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(p.text_tertiary)
                 .into(),
         };
         let content = container(
             column![
                 title,
-                ui::description(line).size(typography::SMALL_SIZE),
+                ui::description(line).size(typography::small_size()),
                 space::vertical(),
                 foot,
             ]
@@ -813,16 +813,16 @@ fn presets<'a>(s: &'a Sandboxes, form: Option<&Form>, free: bool) -> Element<'a,
             column![
                 row![
                     ui::ellipsis(model.name.as_str())
-                        .font(typography::UI_SEMIBOLD)
+                        .font(typography::ui_semibold())
                         .width(Length::Fill),
                     ui::badge(t::SBX_MODEL_BADGE.get(), theme::Tone::Neutral, false),
                 ]
                 .spacing(metrics::GAP_TIGHT)
                 .align_y(Alignment::Center),
-                ui::description(from).size(typography::SMALL_SIZE),
+                ui::description(from).size(typography::small_size()),
                 space::vertical(),
                 ui::ellipsis(network_line(&model.spec.network))
-                    .size(typography::SMALL_SIZE)
+                    .size(typography::small_size())
                     .color(p.text_tertiary),
             ]
             .spacing(2),
@@ -861,25 +861,25 @@ fn dockerfile_tile(s: &Sandboxes, free: bool) -> Element<'_, Message> {
             column![
                 row![
                     ui::ellipsis(building.name.as_str())
-                        .font(typography::UI_SEMIBOLD)
+                        .font(typography::ui_semibold())
                         .width(Length::Fill),
                     ui::spinner(metrics::ICON_SIZE),
                 ]
                 .spacing(metrics::GAP_TIGHT)
                 .align_y(Alignment::Center),
-                ui::ellipsis(line).size(typography::SMALL_SIZE),
+                ui::ellipsis(line).size(typography::small_size()),
                 space::vertical(),
                 ui::progress_bar(share),
             ]
             .spacing(2)
         }
         None => column![
-            ui::ellipsis(t::SBX_DOCKERFILE.get()).font(typography::UI_SEMIBOLD),
-            ui::description(t::SBX_DOCKERFILE_LINE.get()).size(typography::SMALL_SIZE),
+            ui::ellipsis(t::SBX_DOCKERFILE.get()).font(typography::ui_semibold()),
+            ui::description(t::SBX_DOCKERFILE_LINE.get()).size(typography::small_size()),
             space::vertical(),
             ui::ellipsis("podman build")
-                .font(typography::CODE)
-                .size(typography::SMALL_SIZE)
+                .font(typography::code())
+                .size(typography::small_size())
                 .color(p.text_tertiary),
         ]
         .spacing(2),
@@ -919,8 +919,8 @@ pub(super) fn folder_line(form: &Form, free: bool) -> Element<'_, Message> {
             line = line
                 .push(
                     ui::ellipsis(folder.display().to_string())
-                        .font(typography::CODE)
-                        .size(typography::CODE_SMALL_SIZE),
+                        .font(typography::code())
+                        .size(typography::code_small_size()),
                 )
                 .push(ui::checkbox(
                     t::SBX_WRITABLE.get(),
@@ -942,7 +942,7 @@ pub(super) fn folder_line(form: &Form, free: bool) -> Element<'_, Message> {
         }
     }
     let hint = ui::description(t::sbx_folder_inside(sandbox_engine::spec::FOLDER_INSIDE))
-        .size(typography::SMALL_SIZE);
+        .size(typography::small_size());
     column![line.wrap().vertical_spacing(metrics::GAP_ICON), hint]
         .spacing(2)
         .into()
@@ -953,8 +953,8 @@ fn file_line(form: &Form, free: bool) -> Element<'_, Message> {
     let p = color::palette();
     let chosen: Element<'_, Message> = match &form.file {
         Some(file) => ui::ellipsis(file.display().to_string())
-            .font(typography::CODE)
-            .size(typography::CODE_SMALL_SIZE)
+            .font(typography::code())
+            .size(typography::code_small_size())
             .into(),
         None => ui::description(t::SBX_NO_FILE.get())
             .color(p.text_secondary)
@@ -970,7 +970,7 @@ fn file_line(form: &Form, free: bool) -> Element<'_, Message> {
     .wrap()
     .vertical_spacing(metrics::GAP_ICON);
     let hint = ui::description(t::sbx_file_inside(sandbox_engine::spec::SUSPECT_INSIDE))
-        .size(typography::SMALL_SIZE);
+        .size(typography::small_size());
     column![line, hint].spacing(2).into()
 }
 
@@ -1057,10 +1057,10 @@ fn image_line(form: &Form, free: bool) -> Element<'_, Message> {
             &form.image,
             free.then_some((|i| bac(Bac::Image(i))) as fn(String) -> Message),
         )
-        .font(typography::CODE)
+        .font(typography::code())
         .width(Length::Fill),
     );
-    let hint = ui::description(t::SBX_IMAGE_LINE.get()).size(typography::SMALL_SIZE);
+    let hint = ui::description(t::SBX_IMAGE_LINE.get()).size(typography::small_size());
     column![line, hint].spacing(2).into()
 }
 
