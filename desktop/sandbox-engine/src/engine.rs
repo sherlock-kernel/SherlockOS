@@ -58,6 +58,9 @@ pub enum Fallback {
     NoKvm,
     /// `krun` not installed.
     NoKrun,
+    /// krun and KVM are there, but the probe VM failed (lot L-41): `probe::last_failure` says
+    /// why.
+    KrunFailed,
 }
 
 /// Why `/dev/kvm` cannot be opened, for what to do (lot L-25).
@@ -103,6 +106,7 @@ impl Isolation {
             Self::MicroVm => "microvm",
             Self::Container(Fallback::NoKvm) => "container-nokvm",
             Self::Container(Fallback::NoKrun) => "container-nokrun",
+            Self::Container(Fallback::KrunFailed) => "container-krunfailed",
         }
     }
 
@@ -110,6 +114,7 @@ impl Isolation {
         match label {
             "container-nokvm" => Self::Container(Fallback::NoKvm),
             "container-nokrun" => Self::Container(Fallback::NoKrun),
+            "container-krunfailed" => Self::Container(Fallback::KrunFailed),
             _ => Self::MicroVm,
         }
     }
@@ -253,6 +258,11 @@ pub struct Engine {
     pub guest: PathBuf,
     pub kvm: PathBuf,
     pub krun: PathBuf,
+    /// Where libkrun and libkrunfw are, for the probe's fingerprint (`/usr/lib`).
+    pub libs: PathBuf,
+    /// Whether krun is proved by a probe VM before it is trusted (lot L-41, `probe.rs`); off by
+    /// `SHERLOCKOS_SANDBOX_PROBE=0`, and in the tests' fake Podman.
+    pub probe_vm: bool,
     pub subuid: PathBuf,
     pub user: String,
     pub uid: u32,
@@ -284,6 +294,8 @@ impl Engine {
             guest: var("SHERLOCKOS_SANDBOX_GUEST").map_or_else(default_guest, PathBuf::from),
             kvm: PathBuf::from("/dev/kvm"),
             krun: PathBuf::from("/usr/bin/krun"),
+            libs: PathBuf::from("/usr/lib"),
+            probe_vm: var("SHERLOCKOS_SANDBOX_PROBE").is_none_or(|v| v != "0"),
             subuid: PathBuf::from("/etc/subuid"),
             user: var("USER")
                 .and_then(|u| u.into_string().ok())
@@ -296,7 +308,8 @@ impl Engine {
         }
     }
 
-    /// How sandboxes are isolated here.
+    /// How sandboxes are isolated here: a microVM when krun and KVM are there and no probe
+    /// kept for what is installed failed (`checked_readiness` probes first).
     pub fn isolation(&self) -> Isolation {
         if !self.krun.exists() {
             return Isolation::Container(Fallback::NoKrun);
@@ -306,9 +319,24 @@ impl Engine {
             .write(true)
             .open(&self.kvm);
         match kvm {
+            Ok(_) if self.probe_vm && self.probe_failed().is_some() => {
+                Isolation::Container(Fallback::KrunFailed)
+            }
             Ok(_) => Isolation::MicroVm,
             Err(_) => Isolation::Container(Fallback::NoKvm),
         }
+    }
+
+    /// `readiness`, krun proved first by a probe VM when none was kept for what is installed
+    /// (lot L-41): its failure makes sandboxes containers of `crun`, said « Isolation réduite ».
+    /// What `status`, the Lab, Sherlock and a creation ask.
+    pub fn checked_readiness(&self) -> Readiness {
+        let readiness = self.readiness();
+        if self.probe_vm && readiness == Readiness::Ready(Isolation::MicroVm) {
+            let _ = self.probe(false);
+            return self.readiness();
+        }
+        readiness
     }
 
     /// Whether sandboxes can be made: Podman, the guest, the account's `subuid` range.
@@ -326,7 +354,7 @@ impl Engine {
     }
 
     pub(crate) fn ready(&self) -> Result<Isolation, Failure> {
-        match self.readiness() {
+        match self.checked_readiness() {
             Readiness::Ready(isolation) => Ok(isolation),
             Readiness::NoPodman => Err(Failure::PodmanMissing),
             Readiness::NoGuest => Err(Failure::GuestMissing),

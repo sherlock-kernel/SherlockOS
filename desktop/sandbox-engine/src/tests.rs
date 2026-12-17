@@ -11,6 +11,7 @@ use sandbox_guest::agent::{self, Waits};
 
 use crate::engine::{self, Engine, Fallback, Isolation, Readiness, State, Step};
 use crate::podman::{Failure, Podman};
+use crate::probe::{ProbeFailure, Verdict};
 use crate::spec::{Folder, Network, Spec};
 use crate::{Invalid, Request, Status, places};
 
@@ -75,6 +76,8 @@ impl Fake {
             guest: dir.join("guest"),
             kvm: dir.join("kvm"),
             krun: dir.join("krun"),
+            libs: dir.join("lib"),
+            probe_vm: false,
             subuid: dir.join("subuid"),
             user: "ana".into(),
             uid: 1000,
@@ -1172,4 +1175,143 @@ fn a_folder_s_git_stays_read_only_and_no_link_is_followed_at_a_start() {
         "{:?}",
         fake.calls()
     );
+}
+
+#[test]
+fn a_probe_vm_proves_krun_before_it_is_trusted() {
+    let fake = Fake::new("probe");
+    let mut engine = fake.engine.clone();
+    engine.probe_vm = true;
+    std::fs::create_dir_all(fake.dir.join("lib")).unwrap();
+    std::fs::write(fake.dir.join("lib/libkrun.so.1.19.8"), "1.19.8").unwrap();
+    std::fs::write(fake.dir.join("lib/libkrunfw.so.6.0.0"), "6.0.0").unwrap();
+    // libkrun beside libkrunfw 6 (lot L-40): the VM never finds its kernel.
+    std::fs::write(
+        fake.dir.join("fail-run"),
+        "Error: krun: failed to load libkrunfw.so.5: cannot open shared object file\n",
+    )
+    .unwrap();
+    assert_eq!(
+        engine.readiness(),
+        Readiness::Ready(Isolation::MicroVm),
+        "not probed yet"
+    );
+    assert_eq!(
+        engine.checked_readiness(),
+        Readiness::Ready(Isolation::Container(Fallback::KrunFailed))
+    );
+    let runs = |fake: &Fake| {
+        fake.calls()
+            .iter()
+            .filter(|c| c.starts_with("run|"))
+            .count()
+    };
+    assert_eq!(runs(&fake), 1);
+    let line = fake
+        .calls()
+        .into_iter()
+        .find(|c| c.starts_with("run|"))
+        .unwrap();
+    assert!(line.contains("|--runtime|krun|"), "{line}");
+    assert!(
+        line.contains(&format!(
+            "|--rootfs|{}|agent",
+            fake.dir.join("data/probe-root").display()
+        )),
+        "{line}"
+    );
+    assert!(
+        fake.calls()
+            .iter()
+            .any(|c| c.starts_with("rm|--force|-t|0|sbx-probe-")),
+        "the probe is removed"
+    );
+    assert!(matches!(
+        crate::probe::last_failure(),
+        Some(ProbeFailure::Kernel(_))
+    ));
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let advice = crate::text::fallback_advice(Fallback::KrunFailed).unwrap();
+    assert!(
+        advice.contains("libkrunfw ne va pas avec libkrun"),
+        "{advice}"
+    );
+    assert!(crate::text::fallback(Fallback::KrunFailed).starts_with("Isolation réduite."));
+    sherlock_ui::i18n::set_thread_language(None);
+
+    // Kept: no second VM while nothing changed, and a creation is a container of crun.
+    assert_eq!(
+        engine.checked_readiness(),
+        Readiness::Ready(Isolation::Container(Fallback::KrunFailed))
+    );
+    assert_eq!(runs(&fake), 1);
+    assert_eq!(
+        engine.isolation(),
+        Isolation::Container(Fallback::KrunFailed)
+    );
+
+    // An update brings the pair that goes together: probed again, and it answers.
+    std::fs::remove_file(fake.dir.join("lib/libkrunfw.so.6.0.0")).unwrap();
+    std::fs::write(fake.dir.join("lib/libkrunfw.so.5.6.4"), "5.6.4").unwrap();
+    std::fs::remove_file(fake.dir.join("fail-run")).unwrap();
+    let verdict = Verdict {
+        fingerprint: engine.fingerprint(),
+        failure: None,
+    };
+    assert_eq!(
+        engine.verdict(),
+        None,
+        "the old verdict is not about this pair"
+    );
+    std::fs::write(fake.dir.join("data/probe"), verdict.write()).unwrap();
+    assert_eq!(
+        engine.checked_readiness(),
+        Readiness::Ready(Isolation::MicroVm)
+    );
+    assert_eq!(runs(&fake), 1, "the verdict kept is trusted");
+    assert_eq!(crate::probe::last_failure(), None);
+
+    // Asked again: a VM that stops without a word.
+    assert_eq!(engine.probe(true), Err(ProbeFailure::Exited(String::new())));
+    assert_eq!(runs(&fake), 2);
+    assert_eq!(
+        Isolation::from_label("container-krunfailed"),
+        Isolation::Container(Fallback::KrunFailed)
+    );
+}
+
+#[test]
+fn a_probe_s_verdict_is_read_back() {
+    for failure in [
+        None,
+        Some(ProbeFailure::Kernel("libkrunfw.so.5 manquant".into())),
+        Some(ProbeFailure::Silent),
+        Some(ProbeFailure::Exited("panic\tà l'init".into())),
+        Some(ProbeFailure::Refused(String::new())),
+    ] {
+        let verdict = Verdict {
+            fingerprint: "/usr/bin/krun=/usr/bin/krun:1:2 kernel=7.3.6".into(),
+            failure,
+        };
+        let read = Verdict::parse(&verdict.write()).unwrap();
+        assert_eq!(read.fingerprint, verdict.fingerprint);
+        // A tab inside is a space once kept.
+        assert_eq!(
+            read.failure.as_ref().map(ProbeFailure::detail),
+            verdict
+                .failure
+                .as_ref()
+                .map(|f| f.detail().replace('\t', " "))
+                .as_deref()
+        );
+    }
+    assert_eq!(Verdict::parse("fingerprint x\nfailed bogus\tx\n"), None);
+    assert!(matches!(
+        ProbeFailure::from_message("Error: could not load libkrunfw"),
+        ProbeFailure::Kernel(_)
+    ));
+    assert!(matches!(
+        ProbeFailure::from_message("Error: OCI runtime error"),
+        ProbeFailure::Refused(_)
+    ));
 }
