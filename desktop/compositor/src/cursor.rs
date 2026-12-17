@@ -112,7 +112,10 @@ impl Source {
                 tracing::info!(theme = name, "cursor theme chosen");
                 return Self::System(theme);
             }
-            tracing::warn!(theme = name, "cursor theme chosen not installed, house theme");
+            tracing::warn!(
+                theme = name,
+                "cursor theme chosen not installed, house theme"
+            );
         }
         Self::load(theme)
     }

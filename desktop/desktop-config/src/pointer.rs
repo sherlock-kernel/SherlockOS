@@ -162,8 +162,8 @@ impl Config {
 pub fn icon_dirs(var: impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
     let absolute = |v: Option<OsString>| v.map(PathBuf::from).filter(|p| p.is_absolute());
     let home = absolute(var("HOME"));
-    let data_home = absolute(var("XDG_DATA_HOME"))
-        .or_else(|| home.as_ref().map(|h| h.join(".local/share")));
+    let data_home =
+        absolute(var("XDG_DATA_HOME")).or_else(|| home.as_ref().map(|h| h.join(".local/share")));
     let system: Vec<PathBuf> = match var("XDG_DATA_DIRS").filter(|d| !d.is_empty()) {
         Some(dirs) => std::env::split_paths(&dirs)
             .filter(|p| p.is_absolute())
@@ -269,7 +269,11 @@ mod tests {
             cursor_theme: None,
             ..back.clone()
         };
-        assert!(house.write_into(&text).contains("cursor-theme = sherlockos\n"));
+        assert!(
+            house
+                .write_into(&text)
+                .contains("cursor-theme = sherlockos\n")
+        );
     }
 
     #[test]

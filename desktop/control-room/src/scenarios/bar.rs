@@ -1,7 +1,8 @@
 //! « Barre » (lot D-26s): the date, the seconds, the battery's percentage and the earbuds'
 //! battery (lot EB-10) written in `[Bar]` of `bar.conf`, where the bar reads them, the icons
 //! kept in the bar left as they were.
-//! Captures: `bar-<size>-<theme>`, `bar-en-wide-light`. With them, the dock's rows of lot PZ-08.
+//! Captures: `bar-<size>-<theme>`, `bar-en-wide-light`. With them, the dock's rows of lot PZ-08
+//! and the pointer's size and theme of lot PZ-09 (`pointer-pz09-wide-dark`).
 
 use dock_config::bar::BarConfig;
 
@@ -196,4 +197,60 @@ fn the_dock_s_recents_dots_and_minimize_effect() {
         assert!(hits.iter().any(|h| h.setting == setting), "{query}");
     }
     assert_eq!(Setting::MinimizeIntoIcon.file(), Some(File::Appearance));
+}
+
+/// Lot PZ-09: the pointer's size and theme, on the Touchpad and mouse page, written in
+/// `pointer.conf` beside the clicks shown, found by search; SherlockOS's theme by default.
+#[test]
+fn the_pointer_s_size_and_theme() {
+    let (_tmp, mut app) = bench_with(
+        "pointer-pz09",
+        &[("sherlockos/pointer.conf", "# mine\nshow-clicks = true\n")],
+    );
+    let _ = app.update(Message::Go(Page::Touchpad));
+    assert_eq!(app.settings.pointer.cursor_size, None);
+    assert_eq!(app.settings.pointer.cursor_theme, None);
+    {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 2400.0));
+        for shown in [t::CURSOR_SIZE.get(), t::CURSOR_THEME.get()] {
+            assert!(ui.find(shown).is_ok(), "{shown}");
+        }
+    }
+    // The slider's ends are the smallest and the largest pointer, by steps of 8.
+    assert_eq!(crate::app::cursor_size_of(0), 24);
+    assert_eq!(crate::app::cursor_size_of(100), 64);
+    assert_eq!(crate::app::cursor_size_of(20), 32);
+    assert_eq!(crate::app::cursor_share(48), 60);
+    let adwaita = crate::app::intern_name("Adwaita");
+    for change in [Change::CursorSize(60), Change::CursorTheme(Some(adwaita))] {
+        let _ = app.update(Message::Set(change));
+    }
+    let _ = app.flush();
+    app.finish_writes();
+    let text = fs::read_to_string(&app.paths.pointer).expect("pointer.conf");
+    assert_eq!(
+        text,
+        "# mine\nshow-clicks = true\ncursor-size = 48\ncursor-theme = Adwaita\n"
+    );
+    let read = Settings::load(&app.paths).0;
+    assert_eq!(read.pointer.cursor_size, Some(48));
+    assert_eq!(read.pointer.cursor_theme.as_deref(), Some("Adwaita"));
+    app.settle();
+    capture(&app, "pointer-pz09-wide-dark", SIZES[0].0);
+    // Back to SherlockOS's.
+    let _ = app.update(Message::Set(Change::CursorTheme(None)));
+    let _ = app.flush();
+    app.finish_writes();
+    let text = fs::read_to_string(&app.paths.pointer).expect("pointer.conf");
+    assert!(text.ends_with("cursor-theme = sherlockos\n"), "{text}");
+    for (query, setting) in [
+        ("taille du pointeur", Setting::CursorSize),
+        ("curseur grand", Setting::CursorSize),
+        ("thème du pointeur", Setting::CursorTheme),
+        ("curseur adwaita", Setting::CursorTheme),
+    ] {
+        let hits = crate::search::search(query);
+        assert!(hits.iter().any(|h| h.setting == setting), "{query}");
+    }
+    assert_eq!(Setting::CursorTheme.file(), Some(File::Pointer));
 }
