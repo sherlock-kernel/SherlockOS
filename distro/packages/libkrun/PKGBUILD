@@ -21,6 +21,9 @@ license=('Apache-2.0')
 makedepends=('cargo' 'patchelf' 'clang')
 depends=('glibc' 'libgcc' 'zstd' 'bzip2' "libkrunfw5=$_krunfw" 'libpipewire' 'virglrenderer')
 options=(!debug)
+# GitHub's archives answer 429 to the CI's machines at busy times: curl tries again, longer than
+# makepkg's three times three seconds.
+DLAGENTS=('https::/usr/bin/curl -qgb "" -fLC - --retry 12 --retry-delay 30 --retry-all-errors --retry-max-time 1200 -o %o %u')
 source=("$pkgname-$pkgver.tar.gz::https://github.com/libkrun/libkrun/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('8896c71117462f868f41d26efd157c3270091814eaab3af27ca70c6857a85eb2')
 

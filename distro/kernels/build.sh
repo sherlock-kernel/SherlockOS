@@ -69,8 +69,11 @@ builds_microvm() {
         pacman -S --noconfirm --needed --asdeps "${needed[@]}"
         # libkrun links against nothing of libkrunfw5's (it loads it at run time), but its
         # package depends on the exact one built just before.
+        # Their sources kept beside Arch's packages (ARCH_CACHE, docs/packages.md): the kernel's
+        # archive is downloaded once per machine.
+        install -d -o builder -g builder /var/cache/pacman/pkg/sources
         (cd "$work/$recipe" && runuser -u builder -- env SOURCE_DATE_EPOCH="$1" CARGO_HOME=/cache/cargo \
-            makepkg --force --noconfirm --nodeps)
+            SRCDEST=/var/cache/pacman/pkg/sources makepkg --force --noconfirm --nodeps)
         cp "$work/$recipe"/*.pkg.tar.zst "$output/"
     done
 }

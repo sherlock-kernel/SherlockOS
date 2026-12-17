@@ -28,6 +28,9 @@ provides=("libkrunfw=$pkgver" 'libkrunfw.so=5-64')
 conflicts=('libkrunfw')
 replaces=('libkrunfw')
 options=(!debug)
+# GitHub's archives answer 429 to the CI's machines at busy times: curl tries again, longer than
+# makepkg's three times three seconds.
+DLAGENTS=('https::/usr/bin/curl -qgb "" -fLC - --retry 12 --retry-delay 30 --retry-all-errors --retry-max-time 1200 -o %o %u')
 source=("$_pkgname-$pkgver.tar.gz::https://github.com/libkrun/libkrunfw/archive/refs/tags/v$pkgver.tar.gz"
         "v$pkgver-$_kver.tar.gz::https://github.com/libkrun/linux/archive/refs/tags/v$pkgver-$_kver.tar.gz")
 noextract=("v$pkgver-$_kver.tar.gz")
