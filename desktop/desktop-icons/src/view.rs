@@ -17,7 +17,6 @@ use sherlock_ui::typography;
 use sherlock_ui::{color, metrics};
 
 use crate::app::{Desktop, Message, OpenMenu, Toast};
-use crate::grid::Slot;
 use crate::menu::Line;
 use crate::pictures::Picture;
 
@@ -85,11 +84,11 @@ impl Desktop {
             vec![space().width(Length::Fill).height(Length::Fill).into()];
         // Those leaving first, under the others.
         let now = self.now();
-        for (entry, slot, left) in &self.leaving {
+        for (entry, origin, left) in &self.leaving {
             let pose = Appear::ROW.leaving(now.saturating_sub(*left));
             layers.push(self.placed(
                 entry,
-                *slot,
+                *origin,
                 false,
                 false,
                 false,
@@ -122,7 +121,7 @@ impl Desktop {
                 };
                 layers.push(self.placed(
                     entry,
-                    self.slots[i],
+                    self.origin_of(i),
                     self.selection.contains(i),
                     self.hovered == Some(i),
                     self.keyboard && self.selection.cursor() == Some(i),
@@ -136,9 +135,10 @@ impl Desktop {
         // The items dragged, with the pointer.
         if let Some(offset) = offset {
             for i in self.selection.iter() {
-                if let (Some(entry), Some(slot)) = (self.entries.get(i), self.slots.get(i)) {
+                if let Some(entry) = self.entries.get(i) {
+                    let origin = self.origin_of(i);
                     layers.push(
-                        self.placed(entry, *slot, true, false, false, false, 0.9, 0.0, offset),
+                        self.placed(entry, origin, true, false, false, false, 0.9, 0.0, offset),
                     );
                 }
             }
@@ -163,7 +163,7 @@ impl Desktop {
     fn placed<'a>(
         &'a self,
         entry: &'a Entry,
-        slot: Slot,
+        origin: Point,
         selected: bool,
         hovered: bool,
         ring: bool,
@@ -172,8 +172,8 @@ impl Desktop {
         rise: f32,
         offset: Vector,
     ) -> Element<'a, Message> {
-        let origin = self.grid.origin(slot) + offset;
-        let tile = self.tile(entry, slot, selected, hovered, ring, target);
+        let tile = self.tile(entry, origin, selected, hovered, ring, target);
+        let origin = origin + offset;
         let tile = reveal(tile).opacity(opacity).offset(0.0, rise);
         pin(tile).position(Point::new(origin.x, origin.y)).into()
     }
@@ -182,7 +182,7 @@ impl Desktop {
     fn tile<'a>(
         &'a self,
         entry: &'a Entry,
-        slot: Slot,
+        origin: Point,
         selected: bool,
         hovered: bool,
         ring: bool,
@@ -215,7 +215,7 @@ impl Desktop {
         // The whole name when open, as many lines as the screen has room for below.
         let max = if selected || hovered {
             let line = self.grid.label * tokens::LABEL_LINE_HEIGHT;
-            let label_top = self.grid.label_box(slot).y + tokens::ICON_PADDING;
+            let label_top = self.grid.label_box_at(origin).y + tokens::ICON_PADDING;
             let room = self.size.height - label_top - tokens::LABEL_PADDING[0] * 2.0;
             ((room / line).floor() as usize).max(tokens::LABEL_LINES)
         } else {
@@ -244,7 +244,10 @@ impl Desktop {
     fn rename_layer(&self) -> Option<Element<'_, Message>> {
         let rename = self.renaming.as_ref()?;
         let index = self.entries.iter().position(|e| e.path == rename.path)?;
-        let label = self.grid.label_box(*self.slots.get(index)?);
+        if index >= self.slots.len() {
+            return None;
+        }
+        let label = self.label_box_of(index);
         let width = self.grid.cell.width + tokens::RENAME_EXTRA_WIDTH;
         let x = (label.center_x() - width / 2.0).clamp(0.0, (self.size.width - width).max(0.0));
         let field = container(self.rename_field(&rename.text)).width(width);
@@ -311,7 +314,12 @@ impl Desktop {
     }
 
     fn picture<'a>(&'a self, entry: &'a Entry, size: f32) -> Element<'a, Message> {
-        match self.pictures.of(entry, self.face(entry)) {
+        // A place: its picture in the theme, its glyph meanwhile (lot DK-04).
+        let picture = match self.place(entry) {
+            Some(place) => self.pictures.place(place),
+            None => self.pictures.of(entry, self.face(entry)),
+        };
+        match picture {
             Picture::Thumbnail(handle) => iced::widget::image(handle)
                 .width(size)
                 .height(size)

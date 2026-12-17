@@ -25,8 +25,14 @@ impl Desktop {
         let Some(link) = self.dnd.clone() else {
             return Task::none();
         };
+        // The places stay on the desktop: the home folder or a disk is never moved (lot DK-04).
+        let file = |i: usize| self.entries.get(i).is_some_and(|e| self.place(e).is_none());
         let mut chosen: Vec<usize> = match self.selection.contains(on) {
-            true => self.selection.iter().filter(|&i| i != on).collect(),
+            true => self
+                .selection
+                .iter()
+                .filter(|&i| i != on && file(i))
+                .collect(),
             false => Vec::new(),
         };
         chosen.insert(0, on);
@@ -73,6 +79,13 @@ impl Desktop {
         {
             link.send(Command::Prefer(self.drop_action()));
         }
+    }
+
+    /// Whether `path` is the trash shown on the desktop.
+    pub fn is_trash(&self, path: &std::path::Path) -> bool {
+        self.places
+            .get(path)
+            .is_some_and(crate::places::Place::is_trash)
     }
 
     /// The folder of the desktop under `at`, if it is not among the items dragged.
@@ -144,13 +157,15 @@ impl Desktop {
     }
 
     /// The files have stayed over the same folder: it opens in Evidence, under the pointer,
-    /// where the drag goes on, as the Finder's spring-loaded folders.
+    /// where the drag goes on, as the Finder's spring-loaded folders. Not the trash, which
+    /// takes them as they are.
     pub fn spring(&mut self, hover: u64) -> Task<Message> {
         let Some(folder) = self
             .over
             .as_ref()
             .filter(|o| o.hover == hover)
             .and_then(|o| o.target.clone())
+            .filter(|t| !self.is_trash(t))
         else {
             return Task::none();
         };
@@ -181,6 +196,15 @@ impl Desktop {
             ?target,
             "files dropped on the desktop"
         );
+        // Dropped on the trash: they go to the trash, with « Annuler » (lot DK-04).
+        if let Some(folder) = target.as_ref().filter(|t| self.is_trash(t)) {
+            tracing::info!(?folder, "files dropped on the desktop's trash");
+            let trash = self.sources.trash.clone();
+            return Task::perform(
+                async move { actions::trash(trash.as_ref(), &paths) },
+                Message::Done,
+            );
+        }
         if let Some(folder) = target {
             let name = evidence::pathbar::visible(
                 &folder

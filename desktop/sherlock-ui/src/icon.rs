@@ -144,6 +144,8 @@ pub enum Icon {
     ArrowUp,
     Stop,
     Compose,
+    /// A screen with icons on it: Control Room's « Bureau » page (lot DK-04).
+    DesktopIcons,
 }
 
 /// The sides, in pixels, of the reductions of the picture icons: twice the small, the usual
@@ -177,7 +179,7 @@ macro_rules! pictures {
 
 impl Icon {
     /// All the icons, for the tests and the gallery.
-    pub const ALL: [Self; 78] = [
+    pub const ALL: [Self; 79] = [
         Self::Chevron,
         Self::Check,
         Self::Search,
@@ -256,6 +258,7 @@ impl Icon {
         Self::ArrowUp,
         Self::Stop,
         Self::Compose,
+        Self::DesktopIcons,
     ];
 
     /// The name of a picture icon, that of its source `icons/interface/<name>.png`; `None` for
@@ -441,6 +444,9 @@ impl Icon {
             Self::Compose => {
                 "M12 5H6a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-6M17.5 4.5a1.8 1.8 0 0 1 2.5 2.5l-7.5 7.5-3 .5.5-3z"
             }
+            // The screen of « Écrans » with two icons against its right edge, as the desktop
+            // fills them.
+            Self::DesktopIcons => "M3 5h18v11H3zM9 20h6M12 16v4M15 7.5h3v2.5h-3zM15 11.5h3v2.5h-3z",
             // The Reglages and Panels boards'.
             Self::Star => "M12 3.8l2.5 5.1 5.6.8-4 3.9.9 5.6L12 16.6l-5 2.6.9-5.6-4-3.9 5.6-.8z",
             Self::Gauge => "M4.5 17a7.5 7.5 0 1 1 15 0M12 17l3.5-4.5",

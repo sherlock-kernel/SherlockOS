@@ -87,8 +87,14 @@ impl TypeIcons {
 
     /// SherlockOS's own picture of `folder`, if its theme has one: the drawing otherwise.
     pub fn folder(&self, folder: Folder) -> Option<(PathBuf, AppIcon)> {
+        self.place(folder.theme_name())
+    }
+
+    /// SherlockOS's picture of the place `name` of its theme (`user-trash-full`,
+    /// `drive-removable-media-usb`, `network-server`…), as the desktop shows them (lot DK-04).
+    pub fn place(&self, name: &str) -> Option<(PathBuf, AppIcon)> {
         let (size, scale) = TYPE_LOOKUP;
-        let found = self.places.find(folder.theme_name(), size, scale)?;
+        let found = self.places.find(name, size, scale)?;
         let icon = self.decode(&found)?;
         Some((found, icon))
     }

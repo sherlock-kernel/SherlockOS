@@ -316,6 +316,7 @@ impl App {
                 Page::Bluetooth => self.bluetooth_page(inner),
                 Page::Network => self.network_page(inner),
                 Page::Appearance => self.appearance(inner),
+                Page::Desktop => self.desktop_page(inner),
                 Page::Dock => self.dock_page(inner),
                 Page::Bar => self.bar_page(inner),
                 Page::Keyboard => self.keyboard(inner),

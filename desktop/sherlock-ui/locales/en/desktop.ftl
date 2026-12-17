@@ -14,11 +14,15 @@ desktop-align = Clean Up
 desktop-show-in-evidence = Show in Evidence
 desktop-change-wallpaper = Change Wallpaper…
 desktop-display-settings = Display Settings…
+desktop-settings = Desktop Settings…
 desktop-select-all = Select All
 
 # The items' menu.
 desktop-no-application = No Application
 desktop-get-info = Get Info
+
+# The places shown beside the files (lot DK-04).
+desktop-home = Home
 
 # What was done, at the bottom of the screen, with “Undo”.
 desktop-trashed = { $count ->
