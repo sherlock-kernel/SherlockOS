@@ -566,6 +566,9 @@ pub enum WindowAction {
 #[iced_exwlshell::to_layer_message(multi)]
 #[derive(Debug, Clone)]
 pub enum Message {
+    /// An allure applied, and the settings it replaced brought back (lot PZ-10).
+    Allure(crate::allures::Allure),
+    UndoAllure,
     /// A dropdown's field pressed: its list opens in a popup (lot CR-01b); a choice in it; a
     /// window closed by the compositor (a popup on a click elsewhere, or the window).
     OpenList(Box<sherlock_ui::list_button::List<Message>>),
@@ -787,6 +790,8 @@ pub struct App {
     pub(crate) locked: Vec<File>,
     /// Changes not written yet, in their order, and when to write them.
     pending: Vec<Change>,
+    /// What brings back the settings an allure replaced, until another change (lot PZ-10).
+    pub(crate) allure_undo: Option<Vec<Change>>,
     /// Volumes waiting for their slider to rest.
     volumes: Vec<(Device, u8)>,
     /// What `pactl` is still to be asked, in order, the last volume of each device only, and
@@ -903,6 +908,7 @@ impl App {
             microphone_guard: false,
             trial: String::new(),
             pending: Vec::new(),
+            allure_undo: None,
             volumes: Vec::new(),
             save_at: None,
             writing: None,
@@ -1542,7 +1548,23 @@ impl App {
                 };
             }
             Message::Chosen(_, None) => {}
+            Message::Allure(allure) => {
+                let undo = crate::allures::undo_of(&self.settings);
+                if self.set_all(allure.changes()) {
+                    self.allure_undo = Some(undo);
+                    return self.flush();
+                }
+            }
+            Message::UndoAllure => {
+                if let Some(undo) = self.allure_undo.take()
+                    && self.set_all(undo)
+                {
+                    return self.flush();
+                }
+            }
             Message::Set(change) => {
+                // Another change: the allure stays as it is now (lot PZ-10).
+                self.allure_undo = None;
                 // The dynamic lock turned on with no phone chosen takes the first paired one.
                 let change = match change {
                     Change::DynamicLock(true, None) => {
@@ -1812,6 +1834,23 @@ impl App {
     /// Writes the changes waiting, off the interface thread (`Writes::run`), one batch at a
     /// time and in their order: while a batch is written, the next changes wait. The volumes
     /// waiting go to `pactl`, in order. Both are in the task returned.
+    /// Shows and queues `changes` together, when every file an allure writes can be written
+    /// (lot PZ-10); the accent of the wallpaper follows the last one.
+    fn set_all(&mut self, changes: Vec<Change>) -> bool {
+        if !crate::allures::FILES.iter().all(|f| self.can_change(*f)) {
+            return false;
+        }
+        for change in changes {
+            apply(&mut self.settings, change);
+            self.pending.push(change);
+        }
+        if let Some(follow) = self.wallpaper_accent_change() {
+            apply(&mut self.settings, follow);
+            self.pending.push(follow);
+        }
+        true
+    }
+
     pub fn flush(&mut self) -> Task<Message> {
         self.save_at = None;
         for (device, v) in std::mem::take(&mut self.volumes) {
@@ -2360,6 +2399,11 @@ fn is_continuous(change: Change) -> bool {
             | Change::RepeatDelay(_)
             | Change::RepeatRate(_)
     )
+}
+
+/// Where a dock icon of side `size` is on the size slider.
+pub(crate) fn dock_share(size: f32) -> u8 {
+    to_share(size, ICON_SIZES)
 }
 
 /// The pointer's size at `share` percent of the slider (lot PZ-09): by steps of 8, the sizes of

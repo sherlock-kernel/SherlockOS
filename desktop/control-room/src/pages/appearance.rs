@@ -3,8 +3,8 @@
 //! (lot D-26l).
 
 use appearance_config::{Accent, AccentChoice, Mode};
-use iced::widget::{Column, Row, column, container, image, space};
-use iced::{Alignment, Element};
+use iced::widget::{Column, Row, column, container, image, space, stack};
+use iced::{Alignment, Element, Length};
 use sherlock_ui::component as ui;
 use sherlock_ui::control_room::{self as cr, texts as t};
 use sherlock_ui::{color, metrics, theme, typography, wallpapers};
@@ -88,6 +88,7 @@ impl App {
 
         vec![
             self.card(None, theme_rows),
+            self.allures(width),
             self.card(None, vec![self.accent(width)]),
             self.card(Some(t::WALLPAPER.get()), wallpaper_rows),
             self.windows_look(width),
@@ -414,6 +415,56 @@ impl App {
         self.card(Some(t::MORE_LOOKS.get()), vec![lines.into()])
     }
 
+    /// « Allures » (lot PZ-10): a miniature of the desktop for each look, the one the settings
+    /// are ringed; a click applies it, « Annuler » brings back what it replaced.
+    fn allures(&self, width: f32) -> Element<'_, Message> {
+        use crate::allures::{Allure, FILES};
+        let can = FILES.iter().all(|f| self.can_change(*f));
+        let undo: Element<'_, Message> = match &self.allure_undo {
+            Some(_) if can => {
+                ui::secondary_button(t::ALLURE_UNDO.get(), Some(Message::UndoAllure)).into()
+            }
+            _ => space().into(),
+        };
+        let header = self.row(Setting::Allures, width, t::ALLURES_HELP.get(), undo, false);
+        // As many to a line as the card holds, all five on one line of a wide window: their
+        // smallest is a little under the wallpapers'.
+        let frame = cr::WALLPAPER_RING + cr::WALLPAPER_RING_GAP + metrics::GAP_TIGHT;
+        let gap = cr::WALLPAPER_GAP;
+        let inside = width - 2.0 * metrics::CARD_PADDING.1;
+        let smallest = cr::ALLURE_TILE_MIN + 2.0 * frame;
+        let per_line = (((inside + gap) / (smallest + gap)) as usize).clamp(1, Allure::ALL.len());
+        let share = (inside - gap * (per_line - 1) as f32) / per_line as f32 - 2.0 * frame;
+        let tile = share.clamp(cr::ALLURE_TILE_MIN, cr::WALLPAPER_TILE_MAX);
+        let mut lines = Column::new()
+            .spacing(cr::WALLPAPER_GAP)
+            .padding([metrics::GAP_ICON, 0.0]);
+        let mut tiles = Allure::ALL
+            .into_iter()
+            .map(|allure| {
+                let values = allure.values();
+                let picture = allure_preview(&values, self.thumbnails.get(values.wallpaper), tile);
+                let ring = cr::WALLPAPER_RING + cr::WALLPAPER_RING_GAP;
+                let current = allure.is_current(&self.settings);
+                let ringed = container(picture)
+                    .padding(ring)
+                    .style(theme::picture_ring(current, cr::WALLPAPER_RADIUS + ring));
+                let name = ui::ellipsis(allure.name().get())
+                    .size(typography::SMALL_SIZE)
+                    .color(color::palette().text_secondary)
+                    .width(tile + 2.0 * ring);
+                let content = column![ringed, name].spacing(metrics::GAP_TIGHT);
+                let choose = (can && !current).then_some(Message::Allure(allure));
+                ui::picture_choice(content, cr::WALLPAPER_RADIUS, choose).into()
+            })
+            .peekable();
+        while tiles.peek().is_some() {
+            let line: Vec<Element<'_, Message>> = tiles.by_ref().take(per_line).collect();
+            lines = lines.push(Row::with_children(line).spacing(cr::WALLPAPER_GAP));
+        }
+        self.card(None, vec![header, lines.into()])
+    }
+
     /// The installed wallpapers, as many to a line as the card holds; the chosen one ringed.
     fn wallpapers(&self, width: f32) -> Element<'_, Message> {
         // Found off the interface thread: never a look at the disk while drawing.
@@ -547,4 +598,106 @@ pub(crate) fn accent_name(accent: Accent) -> &'static str {
         Accent::Yellow => t::ACCENT_YELLOW.get(),
         Accent::Graphite => t::ACCENT_GRAPHITE.get(),
     }
+}
+
+/// The miniature of an allure (lot PZ-10): its wallpaper, the bar at the top in its glass, a
+/// window in the middle with its corners, its glass and a button in its accent, and the dock
+/// at the bottom, larger or smaller.
+fn allure_preview<'a>(
+    values: &crate::allures::Values,
+    handle: Option<&image::Handle>,
+    width: f32,
+) -> Element<'a, Message> {
+    use appearance_config::Glass;
+    let height = width * cr::WALLPAPER_TILE.1 / cr::WALLPAPER_TILE.0;
+    // The desktop of 1920 pixels drawn in `width`, its corners a little larger to be seen.
+    let scale = width / 1920.0;
+    let picture: Element<'a, Message> = match handle {
+        Some(handle) => image(handle.clone())
+            .width(width)
+            .height(height)
+            .opacity(color::opacity())
+            .border_radius(cr::WALLPAPER_RADIUS)
+            .into(),
+        None => container(space())
+            .width(width)
+            .height(height)
+            .style(|theme| theme::veil(theme::palette(theme).desktop))
+            .into(),
+    };
+    let accent = values.accent.fill();
+    let base = *color::palette();
+    let glassy = match values.glass {
+        Glass::Clear => base,
+        Glass::Frosted => base.frosted(),
+        Glass::Solid => base.opaque(),
+    };
+    let tinted = color::Palette { accent, ..glassy };
+    let bar_look = crate::allures::bar_look(values.bar_glass);
+    let bar_fill = theme::top_bar_fill(&tinted, 0.0, bar_look);
+    let bar = container(space())
+        .width(width)
+        .height((height * 0.08).max(4.0))
+        .style(move |_| container::Style {
+            border: iced::border::rounded(iced::border::Radius {
+                top_left: cr::WALLPAPER_RADIUS,
+                top_right: cr::WALLPAPER_RADIUS,
+                ..Default::default()
+            }),
+            ..theme::veil(bar_fill)
+        });
+    let radius = (values.corners.radius() * scale * 4.0).min(height * 0.2);
+    let window_fill = glassy.window;
+    let edge = glassy.border;
+    let button = container(space())
+        .width(width * 0.12)
+        .height(height * 0.08)
+        .style(move |_| container::Style {
+            border: iced::border::rounded(height * 0.04),
+            ..theme::veil(accent)
+        });
+    let window = container(button)
+        .width(width * 0.5)
+        .height(height * 0.42)
+        .padding(height * 0.06)
+        .align_x(iced::alignment::Horizontal::Right)
+        .align_y(iced::alignment::Vertical::Bottom)
+        .style(move |_| container::Style {
+            border: iced::Border {
+                color: edge.exact(),
+                width: 1.0,
+                radius: radius.into(),
+            },
+            ..theme::veil(window_fill)
+        });
+    let icon = values.dock_size * scale * 2.0;
+    let dock_fill = glassy.dock_glass;
+    let mut icons = Row::new().spacing(icon * 0.3);
+    for _ in 0..4 {
+        icons = icons.push(container(space()).width(icon).height(icon).style(move |_| {
+            container::Style {
+                border: iced::border::rounded(icon * 0.25),
+                ..theme::veil(color::Color { a: 0.85, ..accent })
+            }
+        }));
+    }
+    let dock = container(icons)
+        .padding(icon * 0.25)
+        .style(move |_| container::Style {
+            border: iced::border::rounded(icon * 0.45),
+            ..theme::veil(dock_fill)
+        });
+    let overlay = column![
+        bar,
+        container(window).center_x(width).center_y(Length::Fill),
+        container(dock).center_x(width).padding([0.0, 0.0]),
+        space().height(height * 0.04),
+    ]
+    .width(width)
+    .height(height);
+    container(stack![picture, overlay])
+        .width(width)
+        .height(height)
+        .clip(true)
+        .into()
 }
