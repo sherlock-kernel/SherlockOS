@@ -342,7 +342,9 @@ menu is « Ouvrir », « Éjecter » or « Se déconnecter », « Lire les infor
   Ctrl + the wheel, an icon off the grid kept where it was dropped in the next session and back
   on its cell with the grid on, the places (their order, a USB key mounted, the trash opened on
   `trash:///`, never renamed nor copied nor dragged out, their menus, the trash never springing
-  open); and the capture of the places. `desktop/desktop-config/src/desktop.rs`: the file's
+  open); and the capture of the places, `desktop-icons-places` (the home folder, the full trash, a
+  USB key, larger icons, a document left off the grid), written by the tests but not yet among the
+  references, as Control Room's `control-room-desktop-*`. `desktop/desktop-config/src/desktop.rs`: the file's
   defaults, a write that keeps the other keys, sizes kept to their steps.
   `desktop/control-room/src/search.rs`: the page and its settings found.
 - `desktop/compositor/tests/window_menus.rs`,
@@ -363,8 +365,6 @@ menu is « Ouvrir », « Éjecter » or « Se déconnecter », « Lire les infor
 | The desktop's menu, « Ranger par » open, light theme | ![](../desktop/visual-check/references/desktop-icons-desktop-menu-light.png) |
 | A rename in place, and the toast with « Annuler » | ![](../desktop/visual-check/references/desktop-icons-rename.png) |
 | A document dragged out, dimmed in its cell, over a folder lit to take it (DK-03) | ![](../desktop/visual-check/references/desktop-icons-drop.png) |
-| The home folder, the full trash, a USB key; larger icons, a document left off the grid (DK-04) | ![](../desktop/visual-check/references/desktop-icons-places.png) |
-| Control Room › « Bureau » (DK-04) | ![](../desktop/visual-check/references/control-room-desktop-wide-dark.png) |
 
 ## The lots
 
