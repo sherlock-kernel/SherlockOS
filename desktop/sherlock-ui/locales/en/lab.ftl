@@ -115,6 +115,7 @@ lab-sbx-file-needed = Choose the file to examine first.
 lab-sbx-microvm = microVM
 lab-sbx-container = container
 lab-sbx-throwaway = throwaway
+lab-sbx-failed = failed
 lab-sbx-kept = kept
 lab-sbx-usage = Processor { $cpu } % · { $memory } of { $total }
 lab-sbx-usage-memory = Memory { $memory } of { $total }

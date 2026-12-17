@@ -272,13 +272,21 @@ impl App {
         let image = ui::ellipsis(sandbox.spec.image.as_str())
             .size(typography::SMALL_SIZE)
             .color(p.text_tertiary);
+        // « échec » while its last start failed and it is not running (lot L-42).
+        let failed = sandbox.state != State::Running
+            && (sandbox.failed.is_some() || s.failed.as_ref().is_some_and(|(n, _)| n == name));
         let tint = match sandbox.state {
+            _ if failed => p.salmon_text.into(),
             State::Running => p.accent.into(),
             State::Frozen => p.amber.into(),
             _ => p.text_tertiary.into(),
         };
+        let said = match failed {
+            true => t::SBX_FAILED.get().to_owned(),
+            false => sandbox_engine::text::state(sandbox.state),
+        };
         let mut facts = column![
-            state_line(tint, sandbox_engine::text::state(sandbox.state)),
+            state_line(tint, said),
             ui::ellipsis(network_line(&sandbox.spec.network))
                 .size(typography::SMALL_SIZE)
                 .color(p.text_secondary),
@@ -350,6 +358,13 @@ impl App {
             .as_ref()
             .filter(|(n, _)| n == name)
             .map(|(_, said)| said.clone())
+            .or_else(|| {
+                // Kept by the engine (lot L-42): said after the Lab is opened again too.
+                sandbox
+                    .failed
+                    .clone()
+                    .filter(|_| sandbox.state != State::Running)
+            })
             .or_else(|| {
                 s.full
                     .iter()
