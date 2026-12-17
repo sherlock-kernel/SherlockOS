@@ -268,6 +268,17 @@ size and margins, and computes the work area.
   above them, the snap preview between the top surfaces and the windows. The pointer follows
   the same order. Anchored surfaces are drawn as they are: no rounded corners, border or
   shadow, which are the client's business (the bar draws its own glass).
+- **The desktop's icons (lot DK-01, ADR 0076).** `desktop-icons` covers its screen on the
+  background layer, with a neutral exclusive zone: smithay gives it the room the zones of the
+  bar and the dock leave. Smithay arranges the surfaces in the order they were mapped, each in
+  the room left by those before it, and the session starts the bar, the dock and the desktop
+  together: when a surface that reserves a zone maps, `layer::neutral_after_exclusive` maps
+  again after it the neutral ones mapped before, which are configured to their new size. A
+  click on the desktop's icons is a click on the desktop: the windows lose the keyboard, as on
+  the wallpaper, and the desktop takes it (`KeyboardInteractivity::OnDemand`). It is drawn over
+  the wallpaper, sharp (not zoomed with it), under the windows, Mission Control and the lock
+  screen; the game mode does not start it. Test: `tests/headless.rs`,
+  `a_neutral_surface_mapped_first_leaves_the_bars_zone`.
 - **The dock over the launcher (lot D-51).** The launcher's surface covers the screen on the
   overlay layer, to take a click beside its panel. The dock stays in front of it for the
   pointer all the same (`State::hit`, by their namespaces `launcher` and `dock`), as the Dock
@@ -887,7 +898,7 @@ Lot G-04 gives it to everything else that has to pick a screen:
   first for the main one: the lock and login screens show their form on their first surface until
   the keyboard comes, XWayland lists its outputs in that order, and Wine makes the first one the
   games' primary monitor.
-- **The bar, the dock and the notifications** (`projection::MAIN_SCREEN_LAYERS`), anchored
+- **The bar, the dock, the notifications and the desktop's icons** (`projection::MAIN_SCREEN_LAYERS`, lot DK-01), anchored
   without a screen of their own, go to the main screen, not to the pointer's (ADR 0025: « the bar
   and the notifications follow it »; during a presentation, the laptop's: lot D-39b). They follow
   it: when another screen becomes the main one (« En faire l'écran principal », the main screen
