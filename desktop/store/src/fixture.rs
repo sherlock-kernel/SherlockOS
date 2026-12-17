@@ -164,8 +164,12 @@ pub fn system(name: &str) -> System {
     for (name, color) in THEME_ICONS {
         disc(&hicolor.join(format!("64x64/apps/{name}.png")), 64, color);
     }
-    let lookup =
-        icon_theme::session_lookup(&[root.join("usr/share")], None, None).context("Applications");
+    let lookup = icon_theme::session_lookup(
+        &[root.join("usr/share")],
+        None,
+        &icon_theme::SessionThemes::default(),
+    )
+    .context("Applications");
     for (url, left, right) in SHOTS {
         let name = crate::screenshots::file_name(url).unwrap();
         picture(&dir.join("mirror").join(name), 1248, 702, left, right);

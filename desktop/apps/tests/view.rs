@@ -65,7 +65,11 @@ fn icons() -> icon_theme::Lookup {
         }
         data
     });
-    icon_theme::session_lookup(std::slice::from_ref(data), None, None)
+    icon_theme::session_lookup(
+        std::slice::from_ref(data),
+        None,
+        &icon_theme::SessionThemes::default(),
+    )
 }
 
 fn catalog() -> Catalog {

@@ -32,6 +32,7 @@ AutoDarkFrom=19:00
 | `Blur` | `light`, `normal`, `strong`: the blur behind glass (lot PZ-05) | `normal` |
 | `AnimationSpeed` | `slow` (× 0.67), `normal`, `fast` (× 1.5) (lot PZ-05) | `normal` |
 | `FocusFollowsPointer` | `true`, `false`: the window under the pointer takes the keyboard (lot PZ-05) | `false` |
+| `IconTheme` | `sherlockos`, or the folder name of an installed icon theme, looked in first for the applications' icons (lot PZ-11, `docs/icon-theme.md`) | `sherlockos` |
 | `MinimizeEffect` | `genie` (into the application's icon), `scale` (shrunk toward the bottom of the screen): « Réduire dans l'icône de l'application » on « Dock » (lot PZ-08) | `genie` |
 
 `ReduceMotion` to `Effects` are Control Room's Accessibility page. `follow` applies them to the process
@@ -162,6 +163,14 @@ A click applies one: its settings are written where they already are (`Accent`,
 every process follows them live and an update has nothing to migrate. « Annuler » then brings
 back each of them as it was, until another setting is changed. The allure whose settings are
 the current ones is ringed. `control-room/src/allures.rs`.
+
+**Application icons (lot PZ-11).** « Apparence » › « Icônes des applications » shows
+SherlockOS's icons and each installed icon theme that draws applications, five of its icons
+each; the chosen one is ringed. A click writes `IconTheme` of `appearance.conf`. The dock, the
+bar's notification area, the launcher, the Applications view, Evidence, the notifications and
+GTK applications (`icon-theme`, set by `toolkit-theme follow`) follow it live; the file types,
+folders and places stay SherlockOS's. Found by search (« icônes », « papirus »). See
+`docs/icon-theme.md`.
 
 **Sounds (lot PZ-12).** « Son » › « Sons du bureau »: off by default; SherlockOS's sound theme
 or an installed one, and the notification, the volume keys, the screenshot and the trash each

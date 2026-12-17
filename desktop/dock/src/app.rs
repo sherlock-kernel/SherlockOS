@@ -99,8 +99,11 @@ pub enum Message {
     Games(bool),
     /// The installed applications, read again after a change in their folders (lot D-74).
     Catalog(Box<crate::entry::Catalog>),
-    /// The icons looked up again, off the interface thread, for the icon theme of the file.
-    Icons(Option<String>, Box<IconLookup>),
+    /// The icons looked up again, off the interface thread, for the icon themes they were
+    /// looked up for.
+    Icons(icon_theme::SessionThemes, Box<IconLookup>),
+    /// The icon theme chosen in Control Room changed (lot PZ-11), `None` for SherlockOS's.
+    IconTheme(Option<String>),
     Key(Key),
     /// The modifiers held: Ctrl with a click asks for a new window.
     Modifiers(keyboard::Modifiers),
@@ -149,6 +152,9 @@ pub struct Sources {
     pub data_dirs: Vec<PathBuf>,
     pub home: Option<PathBuf>,
     pub gtk_theme: Option<String>,
+    /// The icon theme chosen in Control Room (lot PZ-11, `IconTheme` of `appearance.conf`),
+    /// looked in before SherlockOS's.
+    pub chosen_theme: Option<String>,
     /// What acts on the windows: the compositor's protocol, or a fake in tests.
     pub control: Arc<dyn Control>,
     /// The « Applications » button first (D-41): always in the session; the tests of the other
@@ -843,7 +849,10 @@ impl Dock {
             None => Subscription::none(),
         };
         let appearance = match appearance_config::path() {
-            Some(path) => Subscription::run_with(path, |path| appearance(path)).map(Message::Theme),
+            Some(path) => Subscription::batch([
+                Subscription::run_with(path.clone(), |path| appearance(path)).map(Message::Theme),
+                Subscription::run_with(path, |path| icon_themes(path)).map(Message::IconTheme),
+            ]),
             None => Subscription::none(),
         };
         let stack = match (std::env::home_dir(), config_home()) {
@@ -1113,9 +1122,14 @@ impl Dock {
             }
             Message::Games(_) => {}
             Message::Catalog(catalog) => return self.catalog_changed(*catalog),
-            Message::Icons(theme, lookup) => {
-                // A lookup for a theme the file no longer names came late: the newer one comes.
-                if theme == self.sources.config.icon_theme {
+            Message::IconTheme(chosen) if chosen != self.sources.chosen_theme => {
+                self.sources.chosen_theme = chosen;
+                return self.look_up_icons(self.sources.config.icon_theme.clone());
+            }
+            Message::IconTheme(_) => {}
+            Message::Icons(themes, lookup) => {
+                // A lookup for themes the files no longer name came late: the newer one comes.
+                if themes == self.session_themes(self.sources.config.icon_theme.clone()) {
                     self.sources.lookup = *lookup;
                     self.glyphs.clear();
                     self.fan_icons.clear();
@@ -1192,17 +1206,27 @@ impl Dock {
         self.refresh(self.geometry)
     }
 
-    /// Looks the icons up for the icon theme `named` by the file (the GTK one without), on a
-    /// thread of its own; `Message::Icons` brings them back.
+    /// The icon themes to look in: the one chosen in Control Room, then the one `named` by the
+    /// dock's file (GTK's without).
+    fn session_themes(&self, named: Option<String>) -> icon_theme::SessionThemes {
+        let theme = named.or_else(|| self.sources.gtk_theme.clone());
+        icon_theme::SessionThemes::toolkit(theme.as_deref())
+            .with_chosen(self.sources.chosen_theme.clone())
+    }
+
+    /// Looks the icons up for the icon theme `named` by the file (the GTK one without), behind
+    /// the one chosen in Control Room, on a thread of its own; `Message::Icons` brings them
+    /// back.
     fn look_up_icons(&self, named: Option<String>) -> Task<Message> {
-        let theme = named.clone().or_else(|| self.sources.gtk_theme.clone());
+        let themes = self.session_themes(named);
+        let wanted = themes.clone();
         let dirs = self.sources.data_dirs.clone();
         let home = self.sources.home.clone();
         let (sender, receiver) = iced::futures::channel::oneshot::channel();
         let spawned = std::thread::Builder::new()
             .name(String::from("dock-icons"))
             .spawn(move || {
-                let lookup = IconLookup::new(&dirs, home.as_deref(), theme.as_deref());
+                let lookup = IconLookup::session(&dirs, home.as_deref(), &wanted);
                 let _ = sender.send(lookup);
             });
         if let Err(error) = spawned {
@@ -1211,7 +1235,7 @@ impl Dock {
         }
         Task::future(async move {
             let lookup = receiver.await.ok()?;
-            Some(Message::Icons(named, Box::new(lookup)))
+            Some(Message::Icons(themes, Box::new(lookup)))
         })
         .and_then(Task::done)
     }
@@ -2954,6 +2978,19 @@ pub fn appearance(path: &Path) -> UnboundedReceiver<Theme> {
     });
     if let Err(error) = follow {
         tracing::warn!(%error, "the dock will not follow the appearance file");
+    }
+    receiver
+}
+
+/// The icon theme chosen in the appearance file at `path`, live (lot PZ-11,
+/// `appearance_config::follow_icon_theme`).
+pub fn icon_themes(path: &Path) -> UnboundedReceiver<Option<String>> {
+    let (sender, receiver) = iced::futures::channel::mpsc::unbounded();
+    let follow = appearance_config::follow_icon_theme(path.to_path_buf(), move |theme| {
+        sender.unbounded_send(theme).is_ok()
+    });
+    if let Err(error) = follow {
+        tracing::warn!(%error, "the dock will not follow the icon theme");
     }
     receiver
 }

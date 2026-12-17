@@ -47,6 +47,9 @@ pub enum Event {
     /// The look of the windows changed (lot PZ-05): already applied to the process
     /// (`Look::apply`); the theme comes again after it.
     Look(crate::Look),
+    /// The icon theme of the applications (lot PZ-11), `None` for SherlockOS's: told at start
+    /// and at each change, for the programs to look their icons up again.
+    IconTheme(Option<String>),
     /// A value of the file was ignored.
     Problem(Problem),
     /// The file, the local time or the timer cannot be read, or the file cannot be watched.
@@ -68,6 +71,18 @@ pub fn follow(
         .map(|_| ())
 }
 
+/// `follow`, for a program that only wants the icon theme of the applications (lot PZ-11):
+/// `on_change` gets it at start and at each change, `None` for SherlockOS's.
+pub fn follow_icon_theme(
+    path: PathBuf,
+    mut on_change: impl FnMut(Option<String>) -> bool + Send + 'static,
+) -> io::Result<()> {
+    follow(path, move |event| match event {
+        Event::IconTheme(theme) => on_change(theme),
+        _ => true,
+    })
+}
+
 /// `follow`, for a program that only wants the themes: `on_theme` gets each one, and the
 /// problems of the file and the errors go to the log.
 pub fn follow_themes(
@@ -76,7 +91,7 @@ pub fn follow_themes(
 ) -> io::Result<()> {
     follow(path, move |event| match event {
         Event::Theme(theme) => on_theme(theme),
-        Event::Accessibility(_) | Event::Accent(_) | Event::Look(_) => true,
+        Event::Accessibility(_) | Event::Accent(_) | Event::Look(_) | Event::IconTheme(_) => true,
         Event::Problem(problem) => {
             tracing::warn!(%problem, "appearance file");
             true
@@ -100,6 +115,7 @@ fn run(path: &Path, timer: &Timer, mut on_event: impl FnMut(Event) -> bool) {
     let mut accessibility = None;
     let mut accent = None;
     let mut look = None;
+    let mut icons: Option<Option<String>> = None;
     loop {
         if watch.is_none() {
             match Watch::new(dir, name) {
@@ -143,6 +159,13 @@ fn run(path: &Path, timer: &Timer, mut on_event: impl FnMut(Event) -> bool) {
                         config.look.apply();
                         last = None;
                         if !on_event(Event::Look(config.look)) {
+                            return;
+                        }
+                    }
+                    // The icon theme (lot PZ-11): nothing to apply, the programs look again.
+                    if icons.as_ref() != Some(&config.icon_theme) {
+                        icons = Some(config.icon_theme.clone());
+                        if !on_event(Event::IconTheme(config.icon_theme.clone())) {
                             return;
                         }
                     }

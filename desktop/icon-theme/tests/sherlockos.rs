@@ -347,7 +347,11 @@ mod tests {
         let dirs = [data.clone()];
         let names: Vec<String> = MADE.map(String::from).to_vec();
         let ours = sherlockos::lookup(&dirs, None);
-        let apps = icon_theme::session_lookup(&dirs, None, Some("Autre"));
+        let apps = icon_theme::session_lookup(
+            &dirs,
+            None,
+            &icon_theme::SessionThemes::toolkit(Some("Autre")),
+        );
         // For what the desktop draws, neither « Autre » nor what an index inherits; for the
         // applications, SherlockOS's, hicolor, then « Autre ».
         assert_eq!(ours.themes(), [sherlockos::THEME]);

@@ -11,9 +11,8 @@ behind the feature `render`).
 
 ```rust
 let data: Vec<PathBuf> = dirs.data().cloned().collect();       // $XDG_DATA_HOME first
-let theme = icon_theme::user_theme(&dirs.config_home);          // GTK's, else Plasma's
-let apps = icon_theme::session_lookup(&data, Some(&home), theme.as_deref())
-    .context("Applications");                                   // SherlockOS, hicolor, user's
+let apps = icon_theme::session_lookup_live(&data, Some(&home), &dirs.config_home)
+    .context("Applications");                     // chosen, SherlockOS, hicolor, GTK's; live
 let file = apps.find("kitty", 30, 2);                           // Option<PathBuf>
 let types = icon_theme::sherlockos::lookup(&data, Some(&home)).context("MimeTypes");
 let names = ["text-x-python", "text-x-generic"];                // MimeDb::icon_names
@@ -32,10 +31,44 @@ let file = icon_theme::sherlockos::find_first(&types, names, 64, 2); // …else 
   `/` in it finds nothing.
 - `user_theme(config_home)`: `gtk-icon-theme-name` of `gtk-3.0/settings.ini` (then `gtk-4.0`),
   which Plasma writes too, else `Theme` in the `[Icons]` group of `kdeglobals`.
+- `chosen_theme(config_home)`: `IconTheme` of `[Appearance]` in
+  `appearance/appearance.conf`, the theme chosen in Control Room (lot PZ-11); `None` for
+  `sherlockos`, nothing, or a value that is no folder name. `SessionThemes::read` gives both.
+- `installed_themes(data_dirs, home)`: the icon themes installed, for choosing one: their
+  folder, the `Name` of their index and whether they draw applications; `Hidden` ones, `hicolor`,
+  SherlockOS's and those without folders (cursor themes) left out.
 - `Lookup::only(data_dirs, home, theme)`: that theme alone, without what it inherits, `hicolor`
   or the last resorts.
 - `probes()`: the disk accesses the lookup and its copies made (folders listed, times of change
   read, absolute paths checked), for the tests.
+
+### The theme chosen in Control Room (lot PZ-11)
+
+« Apparence » › « Icônes des applications » shows SherlockOS's icons and each installed theme
+that draws applications, five of its own icons each (a file manager, a terminal, a browser, a
+text editor, the settings, the first name each theme draws); a click writes `IconTheme` in
+`appearance.conf` (`sherlockos` to come back). The default is today's order: nothing ahead of
+SherlockOS's theme.
+
+It is followed live:
+
+- `session_lookup_live(data_dirs, home, config_home)` is `session_lookup` with the themes of
+  `SessionThemes::read`, and it follows them: at most once a second (`FOLLOW`), a `find` looks
+  at the times of change of `appearance.conf`, GTK's `settings.ini` and `kdeglobals`, and when
+  they name other themes the new ones are searched and every answer is forgotten.
+  `Lookup::refresh` looks at once. Its copies and `context` follow too. The notifications, the
+  Applications view, the launcher, the portal's chooser, the authentication agent, Supplies,
+  the games' tray and the desktop's icons look up so.
+- The programs that keep drawn icons look again when `appearance_config::follow` tells
+  `Event::IconTheme` (`follow_icon_theme`): the dock (its lookup made again on a thread, the
+  icons drawn again), Evidence (the applications' icons read again, as when they are installed)
+  and the bar's notification area (every item read again). The launcher and the Applications
+  view read their sources again at each opening.
+- `toolkit-theme follow` sets GTK's `icon-theme` (`org.gnome.desktop.interface`) to the chosen
+  theme, or resets it for SherlockOS's, in the session's database only: GTK 3 and GTK 4
+  applications follow at once.
+
+What the desktop draws itself (types, places, states) stays SherlockOS's, as below.
 
 ### Which icons come from where (lot E-20)
 
@@ -52,9 +85,11 @@ folders and `pixmaps`, an absolute path, or a tray item's own folder (`IconTheme
   type's own icon, the types it derives from, its generic family as shared-mime-info's
   `generic-icon` or `text-x-generic`, `image-x-generic`, `package-x-generic`…), else
   `unknown`. A rare type thus shows SherlockOS's generic sheet, not breeze's drawing of it.
-- `session_lookup(data_dirs, home, user)`: the applications' icons in the bar, the dock, the
-  launcher, the Applications view, the notifications and Evidence. SherlockOS's theme first,
-  then `hicolor`, then the user's theme `user` and what it inherits, then the base folders and
+- `session_lookup(data_dirs, home, themes)`: the applications' icons in the bar, the dock, the
+  launcher, the Applications view, the notifications and Evidence. The theme chosen in Control
+  Room and what it inherits first (`themes.chosen`, lot PZ-11; nothing chosen by default), then
+  SherlockOS's theme, then `hicolor`, then GTK's or Plasma's theme `themes.toolkit` and what it
+  inherits, each theme searched once, then the base folders and
   `pixmaps` (`Lookup::first` puts SherlockOS before the chain without following its
   `Inherits`). `hicolor` comes before the user's theme so that an application shows its own
   icon rather than the theme's drawing of it (breeze redraws Firefox's). Only with the

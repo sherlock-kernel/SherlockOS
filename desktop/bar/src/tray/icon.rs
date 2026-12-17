@@ -37,11 +37,15 @@ impl Finder {
         let home = std::env::var_os("HOME").map_or_else(PathBuf::new, PathBuf::from);
         let dirs = mime_apps::Dirs::from_env(&home);
         let data: Vec<PathBuf> = dirs.data().cloned().collect();
-        let theme = icon_theme::user_theme(&dirs.config_home);
         Self {
-            // SherlockOS's theme first, then the user's (lot UI-13).
-            lookup: icon_theme::session_lookup(&data, Some(&home), theme.as_deref()),
+            // The theme chosen in Control Room, SherlockOS's, then GTK's (lots UI-13, PZ-11).
+            lookup: icon_theme::session_lookup_live(&data, Some(&home), &dirs.config_home),
         }
+    }
+
+    /// Looks at the user's choice of icon theme now (lot PZ-11, `Lookup::refresh`).
+    pub fn refresh(&self) {
+        self.lookup.refresh();
     }
 
     /// Looks in `data` only, with no theme of the user's: for the tests.

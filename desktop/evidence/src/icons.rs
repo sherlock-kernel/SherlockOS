@@ -1,6 +1,7 @@
 //! Application icons for the « Ouvrir avec » submenu and the chooser: found as the rest of the
-//! session finds them (`icon_theme::session_lookup`: SherlockOS's theme, then hicolor, then the
-//! user's theme, then the pixmaps folder, lots UI-13 and E-20), or at an absolute path, and
+//! session finds them (`icon_theme::session_lookup`: the theme chosen in Control Room,
+//! SherlockOS's, hicolor, GTK's, then the pixmaps folder, lots UI-13, E-20 and PZ-11), or at an
+//! absolute path, and
 //! decoded off the interface thread.
 //!
 //! The icons of the file types (lot E-16) come from SherlockOS's theme alone (lot E-20): the
@@ -34,10 +35,9 @@ pub enum AppIcon {
     Vector(svg::Handle),
 }
 
-/// The lookup of the session, in `data_dirs`, with the theme the user chose in `config_home`.
+/// The lookup of the session, in `data_dirs`, with the themes the user chose in `config_home`.
 pub fn lookup(data_dirs: &[PathBuf], config_home: &Path) -> icon_theme::Lookup {
-    let theme = icon_theme::user_theme(config_home);
-    icon_theme::session_lookup(data_dirs, None, theme.as_deref()).context("Applications")
+    icon_theme::session_lookup_live(data_dirs, None, config_home).context("Applications")
 }
 
 /// The file of an icon name, if one can be found.
@@ -63,8 +63,8 @@ pub struct TypeIcons {
     /// SherlockOS's theme alone, for the types and the folders (lot E-20).
     mime_types: icon_theme::Lookup,
     places: icon_theme::Lookup,
-    /// SherlockOS's theme, hicolor, then the user's, for the applications of the `.desktop`
-    /// files.
+    /// The chosen theme, SherlockOS's, hicolor, then GTK's, for the applications of the
+    /// `.desktop` files.
     applications: icon_theme::Lookup,
     /// Each picture decoded once: the types that share an icon (`unknown`, `text-x-generic`)
     /// share its handle, which the renderer then uploads once.
@@ -72,15 +72,22 @@ pub struct TypeIcons {
 }
 
 impl TypeIcons {
-    /// Looks in `data_dirs` and `home/.icons`; theme `theme` (the user's) only for the
-    /// applications.
-    pub fn new(data_dirs: &[PathBuf], home: Option<&Path>, theme: Option<&str>) -> Self {
+    /// Looks in `data_dirs` and `home/.icons`; the themes the user chose under `config_home`
+    /// (followed, lot PZ-11) only for the applications, none without it.
+    pub fn new(data_dirs: &[PathBuf], home: Option<&Path>, config_home: Option<&Path>) -> Self {
         let ours = icon_theme::sherlockos::lookup(data_dirs, home);
         Self {
             mime_types: ours.clone().context("MimeTypes"),
             places: ours.context("Places"),
-            applications: icon_theme::session_lookup(data_dirs, home, theme)
-                .context("Applications"),
+            applications: match config_home {
+                Some(config) => icon_theme::session_lookup_live(data_dirs, home, config),
+                None => icon_theme::session_lookup(
+                    data_dirs,
+                    home,
+                    &icon_theme::SessionThemes::default(),
+                ),
+            }
+            .context("Applications"),
             decoded: Mutex::default(),
         }
     }
@@ -277,7 +284,12 @@ mod tests {
         let mut db = mime_apps::MimeDb::default();
         db.add_subclasses("text/x-python text/plain\n");
         db.add_generic_icons("application/x-rar:package-x-generic\n");
-        let finder = TypeIcons::new(std::slice::from_ref(&data), None, Some("breeze"));
+        // breeze chosen in GTK's settings.
+        let config = data.join("config");
+        std::fs::create_dir_all(config.join("gtk-3.0")).expect("folder");
+        let settings = "[Settings]\ngtk-icon-theme-name=breeze\n";
+        std::fs::write(config.join("gtk-3.0/settings.ini"), settings).expect("settings");
+        let finder = TypeIcons::new(std::slice::from_ref(&data), None, Some(&config));
         let ours = data.join("icons/SherlockOS/scalable/mimetypes");
         for (key, icon) in [
             ("text/x-python", "text-x-generic"),

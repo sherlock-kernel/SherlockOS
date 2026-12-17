@@ -40,6 +40,7 @@ fn dock(position: Position, mode: AutoHide, recorder: &Recorder) -> Dock {
         data_dirs: vec![data],
         home: None,
         gtk_theme: None,
+        chosen_theme: None,
         control: Arc::new(recorder.clone()),
         applications: false,
     };

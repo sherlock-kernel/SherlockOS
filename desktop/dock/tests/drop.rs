@@ -138,6 +138,7 @@ mod tests {
             data_dirs: vec![data],
             home: None,
             gtk_theme: None,
+            chosen_theme: None,
             control: std::sync::Arc::new(Recorder::default()),
             applications: false,
         }

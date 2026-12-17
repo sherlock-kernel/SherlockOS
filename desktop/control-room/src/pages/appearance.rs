@@ -9,6 +9,8 @@ use sherlock_ui::component as ui;
 use sherlock_ui::control_room::{self as cr, texts as t};
 use sherlock_ui::{color, metrics, theme, typography, wallpapers};
 
+use std::sync::Arc;
+
 use crate::app::{App, Change, Every, Message, PictureFor, hours, intern};
 use crate::search::{Page, Setting};
 use crate::settings::File;
@@ -90,6 +92,7 @@ impl App {
             self.card(None, theme_rows),
             self.allures(width),
             self.card(None, vec![self.accent(width)]),
+            self.icon_themes(width),
             self.card(Some(t::WALLPAPER.get()), wallpaper_rows),
             self.windows_look(width),
             self.more_looks(),
@@ -415,6 +418,90 @@ impl App {
         self.card(Some(t::MORE_LOOKS.get()), vec![lines.into()])
     }
 
+    /// « Icônes des applications » (lot PZ-11): SherlockOS's icons and each installed theme
+    /// that draws applications, a few of its icons each; the chosen one ringed, a click
+    /// chooses another, followed live by the session.
+    fn icon_themes(&self, width: f32) -> Element<'_, Message> {
+        let can = self.can_change(File::Appearance);
+        let choices = self
+            .icon_choices
+            .get_or_init(|| Arc::new(icon_choices_of_session()))
+            .clone();
+        let chosen = self
+            .settings
+            .appearance
+            .icon_theme
+            .as_deref()
+            .map(crate::app::intern_name);
+        let mut shown: Vec<IconChoice> = choices.as_ref().clone();
+        // A theme named in the file but not installed (any more) stays shown as chosen.
+        if !shown.iter().any(|c| c.folder == chosen) {
+            shown.push(IconChoice {
+                folder: chosen,
+                name: chosen.unwrap_or_default().to_owned(),
+                icons: Vec::new(),
+            });
+        }
+        let header = self.row(
+            Setting::IconTheme,
+            width,
+            t::ICON_THEME_HELP.get(),
+            space().into(),
+            false,
+        );
+        let ring = cr::WALLPAPER_RING + cr::WALLPAPER_RING_GAP;
+        let tile = ICON_SAMPLES.len() as f32 * (ICON_SAMPLE + metrics::GAP_TIGHT)
+            + 2.0 * metrics::GAP_ICON;
+        let gap = cr::WALLPAPER_GAP;
+        let inside = width - 2.0 * metrics::CARD_PADDING.1;
+        let frame = 2.0 * (ring + metrics::GAP_TIGHT);
+        let per_line = (((inside + gap) / (tile + frame + gap)) as usize).max(1);
+        let mut tiles = shown
+            .into_iter()
+            .map(|choice| {
+                let current = choice.folder == chosen;
+                let icons = choice.icons.iter().fold(
+                    Row::new()
+                        .spacing(metrics::GAP_TIGHT)
+                        .align_y(Alignment::Center),
+                    |line, handle| {
+                        line.push(
+                            image(handle.clone())
+                                .width(ICON_SAMPLE)
+                                .height(ICON_SAMPLE)
+                                .opacity(color::opacity()),
+                        )
+                    },
+                );
+                let board = container(icons)
+                    .width(tile)
+                    .height(ICON_SAMPLE + 2.0 * metrics::GAP_ICON)
+                    .center_y(ICON_SAMPLE + 2.0 * metrics::GAP_ICON)
+                    .padding([0.0, metrics::GAP_ICON])
+                    .style(|theme| theme::veil(theme::palette(theme).desktop));
+                let ringed = container(board)
+                    .padding(ring)
+                    .style(theme::picture_ring(current, cr::WALLPAPER_RADIUS + ring));
+                let name = ui::ellipsis(choice.name)
+                    .size(typography::SMALL_SIZE)
+                    .color(color::palette().text_secondary)
+                    .width(tile + 2.0 * ring);
+                let content = column![ringed, name].spacing(metrics::GAP_TIGHT);
+                let choose =
+                    (can && !current).then_some(Message::Set(Change::IconTheme(choice.folder)));
+                ui::picture_choice(content, cr::WALLPAPER_RADIUS, choose).into()
+            })
+            .peekable();
+        let mut lines = Column::new()
+            .spacing(cr::WALLPAPER_GAP)
+            .padding([metrics::GAP_ICON, 0.0]);
+        while tiles.peek().is_some() {
+            let line: Vec<Element<'_, Message>> = tiles.by_ref().take(per_line).collect();
+            lines = lines.push(Row::with_children(line).spacing(gap));
+        }
+        self.card(None, vec![header, lines.into()])
+    }
+
     /// « Allures » (lot PZ-10): a miniature of the desktop for each look, the one the settings
     /// are ringed; a click applies it, « Annuler » brings back what it replaced.
     fn allures(&self, width: f32) -> Element<'_, Message> {
@@ -547,6 +634,106 @@ impl App {
             width,
         )
     }
+}
+
+/// An icon theme to choose (lot PZ-11): SherlockOS's (`folder` `None`) or an installed one,
+/// with a few of its applications' icons, drawn when the list was read.
+#[derive(Debug, Clone)]
+pub struct IconChoice {
+    pub folder: Option<&'static str>,
+    pub name: String,
+    pub icons: Vec<image::Handle>,
+}
+
+/// The side of the icons shown for each theme.
+const ICON_SAMPLE: f32 = 28.0;
+
+/// The icons shown for each theme: a file manager, a terminal, a browser, a text editor and
+/// the settings, each by the first of its names the theme draws.
+const ICON_SAMPLES: [&[&str]; 5] = [
+    &[
+        "system-file-manager",
+        "org.gnome.Nautilus",
+        "org.kde.dolphin",
+        "evidence",
+    ],
+    &[
+        "utilities-terminal",
+        "org.gnome.Terminal",
+        "org.gnome.Console",
+        "terminal",
+    ],
+    &["web-browser", "firefox", "org.mozilla.firefox", "chromium"],
+    &[
+        "accessories-text-editor",
+        "org.gnome.TextEditor",
+        "org.kde.kate",
+        "sherlock-app",
+    ],
+    &[
+        "preferences-system",
+        "org.gnome.Settings",
+        "systemsettings",
+        "control-room",
+    ],
+];
+
+/// The icon themes of `data_dirs` and `home/.icons` to choose: SherlockOS's first, then each
+/// installed one that draws applications (`icon_theme::installed_themes`), a few of its own
+/// icons each, rasterized here.
+pub fn icon_choices(
+    data_dirs: &[std::path::PathBuf],
+    home: Option<&std::path::Path>,
+) -> Vec<IconChoice> {
+    let house = (
+        None,
+        t::ICON_THEME_HOUSE.get().to_owned(),
+        icon_theme::sherlockos::THEME.to_owned(),
+    );
+    let installed = icon_theme::installed_themes(data_dirs, home)
+        .into_iter()
+        .filter(|theme| theme.applications)
+        .map(|theme| {
+            (
+                Some(crate::app::intern_name(&theme.folder)),
+                theme.name,
+                theme.folder,
+            )
+        });
+    std::iter::once(house)
+        .chain(installed)
+        .map(|(folder, name, dir)| {
+            let lookup = icon_theme::Lookup::only(data_dirs, home, &dir).context("Applications");
+            let side = sherlock_ui::raster::raster_side(ICON_SAMPLE);
+            let icons = ICON_SAMPLES
+                .iter()
+                .filter_map(|names| names.iter().find_map(|n| lookup.find(n, 32, 2)))
+                .filter_map(|path| {
+                    let pixels = sherlock_ui::raster::rasterize_app_file(&path, side)?;
+                    Some(image::Handle::from_rgba(side, side, pixels))
+                })
+                .collect();
+            IconChoice {
+                folder,
+                name,
+                icons,
+            }
+        })
+        .collect()
+}
+
+/// `icon_choices` of this session's data folders and home.
+fn icon_choices_of_session() -> Vec<IconChoice> {
+    // The scenarios never read the machine's themes: their captures are the same everywhere.
+    if cfg!(test) {
+        return icon_choices(&[], None);
+    }
+    let Some(home) = std::env::home_dir() else {
+        return Vec::new();
+    };
+    let dirs = mime_apps::Dirs::from_env(&home);
+    let data: Vec<std::path::PathBuf> = dirs.data().cloned().collect();
+    icon_choices(&data, Some(&home))
 }
 
 /// A picture to choose in the picker: its thumbnail ringed when chosen, its name under it.

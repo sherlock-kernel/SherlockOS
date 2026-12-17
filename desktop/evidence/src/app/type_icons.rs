@@ -110,11 +110,10 @@ impl App {
         // Once per catalog: the finder, and SherlockOS's pictures of the folders.
         if self.type_icons.finder.is_none() {
             let data: Vec<PathBuf> = catalog.dirs.data().cloned().collect();
-            let theme = icon_theme::user_theme(&catalog.dirs.config_home);
             let finder = Arc::new(TypeIcons::new(
                 &data,
                 Some(self.config.home.as_path()),
-                theme.as_deref(),
+                Some(&catalog.dirs.config_home),
             ));
             self.type_icons.finder = Some(finder.clone());
             tasks.push(Task::perform(

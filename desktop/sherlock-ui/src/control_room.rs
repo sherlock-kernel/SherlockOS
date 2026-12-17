@@ -706,6 +706,11 @@ pub mod texts {
     pub const ALLURES_HELP: Tr = Tr("cr-allures-help");
     pub const ALLURES_WORDS: Tr = Tr("cr-allures-words");
     pub const ALLURE_UNDO: Tr = Tr("cr-allure-undo");
+    // Lot PZ-11: the icon theme of the applications.
+    pub const ICON_THEME: Tr = Tr("cr-icon-theme");
+    pub const ICON_THEME_HELP: Tr = Tr("cr-icon-theme-help");
+    pub const ICON_THEME_WORDS: Tr = Tr("cr-icon-theme-words");
+    pub const ICON_THEME_HOUSE: Tr = Tr("cr-icon-theme-house");
     pub const ALLURE_SHERLOCKOS: Tr = Tr("cr-allure-sherlockos");
     pub const ALLURE_AURORA: Tr = Tr("cr-allure-aurora");
     pub const ALLURE_LANTERN: Tr = Tr("cr-allure-lantern");

@@ -70,18 +70,18 @@ pub fn catalog() -> Catalog {
     let dirs = mime_apps::Dirs::from_env(&home);
     let terminal = mime_apps::pick_terminal(std::env::var("TERMINAL").ok().as_deref());
     let data: Vec<PathBuf> = dirs.data().cloned().collect();
-    let theme = icon_theme::user_theme(&dirs.config_home);
-    // SherlockOS's theme first, then the user's (lot UI-13).
-    let lookup = icon_theme::session_lookup(&data, Some(&home), theme.as_deref());
+    // The theme chosen in Control Room, SherlockOS's, then GTK's (lots UI-13, PZ-11).
+    let lookup = icon_theme::session_lookup_live(&data, Some(&home), &dirs.config_home);
     let icons = lookup.clone().context("Applications");
     let apps = startup::timed("desktop entries read", || {
         Apps::load(&dirs, &launcher::locales(), terminal)
     })
     .with_icons(icons)
     .with_icon_size(look::ICON_LOOKUP, look::ICON_SCALE);
+    let themes = lookup.themes();
     let catalog = Catalog::new(apps).with_fallback(lookup);
     startup::timed("icons looked up", || catalog.look_up_icons());
-    tracing::info!(applications = catalog.len(), ?theme, "applications");
+    tracing::info!(applications = catalog.len(), ?themes, "applications");
     catalog
 }
 

@@ -396,7 +396,7 @@ impl Settings {
     /// The settings of `file` taken from `other`.
     pub fn take(&mut self, file: File, other: &Self) {
         match file {
-            File::Appearance => self.appearance = other.appearance,
+            File::Appearance => self.appearance = other.appearance.clone(),
             File::Dock => self.dock = other.dock.clone(),
             File::Wallpaper => self.wallpaper = other.wallpaper.clone(),
             File::Touchpad => self.touchpad = other.touchpad,

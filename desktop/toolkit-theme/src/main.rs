@@ -9,7 +9,8 @@
 //!   default;
 //! - `follow` does it at start, then at every change of the appearance file, and writes the
 //!   files again with the accent colour when it changes (lot PZ-02), and sets the cursor again
-//!   when `pointer.conf` changes (lot PZ-09): the SherlockOS session runs it.
+//!   when `pointer.conf` changes (lot PZ-09), and GTK's icon theme when the one chosen in
+//!   Control Room changes (lot PZ-11): the SherlockOS session runs it.
 //!
 //! See `docs/third-party-theming.md`.
 
@@ -90,6 +91,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             appearance_config::follow(path, move |event| match event {
                 Event::Theme(theme) => to_follow.send(Change::Theme(theme)).is_ok(),
                 Event::Accent(fill) => to_follow.send(Change::Accent(fill)).is_ok(),
+                Event::IconTheme(name) => to_follow.send(Change::IconTheme(name)).is_ok(),
                 Event::Accessibility(_) | Event::Look(_) => true,
                 Event::Problem(problem) => {
                     tracing::warn!(%problem, "appearance file");
@@ -120,6 +122,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         Ok(()) => tracing::info!("cursor theme and size set"),
                         Err(error) => tracing::warn!(%error, "cannot set the cursor"),
                     },
+                    Change::IconTheme(name) => match apply::icon_theme(&layout, name.as_deref()) {
+                        Ok(()) => tracing::info!(?name, "icon theme set"),
+                        Err(error) => tracing::warn!(%error, "cannot set the icon theme"),
+                    },
                     Change::Accent(fill) => {
                         for path in apply::recolor(&layout, theme, fill) {
                             tracing::info!(path = %path.display(), "written with the accent");
@@ -140,6 +146,8 @@ enum Change {
     Accent(Option<Color>),
     /// `pointer.conf` changed (lot PZ-09).
     Pointer,
+    /// The icon theme chosen in Control Room (lot PZ-11), `None` for SherlockOS's.
+    IconTheme(Option<String>),
 }
 
 /// How often `pointer.conf` is looked at.

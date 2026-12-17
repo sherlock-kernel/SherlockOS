@@ -542,6 +542,8 @@ pub enum Change {
     CallMicrophone(desktop_config::earbuds::CallMicrophone),
     MainCard(MainCardChoice),
     ReduceMotion(bool),
+    /// The icon theme of the applications (lot PZ-11), `None` for SherlockOS's.
+    IconTheme(Option<&'static str>),
     /// The look of the windows (lot PZ-05).
     Corners(appearance_config::Corners),
     Glass(appearance_config::Glass),
@@ -799,6 +801,8 @@ pub struct App {
     pending: Vec<Change>,
     /// What brings back the settings an allure replaced, until another change (lot PZ-10).
     pub(crate) allure_undo: Option<Vec<Change>>,
+    /// The icon themes to choose (lot PZ-11), read the first time the Appearance page shows.
+    pub(crate) icon_choices: std::sync::OnceLock<Arc<Vec<crate::pages::appearance::IconChoice>>>,
     /// Volumes waiting for their slider to rest.
     volumes: Vec<(Device, u8)>,
     /// What `pactl` is still to be asked, in order, the last volume of each device only, and
@@ -916,6 +920,7 @@ impl App {
             trial: String::new(),
             pending: Vec::new(),
             allure_undo: None,
+            icon_choices: std::sync::OnceLock::new(),
             volumes: Vec::new(),
             save_at: None,
             writing: None,
@@ -2022,6 +2027,7 @@ pub(crate) fn file_of(change: Change) -> File {
         | Change::DarkFrom(_)
         | Change::ReduceMotion(_)
         | Change::Corners(_)
+        | Change::IconTheme(_)
         | Change::Glass(_)
         | Change::Blur(_)
         | Change::AnimSpeed(_)
@@ -2297,6 +2303,7 @@ fn apply(s: &mut Settings, change: Change) {
         Change::MainCard(MainCardChoice(main)) => s.graphics.main_card = main,
         Change::ReduceMotion(on) => s.appearance.accessibility.reduce_motion = on,
         Change::Corners(corners) => s.appearance.look.corners = corners,
+        Change::IconTheme(name) => s.appearance.icon_theme = name.map(str::to_owned),
         Change::Glass(glass) => s.appearance.look.glass = glass,
         Change::Blur(blur) => s.appearance.look.blur = blur,
         Change::AnimSpeed(speed) => s.appearance.look.speed = speed,

@@ -197,10 +197,9 @@ pub fn sources() -> app::Sources {
     let dirs = mime_apps::Dirs::from_env(&home);
     let terminal = mime_apps::pick_terminal(std::env::var("TERMINAL").ok().as_deref());
     let data: Vec<PathBuf> = dirs.data().cloned().collect();
-    let theme = icon_theme::user_theme(&dirs.config_home);
-    // SherlockOS's theme first, then the user's (lot UI-13).
-    let icons =
-        icon_theme::session_lookup(&data, Some(&home), theme.as_deref()).context("Applications");
+    // The theme chosen in Control Room, SherlockOS's, then GTK's (lots UI-13, PZ-11).
+    let icons = icon_theme::session_lookup_live(&data, Some(&home), &dirs.config_home)
+        .context("Applications");
     let locales = locales();
     let apps = startup::timed("desktop entries read", || {
         Apps::load(&dirs, &locales, terminal.clone())
@@ -214,7 +213,7 @@ pub fn sources() -> app::Sources {
             .unwrap_or_default(),
         recents::now(),
     );
-    tracing::info!(applications = apps.len(), ?theme, "launcher sources");
+    tracing::info!(applications = apps.len(), "launcher sources");
     let (catalog_dirs, catalog_terminal) = (dirs.clone(), terminal.clone());
     let (files, walked) = files::Files::start(home, move || {
         mime_apps::Catalog::load_with_terminal(

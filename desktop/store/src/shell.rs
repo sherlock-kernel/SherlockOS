@@ -35,8 +35,7 @@ pub fn lookup() -> icon_theme::Lookup {
     let home = std::env::var_os("HOME").map_or_else(PathBuf::new, PathBuf::from);
     let dirs = mime_apps::Dirs::from_env(&home);
     let data: Vec<PathBuf> = dirs.data().cloned().collect();
-    let theme = icon_theme::user_theme(&dirs.config_home);
-    icon_theme::session_lookup(&data, Some(&home), theme.as_deref()).context("Applications")
+    icon_theme::session_lookup_live(&data, Some(&home), &dirs.config_home).context("Applications")
 }
 
 /// Runs Supplies until its window closes, on the sheet of `sheet` when given (`--app <id>`).

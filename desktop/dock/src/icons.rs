@@ -1,6 +1,7 @@
 //! Application icons, found by the shared `icon-theme` crate as the Icon Theme specification
-//! describes it: SherlockOS's theme, then `hicolor`, then the chosen theme and the themes it
-//! inherits, then `pixmaps` (`session_lookup`). Only the `Applications` folders are searched.
+//! describes it: the theme chosen in Control Room (lot PZ-11), SherlockOS's theme, then
+//! `hicolor`, then the dock's or GTK's theme and the themes it inherits, then `pixmaps`
+//! (`session_lookup`). Only the `Applications` folders are searched.
 //! The places (the trash, the downloads folder) come from SherlockOS's theme alone (lot E-20).
 
 use std::path::{Path, PathBuf};
@@ -18,12 +19,21 @@ impl IconLookup {
     /// `theme` (with what it inherits) for the applications; SherlockOS's theme alone for the
     /// places (lot E-20).
     pub fn new(data_dirs: &[PathBuf], home: Option<&Path>, theme: Option<&str>) -> Self {
-        let apps = icon_theme::session_lookup(data_dirs, home, theme).context("Applications");
+        Self::session(data_dirs, home, &icon_theme::SessionThemes::toolkit(theme))
+    }
+
+    /// `new`, with the theme chosen in Control Room ahead of SherlockOS's (lot PZ-11).
+    pub fn session(
+        data_dirs: &[PathBuf],
+        home: Option<&Path>,
+        themes: &icon_theme::SessionThemes,
+    ) -> Self {
+        let apps = icon_theme::session_lookup(data_dirs, home, themes).context("Applications");
         Self(apps, icon_theme::sherlockos::lookup(data_dirs, home))
     }
 
     /// The themes searched, in order.
-    pub fn themes(&self) -> Vec<&str> {
+    pub fn themes(&self) -> Vec<String> {
         self.0.themes()
     }
 
