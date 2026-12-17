@@ -1,7 +1,7 @@
 //! The colors of the desktop for the applications that draw their own interface: a GTK 3 and
 //! GTK 4 theme over the built-in one (or adw-gtk3), the libadwaita named colors, a qt5ct and
 //! qt6ct palette and a KDE color scheme, each in a dark and a light variant, all generated from
-//! the palettes of sherlock-ui. `install` puts them in the user's folders with a backup of
+//! the palettes of sherlock-ui with the accent colour of the appearance file. `install` puts them in the user's folders with a backup of
 //! every file it replaces, `apply` switches the session to a theme. See
 //! `docs/third-party-theming.md`.
 
@@ -11,6 +11,17 @@ pub mod install;
 pub mod qt;
 
 use sherlock_ui::color::{Color, Palette, Theme};
+
+/// The palette of a variant with the accent of the appearance file (lot PZ-02): `None`, the
+/// green, gives the palette as it is, byte for byte; another fill gives the palette that every
+/// shell program shows with it (`Palette::accented`, lot PZ-01).
+pub fn palette(theme: Theme, accent: Option<Color>) -> Palette {
+    let base = *theme.palette();
+    match accent {
+        Some(fill) => base.accented(fill, theme),
+        None => base,
+    }
+}
 
 /// Name of the GTK theme of a variant, which is also the folder it goes in.
 pub fn gtk_theme_name(theme: Theme) -> &'static str {

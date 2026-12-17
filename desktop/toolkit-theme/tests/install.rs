@@ -89,7 +89,7 @@ fn install_backs_up_and_uninstall_restores() {
     users_files(&layout);
     let before = tree(&layout.home);
 
-    let files = install::files(&layout);
+    let files = install::files(&layout, None);
     let actions = install::install(&layout, &files, "20261126-100000").must();
     let qt6 = layout.qtct_settings(Qt::V6);
     let backup = qt6.with_file_name("qt6ct.conf.bak-20261126-100000");
@@ -152,7 +152,7 @@ fn installing_again_keeps_the_first_backup() {
     let layout = home("again");
     users_files(&layout);
     let before = tree(&layout.home);
-    let files = install::files(&layout);
+    let files = install::files(&layout, None);
     install::install(&layout, &files, "20261126-100000").must();
     let again = install::install(&layout, &files, "20261126-100500").must();
     assert!(
@@ -168,7 +168,7 @@ fn installing_again_keeps_the_first_backup() {
 fn a_file_changed_since_is_never_lost() {
     let layout = home("changed");
     users_files(&layout);
-    let files = install::files(&layout);
+    let files = install::files(&layout, None);
     install::install(&layout, &files, "20261126-100000").must();
     let qt6 = layout.qtct_settings(Qt::V6);
     let changed = "[Appearance]\nstyle=Fusion\n# changed by hand\n";
@@ -275,7 +275,7 @@ fn a_link_that_leads_nowhere_comes_back() {
     // An empty folder of the user's, there before: it stays.
     fs::create_dir_all(layout.data.join("themes")).must();
 
-    let files = install::files(&layout);
+    let files = install::files(&layout, None);
     let actions = install::install(&layout, &files, "20261126-100000").must();
     let backup = qt6.with_file_name("qt6ct.conf.bak-20261126-100000");
     assert!(actions.contains(&Action::BackedUp {
@@ -302,7 +302,7 @@ fn a_removal_stopped_halfway_goes_on_when_run_again() {
     write(&layout.qtct_settings(Qt::V5), "mine5\n");
     write(&layout.qtct_settings(Qt::V6), "mine6\n");
     let before = tree(&layout.home);
-    install::install(&layout, &install::files(&layout), "20261126-100000").must();
+    install::install(&layout, &install::files(&layout, None), "20261126-100000").must();
 
     // qt5ct comes last: its folder read only stops the removal there, qt6ct already restored.
     let qt5 = layout.config.join("qt5ct");
@@ -379,7 +379,7 @@ fn generate_overwrites_nothing_without_force() {
 #[test]
 fn settings_changed_by_hand_are_completed_not_written_again() {
     let layout = home("by-hand");
-    install::install(&layout, &install::files(&layout), "20261126-100000").must();
+    install::install(&layout, &install::files(&layout, None), "20261126-100000").must();
     let qt6 = layout.qtct_settings(Qt::V6);
     // The user chose fonts in qt6ct, which wrote its file without our palette line.
     let mine = "[Fonts]\ngeneral=\"Inter,11\"\n";
@@ -396,5 +396,76 @@ fn settings_changed_by_hand_are_completed_not_written_again() {
         fs::read_to_string(qt6.with_file_name("qt6ct.conf.bak")).must(),
         mine
     );
+    let _ = fs::remove_dir_all(&layout.home);
+}
+
+#[test]
+fn the_accent_writes_the_installed_files_again() {
+    use sherlock_ui::color::Accent;
+    let layout = home("accent");
+    users_files(&layout);
+    let before = tree(&layout.home);
+    install::install(&layout, &install::files(&layout, None), "20261126-100000").must();
+    apply::qt(&layout, Theme::Light).must();
+    let qt6 = layout.qtct_settings(Qt::V6);
+    let settings = fs::read_to_string(&qt6).must();
+    // A stylesheet the user changed stays theirs.
+    let mine = layout.data.join("themes/SherlockOS-light/gtk-4.0/gtk.css");
+    fs::write(&mine, "/* mine */\n").must();
+
+    let blue = Some(Accent::Blue.fill());
+    let written = apply::recolor(&layout, Theme::Light, blue);
+    let wanted = install::files(&layout, blue);
+    for file in &wanted {
+        if file.path == mine {
+            assert!(!written.contains(&file.path));
+            assert_eq!(fs::read_to_string(&mine).must(), "/* mine */\n");
+        } else if !Qt::ALL
+            .iter()
+            .any(|t| file.path == layout.qtct_settings(*t))
+        {
+            assert_eq!(
+                fs::read(&file.path).must(),
+                file.content,
+                "{}",
+                file.path.display()
+            );
+        }
+    }
+    // The coloured files, and only them.
+    assert!(written.contains(&layout.qtct_palette(Qt::V6, Theme::Light)));
+    assert!(written.contains(&layout.data.join("color-schemes/SherlockOSDark.colors")));
+    assert!(!written.contains(&layout.dconf_profile()));
+    assert!(!written.contains(&qt6));
+    // qt6ct's settings, written again as they were: the light palette of the moment stays.
+    assert_eq!(fs::read_to_string(&qt6).must(), settings);
+    // Nothing more to write with the same accent.
+    assert!(apply::recolor(&layout, Theme::Light, blue).is_empty());
+
+    // The files written again are still ours: removing takes them away, keeps the user's.
+    let actions = install::uninstall(&layout, "20261126-110000").must();
+    assert!(
+        actions
+            .iter()
+            .filter(|a| matches!(a, Action::BackedUp { .. }))
+            .all(|a| matches!(a, Action::BackedUp { path, .. } if *path == mine)),
+        "{actions:?}"
+    );
+    let after: Vec<_> = tree(&layout.home)
+        .into_iter()
+        .filter(|(p, _)| !p.starts_with(layout.data.join("themes/SherlockOS-light")))
+        .collect();
+    assert_eq!(after, before);
+    let _ = fs::remove_dir_all(&layout.home);
+}
+
+#[test]
+fn the_accent_touches_nothing_that_is_not_installed() {
+    let layout = home("accent-none");
+    users_files(&layout);
+    let before = tree(&layout.home);
+    let blue = Some(sherlock_ui::color::Accent::Blue.fill());
+    assert!(apply::recolor(&layout, Theme::Dark, blue).is_empty());
+    assert_eq!(tree(&layout.home), before);
     let _ = fs::remove_dir_all(&layout.home);
 }
