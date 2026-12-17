@@ -1,7 +1,9 @@
 //! The « Dock » page (lot D-26l): its size, its magnification, when it hides and its edge,
 //! moved from « Apparence »; Sherlock and the downloads in it, and how the downloads stack shows
 //! and opens. All in `dock.conf`, which the dock follows live (D-21k2: the same keys as the
-//! stack's own menu).
+//! stack's own menu). Lot PZ-08 adds the recent applications and the dots, in `dock.conf`, and
+//! « Réduire dans l'icône de l'application », `MinimizeEffect` of `appearance.conf`, which the
+//! compositor follows.
 
 use dock_config::stack::{Display, Sort, View};
 use dock_config::{AutoHide, Position};
@@ -118,6 +120,12 @@ impl App {
             ui::toggle(on, self.enabled(File::Dock, change)).into()
         };
         let stack = d.stack;
+        let into_icon = ui::toggle(
+            s.appearance.look.minimize == appearance_config::MinimizeEffect::IntoIcon,
+            self.enabled(File::Appearance, |on| {
+                Message::Set(Change::MinimizeIntoIcon(on))
+            }),
+        );
         let inside = vec![
             self.row(
                 Setting::DockSherlock,
@@ -131,6 +139,28 @@ impl App {
                 width,
                 t::STACK_SHOWN_HELP.get(),
                 switch(stack.shown, |on| Message::Set(Change::StackShown(on))),
+                false,
+            ),
+            // Lot PZ-08: the recent applications, the dots, where a window minimizes.
+            self.row(
+                Setting::DockRecents,
+                width,
+                t::DOCK_RECENTS_HELP.get(),
+                switch(d.recents, |on| Message::Set(Change::DockRecents(on))),
+                false,
+            ),
+            self.row(
+                Setting::DockIndicators,
+                width,
+                t::DOCK_INDICATORS_HELP.get(),
+                switch(d.indicators, |on| Message::Set(Change::DockIndicators(on))),
+                false,
+            ),
+            self.row(
+                Setting::MinimizeIntoIcon,
+                width,
+                t::MINIMIZE_INTO_ICON_HELP.get(),
+                into_icon.into(),
                 false,
             ),
         ];

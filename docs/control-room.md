@@ -144,7 +144,7 @@ parcel for « SherlockOS », « Arch Linux » and « Applications », the chip f
 | « Apparence » | « Écran de verrouillage »: SherlockOS's picture or one of the user's (lot PZ-03) | `$XDG_CONFIG_HOME/sherlockos/lock.conf` (`background`) | « The lock screen », « the compositor's curtain, live » |
 | « Apparence » | Wallpaper among the installed ones, « Suivre le thème » | `$XDG_CONFIG_HOME/sherlockos/wallpaper.conf` | « Compositor » |
 | « Bureau » | Icons on the desktop or not, their size (Ctrl + the wheel on the desktop too) and their text's, previews, « Ranger les icônes par », « Aligner sur la grille », hidden files, the home folder, the trash, the disks and the servers on the desktop (lot DK-04, `docs/desktop.md`) | `$XDG_CONFIG_HOME/sherlockos/desktop.conf` (`icons`, `icon-size`, `label-size`, `previews`, `arrange`, `snap`, `hidden`, `home`, `trash`, `disks`, `servers`) | « Desktop », « live » |
-| « Dock » | Size, magnification and its strength, hiding, edge (on « Apparence » until D-26l); Sherlock in the dock; the downloads stack in the dock, how it opens (fan, grid, list, automatic), shows (its files stacked or the folder) and sorts | `$XDG_CONFIG_HOME/dock/dock.conf` (`IconSize`… `ShowSherlock`, `Stack`, `StackView`, `StackDisplay`, `StackSort`) | « Dock », « live » |
+| « Dock » | Size, magnification and its strength, hiding, edge (on « Apparence » until D-26l); Sherlock in the dock; the downloads stack in the dock, how it opens (fan, grid, list, automatic), shows (its files stacked or the folder) and sorts; the recent applications, the dots, minimizing into the icon (PZ-08) | `$XDG_CONFIG_HOME/dock/dock.conf` (`IconSize`… `ShowSherlock`, `Stack`, `StackView`, `StackDisplay`, `StackSort`, `ShowRecents`, `ShowIndicators`; `MinimizeEffect` of `appearance.conf`) | « Dock », « live » |
 | « Barre » | The date before the time, the seconds, the battery's percentage (D-26s), the earbuds' battery (EB-10); 24 or 12 hours, the icons shown, the bar's glass (PZ-07) | `$XDG_CONFIG_HOME/bar/bar.conf` (`[Bar]`: `ShowDate`, `ShowSeconds`, `BatteryPercent`, `EarbudsBattery`; `Clock`, `ShowNetwork`, `ShowBluetooth`, `ShowSound`, `ShowBattery`, `ShowTray`, `Glass` of PZ-07; Sherlock's head in `sherlock.conf`) | « Bar », « live (500 ms) » |
 | « Jeu et carte graphique » | The card that draws the desktop (on « Écrans » until D-26s) | `$XDG_CONFIG_HOME/sherlockos/graphics.conf` (`main-card`) | « Compositor », « at the next session (D-40) » |
 | « Clavier » | Layout (a menu of common xkb layouts, or « Celle du système »), delay before repetition (150 to 1000 ms) and repeats per second (2 to 50), a field to try them, « Touches en arrière-plan » and « Verr. Num au démarrage » (below), the desktop's shortcuts listed | `$XDG_CONFIG_HOME/sherlockos/keyboard.conf` | « Compositor » |
@@ -423,7 +423,10 @@ were on « Apparence » (size, magnification and its strength, hiding, edge), «
 dans le Dock » (`ShowSherlock`), « Afficher les téléchargements dans le Dock » (`Stack`), and the
 three choices of the stack's own menu (D-21k2), under the names that menu gives them:
 « Présenter le contenu comme », « Afficher comme », « Trier par ». While the stack is out of
-the dock, its three choices are disabled. The dock reads the file again within a moment of a
+the dock, its three choices are disabled. Lot PZ-08 adds, in « Dans le Dock », « Afficher les
+applications récentes » (`ShowRecents`), « Afficher les indicateurs des applications ouvertes »
+(`ShowIndicators`) and « Réduire dans l'icône de l'application » (`MinimizeEffect` of
+`appearance.conf`: `genie`, or `scale` when it is off). The dock reads the file again within a moment of a
 change, as for the other settings. The bar's own settings are on « Barre » (D-26s).
 
 | Captures | |

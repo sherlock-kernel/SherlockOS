@@ -227,6 +227,9 @@ pub struct Builder<'a> {
     /// The games and their launchers have icons too: « Afficher les jeux et lanceurs sur le
     /// Bureau » (`desktop_config::games`, issue #944).
     pub games: bool,
+    /// The applications used lately, the most recent first: the first `RECENTS_SHOWN` neither
+    /// pinned nor open come after the open ones (lot PZ-08). Empty when `dock.conf` hides them.
+    pub recents: &'a [String],
     pub lookup: &'a IconLookup,
     /// Size the icon files are looked up for: a fully magnified icon.
     pub icon_size: u32,
@@ -304,6 +307,24 @@ impl Builder<'_> {
                 },
             };
             items.push(item);
+        }
+        // The applications used lately, after the open ones, as on macOS (lot PZ-08).
+        let mut shown = 0;
+        for id in self.recents {
+            if shown == dock_config::RECENTS_SHOWN {
+                break;
+            }
+            let there = items
+                .iter()
+                .any(|item| item.entry().is_some_and(|e| e.id == *id))
+                || pinned.contains(id);
+            match self.catalog.get(id) {
+                Some(entry) if !there && (self.games || !entry.is_game_related()) => {
+                    items.push(self.app(entry, false));
+                    shown += 1;
+                }
+                _ => {}
+            }
         }
         // The stack, then the trash last, after the separator, as on macOS (lots D-21j, k).
         if let Some((folder, name, pile)) = self.stack {
@@ -398,6 +419,75 @@ mod tests {
         items.iter().map(|i| i.name.as_str()).collect()
     }
 
+    /// Lot PZ-08: the applications used lately come after the open ones, three at most, never
+    /// a pinned nor an open one twice, nor one that is not installed.
+    #[test]
+    fn recent_applications_come_after_the_open_ones() {
+        let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/data");
+        let catalog = Catalog::load(std::slice::from_ref(&data));
+        let lookup = IconLookup::new(&[data], None, None);
+        let mut glyphs = HashMap::new();
+        let recents: Vec<String> = [
+            "org.example.Files",
+            "not-installed",
+            "org.example.Terminal",
+            "example-editor",
+            "org.example.OtherBrowser",
+            "example-browser",
+        ]
+        .map(String::from)
+        .to_vec();
+        let mut builder = Builder {
+            applications: false,
+            sherlock: false,
+            trash: None,
+            stack: None,
+            catalog: &catalog,
+            identities: &Identities::default(),
+            games: false,
+            recents: &recents,
+            lookup: &lookup,
+            icon_size: 88,
+            glyphs: &mut glyphs,
+        };
+        let pinned = ["org.example.Files".to_owned()];
+        let Placeholder(windows) = Placeholder::new("org.example.terminal", None);
+        let (items, separator) = builder.build(&pinned, Some(&windows));
+        let ids: Vec<&str> = items
+            .iter()
+            .map(|i| i.entry().map_or("", |e| e.id.as_str()))
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                "org.example.Files",
+                "org.example.Terminal",
+                "example-editor",
+                "org.example.OtherBrowser",
+                "example-browser",
+            ]
+        );
+        assert_eq!(separator, Some(1));
+        assert!(items[1..].iter().all(|i| !i.pinned));
+        // The terminal closed: a recent one in its turn, and the last one past three left out.
+        let (items, _) = builder.build(&pinned, None);
+        let names: Vec<&str> = items[1..]
+            .iter()
+            .map(|i| i.entry().map_or("", |e| e.id.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "org.example.Terminal",
+                "example-editor",
+                "org.example.OtherBrowser"
+            ]
+        );
+        // Without recent ones, the dock as it was.
+        builder.recents = &[];
+        assert_eq!(builder.build(&pinned, Some(&windows)).0.len(), 2);
+    }
+
     #[test]
     fn open_applications_come_after_the_separator() {
         let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/data");
@@ -412,6 +502,7 @@ mod tests {
             catalog: &catalog,
             identities: &Identities::default(),
             games: false,
+            recents: &[],
             lookup: &lookup,
             icon_size: 88,
             glyphs: &mut glyphs,
@@ -512,6 +603,7 @@ mod tests {
             catalog: &catalog,
             identities: &Identities::default(),
             games: false,
+            recents: &[],
             lookup: &lookup,
             icon_size: 88,
             glyphs: &mut glyphs,
@@ -597,6 +689,7 @@ mod tests {
             catalog: &catalog,
             identities: &identities,
             games: false,
+            recents: &[],
             lookup: &lookup,
             icon_size: 88,
             glyphs: &mut glyphs,
@@ -636,6 +729,7 @@ mod tests {
             catalog: &catalog,
             identities: &Identities::default(),
             games: false,
+            recents: &[],
             lookup: &lookup,
             icon_size: 88,
             glyphs: &mut glyphs,

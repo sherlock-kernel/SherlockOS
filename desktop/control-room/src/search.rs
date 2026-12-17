@@ -378,6 +378,10 @@ pub enum Setting {
     Position,
     DockSherlock,
     StackShown,
+    /// The recent applications, the dots, the minimize effect (lot PZ-08).
+    DockRecents,
+    DockIndicators,
+    MinimizeIntoIcon,
     StackView,
     StackDisplay,
     StackSort,
@@ -503,7 +507,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 191] = [
+    pub const ALL: [Self; 194] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -570,6 +574,9 @@ impl Setting {
         Self::Position,
         Self::DockSherlock,
         Self::StackShown,
+        Self::DockRecents,
+        Self::DockIndicators,
+        Self::MinimizeIntoIcon,
         Self::StackView,
         Self::StackDisplay,
         Self::StackSort,
@@ -817,6 +824,17 @@ impl Setting {
             Self::Position => (Dock, t::POSITION_SEARCH.get(), t::DOCK_WORDS.get()),
             Self::DockSherlock => (Dock, dock::SHOW_SHERLOCK.get(), t::DOCK_WORDS.get()),
             Self::StackShown => (Dock, dock::SHOW_DOWNLOADS.get(), t::STACK_WORDS.get()),
+            Self::DockRecents => (Dock, t::DOCK_RECENTS.get(), t::DOCK_RECENTS_WORDS.get()),
+            Self::DockIndicators => (
+                Dock,
+                t::DOCK_INDICATORS.get(),
+                t::DOCK_INDICATORS_WORDS.get(),
+            ),
+            Self::MinimizeIntoIcon => (
+                Dock,
+                t::MINIMIZE_INTO_ICON.get(),
+                t::MINIMIZE_INTO_ICON_WORDS.get(),
+            ),
             Self::StackView => (Dock, dock::VIEW_AS.get(), t::STACK_WORDS.get()),
             Self::StackDisplay => (Dock, dock::DISPLAY_AS.get(), t::STACK_WORDS.get()),
             Self::StackSort => (Dock, dock::SORT_BY.get(), t::STACK_WORDS.get()),
@@ -1071,7 +1089,11 @@ impl Setting {
                 Self::LockPicture => File::Lock,
                 _ => File::Wallpaper,
             },
-            Page::Dock => File::Dock,
+            Page::Dock => match self {
+                // The compositor reads it with the look of the windows (lot PZ-08).
+                Self::MinimizeIntoIcon => File::Appearance,
+                _ => File::Dock,
+            },
             Page::Desktop => File::Desktop,
             Page::Bar => match self {
                 // Sherlock's head is in `sherlock.conf`, beside his other presences.

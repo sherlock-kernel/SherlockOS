@@ -914,6 +914,16 @@ pub mod texts {
     pub const DOCK_ABOUT: Tr = Tr("cr-dock-about");
     pub const IN_THE_DOCK: Tr = Tr("cr-in-the-dock");
     pub const DOCK_SHERLOCK_HELP: Tr = Tr("cr-dock-sherlock-help");
+    // Lot PZ-08: the recent applications, the dots, the minimize effect.
+    pub const DOCK_RECENTS: Tr = Tr("cr-dock-recents");
+    pub const DOCK_RECENTS_HELP: Tr = Tr("cr-dock-recents-help");
+    pub const DOCK_RECENTS_WORDS: Tr = Tr("cr-dock-recents-words");
+    pub const DOCK_INDICATORS: Tr = Tr("cr-dock-indicators");
+    pub const DOCK_INDICATORS_HELP: Tr = Tr("cr-dock-indicators-help");
+    pub const DOCK_INDICATORS_WORDS: Tr = Tr("cr-dock-indicators-words");
+    pub const MINIMIZE_INTO_ICON: Tr = Tr("cr-minimize-into-icon");
+    pub const MINIMIZE_INTO_ICON_HELP: Tr = Tr("cr-minimize-into-icon-help");
+    pub const MINIMIZE_INTO_ICON_WORDS: Tr = Tr("cr-minimize-into-icon-words");
     pub const STACK_SHOWN_HELP: Tr = Tr("cr-stack-shown-help");
     pub const DOWNLOADS_STACK: Tr = Tr("cr-downloads-stack");
     pub const STACK_VIEW_HELP: Tr = Tr("cr-stack-view-help");

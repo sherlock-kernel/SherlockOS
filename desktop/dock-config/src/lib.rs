@@ -12,6 +12,8 @@
 //! MagnificationFactor=1.7
 //! AutoHide=smart
 //! Position=bottom
+//! ShowRecents=false
+//! ShowIndicators=true
 //! ```
 //!
 //! Every key is optional. A value that cannot be read, or is out of its bounds, gives the
@@ -44,6 +46,12 @@ const STACK: &str = "Stack";
 const STACK_SORT: &str = "StackSort";
 const STACK_DISPLAY: &str = "StackDisplay";
 const STACK_VIEW: &str = "StackView";
+const SHOW_RECENTS: &str = "ShowRecents";
+const SHOW_INDICATORS: &str = "ShowIndicators";
+
+/// The recent applications the dock shows after the open ones, at most (lot PZ-08): as many as
+/// macOS shows.
+pub const RECENTS_SHOWN: usize = 3;
 
 /// The place of Sherlock in the pinned list. Without it, Sherlock is in the middle of the
 /// pinned applications, as before it could be moved.
@@ -139,6 +147,11 @@ pub struct DockConfig {
     pub sherlock: bool,
     /// The downloads stack: in the dock or not, its order, its icon, how it opens (D-21k2).
     pub stack: stack::Stack,
+    /// The applications used lately that are neither pinned nor open, after the open ones,
+    /// `RECENTS_SHOWN` at most (lot PZ-08); off by default, the dock as it was.
+    pub recents: bool,
+    /// The dots under the open applications (lot PZ-08), on by default.
+    pub indicators: bool,
     /// The file as read, so that writing it back keeps the keys this version does not know.
     file: KeyFile,
 }
@@ -155,6 +168,8 @@ impl Default for DockConfig {
             position: Position::Bottom,
             sherlock: true,
             stack: stack::Stack::default(),
+            recents: false,
+            indicators: true,
             file: KeyFile::default(),
         }
     }
@@ -244,8 +259,24 @@ impl DockConfig {
                 &mut problems,
             ),
         };
+        let recents = word(
+            &file,
+            SHOW_RECENTS,
+            &[(true, "true"), (false, "false")],
+            defaults.recents,
+            &mut problems,
+        );
+        let indicators = word(
+            &file,
+            SHOW_INDICATORS,
+            &[(true, "true"), (false, "false")],
+            defaults.indicators,
+            &mut problems,
+        );
         let config = Self {
             stack,
+            recents,
+            indicators,
             pinned,
             icon_theme: file.get(GROUP, ICON_THEME).filter(|t| !t.is_empty()),
             icon_size,
@@ -337,6 +368,16 @@ impl DockConfig {
             then.display.key().into(),
         );
         put(STACK_VIEW, now.view.key().into(), then.view.key().into());
+        put(
+            SHOW_RECENTS,
+            self.recents.to_string(),
+            read.recents.to_string(),
+        );
+        put(
+            SHOW_INDICATORS,
+            self.indicators.to_string(),
+            read.indicators.to_string(),
+        );
         file.to_text()
     }
 
@@ -471,6 +512,33 @@ mod tests {
         assert_eq!(back.stack.sort, stack::Sort::Kind);
         // Untouched, the defaults are not written.
         assert!(!DockConfig::default().to_text().contains("Stack"));
+    }
+
+    /// Lot PZ-08: the recent applications and the dots, read, refused when wrong, written back
+    /// only once they change.
+    #[test]
+    fn the_recents_and_the_dots_are_read_and_written_back() {
+        let (config, problems) = DockConfig::parse("");
+        assert!(!config.recents && config.indicators, "the dock as it was");
+        assert!(problems.is_empty());
+        let (config, problems) =
+            DockConfig::parse("[Dock]\nShowRecents=TRUE\nShowIndicators=false\n");
+        assert!(problems.is_empty(), "{problems:?}");
+        assert!(config.recents && !config.indicators);
+        let (wrong, problems) = DockConfig::parse("[Dock]\nShowRecents=some\n");
+        assert!(!wrong.recents);
+        assert_eq!(problems.len(), 1);
+        let (mut config, _) = DockConfig::parse("[Dock]\nIconSize=52\n");
+        assert_eq!(config.to_text(), "[Dock]\nIconSize=52\n");
+        config.recents = true;
+        config.indicators = false;
+        let text = config.to_text();
+        assert!(
+            text.contains("ShowRecents=true\nShowIndicators=false\n"),
+            "{text}"
+        );
+        let read = DockConfig::parse(&text).0;
+        assert!(read.recents && !read.indicators);
     }
 
     #[test]

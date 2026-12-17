@@ -23,6 +23,7 @@ pub mod locale;
 pub mod lock;
 pub mod pointer;
 pub mod power;
+pub mod recent_apps;
 pub mod session;
 pub mod sherlock;
 pub mod time;

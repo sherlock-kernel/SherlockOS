@@ -1930,6 +1930,9 @@ as by macOS's genie; activated, it comes back out the same way, backwards. `src/
 `State::set_minimize_effect` while the session runs, for Control Room (lot D-26), which offers
 the three choices, by these names (`genie::Effect` reads them). `none` hides and shows the window
 at once, as before this lot. A change applies to the next minimize; an effect running goes on.
+Since lot PZ-08, « Réduire dans l'icône de l'application » on Control Room's « Dock » turned off
+(`MinimizeEffect=scale` in `appearance.conf`, `appearance_config::minimize_into_icon`, followed
+live) gives the scale effect instead of the genie.
 
 ### Opening and closing (lots D-34, C-01)
 

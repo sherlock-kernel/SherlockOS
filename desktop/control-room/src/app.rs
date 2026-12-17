@@ -455,6 +455,11 @@ pub enum Change {
     StackView(dock_config::stack::View),
     StackDisplay(dock_config::stack::Display),
     StackSort(dock_config::stack::Sort),
+    /// The recent applications and the dots in the dock; a window minimized into its icon
+    /// (lot PZ-08, the last in `appearance.conf`).
+    DockRecents(bool),
+    DockIndicators(bool),
+    MinimizeIntoIcon(bool),
     /// The desktop's icons (« Bureau », lot DK-04, `desktop.conf`): shown, their sizes (the
     /// sliders' shares), their order, the grid, previews, hidden files, the places beside them.
     DesktopIcons(bool),
@@ -1963,6 +1968,7 @@ pub(crate) fn file_of(change: Change) -> File {
         | Change::Blur(_)
         | Change::AnimSpeed(_)
         | Change::FocusFollows(_)
+        | Change::MinimizeIntoIcon(_)
         | Change::ReduceTransparency(_)
         | Change::IncreaseContrast(_)
         | Change::Effects(_) => File::Appearance,
@@ -1987,7 +1993,9 @@ pub(crate) fn file_of(change: Change) -> File {
         | Change::StackShown(_)
         | Change::StackView(_)
         | Change::StackDisplay(_)
-        | Change::StackSort(_) => File::Dock,
+        | Change::StackSort(_)
+        | Change::DockRecents(_)
+        | Change::DockIndicators(_) => File::Dock,
         Change::BarDate(_)
         | Change::BarSeconds(_)
         | Change::BarPercent(_)
@@ -2088,6 +2096,14 @@ fn apply(s: &mut Settings, change: Change) {
         Change::StackView(view) => s.dock.stack.view = view,
         Change::StackDisplay(display) => s.dock.stack.display = display,
         Change::StackSort(sort) => s.dock.stack.sort = sort,
+        Change::DockRecents(on) => s.dock.recents = on,
+        Change::DockIndicators(on) => s.dock.indicators = on,
+        Change::MinimizeIntoIcon(on) => {
+            s.appearance.look.minimize = match on {
+                true => appearance_config::MinimizeEffect::IntoIcon,
+                false => appearance_config::MinimizeEffect::Scale,
+            };
+        }
         Change::DesktopIcons(on) => s.desktop.icons = on,
         Change::DesktopIconSize(v) => {
             s.desktop.icon_size = desktop_config::desktop::icon_size(from_share(v, DESKTOP_ICONS));

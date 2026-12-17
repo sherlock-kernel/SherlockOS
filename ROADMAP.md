@@ -864,7 +864,7 @@ Room's search, kept in its program's settings file, and keeps today's look by de
 | PZ-05 | Windows: corner radius (square to round), glass transparency and blur strength, animation speed (slow, normal, fast) beside « Réduire les animations », focus follows the pointer; the compositor and the shell follow live | Done (#1344) |
 | PZ-06 | Text: interface size (90 to 130 %), the interface font and the monospace font among the installed ones, for the shell (sherlock-ui's typography made live) and GTK and Qt (`text-scaling-factor`, `font-name`, `monospace-font-name`) | Planned |
 | PZ-07 | Bar: 24-hour or 12-hour clock, the status icons shown (Wi-Fi, Bluetooth, sound, battery, Sherlock, notification area), its glass (translucent, tinted, opaque) | Done |
-| PZ-08 | Dock: the recent applications shown or not, the open applications' dots on or off, minimise into the application's icon; size, magnification, edge and hiding stay on « Dock » | Planned |
+| PZ-08 | Dock: the recent applications shown or not, the open applications' dots on or off, minimise into the application's icon; size, magnification, edge and hiding stay on « Dock » | Done |
 | PZ-09 | Pointer: size (24 to 64) and theme (SherlockOS's or an installed Xcursor theme); the compositor, XWayland, GTK and Qt follow live | Planned |
 | PZ-10 | « Allures »: looks that set several of these at once (accent, wallpaper, corners, glass, dock, text), as Plasma's global themes, previewed, applied and undone in one click | Planned |
 | PZ-11 | Icon theme for the applications: SherlockOS's or an installed freedesktop theme, for the dock, the launcher, Evidence and GTK (`icon-theme`) | Planned |

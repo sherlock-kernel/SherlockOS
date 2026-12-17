@@ -48,6 +48,29 @@ const GLASS: &str = "Glass";
 const BLUR: &str = "Blur";
 const ANIMATION_SPEED: &str = "AnimationSpeed";
 const FOCUS_FOLLOWS_POINTER: &str = "FocusFollowsPointer";
+const MINIMIZE_EFFECT: &str = "MinimizeEffect";
+
+/// Where a minimized window goes (lot PZ-08, « Réduire dans l'icône de l'application » on
+/// « Dock »): into its application's icon in the dock, or shrunk and faded toward the bottom of
+/// its screen. « Réduire les animations » and the visual effects still have the last word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum MinimizeEffect {
+    /// The genie into the dock's icon, as designed.
+    #[default]
+    IntoIcon,
+    Scale,
+}
+
+impl MinimizeEffect {
+    pub const ALL: [Self; 2] = [Self::IntoIcon, Self::Scale];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::IntoIcon => "genie",
+            Self::Scale => "scale",
+        }
+    }
+}
 
 pub use sherlock_ui::blur::Strength as BlurStrength;
 pub use sherlock_ui::color::Glass;
@@ -126,6 +149,16 @@ pub struct Look {
     pub blur: BlurStrength,
     pub speed: Speed,
     pub focus_follows_pointer: bool,
+    /// Into the application's icon or not (lot PZ-08).
+    pub minimize: MinimizeEffect,
+}
+
+static INTO_ICON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Whether a minimized window goes into its application's icon in this process (the
+/// compositor reads it, lot PZ-08).
+pub fn minimize_into_icon() -> bool {
+    INTO_ICON.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 static FOCUS_FOLLOWS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -145,6 +178,10 @@ impl Look {
         sherlock_ui::motion::set_speed(self.speed.factor());
         FOCUS_FOLLOWS.store(
             self.focus_follows_pointer,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        INTO_ICON.store(
+            self.minimize == MinimizeEffect::IntoIcon,
             std::sync::atomic::Ordering::Relaxed,
         );
     }
@@ -505,6 +542,10 @@ impl AppearanceConfig {
                     "false" => config.look.focus_follows_pointer = false,
                     _ => problems.push(problem(FOCUS_FOLLOWS_POINTER, value, "true or false")),
                 },
+                MINIMIZE_EFFECT => match word(&MinimizeEffect::ALL, MinimizeEffect::key, value) {
+                    Some(effect) => config.look.minimize = effect,
+                    None => problems.push(problem(MINIMIZE_EFFECT, value, "genie or scale")),
+                },
                 ACCENT_COLOR => match Rgb::parse(value) {
                     Some(rgb) => config.wallpaper_accent = Some(rgb),
                     None => problems.push(problem(ACCENT_COLOR, value, "a colour such as #7FB2E5")),
@@ -561,6 +602,7 @@ impl AppearanceConfig {
                     FOCUS_FOLLOWS_POINTER,
                     c.look.focus_follows_pointer.to_string(),
                 ),
+                (MINIMIZE_EFFECT, c.look.minimize.key().to_owned()),
                 // Kept when another colour is chosen: the wallpaper's comes back as it was.
                 (
                     ACCENT_COLOR,
@@ -997,6 +1039,23 @@ mod tests {
         );
     }
 
+    /// Lot PZ-08: a minimized window into its icon or shrunk, read, refused when wrong,
+    /// written back.
+    #[test]
+    fn the_minimize_effect_is_read_written_and_applied() {
+        let (config, problems) = AppearanceConfig::parse("[Appearance]\nMinimizeEffect=scale\n");
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(config.look.minimize, MinimizeEffect::Scale);
+        let written = config.write_into("[Appearance]\n");
+        assert_eq!(written, "[Appearance]\nMinimizeEffect=scale\n");
+        let (wrong, problems) = AppearanceConfig::parse("[Appearance]\nMinimizeEffect=lamp\n");
+        assert_eq!(wrong.look.minimize, MinimizeEffect::IntoIcon);
+        assert_eq!(problems.len(), 1);
+        // Applied, `minimize_into_icon` says it to the compositor: not called here, where the
+        // other tests read the process's look at the same time.
+        assert_eq!(Look::default().minimize, MinimizeEffect::IntoIcon);
+    }
+
     /// Lot PZ-05: the look of the windows, read, refused when wrong, written back.
     #[test]
     fn the_look_of_the_windows_is_read_and_written() {
@@ -1009,6 +1068,7 @@ mod tests {
             blur: BlurStrength::Strong,
             speed: Speed::Slow,
             focus_follows_pointer: true,
+            minimize: MinimizeEffect::default(),
         };
         assert_eq!(config.look, look);
         assert_eq!(AppearanceConfig::parse(&config.write_into("")).0.look, look);

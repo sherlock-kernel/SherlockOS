@@ -254,6 +254,12 @@ pub struct Dock {
     screens: Option<ShellReceiver>,
     /// Keeps the applications with a window for the next login (lot D-49).
     session: Option<crate::session::Recorder>,
+    /// The applications used lately, the most recent first (`desktop_config::recent_apps`,
+    /// lot PZ-08): shown after the open ones when `dock.conf` asks; an application that is not
+    /// pinned goes first when its last window closes.
+    pub recent: Vec<String>,
+    /// Their file, written on a thread of its own; none in the tests.
+    recents_file: Option<PathBuf>,
     /// The machine has a dedicated graphics card: the menu offers to start on it (ADR 0062).
     dedicated_gpu: bool,
     sent: Sent,
@@ -328,6 +334,8 @@ impl Dock {
             outputs: HashMap::new(),
             screens: None,
             session: None,
+            recent: Vec::new(),
+            recents_file: None,
             dedicated_gpu: false,
             sent: Sent::default(),
             placed: Vec::new(),
@@ -361,6 +369,53 @@ impl Dock {
     ) -> Self {
         self.notifier = Some(notifier);
         self
+    }
+
+    /// The dock, reading and writing the applications used lately in `file` (lot PZ-08).
+    pub fn with_recents(mut self, file: Option<PathBuf>) -> Self {
+        self.recent = file
+            .as_deref()
+            .map(desktop_config::recent_apps::read)
+            .unwrap_or_default();
+        self.recents_file = file;
+        self.rebuild(false);
+        self
+    }
+
+    /// The applications not pinned whose last window closed since `before` (the open ones
+    /// then) go first among the recent ones, and in their file (lot PZ-08).
+    fn remember_closed(&mut self, before: &[String]) {
+        let open = self.open_unpinned();
+        for id in before.iter().filter(|id| !open.contains(id)) {
+            self.recent = desktop_config::recent_apps::pushed(&self.recent, id);
+            let Some(file) = self.recents_file.clone() else {
+                continue;
+            };
+            let id = id.clone();
+            let spawned = std::thread::Builder::new()
+                .name(String::from("dock-recents"))
+                .spawn(move || {
+                    if let Err(error) = desktop_config::recent_apps::record(&file, &id) {
+                        tracing::warn!(%error, "cannot keep the recent applications");
+                    }
+                });
+            if let Err(error) = spawned {
+                tracing::warn!(%error, "cannot start the thread of the recent applications");
+            }
+        }
+    }
+
+    /// The desktop ids of the applications open and not pinned.
+    fn open_unpinned(&self) -> Vec<String> {
+        let Some(windows) = &self.windows else {
+            return Vec::new();
+        };
+        let ids = &self.identities;
+        self.items
+            .iter()
+            .filter(|item| !item.pinned && windows.list.iter().any(|w| item.owns(w, ids)))
+            .filter_map(|item| item.entry().map(|e| e.id.clone()))
+            .collect()
     }
 
     pub fn with_session(mut self, recorder: crate::session::Recorder) -> Self {
@@ -585,6 +640,12 @@ impl Dock {
             catalog: &self.sources.catalog,
             identities: &self.identities,
             games: self.games,
+            // After the open ones, when `dock.conf` asks (lot PZ-08).
+            recents: if self.sources.config.recents {
+                &self.recent
+            } else {
+                &[]
+            },
             lookup: &self.sources.lookup,
             icon_size,
             glyphs: &mut self.glyphs,
@@ -1030,12 +1091,15 @@ impl Dock {
                 // The first list is the dock at startup: in place at once.
                 let first = self.windows.is_none();
                 let was_open = self.previews_open();
+                let open_before = self.open_unpinned();
                 self.windows = Some(windows);
                 // The strip closed with the pointer off both: the dock hides `HIDE_DELAY` later.
                 if was_open && !self.previews_open() {
                     self.hide.restart(self.now);
                 }
                 self.windows_came();
+                // Before the icons are built again: a closed one stays as a recent one.
+                self.remember_closed(&open_before);
                 let refreshed = self.refresh_as(self.geometry, !first);
                 // Once the icons of the open applications are there.
                 self.record_session();

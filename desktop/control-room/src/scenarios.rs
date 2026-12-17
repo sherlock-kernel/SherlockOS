@@ -3616,6 +3616,7 @@ fn the_look_of_the_windows() {
             blur: BlurStrength::Strong,
             speed: Speed::Fast,
             focus_follows_pointer: true,
+            ..Look::default()
         }
     );
     let _ = app.update(Message::Go(Page::Appearance));
