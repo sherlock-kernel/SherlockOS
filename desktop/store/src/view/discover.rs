@@ -91,7 +91,7 @@ fn module_tile<'a>(module: Module, installed: bool) -> Element<'a, Message> {
         false => ui::secondary_button(t::MODULE_ADD.get(), Some(Message::OpenModules)).into(),
     };
     let content = column![
-        ui::body(module.name().get()).font(typography::UI_SEMIBOLD),
+        ui::body(module.name().get()).font(typography::ui_semibold()),
         ui::description(module.about().get()),
         space().height(Length::Fill),
         row![space::horizontal(), state].align_y(Alignment::Center),

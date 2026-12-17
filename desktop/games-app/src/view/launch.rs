@@ -28,7 +28,7 @@ impl App {
             .max_width(look::SHEET_WIDTH);
         match &launch.phase {
             Phase::Checks(warnings) => {
-                parts = parts.push(title(name, look::HERO_TITLE_SIZE));
+                parts = parts.push(title(name, look::hero_title_size()));
                 for warning in warnings {
                     let words = match warning {
                         Warning::Space(free) => {
@@ -40,7 +40,7 @@ impl App {
                     parts = parts.push(
                         row![
                             icon(Icon::Warning, look::QUICK_ICON, colors.amber_text),
-                            label(words, look::BODY_SIZE).color(colors.amber_text)
+                            label(words, look::body_size()).color(colors.amber_text)
                         ]
                         .spacing(look::TIGHT + 2.0)
                         .align_y(Alignment::Center),
@@ -48,7 +48,7 @@ impl App {
                 }
             }
             Phase::Starting | Phase::Running(_) => {
-                parts = parts.push(title(name, look::HERO_TITLE_SIZE));
+                parts = parts.push(title(name, look::hero_title_size()));
                 let step = match launch.phase {
                     Phase::Starting => launch.step,
                     _ => None,
@@ -61,9 +61,9 @@ impl App {
                                 icon(Icon::Warning, look::QUICK_ICON, colors.amber_text),
                                 label(
                                     sherlock_ui::t!("games-launch-question", launcher = launcher),
-                                    look::BODY_SIZE
+                                    look::body_size()
                                 )
-                                .font(typography::UI_SEMIBOLD)
+                                .font(typography::ui_semibold())
                                 .color(colors.amber_text)
                             ]
                             .spacing(look::TIGHT + 2.0)
@@ -71,7 +71,7 @@ impl App {
                         );
                         parts = parts.push(muted(
                             sherlock_ui::t!("games-launch-question-line", launcher = launcher),
-                            look::BODY_SIZE,
+                            look::body_size(),
                         ));
                         return self.launch_frame(parts);
                     }
@@ -101,12 +101,12 @@ impl App {
                     None => (t::LAUNCH_STARTING.get().to_owned(), None),
                 };
                 parts = parts.push(
-                    row![spinner(look::QUICK_ICON), label(line, look::BODY_SIZE)]
+                    row![spinner(look::QUICK_ICON), label(line, look::body_size())]
                         .spacing(look::TIGHT + 2.0)
                         .align_y(Alignment::Center),
                 );
                 if let Some(more) = more {
-                    parts = parts.push(muted(more, look::BODY_SIZE).align_x(Alignment::Center));
+                    parts = parts.push(muted(more, look::body_size()).align_x(Alignment::Center));
                 }
                 return self.launch_frame(parts);
             }
@@ -127,8 +127,8 @@ impl App {
                 };
                 parts = parts
                     .push(icon(Icon::Warning, look::EMPTY_ICON, colors.salmon_text))
-                    .push(title(heading, typography::TITLE_SIZE).align_x(Alignment::Center))
-                    .push(muted(line, look::BODY_SIZE).align_x(Alignment::Center));
+                    .push(title(heading, typography::title_size()).align_x(Alignment::Center))
+                    .push(muted(line, look::body_size()).align_x(Alignment::Center));
             }
         }
         let mut buttons = row![].spacing(look::SMALL_GAP);
@@ -156,7 +156,7 @@ impl App {
         };
         pressing(
             self.shows_press(&target),
-            button(label(words.get(), look::PLAY_SIZE).font(typography::UI_SEMIBOLD))
+            button(label(words.get(), look::play_size()).font(typography::ui_semibold()))
                 .height(look::PLAY_HEIGHT)
                 .padding(look::PLAY_PADDING)
                 .on_press(Message::Activate(target)),

@@ -99,7 +99,7 @@ impl App {
         );
         let line = row![
             badge,
-            ui::body(t::APP_NAME.get()).font(typography::UI_SEMIBOLD),
+            ui::body(t::APP_NAME.get()).font(typography::ui_semibold()),
             ui::ellipsis(t::TAGLINE.get()).color(color::palette().text_tertiary),
             space::horizontal(),
             controls,
@@ -289,7 +289,7 @@ impl App {
         };
         let mut foot = row![
             text(sources(entry))
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(p.text_tertiary),
             space::horizontal(),
         ]
@@ -297,12 +297,12 @@ impl App {
         if entry.installed() {
             foot = foot.push(
                 text(t::INSTALLED_MARK.get())
-                    .size(typography::SMALL_SIZE)
+                    .size(typography::small_size())
                     .color(p.accent_text),
             );
         }
         let texts = column![
-            ui::ellipsis(entry.name().to_owned()).font(typography::UI_SEMIBOLD),
+            ui::ellipsis(entry.name().to_owned()).font(typography::ui_semibold()),
             ui::ellipsis(entry.summary().to_owned()).color(p.text_secondary),
             space::vertical(),
             foot,
@@ -429,7 +429,7 @@ fn category_tile<'a>(category: Category, count: usize, place: Place) -> Element<
             metrics::ICON_SIZE,
             p.text_secondary
         ),
-        ui::body(category.label()).font(typography::UI_SEMIBOLD),
+        ui::body(category.label()).font(typography::ui_semibold()),
         ui::description(t::count(count)),
     ]
     .spacing(metrics::GAP_TIGHT);
@@ -455,7 +455,7 @@ fn initial<'a>(name: &str, side: f32) -> Element<'a, Message> {
         .unwrap_or_default();
     container(
         text(letter)
-            .font(typography::UI_SEMIBOLD)
+            .font(typography::ui_semibold())
             .size(side * look::LETTER_RATIO)
             .color(color::palette().text_secondary),
     )
@@ -471,7 +471,7 @@ fn notice<'a>(
     action: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let mut lines = column![
-        ui::body(title).font(typography::UI_SEMIBOLD),
+        ui::body(title).font(typography::ui_semibold()),
         ui::description(line.into()),
     ]
     .spacing(metrics::GAP_TIGHT);

@@ -124,7 +124,7 @@ fn asked(sheet: &Sheet) -> Element<'_, Message> {
             t::plan_total_remove(&texts::size(plan.freed)),
         ),
     };
-    lines = lines.push(ui::body(heading).font(typography::UI_SEMIBOLD));
+    lines = lines.push(ui::body(heading).font(typography::ui_semibold()));
     for item in &plan.items {
         let mut words = item.name.clone();
         if let Some(version) = &item.version {
@@ -142,7 +142,7 @@ fn asked(sheet: &Sheet) -> Element<'_, Message> {
     }
     lines = lines.push(ui::description(total));
     if !plan.kept.is_empty() {
-        lines = lines.push(ui::body(t::PLAN_KEPT.get()).font(typography::UI_SEMIBOLD));
+        lines = lines.push(ui::body(t::PLAN_KEPT.get()).font(typography::ui_semibold()));
         for kept in &plan.kept {
             lines = lines.push(ui::body(match kept {
                 Kept::Home => t::KEPT_HOME.get().to_owned(),

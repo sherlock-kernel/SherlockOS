@@ -90,7 +90,7 @@ impl App {
             _ => super::initial(entry.name(), look::ROW_ICON),
         };
         let texts = column![
-            ui::ellipsis(entry.name().to_owned()).font(typography::UI_SEMIBOLD),
+            ui::ellipsis(entry.name().to_owned()).font(typography::ui_semibold()),
             ui::ellipsis(entry.summary().to_owned()).color(color::palette().text_secondary),
         ]
         .width(Length::Fill);
@@ -149,7 +149,7 @@ impl App {
         };
         let mut parts = Column::new().spacing(look::SHEET_GAP);
         let mut head = column![
-            ui::body(words).font(typography::UI_SEMIBOLD),
+            ui::body(words).font(typography::ui_semibold()),
             ui::description(t::UPDATES_NOTICE_LINE.get()),
         ]
         .spacing(metrics::GAP_ICON);

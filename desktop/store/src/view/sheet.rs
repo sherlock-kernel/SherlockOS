@@ -83,7 +83,7 @@ impl App {
                 row![
                     ui::icon(Icon::Check, metrics::ICON_SIZE_SMALL, p.accent_text),
                     text(t::VERIFIED.get())
-                        .size(typography::SMALL_SIZE)
+                        .size(typography::small_size())
                         .color(p.accent_text),
                 ]
                 .spacing(metrics::GAP_TIGHT)
@@ -111,7 +111,7 @@ impl App {
     fn details<'a>(&'a self, offer: &'a Offer, sheet: &'a Sheet) -> Element<'a, Message> {
         let component = &offer.component;
         let mut rows = Column::new().spacing(metrics::GAP_ICON);
-        rows = rows.push(ui::body(t::DETAILS.get()).font(typography::UI_SEMIBOLD));
+        rows = rows.push(ui::body(t::DETAILS.get()).font(typography::ui_semibold()));
         rows = rows.push(detail(t::SOURCE.get(), ui::body(source_words(offer))));
         let licence = match (&component.license, component.proprietary) {
             (_, true) => t::PROPRIETARY.get().to_owned(),
@@ -285,15 +285,15 @@ fn runs_text(runs: &[Inline]) -> Element<'_, Message> {
         .iter()
         .map(|run| {
             let font: Font = match run.style {
-                Style::Plain => typography::UI,
-                Style::Emphasis => typography::UI_MEDIUM,
-                Style::Code => typography::CODE,
+                Style::Plain => typography::ui(),
+                Style::Emphasis => typography::ui_medium(),
+                Style::Code => typography::code(),
             };
             span(run.text.as_str()).font(font)
         })
         .collect();
     rich_text(spans)
-        .size(typography::UI_SIZE)
+        .size(typography::ui_size())
         .color(color::palette().text_primary)
         .width(Length::Fill)
         .into()

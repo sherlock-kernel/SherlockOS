@@ -68,7 +68,8 @@ impl App {
                 pressing(
                     self.shows_press(&back),
                     button(
-                        label(t::BACK_TO_GAME.get(), look::PLAY_SIZE).font(typography::UI_SEMIBOLD)
+                        label(t::BACK_TO_GAME.get(), look::play_size())
+                            .font(typography::ui_semibold())
                     )
                     .height(look::PLAY_HEIGHT)
                     .padding(look::PLAY_PADDING)
@@ -86,7 +87,7 @@ impl App {
             row![
                 pressing(
                     self.shows_press(&play),
-                    button(label(t::PLAY.get(), look::PLAY_SIZE).font(typography::UI_SEMIBOLD))
+                    button(label(t::PLAY.get(), look::play_size()).font(typography::ui_semibold()))
                         .height(look::PLAY_HEIGHT)
                         .padding(look::PLAY_PADDING)
                         .on_press(Message::Activate(play.clone())),
@@ -97,7 +98,8 @@ impl App {
                     button(
                         row![
                             self.mark(look::Button::West),
-                            label(t::OPTIONS.get(), look::BODY_SIZE).font(typography::UI_MEDIUM),
+                            label(t::OPTIONS.get(), look::body_size())
+                                .font(typography::ui_medium()),
                         ]
                         .spacing(look::TIGHT)
                         .align_y(Alignment::Center),
@@ -115,7 +117,7 @@ impl App {
             .spacing(look::SMALL_GAP)
             .max_width(look::HERO_WORDS.max(look::LOGO_SIZE.0));
         if let Some(line) = played_line(game) {
-            words = words.push(muted(line, look::BODY_SIZE));
+            words = words.push(muted(line, look::body_size()));
         }
         words = words.push(buttons);
         let width = self.logical().width - 2.0 * self.margin();
@@ -144,7 +146,7 @@ impl App {
     /// « Quitter le jeu », held: salmon fills it as it is held.
     fn quit_button<'a>(&self, focused: bool) -> Part<'a> {
         let words =
-            container(label(t::QUIT_GAME.get(), look::PLAY_SIZE).font(typography::UI_SEMIBOLD))
+            container(label(t::QUIT_GAME.get(), look::play_size()).font(typography::ui_semibold()))
                 .padding(look::PLAY_PADDING)
                 .height(look::PLAY_HEIGHT)
                 .align_y(Alignment::Center);
@@ -194,11 +196,11 @@ impl App {
         let focused = self.is_focused(&target);
         container(
             column![
-                title(heading, look::HERO_TITLE_SIZE),
-                muted(line, look::BODY_SIZE),
+                title(heading, look::hero_title_size()),
+                muted(line, look::body_size()),
                 pressing(
                     self.shows_press(&target),
-                    button(label(words.get(), look::PLAY_SIZE).font(typography::UI_SEMIBOLD))
+                    button(label(words.get(), look::play_size()).font(typography::ui_semibold()))
                         .height(look::PLAY_HEIGHT)
                         .padding(look::PLAY_PADDING)
                         .on_press(Message::Activate(target)),
@@ -225,7 +227,7 @@ impl App {
         fn titled<'a>(name: &str, line: Part<'a>) -> Part<'a> {
             let lift = look::tile_lift();
             column![
-                container(title(name.to_owned(), look::SECTION_TITLE_SIZE))
+                container(title(name.to_owned(), look::section_title_size()))
                     .height(look::GRID_TITLE - look::SMALL_GAP)
                     .align_y(Alignment::Center),
                 across(
@@ -285,8 +287,9 @@ impl App {
                                         sherlock_ui::color::palette().text_primary,
                                     ),
                                     column![
-                                        label(name, look::BODY_SIZE).font(typography::UI_SEMIBOLD),
-                                        muted(note, look::META_SIZE),
+                                        label(name, look::body_size())
+                                            .font(typography::ui_semibold()),
+                                        muted(note, look::meta_size()),
                                     ]
                                     .spacing(2),
                                 ]
@@ -329,7 +332,9 @@ impl App {
         let (width, height) = look::TILE;
         let picture: Part<'a> = match self.handle(&game.id, Picture::Header) {
             Some(pic) => self.fill(pic, width, height, look::COVER_RADIUS).into(),
-            None => super::generated_cover(&game.id, game.name.as_str(), look::SECTION_TITLE_SIZE),
+            None => {
+                super::generated_cover(&game.id, game.name.as_str(), look::section_title_size())
+            }
         };
         let picture: Part<'a> = if focused {
             stack![
@@ -359,8 +364,8 @@ impl App {
         };
         let mut words = column![
             sherlock_ui::component::ellipsis(game.name.as_str())
-                .size(look::NAME_SIZE)
-                .font(typography::UI_SEMIBOLD)
+                .size(look::name_size())
+                .font(typography::ui_semibold())
                 .width(Length::Fill)
         ]
         .spacing(2);
@@ -372,7 +377,7 @@ impl App {
         if let Some(note) = note {
             words = words.push(
                 text(note)
-                    .size(look::BADGE_SIZE)
+                    .size(look::badge_size())
                     .style(|theme| text::Style {
                         color: Some(sherlock_ui::theme::palette(theme).text_tertiary.into()),
                     }),
@@ -395,14 +400,14 @@ impl App {
         let tiles = (0..=self.tiles_shown()).map(|_| {
             column![
                 block(look::TILE.0.into(), look::TILE.1, look::COVER_RADIUS),
-                block((look::TILE.0 * 0.6).into(), look::NAME_SIZE, 6.0),
+                block((look::TILE.0 * 0.6).into(), look::name_size(), 6.0),
             ]
             .spacing(look::TIGHT)
             .into()
         });
         column![
             block(Length::Fill, self.hero_height(), look::PANEL_RADIUS),
-            block((look::TILE.0 * 0.5).into(), look::SECTION_TITLE_SIZE, 6.0),
+            block((look::TILE.0 * 0.5).into(), look::section_title_size(), 6.0),
             across(row(tiles).spacing(look::GRID_GAP).into()),
         ]
         .spacing(look::GAP)
