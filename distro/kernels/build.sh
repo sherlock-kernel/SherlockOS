@@ -5,6 +5,13 @@
 # broadcom-wl-lts for those two kernels. Called by `just kernels` and by the CI. How to use it:
 # docs/kernels.md.
 #
+# The set also carries the sandboxes' microVM pair (lot L-40, docs/sandboxes.md): libkrunfw5, the
+# guest's kernel as a library, and the libkrun that loads exactly it, built from their authors'
+# sources by distro/packages/libkrunfw5 and distro/packages/libkrun.
+#
+#   build.sh            the whole set
+#   build.sh --microvm  only the microVM pair, for the CI's sandbox-vm job (ci-sandbox.yml)
+#
 # Writes distro/output/kernels/: the packages, with Arch's signatures beside its own. Nothing is
 # published from here: the CI adds them to the repository only once the images boot with them.
 set -euo pipefail
@@ -24,6 +31,12 @@ fail() {
 }
 
 [[ -f "$recipes/nvidia-open/PKGBUILD" ]] || fail "run in the Arch container, repository on /repo (just kernels)"
+microvm_only=no
+case "${1:-}" in
+    "") ;;
+    --microvm) microvm_only=yes ;;
+    *) fail "unknown option: $1 (build.sh [--microvm])" ;;
+esac
 
 give_back() {
     chown -R "${HOST_UID:-1000}:${HOST_GID:-1000}" "$repo/distro/output" /var/cache/pacman/pkg \
@@ -43,6 +56,35 @@ for name in linux linux_lts nvidia broadcom_wl; do
 done
 printf 'kernels: linux %s, linux-lts %s, nvidia %s, broadcom-wl %s\n' "${set[linux]}" \
     "${set[linux_lts]}" "${set[nvidia]}" "${set[broadcom_wl]}"
+
+# builds_microvm EPOCH: libkrunfw5 then libkrun, each with its build dependencies, into $output.
+builds_microvm() {
+    local recipe needed
+    for recipe in libkrunfw5 libkrun; do
+        rm -rf "${work:?}/$recipe"
+        install -d -o builder -g builder "$work" "$work/$recipe"
+        install -m 644 -o builder -g builder "$recipes/$recipe/PKGBUILD" "$work/$recipe/"
+        mapfile -t needed < <(cd "$work/$recipe" && runuser -u builder -- makepkg --printsrcinfo |
+            sed -n 's/^\t\(make\)\{0,1\}depends = //p' | grep -v '^libkrunfw5')
+        pacman -S --noconfirm --needed --asdeps "${needed[@]}"
+        # libkrun links against nothing of libkrunfw5's (it loads it at run time), but its
+        # package depends on the exact one built just before.
+        (cd "$work/$recipe" && runuser -u builder -- env SOURCE_DATE_EPOCH="$1" CARGO_HOME=/cache/cargo \
+            makepkg --force --noconfirm --nodeps)
+        cp "$work/$recipe"/*.pkg.tar.zst "$output/"
+    done
+}
+
+if [[ "$microvm_only" == yes ]]; then
+    arch_setup
+    rm -rf "$output"
+    install -d "$output"
+    # Not published: the date of the recipes' sources is enough.
+    builds_microvm "$(date -u -d '2026-11-12' +%s)"
+    printf 'kernels: the microVM pair in distro/output/kernels:\n'
+    ls -l "$output"
+    exit 0
+fi
 
 arch_setup dkms
 
@@ -100,6 +142,8 @@ for recipe in nvidia-open broadcom-wl; do
         SHERLOCKOS_BROADCOM_WL="${set[broadcom_wl]}" makepkg --force --noconfirm --nodeps)
     cp "$work/$recipe"/*.pkg.tar.zst "$output/"
 done
+
+builds_microvm "$epoch"
 
 printf 'kernels: the set in distro/output/kernels:\n'
 ls -l "$output"

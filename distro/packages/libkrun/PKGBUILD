@@ -1,0 +1,55 @@
+# libkrun, the virtual machine monitor in a library that krun (crun built with it) runs each
+# sandbox's microVM with (ADR 0069, docs/sandboxes.md). Built in the kernel set
+# (distro/kernels/build.sh, docs/kernels.md) with libkrunfw5, as one pinned pair (lot L-40).
+#
+# Why ours: Arch's libkrun 1.19.8-2 at the date of distro/arch/snapshot depended on libkrunfw
+# without a version, and Arch's libkrunfw had moved to 6.0.0, the ABI of libkrun 2.x: no sandbox
+# started on SherlockOS. This one depends on the exact libkrunfw5 it loads, and check() refuses a
+# libkrun that asks for another libkrunfw ABI. It keeps Arch's name: [sherlockos] comes first in
+# pacman.conf, so krun's dependency on libkrun is this one whatever Arch has (docs/kernels.md).
+#
+# The recipe is Arch's (0BSD): the same sources and checksum, the same features.
+
+pkgname=libkrun
+pkgver=1.19.8
+pkgrel=4
+_krunfw=5.6.4
+pkgdesc="A dynamic library providing Virtualization-based process isolation capabilities"
+url='https://github.com/libkrun/libkrun'
+arch=('x86_64')
+license=('Apache-2.0')
+makedepends=('cargo' 'patchelf' 'clang')
+depends=('glibc' 'libgcc' 'zstd' 'bzip2' "libkrunfw5=$_krunfw" 'libpipewire' 'virglrenderer')
+options=(!debug)
+source=("$pkgname-$pkgver.tar.gz::https://github.com/libkrun/libkrun/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('8896c71117462f868f41d26efd157c3270091814eaab3af27ca70c6857a85eb2')
+
+prepare() {
+  cd "$pkgname-$pkgver"
+  grep -qx "FULL_VERSION=$pkgver" Makefile || { echo "not libkrun $pkgver" >&2; return 1; }
+  cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+  cd "$pkgname-$pkgver"
+  export ZSTD_SYS_USE_PKG_CONFIG=1
+  make BLK=1 NET=1 EFI=0 GPU=1 SND=1 INPUT=1 VERBOSE=1
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  # The libkrunfw it loads at run time (dlopen, so no NEEDED to read): the one this recipe
+  # depends on. A libkrun that wants libkrunfw.so.6 is libkrun 2.x, a new pair.
+  local library="target/release/libkrun.so.$pkgver"
+  grep -aq 'libkrunfw\.so\.5' "$library" || { echo "libkrun does not load libkrunfw.so.5" >&2; return 1; }
+  if grep -aq 'libkrunfw\.so\.[6-9]' "$library"; then
+    echo "libkrun loads a libkrunfw newer than 5: move the pair together" >&2
+    return 1
+  fi
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  make DESTDIR="$pkgdir" PREFIX=/usr LIBDIR_Linux=lib install
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

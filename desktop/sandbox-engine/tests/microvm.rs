@@ -4,8 +4,9 @@
 //! Elsewhere it says it is skipped and passes: `cargo test` on a machine without Podman.
 //!
 //! What it proves: the sandbox's kernel is not the machine's; a folder given read only is read
-//! and not written; the network cut reaches nothing; an allow-list lets one domain through
-//! and refuses another; a port of the sandbox answers on the host's loopback; a snapshot
+//! and not written; the network cut reaches nothing; the network open reaches a site (an
+//! outbound connect through TSI); an allow-list lets one domain through and refuses another; a
+//! port of the sandbox answers on the host's loopback (a listen through TSI); a snapshot
 //! restored brings a file back; a throwaway sandbox is gone once stopped; a writable folder's
 //! `.git` kept read only stays so, even to root, and a link of the folder leads nowhere out of
 //! it (lot L-34).
@@ -45,7 +46,7 @@ fn a_sandbox_is_a_microvm_of_its_own() {
     }
     let engine = Engine::system();
     assert_eq!(engine.readiness(), Readiness::Ready(Isolation::MicroVm));
-    for name in ["it-cut", "it-cut-2", "it-allow", "it-port"] {
+    for name in ["it-cut", "it-cut-2", "it-open", "it-allow", "it-port"] {
         let _ = engine.remove(name);
     }
 
@@ -135,6 +136,17 @@ fn a_sandbox_is_a_microvm_of_its_own() {
         engine.get("it-cut").is_err(),
         "a throwaway sandbox goes when stopped"
     );
+
+    // The network open: the guest's connect goes out through TSI, krun's sockets of the host
+    // (lot L-40: libkrun 1.19.8 with libkrunfw 6's kernel booted, but its TSI never answered).
+    let mut spec = Spec::new("it-open", IMAGE);
+    spec.memory_mib = 512;
+    spec.network = Network::Open;
+    engine.create(&spec, &mut |_| {}).unwrap();
+    let (page, code) = sh(&engine, "it-open", "wget -q -T 15 -O - http://example.com/");
+    assert_eq!(code, Some(0), "an outbound connect through TSI: {page}");
+    assert!(page.contains("Example Domain"), "{page}");
+    engine.remove("it-open").unwrap();
 
     // An allow-list: one domain through the proxy, another refused, no route besides.
     let mut spec = Spec::new("it-allow", IMAGE);

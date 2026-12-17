@@ -11,10 +11,35 @@ desktop (L-19) and Sherlock (L-19) all go through the same engine.
 | `sandbox-engine` | `desktop/sandbox-engine` | The library: a sandbox's spec, Podman's commands, snapshots, the guest's client. Its binary is `sherlockos-sandbox` |
 | `sandbox-guest` | `desktop/sandbox-guest` | The program inside: the guest agent that runs the host's commands, and the allow-list proxy. Linked statically, so it runs in any image |
 | Podman, `krun` | Arch's `extra` | `krun` is crun built with libkrun: each container becomes a KVM microVM, with libkrunfw's kernel |
+| `libkrun`, `libkrunfw5` | `[sherlockos]`, the kernel set | The microVM pair, pinned together (lot L-40): libkrun 1.19.8, which loads `libkrunfw.so.5`, and libkrunfw 5.6.4, Linux 6.12.115 as a library |
 
 The packages: `sherlockos-lab` ships `/usr/bin/sherlockos-sandbox` and
 `/usr/lib/sherlockos/sherlockos-sandbox-guest`; the module Development (`docs/modules.md`)
-brings `podman`, `krun`, `passt`, `netavark` and `aardvark-dns`.
+brings `podman`, `krun`, `passt`, `netavark` and `aardvark-dns`, and through `krun` our `libkrun`
+and `libkrunfw5`.
+
+### The microVM pair (lot L-40)
+
+libkrun 1.x loads its guest kernel from `libkrunfw.so.5` by name; libkrunfw 6 is the kernel of
+libkrun 2.x, whose TSI (the guest's sockets made on the host) is not 1.x's. Arch's archive at the
+date SherlockOS used (`distro/arch/snapshot`, 2026/11/27) had libkrun 1.19.8-2, depending on
+`libkrunfw` without a version, beside libkrunfw 6.0.0-1, released the day before: libkrun found
+no `libkrunfw.so.5` and no sandbox started; a link to `libkrunfw.so.6` boots, but the network
+times out. Arch mended it on 29/11 (libkrun 1.19.8-3 on a new `libkrunfw5`), after our date.
+
+The CI's `sandbox-vm` did not see it: it booted its VMs on Arch of the day (`archlinux:latest`,
+`pacman -Syu`), where the pair was already mended, and ran only when the sandboxes' code changed.
+The weekly pull request that moves the date (`arch-snapshot.yml`) had never been opened either:
+GitHub refuses that the workflow's token opens pull requests in this repository.
+
+Now `libkrun` and `libkrunfw5` are ours, in the kernel set (`docs/kernels.md`): the versions
+upstream pairs (libkrunfw 5.6.4's release fixes TSI for libkrun 1.19), from their sources, `libkrun`
+depending on `libkrunfw5=5.6.4` and refusing to build when it loads another ABI. They keep Arch's
+names: `[sherlockos]` comes first, so neither Arch's libkrun nor its libkrunfw 6 can come back
+with an update, and on a system that has them `pacman -Su` replaces them (`replaces`). The pair
+moves to libkrun 2 with libkrunfw 6 together, once libkrun 2 is released and crun's `krun` runs
+it. `sandbox-vm` boots its VMs on what a system has: Arch's archive at our date and this pair;
+it also runs when the date or the pair's recipes change.
 
 ## From a terminal
 
