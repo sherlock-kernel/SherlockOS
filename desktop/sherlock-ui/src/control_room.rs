@@ -1744,6 +1744,38 @@ pub mod texts {
     pub const BAR_NOTE: Tr = Tr("cr-bar-note");
     pub const BAR_WORDS: Tr = Tr("cr-bar-words");
 
+    // « Bureau » (lot DK-04): the desktop's icons, in `desktop.conf`.
+    pub const DESKTOP: Tr = Tr("cr-desktop");
+    pub const DESKTOP_ABOUT: Tr = Tr("cr-desktop-about");
+    pub const DESKTOP_ICONS: Tr = Tr("cr-desktop-icons");
+    pub const DESKTOP_ICONS_HELP: Tr = Tr("cr-desktop-icons-help");
+    pub const DESKTOP_ICONS_CARD: Tr = Tr("cr-desktop-icons-card");
+    pub const DESKTOP_ICON_SIZE: Tr = Tr("cr-desktop-icon-size");
+    pub const DESKTOP_ICON_SIZE_HELP: Tr = Tr("cr-desktop-icon-size-help");
+    pub const DESKTOP_LABEL_SIZE: Tr = Tr("cr-desktop-label-size");
+    pub const DESKTOP_LABEL_SIZE_HELP: Tr = Tr("cr-desktop-label-size-help");
+    pub const DESKTOP_PREVIEWS: Tr = Tr("cr-desktop-previews");
+    pub const DESKTOP_PREVIEWS_HELP: Tr = Tr("cr-desktop-previews-help");
+    pub const DESKTOP_LAYOUT_CARD: Tr = Tr("cr-desktop-layout-card");
+    pub const DESKTOP_ARRANGE: Tr = Tr("cr-desktop-arrange");
+    pub const DESKTOP_ARRANGE_HELP: Tr = Tr("cr-desktop-arrange-help");
+    pub const DESKTOP_ARRANGE_NONE: Tr = Tr("cr-desktop-arrange-none");
+    pub const DESKTOP_SNAP: Tr = Tr("cr-desktop-snap");
+    pub const DESKTOP_SNAP_HELP: Tr = Tr("cr-desktop-snap-help");
+    pub const DESKTOP_HIDDEN: Tr = Tr("cr-desktop-hidden");
+    pub const DESKTOP_HIDDEN_HELP: Tr = Tr("cr-desktop-hidden-help");
+    pub const DESKTOP_ITEMS_CARD: Tr = Tr("cr-desktop-items-card");
+    pub const DESKTOP_HOME: Tr = Tr("cr-desktop-home");
+    pub const DESKTOP_HOME_HELP: Tr = Tr("cr-desktop-home-help");
+    pub const DESKTOP_TRASH: Tr = Tr("cr-desktop-trash");
+    pub const DESKTOP_TRASH_HELP: Tr = Tr("cr-desktop-trash-help");
+    pub const DESKTOP_DISKS: Tr = Tr("cr-desktop-disks");
+    pub const DESKTOP_DISKS_HELP: Tr = Tr("cr-desktop-disks-help");
+    pub const DESKTOP_SERVERS: Tr = Tr("cr-desktop-servers");
+    pub const DESKTOP_SERVERS_HELP: Tr = Tr("cr-desktop-servers-help");
+    pub const DESKTOP_WORDS: Tr = Tr("cr-desktop-words");
+    pub const DESKTOP_ITEMS_WORDS: Tr = Tr("cr-desktop-items-words");
+
     // « Conteneurs » (lot D-26s): Docker through its socket.
     pub const CONTAINERS: Tr = Tr("cr-containers");
     pub const CONTAINERS_ABOUT: Tr = Tr("cr-containers-about");

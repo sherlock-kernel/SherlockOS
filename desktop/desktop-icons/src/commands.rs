@@ -37,6 +37,8 @@ pub const SHARE_COMMAND: &str = "/usr/lib/sherlockos/sherlockos-share";
 pub const SHARE_FILES_MAX: usize = 100;
 /// How long a toast without « Annuler » stays: a word said, as Evidence's notices.
 pub const SAID: Duration = Duration::from_millis(2500);
+/// What Evidence opens on the trash with, as the dock asks it (lot D-21j).
+pub const TRASH_URI: &str = "trash:///";
 
 /// What a program started from the desktop is: its desktop id (the journal's name of its
 /// scope), the program and its arguments.
@@ -82,6 +84,24 @@ impl Desktop {
             .collect()
     }
 
+    /// The files selected, the places left out: those are never renamed, copied, cut, sent
+    /// nor put in the trash (lot DK-04).
+    fn selected_files(&self) -> Vec<PathBuf> {
+        self.selected_entries()
+            .into_iter()
+            .filter(|e| self.place(e).is_none())
+            .map(|e| e.path.clone())
+            .collect()
+    }
+
+    /// The places selected.
+    fn selected_places(&self) -> Vec<(Entry, crate::places::Place)> {
+        self.selected_entries()
+            .into_iter()
+            .filter_map(|e| Some((e.clone(), self.place(e)?.clone())))
+            .collect()
+    }
+
     /// The MIME type the selection shares, if all its items have the same.
     fn selected_type(&self) -> Option<String> {
         let catalog = self.catalog.as_ref()?;
@@ -103,10 +123,15 @@ impl Desktop {
         let mut by_app: Vec<(String, Vec<PathBuf>)> = Vec::new();
         for entry in &entries {
             if entry.kind == Kind::Folder {
+                // The trash opens on Evidence's own view of it, as the dock's (lot DK-04).
+                let target = match self.place(entry) {
+                    Some(place) if place.is_trash() => OsString::from(TRASH_URI),
+                    _ => entry.path.clone().into_os_string(),
+                };
                 launches.push(Launch::new(
                     EVIDENCE,
                     session_program(EVIDENCE),
-                    vec![entry.path.clone().into_os_string()],
+                    vec![target],
                 ));
                 continue;
             }
@@ -222,6 +247,9 @@ impl Desktop {
         let Some(entry) = self.entries.get(index).cloned() else {
             return Task::none();
         };
+        if self.place(&entry).is_some() {
+            return Task::none();
+        }
         self.selection.only(index);
         let stem = match (entry.kind, entry.name.rfind('.')) {
             (Kind::File, Some(dot)) if dot > 0 => entry.name[..dot].chars().count(),
@@ -255,7 +283,7 @@ impl Desktop {
 
     /// Delete: the selection to the trash, a toast with « Annuler ».
     pub fn trash_selected(&mut self) -> Task<Message> {
-        let paths = self.selected();
+        let paths = self.selected_files();
         if paths.is_empty() {
             return Task::none();
         }
@@ -362,7 +390,7 @@ impl Desktop {
     /// Ctrl+C or Ctrl+X: the selection to the clipboard of the session, which Evidence and
     /// the other file managers paste.
     pub fn clip(&mut self, mode: Mode) -> Task<Message> {
-        let paths = self.selected();
+        let paths = self.selected_files();
         if paths.is_empty() {
             return Task::none();
         }
@@ -475,16 +503,31 @@ impl Desktop {
                 if !self.selection.contains(i) {
                     self.selection.only(i);
                 }
-                self.applications = self.open_with_applications();
-                menu::items(&self.items_can())
+                let places = self.selected_places();
+                if places.is_empty() {
+                    self.applications = self.open_with_applications();
+                    menu::items(&self.items_can())
+                } else {
+                    let count = self.selection.len();
+                    let all = |f: fn(&crate::places::Place) -> bool| {
+                        places.len() == count && places.iter().all(|(_, p)| f(p))
+                    };
+                    menu::places(&menu::PlacesCan {
+                        count,
+                        disks: all(|p| matches!(p, crate::places::Place::Disk { .. })),
+                        servers: all(|p| matches!(p, crate::places::Place::Server(_))),
+                        info: count == 1 && !places[0].1.is_trash(),
+                    })
+                }
             }
             None => {
                 self.selection.clear();
                 self.templates = actions::templates(self.sources.templates.as_deref());
                 menu::desktop(&menu::DesktopCan {
                     paste: self.clipboard.is_some() || self.session_files,
-                    arranged: self.positions.arranged,
+                    arranged: self.config.arrange,
                     items: !self.entries.is_empty(),
+                    icons: self.config.icons,
                 })
             }
         };
@@ -541,7 +584,7 @@ impl Desktop {
             .map(|p| actions::template_label(p))
             .collect();
         let ask = self.items_can().ask;
-        menu::submenu(sub, &names, &templates, &ask, self.positions.arranged)
+        menu::submenu(sub, &names, &templates, &ask, self.config.arrange)
     }
 
     /// The pointer came over line `index` of the menu (`sub` false) or of its submenu: it is
@@ -612,11 +655,15 @@ impl Desktop {
             Action::Trash => self.trash_selected(),
             Action::Share => {
                 let mut args: Vec<OsString> = vec!["--send".into(), "--".into()];
-                args.extend(self.selected().into_iter().map(PathBuf::into_os_string));
+                args.extend(
+                    self.selected_files()
+                        .into_iter()
+                        .map(PathBuf::into_os_string),
+                );
                 self.launch(Launch::new("sherlockos-share", SHARE_COMMAND, args))
             }
             Action::Ask(about) => {
-                if let Some(request) = about.request(&self.selected()) {
+                if let Some(request) = about.request(&self.selected_files()) {
                     sherlock_ui::ask::ask_at(sherlock_ui::ask::session_socket(), request);
                 }
                 Task::none()
@@ -633,7 +680,13 @@ impl Desktop {
                 };
                 self.launch(Launch::new(EVIDENCE, session_program(EVIDENCE), args))
             }
-            Action::GetInfo => match self.selected().first() {
+            // The trash has no information of its own in Evidence.
+            Action::GetInfo => match self
+                .selected_entries()
+                .first()
+                .filter(|e| !self.place(e).is_some_and(crate::places::Place::is_trash))
+                .map(|e| e.path.clone())
+            {
                 Some(first) => {
                     let args = vec!["--properties".into(), first.clone().into()];
                     self.launch(Launch::new(EVIDENCE, session_program(EVIDENCE), args))
@@ -664,8 +717,72 @@ impl Desktop {
             }
             Action::Wallpaper => self.control_room("appearance"),
             Action::Displays => self.control_room("displays"),
+            Action::DesktopSettings => self.control_room("desktop"),
+            Action::Eject => self.eject_selected(),
+            Action::Disconnect => self.disconnect_selected(),
         };
         Task::batch([close, task])
+    }
+
+    /// « Éjecter »: the disks selected ejected, or unmounted when they cannot be, off the
+    /// interface thread, as Evidence's sidebar does; their icons go once UDisks says so.
+    fn eject_selected(&mut self) -> Task<Message> {
+        use evidence::devices::DeviceSource;
+        let disks: Vec<(String, bool)> = self
+            .selected_places()
+            .into_iter()
+            .filter_map(|(_, place)| match place {
+                crate::places::Place::Disk { id, ejectable, .. } => Some((id, ejectable)),
+                _ => None,
+            })
+            .collect();
+        if disks.is_empty() {
+            return Task::none();
+        }
+        Task::perform(
+            async move {
+                let udisks = evidence::udisks::UDisks::system();
+                let mut ejected = false;
+                for (id, ejectable) in disks {
+                    let done = match ejectable {
+                        true => udisks.eject(&id),
+                        false => udisks.unmount(&id),
+                    };
+                    done.map_err(|error| error.to_string())?;
+                    ejected |= ejectable;
+                }
+                let said = match ejected {
+                    true => sherlock_ui::texts::evidence::EJECTED.get(),
+                    false => sherlock_ui::texts::evidence::UNMOUNTED.get(),
+                };
+                Ok(Some(said.to_owned()))
+            },
+            Message::PlaceDone,
+        )
+    }
+
+    /// « Se déconnecter »: the servers selected unmounted, as Evidence's sidebar does.
+    fn disconnect_selected(&mut self) -> Task<Message> {
+        let servers: Vec<evidence::remote::Address> = self
+            .selected_places()
+            .into_iter()
+            .filter_map(|(_, place)| match place {
+                crate::places::Place::Server(address) => Some(address),
+                _ => None,
+            })
+            .collect();
+        if servers.is_empty() {
+            return Task::none();
+        }
+        Task::perform(
+            async move {
+                for address in &servers {
+                    evidence::remote::unmount(address).map_err(|error| error.to_string())?;
+                }
+                Ok(None)
+            },
+            Message::PlaceDone,
+        )
     }
 
     fn control_room(&mut self, page: &str) -> Task<Message> {

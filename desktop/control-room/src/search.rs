@@ -64,6 +64,7 @@ pub enum Page {
     Energy,
     Fans,
     Appearance,
+    Desktop,
     Dock,
     Bar,
     Keyboard,
@@ -89,13 +90,14 @@ impl Page {
     /// Every page, in the sidebar's order: section by section (`Section::ALL`), and in each
     /// section the order its pages are shown in. A new page takes its place here and its
     /// section in `section`.
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 28] = [
         Self::Network,
         Self::Bluetooth,
         Self::Apple,
         Self::Displays,
         Self::Sound,
         Self::Appearance,
+        Self::Desktop,
         Self::Dock,
         Self::Bar,
         Self::Keyboard,
@@ -124,7 +126,7 @@ impl Page {
         match self {
             Self::Network | Self::Bluetooth | Self::Apple => Section::Connections,
             Self::Displays | Self::Sound => Section::DisplaysAndSound,
-            Self::Appearance | Self::Dock | Self::Bar => Section::Personalization,
+            Self::Appearance | Self::Desktop | Self::Dock | Self::Bar => Section::Personalization,
             Self::Keyboard
             | Self::KeyLight
             | Self::Touchpad
@@ -169,6 +171,7 @@ impl Page {
             Self::Energy => t::ENERGY.get(),
             Self::Fans => t::FANS.get(),
             Self::Appearance => t::APPEARANCE.get(),
+            Self::Desktop => t::DESKTOP.get(),
             Self::Dock => t::DOCK.get(),
             Self::Bar => t::BAR.get(),
             Self::Keyboard => t::KEYBOARD.get(),
@@ -202,6 +205,7 @@ impl Page {
             Self::Energy => t::ENERGY_ABOUT.get(),
             Self::Fans => t::FANS_ABOUT.get(),
             Self::Appearance => t::APPEARANCE_ABOUT.get(),
+            Self::Desktop => t::DESKTOP_ABOUT.get(),
             Self::Dock => t::DOCK_ABOUT.get(),
             Self::Bar => t::BAR_ABOUT.get(),
             Self::Keyboard => t::KEYBOARD_ABOUT.get(),
@@ -235,6 +239,7 @@ impl Page {
             Self::Energy => "energy",
             Self::Fans => "fans",
             Self::Appearance => "appearance",
+            Self::Desktop => "desktop",
             Self::Dock => "dock",
             Self::Bar => "bar",
             Self::Keyboard => "keyboard",
@@ -271,6 +276,7 @@ impl Page {
             Self::Energy => Icon::Battery,
             Self::Fans => Icon::Fan,
             Self::Appearance => Icon::Image,
+            Self::Desktop => Icon::DesktopIcons,
             Self::Dock => Icon::Dock,
             // The author's sixth lot (lot E-20d): a screen with its bar, the circular arrow.
             Self::Bar => Icon::Bar,
@@ -333,6 +339,18 @@ pub enum Setting {
     DarkFrom,
     Wallpaper,
     FollowTheme,
+    /// « Bureau » (lot DK-04).
+    DesktopIcons,
+    DesktopIconSize,
+    DesktopLabelSize,
+    DesktopPreviews,
+    DesktopArrange,
+    DesktopSnap,
+    DesktopHidden,
+    DesktopHome,
+    DesktopTrash,
+    DesktopDisks,
+    DesktopServers,
     DockSize,
     Magnification,
     MagnificationFactor,
@@ -454,7 +472,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 155] = [
+    pub const ALL: [Self; 166] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -487,6 +505,17 @@ impl Setting {
         Self::DarkFrom,
         Self::Wallpaper,
         Self::FollowTheme,
+        Self::DesktopIcons,
+        Self::DesktopIconSize,
+        Self::DesktopLabelSize,
+        Self::DesktopPreviews,
+        Self::DesktopArrange,
+        Self::DesktopSnap,
+        Self::DesktopHidden,
+        Self::DesktopHome,
+        Self::DesktopTrash,
+        Self::DesktopDisks,
+        Self::DesktopServers,
         Self::DockSize,
         Self::Magnification,
         Self::MagnificationFactor,
@@ -656,6 +685,31 @@ impl Setting {
             Self::DarkFrom => (Appearance, t::DARK_FROM.get(), t::HOURS_WORDS.get()),
             Self::Wallpaper => (Appearance, t::WALLPAPER.get(), t::WALLPAPER_WORDS.get()),
             Self::FollowTheme => (Appearance, t::FOLLOW_THEME.get(), t::WALLPAPER_WORDS.get()),
+            Self::DesktopIcons => (Desktop, t::DESKTOP_ICONS.get(), t::DESKTOP_WORDS.get()),
+            Self::DesktopIconSize => (Desktop, t::DESKTOP_ICON_SIZE.get(), t::DESKTOP_WORDS.get()),
+            Self::DesktopLabelSize => {
+                (Desktop, t::DESKTOP_LABEL_SIZE.get(), t::DESKTOP_WORDS.get())
+            }
+            Self::DesktopPreviews => (Desktop, t::DESKTOP_PREVIEWS.get(), t::DESKTOP_WORDS.get()),
+            Self::DesktopArrange => (Desktop, t::DESKTOP_ARRANGE.get(), t::DESKTOP_WORDS.get()),
+            Self::DesktopSnap => (Desktop, t::DESKTOP_SNAP.get(), t::DESKTOP_WORDS.get()),
+            Self::DesktopHidden => (Desktop, t::DESKTOP_HIDDEN.get(), t::DESKTOP_WORDS.get()),
+            Self::DesktopHome => (Desktop, t::DESKTOP_HOME.get(), t::DESKTOP_ITEMS_WORDS.get()),
+            Self::DesktopTrash => (
+                Desktop,
+                t::DESKTOP_TRASH.get(),
+                t::DESKTOP_ITEMS_WORDS.get(),
+            ),
+            Self::DesktopDisks => (
+                Desktop,
+                t::DESKTOP_DISKS.get(),
+                t::DESKTOP_ITEMS_WORDS.get(),
+            ),
+            Self::DesktopServers => (
+                Desktop,
+                t::DESKTOP_SERVERS.get(),
+                t::DESKTOP_ITEMS_WORDS.get(),
+            ),
             Self::DockSize => (Dock, t::DOCK_SIZE_SEARCH.get(), t::DOCK_WORDS.get()),
             Self::Magnification => (Dock, t::MAGNIFICATION.get(), t::DOCK_WORDS.get()),
             Self::MagnificationFactor => (Dock, t::MAGNIFICATION_SEARCH.get(), t::DOCK_WORDS.get()),
@@ -897,6 +951,7 @@ impl Setting {
                 _ => File::Wallpaper,
             },
             Page::Dock => File::Dock,
+            Page::Desktop => File::Desktop,
             Page::Bar => File::Bar,
             Page::Graphics => match self {
                 Self::MainCard => File::Graphics,
@@ -1054,7 +1109,10 @@ mod tests {
         let expected = [
             (Section::Connections, vec![Network, Bluetooth, Apple]),
             (Section::DisplaysAndSound, vec![Displays, Sound]),
-            (Section::Personalization, vec![Appearance, Dock, Bar]),
+            (
+                Section::Personalization,
+                vec![Appearance, Desktop, Dock, Bar],
+            ),
             (
                 Section::Input,
                 vec![Keyboard, KeyLight, Touchpad, Language, Accessibility],

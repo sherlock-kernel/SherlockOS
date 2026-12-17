@@ -49,6 +49,8 @@ pub struct Found {
     pub keys: Vec<(PathBuf, String)>,
     pub icons: Vec<(String, Option<AppIcon>)>,
     pub folders: Vec<(Folder, AppIcon)>,
+    /// The pictures of the places shown beside the files (lot DK-04), by their theme name.
+    pub places: Vec<(String, AppIcon)>,
     /// The files of those icons, which the picture of a drag reads (lot DK-03).
     pub files: Vec<(String, PathBuf)>,
     pub folder_files: Vec<(Folder, PathBuf)>,
@@ -73,13 +75,31 @@ pub fn find(finder: &Finder, paths: Vec<PathBuf>, known: &HashSet<String>) -> Fo
     found
 }
 
-/// SherlockOS's pictures of the folders.
+/// The theme names of the places' pictures (`places::Place::icon_name`).
+pub const PLACES: [&str; 9] = [
+    "user-home",
+    "user-trash",
+    "user-trash-full",
+    "drive-removable-media-usb",
+    "drive-removable-media",
+    "drive-harddisk",
+    "media-flash",
+    "media-optical",
+    "network-server",
+];
+
+/// SherlockOS's pictures of the folders, and of the places.
 pub fn folders(finder: &Finder) -> Found {
     let found: Vec<_> = Folder::ALL
         .iter()
         .filter_map(|f| Some((*f, finder.icons.folder(*f)?)))
         .collect();
+    let places = PLACES
+        .iter()
+        .filter_map(|name| Some(((*name).to_owned(), finder.icons.place(name)?.1)))
+        .collect();
     Found {
+        places,
         folder_files: found
             .iter()
             .map(|(f, (file, _))| (*f, file.clone()))
@@ -93,12 +113,13 @@ pub fn folders(finder: &Finder) -> Found {
 pub type Key = (PathBuf, Option<SystemTime>);
 
 /// The pictures known.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Pictures {
     pub finder: Option<Arc<Finder>>,
     keys: HashMap<PathBuf, String>,
     icons: HashMap<String, Option<AppIcon>>,
     folders: HashMap<Folder, AppIcon>,
+    places: HashMap<String, AppIcon>,
     files: HashMap<String, PathBuf>,
     folder_files: HashMap<Folder, PathBuf>,
     /// A pass of names under way.
@@ -106,6 +127,27 @@ pub struct Pictures {
     ready: VecDeque<(Key, Handle)>,
     making: HashSet<Key>,
     none: HashSet<Key>,
+    /// Photos, PDFs and videos show their content (lot DK-04, `previews` of `desktop.conf`).
+    pub previews: bool,
+}
+
+impl Default for Pictures {
+    fn default() -> Self {
+        Self {
+            finder: None,
+            keys: HashMap::new(),
+            icons: HashMap::new(),
+            folders: HashMap::new(),
+            places: HashMap::new(),
+            files: HashMap::new(),
+            folder_files: HashMap::new(),
+            busy: false,
+            ready: VecDeque::new(),
+            making: HashSet::new(),
+            none: HashSet::new(),
+            previews: true,
+        }
+    }
 }
 
 /// How an item is drawn.
@@ -121,7 +163,7 @@ impl Pictures {
     /// The picture of `entry`, `face` being its folder's face: its thumbnail once made, its
     /// type's icon once found, a glyph meanwhile.
     pub fn of(&self, entry: &Entry, face: Folder) -> Picture {
-        if let Some(handle) = self.thumbnail(entry) {
+        if let Some(handle) = self.thumbnail(entry).filter(|_| self.previews) {
             return Picture::Thumbnail(handle.clone());
         }
         if entry.kind == Kind::Folder {
@@ -140,6 +182,14 @@ impl Pictures {
                 key.and_then(|key| evidence_family(key))
                     .unwrap_or_else(|| entry.icon()),
             ),
+        }
+    }
+
+    /// The picture of a place: SherlockOS's, its glyph until it is read.
+    pub fn place(&self, place: &crate::places::Place) -> Picture {
+        match self.places.get(place.icon_name()) {
+            Some(icon) => Picture::Themed(icon.clone()),
+            None => Picture::Glyph(place.glyph()),
         }
     }
 
@@ -164,7 +214,7 @@ impl Pictures {
                 true => sherlock_ui::color::palette().blue_light,
                 false => sherlock_ui::color::palette().text_secondary,
             },
-            photo: entry.is_image().then(|| entry.path.clone()),
+            photo: (self.previews && entry.is_image()).then(|| entry.path.clone()),
         }
     }
 
@@ -195,7 +245,8 @@ impl Pictures {
 
     /// Takes what a pass found.
     pub fn found(&mut self, found: Found) {
-        if !found.folders.is_empty() {
+        if !found.folders.is_empty() || !found.places.is_empty() {
+            self.places.extend(found.places);
             self.folders.extend(found.folders);
             self.folder_files.extend(found.folder_files);
             return;
@@ -209,6 +260,9 @@ impl Pictures {
     /// The thumbnails to ask among `shown`, nearest first, while fewer than `JOBS` are made.
     pub fn to_make<'a>(&mut self, shown: impl IntoIterator<Item = &'a Entry>) -> Vec<Key> {
         let mut asked = Vec::new();
+        if !self.previews {
+            return asked;
+        }
         for entry in shown {
             if self.making.len() >= JOBS {
                 break;

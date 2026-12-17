@@ -37,6 +37,13 @@ pub enum Action {
     SelectAll,
     Wallpaper,
     Displays,
+    /// Control Room's « Bureau » page (lot DK-04).
+    DesktopSettings,
+    // The places' menu (lot DK-04).
+    /// A disk ejected, or unmounted when it cannot be.
+    Eject,
+    /// A server disconnected.
+    Disconnect,
 }
 
 /// A submenu.
@@ -150,8 +157,37 @@ pub fn items(can: &ItemsCan) -> Vec<Line> {
     lines
 }
 
-/// What the desktop's menu can offer.
+/// What the items' menu offers when the selection holds places (lot DK-04): they open, the
+/// disks eject, the servers disconnect; nothing else is done to them.
 #[derive(Debug, Clone, Default, PartialEq)]
+pub struct PlacesCan {
+    pub count: usize,
+    /// Every item selected is a disk; a server.
+    pub disks: bool,
+    pub servers: bool,
+    /// One item, which Evidence can tell about: not the trash.
+    pub info: bool,
+}
+
+/// The entries of the items' menu for places: « Ouvrir », then « Éjecter » for disks or
+/// « Se déconnecter » for servers, and « Lire les informations ».
+pub fn places(can: &PlacesCan) -> Vec<Line> {
+    let mut lines = vec![
+        Line::action(Action::Open, e::OPEN.get(), can.count > 0).keys(e::KEY_OPEN.get()),
+        Line::Separator,
+    ];
+    if can.disks {
+        lines.push(Line::action(Action::Eject, e::EJECT.get(), true));
+    }
+    if can.servers {
+        lines.push(Line::action(Action::Disconnect, e::DISCONNECT.get(), true));
+    }
+    lines.push(Line::action(Action::GetInfo, t::GET_INFO.get(), can.info));
+    lines
+}
+
+/// What the desktop's menu can offer.
+#[derive(Debug, Clone, PartialEq)]
 pub struct DesktopCan {
     /// The clipboard holds files.
     pub paste: bool,
@@ -159,13 +195,35 @@ pub struct DesktopCan {
     pub arranged: Option<Arrange>,
     /// Items on the desktop: « Aligner » and « Tout sélectionner » have something to do.
     pub items: bool,
+    /// The icons show (lot DK-04): hidden, the menu offers only the wallpaper, the screens
+    /// and the desktop's settings, as GNOME's background menu without icons.
+    pub icons: bool,
+}
+
+impl Default for DesktopCan {
+    fn default() -> Self {
+        Self {
+            paste: false,
+            arranged: None,
+            items: false,
+            icons: true,
+        }
+    }
 }
 
 /// The entries of the desktop's menu: « Nouveau dossier », « Nouveau document », « Coller »;
 /// « Ranger par », « Aligner », « Tout sélectionner »; « Afficher dans Evidence »; the
-/// wallpaper and the screens.
+/// wallpaper, the screens and the desktop's settings.
 pub fn desktop(can: &DesktopCan) -> Vec<Line> {
-    vec![
+    let settings = [
+        Line::action(Action::Wallpaper, t::CHANGE_WALLPAPER.get(), true),
+        Line::action(Action::Displays, t::DISPLAY_SETTINGS.get(), true),
+        Line::action(Action::DesktopSettings, t::DESKTOP_SETTINGS.get(), true),
+    ];
+    if !can.icons {
+        return settings.to_vec();
+    }
+    let mut lines = vec![
         Line::action(Action::NewFolder, e::NEW_FOLDER.get(), true).keys(e::KEY_NEW_FOLDER.get()),
         Line::submenu(Sub::NewDocument, t::NEW_DOCUMENT.get(), true),
         Line::action(Action::Paste, e::PASTE.get(), can.paste).keys(e::KEY_PASTE.get()),
@@ -175,9 +233,9 @@ pub fn desktop(can: &DesktopCan) -> Vec<Line> {
         Line::action(Action::SelectAll, t::SELECT_ALL.get(), can.items),
         Line::Separator,
         Line::action(Action::ShowInEvidence, t::SHOW_IN_EVIDENCE.get(), true),
-        Line::action(Action::Wallpaper, t::CHANGE_WALLPAPER.get(), true),
-        Line::action(Action::Displays, t::DISPLAY_SETTINGS.get(), true),
-    ]
+    ];
+    lines.extend(settings);
+    lines
 }
 
 /// The lines of a submenu: the applications named, the templates named, what Sherlock can be
@@ -338,6 +396,57 @@ mod tests {
             .collect();
         assert_eq!(marked, [false, false, true, false]);
         assert!(!submenu(Sub::OpenWith, &[], &[], &[], None)[0].enabled());
+        // « Réglages du bureau… » last, as GNOME's « Desktop Icons Settings » (lot DK-04).
+        assert!(matches!(
+            lines.last(),
+            Some(Line::Action {
+                action: Action::DesktopSettings,
+                enabled: true,
+                ..
+            })
+        ));
+        // Without the icons, the settings only.
+        let hidden = desktop(&DesktopCan {
+            icons: false,
+            ..DesktopCan::default()
+        });
+        let actions: Vec<Action> = hidden
+            .iter()
+            .filter_map(|l| match l {
+                Line::Action { action, .. } => Some(*action),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            actions,
+            [Action::Wallpaper, Action::Displays, Action::DesktopSettings]
+        );
+    }
+
+    #[test]
+    fn a_place_opens_and_ejects_and_nothing_else() {
+        let disk = places(&PlacesCan {
+            count: 1,
+            disks: true,
+            info: true,
+            ..PlacesCan::default()
+        });
+        let actions: Vec<Action> = disk
+            .iter()
+            .filter_map(|l| match l {
+                Line::Action { action, .. } => Some(*action),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(actions, [Action::Open, Action::Eject, Action::GetInfo]);
+        let trash = places(&PlacesCan {
+            count: 1,
+            ..PlacesCan::default()
+        });
+        assert!(
+            !trash.last().is_some_and(Line::enabled),
+            "no information on the trash"
+        );
     }
 
     #[test]

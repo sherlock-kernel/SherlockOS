@@ -93,9 +93,26 @@ impl Grid {
 
     /// The top left corner of `slot` on the surface.
     pub fn origin(&self, slot: Slot) -> Point {
+        self.origin_at(f32::from(slot.col), f32::from(slot.row))
+    }
+
+    /// The top left corner of a cell at column `col` and row `row`, which may fall between
+    /// cells (lot DK-04, the grid off).
+    pub fn origin_at(&self, col: f32, row: f32) -> Point {
         Point::new(
-            self.area.x + self.area.width - f32::from(slot.col + 1) * self.cell.width,
-            self.area.y + f32::from(slot.row) * self.cell.height,
+            self.area.x + self.area.width - (col + 1.0) * self.cell.width,
+            self.area.y + row * self.cell.height,
+        )
+    }
+
+    /// The column and row, in cells, of a cell whose top left corner is at `origin`, kept on
+    /// the grid: where an icon dropped there lies.
+    pub fn spot_of(&self, origin: Point) -> (f32, f32) {
+        let col = (self.area.x + self.area.width - origin.x) / self.cell.width - 1.0;
+        let row = (origin.y - self.area.y) / self.cell.height;
+        (
+            col.clamp(0.0, f32::from(self.cols - 1)),
+            row.clamp(0.0, f32::from(self.rows - 1)),
         )
     }
 
@@ -113,7 +130,11 @@ impl Grid {
 
     /// The square of the icon in `slot`, with the room of its backdrop.
     pub fn icon_box(&self, slot: Slot) -> Rectangle {
-        let origin = self.origin(slot);
+        self.icon_box_at(self.origin(slot))
+    }
+
+    /// The square of the icon of a cell whose top left corner is at `origin`.
+    pub fn icon_box_at(&self, origin: Point) -> Rectangle {
         let side = self.icon + 2.0 * tokens::ICON_PADDING;
         Rectangle {
             x: origin.x + (self.cell.width - side) / 2.0,
@@ -125,7 +146,11 @@ impl Grid {
 
     /// The room of the label in `slot`, its lines at rest.
     pub fn label_box(&self, slot: Slot) -> Rectangle {
-        let origin = self.origin(slot);
+        self.label_box_at(self.origin(slot))
+    }
+
+    /// The room of the label of a cell whose top left corner is at `origin`.
+    pub fn label_box_at(&self, origin: Point) -> Rectangle {
         let top = self.icon + 3.0 * tokens::ICON_PADDING;
         Rectangle {
             x: origin.x + 2.0,
@@ -138,12 +163,22 @@ impl Grid {
     /// Whether `point` is on the icon or on the label of `slot`: the rest of the cell is the
     /// desktop, where a press starts a lasso.
     pub fn hits(&self, slot: Slot, point: Point) -> bool {
-        self.icon_box(slot).contains(point) || self.label_box(slot).contains(point)
+        self.hits_at(self.origin(slot), point)
+    }
+
+    /// `hits`, for a cell whose top left corner is at `origin`.
+    pub fn hits_at(&self, origin: Point, point: Point) -> bool {
+        self.icon_box_at(origin).contains(point) || self.label_box_at(origin).contains(point)
     }
 
     /// Whether the icon or the label of `slot` meets `rect`, a lasso.
     pub fn meets(&self, slot: Slot, rect: Rectangle) -> bool {
-        rect.intersects(&self.icon_box(slot)) || rect.intersects(&self.label_box(slot))
+        self.meets_at(self.origin(slot), rect)
+    }
+
+    /// `meets`, for a cell whose top left corner is at `origin`.
+    pub fn meets_at(&self, origin: Point, rect: Rectangle) -> bool {
+        rect.intersects(&self.icon_box_at(origin)) || rect.intersects(&self.label_box_at(origin))
     }
 }
 
@@ -404,6 +439,18 @@ mod tests {
             "the nearest line first"
         );
         assert_eq!(step(&slots, 2, Arrow::Left), Some(3));
+    }
+
+    #[test]
+    fn a_place_between_cells_reads_back_from_its_corner() {
+        let grid = grid(4, 3);
+        let origin = grid.origin_at(1.5, 0.25);
+        assert_eq!(grid.spot_of(origin), (1.5, 0.25));
+        assert_eq!(grid.origin_at(2.0, 1.0), grid.origin(Slot::new(2, 1)));
+        // Past the edges: kept on the grid.
+        assert_eq!(grid.spot_of(Point::new(-500.0, 9_000.0)), (3.0, 2.0));
+        let icon = grid.icon_box_at(origin);
+        assert!(grid.hits_at(origin, icon.center()));
     }
 
     #[test]

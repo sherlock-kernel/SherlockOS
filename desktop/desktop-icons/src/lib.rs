@@ -13,6 +13,7 @@ pub mod items;
 pub mod label;
 pub mod menu;
 pub mod pictures;
+pub mod places;
 pub mod positions;
 pub mod view;
 

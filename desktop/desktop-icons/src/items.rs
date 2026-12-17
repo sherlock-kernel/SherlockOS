@@ -1,6 +1,6 @@
 //! What the desktop shows (lot DK-01): the items of the desktop folder, `XDG_DESKTOP_DIR`
-//! (« Bureau » in French), read by Evidence's listing, hidden files left out; and the orders
-//! of « Ranger par ».
+//! (« Bureau » in French), read by Evidence's listing, hidden files left out unless the
+//! settings show them (lot DK-04); and the orders of « Ranger par ».
 
 use std::cmp::Ordering;
 use std::io;
@@ -8,56 +8,31 @@ use std::path::{Path, PathBuf};
 
 use evidence::listing::{self, Column, Entry, Sort};
 
-/// An order of « Ranger par ».
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Arrange {
-    Name,
-    Kind,
-    /// The last changed first.
-    Date,
-    /// The largest first.
-    Size,
-}
+/// An order of « Ranger par », kept in `desktop.conf` (lot DK-04), which Control Room's
+/// « Bureau » page writes too.
+pub use desktop_config::desktop::Arrange;
 
-impl Arrange {
-    pub const ALL: [Self; 4] = [Self::Name, Self::Kind, Self::Date, Self::Size];
-
-    /// Its word in the places' file.
-    pub fn word(self) -> &'static str {
-        match self {
-            Self::Name => "name",
-            Self::Kind => "kind",
-            Self::Date => "date",
-            Self::Size => "size",
-        }
-    }
-
-    pub fn parse(word: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|a| a.word() == word.trim())
-    }
-
-    /// Sorts `entries` in this order, the folders first as Evidence lists them.
-    pub fn sort(self, entries: &mut [Entry]) {
-        let sort = match self {
-            Self::Name => Sort {
-                column: Column::Name,
-                ascending: true,
-            },
-            Self::Kind => Sort {
-                column: Column::Kind,
-                ascending: true,
-            },
-            Self::Date => Sort {
-                column: Column::Modified,
-                ascending: false,
-            },
-            Self::Size => Sort {
-                column: Column::Size,
-                ascending: false,
-            },
-        };
-        listing::sort(entries, sort);
-    }
+/// Sorts `entries` in the order of `arrange`, the folders first as Evidence lists them.
+pub fn sort(arrange: Arrange, entries: &mut [Entry]) {
+    let sort = match arrange {
+        Arrange::Name => Sort {
+            column: Column::Name,
+            ascending: true,
+        },
+        Arrange::Kind => Sort {
+            column: Column::Kind,
+            ascending: true,
+        },
+        Arrange::Date => Sort {
+            column: Column::Modified,
+            ascending: false,
+        },
+        Arrange::Size => Sort {
+            column: Column::Size,
+            ascending: false,
+        },
+    };
+    listing::sort(entries, sort);
 }
 
 /// The desktop folder: `XDG_DESKTOP_DIR` of `user-dirs.dirs` (`user_dirs`), else `Bureau` in
@@ -75,10 +50,10 @@ pub fn session_folder() -> Option<PathBuf> {
     Some(folder(&home, user_dirs.as_deref()))
 }
 
-/// The items of `dir`, hidden ones left out, in the order of their names. A missing folder is
-/// an empty desktop.
-pub fn read(dir: &Path) -> io::Result<Vec<Entry>> {
-    let mut entries = match listing::read_dir(dir, false) {
+/// The items of `dir`, hidden ones left out unless `hidden` (lot DK-04), in the order of their
+/// names. A missing folder is an empty desktop.
+pub fn read(dir: &Path, hidden: bool) -> io::Result<Vec<Entry>> {
+    let mut entries = match listing::read_dir(dir, hidden) {
         Ok(entries) => entries,
         Err(err) if err.kind() == io::ErrorKind::NotFound => Vec::new(),
         Err(err) => return Err(err),
@@ -118,26 +93,29 @@ mod tests {
     }
 
     #[test]
-    fn the_orders_read_back() {
-        for arrange in Arrange::ALL {
-            assert_eq!(Arrange::parse(arrange.word()), Some(arrange));
-        }
-        assert_eq!(Arrange::parse("colour"), None);
-    }
-
-    #[test]
     fn a_missing_folder_is_an_empty_desktop_and_hidden_files_stay_hidden() {
         let dir = std::env::temp_dir().join(format!("desktop-icons-items-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(read(&dir).unwrap().is_empty());
+        assert!(read(&dir, false).unwrap().is_empty());
         std::fs::create_dir_all(dir.join("Projet")).unwrap();
         std::fs::write(dir.join("b10.txt"), "x").unwrap();
         std::fs::write(dir.join("b2.txt"), "xxxx").unwrap();
         std::fs::write(dir.join(".cache"), "").unwrap();
-        let names: Vec<String> = read(&dir).unwrap().into_iter().map(|e| e.name).collect();
+        let names: Vec<String> = read(&dir, false)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
         assert_eq!(names, ["b2.txt", "b10.txt", "Projet"]);
-        let mut entries = read(&dir).unwrap();
-        Arrange::Size.sort(&mut entries);
+        // Shown when the settings say so.
+        let names: Vec<String> = read(&dir, true)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
+        assert_eq!(names, [".cache", "b2.txt", "b10.txt", "Projet"]);
+        let mut entries = read(&dir, false).unwrap();
+        sort(Arrange::Size, &mut entries);
         let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(
             names,
