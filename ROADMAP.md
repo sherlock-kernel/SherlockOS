@@ -452,7 +452,7 @@ what he does. The audit and the target are `docs/design/sherlock-v2.md`.
 | SH-07 | Diffs of the files Sherlock writes, computed by `sherlockd` (`diff.rs`: unified, 2 lines of context, bounded) and given back by `creer_fichier` and `ecrire_fichier`; their cards show them, lines added in green and taken off in salmon, in the application, Inquiry and Evidence | Done |
 | SH-07b | A diff side by side, opened from its card in the context panel | Planned |
 | SH-08a | The settings in sections: « Modèle », « Serveurs MCP » (the user's servers with their state, from `mcp.json`, managed in Control Room), « Autorisations » (what reads, what waits for the consent window), « À propos » | Done |
-| SH-08b | Projects as a grid of cards (name, folder, conversations, last change) | Planned |
+| SH-08b | Projects as a grid of cards, opened from « Projets » in the list: each its name, folder, conversations and last day, a click choosing it; « Nouveau projet » last | Done |
 | SH-08c | The welcome as three steps when Claude Code is missing or not logged in (installed, logged in, ready), each checked from `claude auth status`'s exit code, with its button; the user logs in, never Sherlock | Done |
 | SH-09a | Sherlock in Inquiry: a panel per tab (the title bar's head, Ctrl + Maj + S) with its own field and conversation; the last command joins a question only when the user checks it | Done |
 | SH-09b | Sherlock in Inquiry: « Demander à Sherlock » on a selection, masked and removable; « Exécuter » on a one-line shell block, run only on « Lancer » | Done |

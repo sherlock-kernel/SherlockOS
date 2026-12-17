@@ -67,6 +67,14 @@ picks, « Échap » closes it. A folder picked is written with its « / » and i
 a file picked is written after « @ » and attached to the request, under the attached files'
 rules (`docs/sherlockd.md`). A path that climbs (« .. ») or starts at the root offers nothing.
 
+## Projects as cards (lot SH-08b)
+
+`docs/design/sherlock-v2.md`. « Projets », in the list, opens the projects as a grid of cards in
+place of the conversation: each its name, its folder (`~` for the home folder, « Sans dossier »
+without one), how many conversations it holds and the day of the last (« 2 conversations · Hier »);
+a click chooses it as the list does. « Nouveau projet » is the last card. « Échap », Ctrl + N or
+the settings close the grid.
+
 ## Before the first request (lot SH-08c)
 
 `docs/design/sherlock-v2.md`, settings and setup. At the start, and on « Vérifier à nouveau »,
