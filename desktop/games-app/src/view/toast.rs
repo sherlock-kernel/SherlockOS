@@ -14,7 +14,7 @@ impl App {
     /// The toast shown now, `above` the bottom of the window.
     pub(super) fn toast_part(&self, above: f32) -> Option<Part<'_>> {
         let words = self.notice.as_deref()?;
-        let toast = container(label(words, look::BODY_SIZE).align_x(Alignment::Center))
+        let toast = container(label(words, look::body_size()).align_x(Alignment::Center))
             .padding(look::TOAST_PADDING)
             .max_width(look::TOAST_WIDTH)
             .style(look::toast);

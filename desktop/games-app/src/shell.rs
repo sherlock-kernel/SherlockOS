@@ -72,8 +72,8 @@ fn settings() -> iced::Settings {
     use sherlock_ui::typography;
     iced::Settings {
         fonts: typography::FONTS.map(std::borrow::Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: typography::UI_SIZE.into(),
+        default_font: typography::ui(),
+        default_text_size: typography::ui_size().into(),
         ..iced::Settings::default()
     }
 }

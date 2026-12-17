@@ -28,11 +28,11 @@ fn input(field: ServerField) -> impl Fn(String) -> Message {
 /// The width of `label` in the sidebar's font, bold when `active`.
 fn label_width(label: &str, active: bool) -> f32 {
     let font = if active {
-        typography::UI_SEMIBOLD
+        typography::ui_semibold()
     } else {
-        typography::UI
+        typography::ui()
     };
-    sherlock_ui::ellipsis::width(label, font, typography::UI_SIZE)
+    sherlock_ui::ellipsis::width(label, font, typography::ui_size())
 }
 
 /// The room for a name in an item of the sidebar `indent` to the right: its width minus its
@@ -88,8 +88,8 @@ impl App {
                 };
                 column![
                     ui::body(t::SERVER_IDENTITY_UNKNOWN.get())
-                        .font(typography::UI_SEMIBOLD)
-                        .size(typography::CARD_TITLE_SIZE),
+                        .font(typography::ui_semibold())
+                        .size(typography::card_title_size()),
                     ui::description(detail),
                     row![
                         space::horizontal(),
@@ -148,8 +148,8 @@ impl App {
         .collect();
         let mut card = column![
             ui::body(t::CONNECT_TITLE.get())
-                .font(typography::UI_SEMIBOLD)
-                .size(typography::CARD_TITLE_SIZE),
+                .font(typography::ui_semibold())
+                .size(typography::card_title_size()),
             ui::description(t::CONNECT_HINT),
             field(
                 t::CONNECT_ADDRESS.get(),
@@ -246,8 +246,8 @@ impl App {
         .spacing(metrics::BUTTON_STACK_GAP);
         let card = column![
             ui::body(t::DELETE_FOR_GOOD_QUESTION)
-                .font(typography::UI_SEMIBOLD)
-                .size(typography::CARD_TITLE_SIZE),
+                .font(typography::ui_semibold())
+                .size(typography::card_title_size()),
             ui::description(t::delete_for_good_detail(count)),
             actions,
         ]

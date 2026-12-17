@@ -56,9 +56,9 @@ impl App {
         let face = iced::widget::svg(iced::widget::svg::Handle::from_memory(tile.as_bytes()))
             .width(look::SHERLOCK_FACE)
             .height(look::SHERLOCK_FACE);
-        let mut words = column![title(heading, look::SECTION_TITLE_SIZE)].spacing(4);
+        let mut words = column![title(heading, look::section_title_size())].spacing(4);
         if let Some(line) = self.last_launch_line(case) {
-            words = words.push(muted(line, look::BODY_SIZE));
+            words = words.push(muted(line, look::body_size()));
         }
         row![face, words]
             .spacing(look::SMALL_GAP)
@@ -95,7 +95,7 @@ impl App {
             } else {
                 sherlock_ui::component::spinner(look::QUICK_ICON)
             };
-            lines = lines.push(line(mark, muted(step.get(), look::BODY_SIZE).into()));
+            lines = lines.push(line(mark, muted(step.get(), look::body_size()).into()));
         }
         lines.into()
     }
@@ -116,14 +116,14 @@ impl App {
                 break;
             }
             let words = words::cause(cause.kind.key()).map_or("", |t| t.get());
-            let said = label(words, look::BODY_SIZE).font(typography::UI_MEDIUM);
+            let said = label(words, look::body_size()).font(typography::ui_medium());
             lines = lines.push(line(mark(Icon::Warning, palette().amber), said.into()));
             if let (true, Some(evidence)) = (evidence, cause.evidence.first()) {
                 lines = lines.push(
                     container(
                         sherlock_ui::component::ellipsis(evidence.as_str())
-                            .font(typography::CODE)
-                            .size(typography::CODE_SIZE)
+                            .font(typography::code())
+                            .size(typography::code_size())
                             .width(Length::Fill),
                     )
                     .padding([look::TIGHT - 2.0, look::TIGHT + 2.0])
@@ -167,13 +167,13 @@ impl App {
             let p = palette();
             return line(
                 mark(Icon::Warning, p.salmon),
-                label(words, look::BODY_SIZE)
+                label(words, look::body_size())
                     .color(p.salmon_text)
-                    .font(typography::UI_MEDIUM)
+                    .font(typography::ui_medium())
                     .into(),
             );
         }
-        container(label(words, look::SHERLOCK_SIZE))
+        container(label(words, look::sherlock_size()))
             .padding([look::TIGHT + 2.0, look::SMALL_GAP])
             .width(Length::Fill)
             .style(look::sherlock)
@@ -186,14 +186,14 @@ impl App {
         let target = Target::Fix(index);
         let focused = self.is_focused(&target);
         let words = words::fix(fix.key()).map_or("", |t| t.get());
-        let after = muted(after_words(fix), look::META_SIZE).wrapping(text::Wrapping::None);
+        let after = muted(after_words(fix), look::meta_size()).wrapping(text::Wrapping::None);
         if fix.level() == Level::Destructive {
             return self.held_fix(focused, after);
         }
         pressing(
             self.shows_press(&target),
             button(
-                row![label(words, look::BODY_SIZE).width(Length::Fill), after]
+                row![label(words, look::body_size()).width(Length::Fill), after]
                     .spacing(look::SMALL_GAP)
                     .align_y(Alignment::Center),
             )
@@ -223,8 +223,8 @@ impl App {
         };
         let words = row![
             self.mark(look::Button::South),
-            label(t::HOLD_PREFIX.get(), look::BODY_SIZE)
-                .font(typography::UI_SEMIBOLD)
+            label(t::HOLD_PREFIX.get(), look::body_size())
+                .font(typography::ui_semibold())
                 .width(Length::Fill),
             after,
         ]
@@ -297,10 +297,10 @@ impl App {
         let mut lines = column![line(
             icon,
             row![
-                label(words, look::BODY_SIZE)
-                    .font(typography::UI_MEDIUM)
+                label(words, look::body_size())
+                    .font(typography::ui_medium())
                     .width(Length::Fill),
-                muted(state, look::META_SIZE).wrapping(text::Wrapping::None),
+                muted(state, look::meta_size()).wrapping(text::Wrapping::None),
             ]
             .spacing(look::SMALL_GAP)
             .align_y(Alignment::Center)
@@ -308,7 +308,7 @@ impl App {
         )]
         .spacing(look::TIGHT + 2.0);
         if let Some((sentence, error)) = sentence {
-            let sentence = label(sentence, look::BODY_SIZE);
+            let sentence = label(sentence, look::body_size());
             lines = lines.push(if error {
                 sentence.color(p.salmon_text)
             } else {
@@ -338,7 +338,7 @@ impl App {
             };
             buttons = buttons.push(pressing(
                 self.shows_press(&target),
-                button(label(words.get(), look::BODY_SIZE).font(typography::UI_SEMIBOLD))
+                button(label(words.get(), look::body_size()).font(typography::ui_semibold()))
                     .padding(look::ACTION_PADDING)
                     .on_press(Message::Activate(target)),
                 style,
@@ -351,15 +351,15 @@ impl App {
     fn journal<'a>(&'a self, case: &'a Case) -> Part<'a> {
         let lines = case.journal.as_deref().unwrap_or_default();
         if lines.is_empty() {
-            return muted(said::JOURNAL_EMPTY.get(), look::BODY_SIZE).into();
+            return muted(said::JOURNAL_EMPTY.get(), look::body_size()).into();
         }
         let column = lines.iter().fold(column![].spacing(2), |column, line| {
             column.push(
                 text(line.as_str())
-                    .font(typography::CODE)
-                    .size(typography::CODE_SIZE)
+                    .font(typography::code())
+                    .size(typography::code_size())
                     .line_height(iced::widget::text::LineHeight::Absolute(
-                        typography::CODE_LINE_HEIGHT.into(),
+                        typography::code_line_height().into(),
                     )),
             )
         });
@@ -382,7 +382,7 @@ impl App {
         for (i, hint) in hints.into_iter().enumerate() {
             let words = row![
                 self.mark_of(hint.button, i == 0),
-                muted(hint.words.get(), look::HINT_SIZE)
+                muted(hint.words.get(), look::hint_size())
             ]
             .spacing(look::TIGHT)
             .align_y(Alignment::Center);

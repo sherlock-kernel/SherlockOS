@@ -38,7 +38,7 @@ fn line<'a>(
         picture,
         container(
             ellipsis(crate::pathbar::visible(&entry.name))
-                .font(typography::UI_MEDIUM)
+                .font(typography::ui_medium())
                 .width(Length::Fill)
         )
         .width(Length::Fill),
@@ -96,7 +96,7 @@ impl App {
             names = names.push(
                 container(
                     ellipsis(folder_name(dir))
-                        .font(typography::UI_SEMIBOLD)
+                        .font(typography::ui_semibold())
                         .color(color::palette().text_secondary),
                 )
                 .width(more::COLUMN_WIDTH)

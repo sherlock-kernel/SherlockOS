@@ -65,25 +65,43 @@ pub const HERO_WORDS: f32 = 420.0;
 /// A game's logo on its picture, at most.
 pub const LOGO_SIZE: (f32, f32) = (600.0, 180.0);
 /// The panel's title, the hero's.
-pub const HERO_TITLE_SIZE: f32 = 44.0;
-pub const SECTION_TITLE_SIZE: f32 = 20.0;
+pub fn hero_title_size() -> f32 {
+    crate::typography::scaled(44.0)
+}
+pub fn section_title_size() -> f32 {
+    crate::typography::scaled(20.0)
+}
 /// The texts, larger than the desktop's: the game mode is read from the sofa too.
-pub const BODY_SIZE: f32 = 16.0;
-pub const META_SIZE: f32 = 14.0;
-pub const OVERLINE_SIZE: f32 = 12.5;
+pub fn body_size() -> f32 {
+    crate::typography::scaled(16.0)
+}
+pub fn meta_size() -> f32 {
+    crate::typography::scaled(14.0)
+}
+pub fn overline_size() -> f32 {
+    crate::typography::scaled(12.5)
+}
 /// A game's name under its cover or tile, and the line under it: read at three metres (lot G-13).
-pub const NAME_SIZE: f32 = 16.0;
-pub const BADGE_SIZE: f32 = 14.0;
+pub fn name_size() -> f32 {
+    crate::typography::scaled(16.0)
+}
+pub fn badge_size() -> f32 {
+    crate::typography::scaled(14.0)
+}
 /// The hero's big buttons.
 pub const PLAY_HEIGHT: f32 = 52.0;
 pub const PLAY_RADIUS: f32 = 14.0;
-pub const PLAY_SIZE: f32 = 17.0;
+pub fn play_size() -> f32 {
+    crate::typography::scaled(17.0)
+}
 pub const PLAY_PADDING: [f32; 2] = [14.0, 30.0];
 pub const ACTION_PADDING: [f32; 2] = [15.0, 22.0];
 /// A chip of the hero (Proton, the card, the controller).
 pub const CHIP_PADDING: [f32; 2] = [5.0, 11.0];
 pub const CHIP_RADIUS: f32 = 8.0;
-pub const CHIP_SIZE: f32 = 13.0;
+pub fn chip_size() -> f32 {
+    crate::typography::scaled(13.0)
+}
 /// A line of the onboarding's lists.
 pub const ROW_HEIGHT: f32 = 48.0;
 /// A shelf of the home: covers across (the library's grid counts its own, lot J-39); the gap.
@@ -154,7 +172,9 @@ pub const SHEET_PADDING: f32 = 28.0;
 pub const CHOICE_PADDING: f32 = 14.0;
 pub const PROGRESS_HEIGHT: f32 = 8.0;
 /// A figure of a game's page (« 42 h », « 12,4 Go »).
-pub const FIGURE_SIZE: f32 = 22.0;
+pub fn figure_size() -> f32 {
+    crate::typography::scaled(22.0)
+}
 pub const FIGURE_GAP: f32 = 36.0;
 /// A row of the downloads: its height, its cover.
 pub const DOWNLOAD_HEIGHT: f32 = 112.0;
@@ -164,7 +184,9 @@ pub const ROW_BUTTON: f32 = 196.0;
 /// The games « Terminés » lists at most, the last ones first.
 pub const FINISHED_MAX: usize = 6;
 /// The hints of the controller's buttons at the bottom, read from the sofa (lot G-13).
-pub const HINT_SIZE: f32 = 15.0;
+pub fn hint_size() -> f32 {
+    crate::typography::scaled(15.0)
+}
 pub const BUTTON_GLYPH: f32 = 28.0;
 /// A key cap in the hints (the last input a keyboard or the pointer): a rounded square, not a
 /// disc; the gap between two hints.
@@ -174,7 +196,9 @@ pub const GLYPH_PADDING: f32 = 9.5;
 /// A shape drawn in a button's mark.
 pub const GLYPH_SHAPE: f32 = 17.0;
 /// The letters on a button's mark (« A », « LB ») and on a key cap.
-pub const GLYPH_SIZE: f32 = 13.0;
+pub fn glyph_size() -> f32 {
+    crate::typography::scaled(13.0)
+}
 /// How long a destructive action is held, its frame's fill.
 pub const HOLD: Duration = Duration::from_millis(1200);
 /// How long a part chosen with A or Enter is drawn pressed (lot UX-32d): the kit's whole
@@ -184,7 +208,9 @@ pub const PRESS_HELD: Duration = Duration::from_millis(180);
 pub const KEYBOARD_WIDTH: f32 = 900.0;
 pub const KEY_HEIGHT: f32 = 52.0;
 pub const KEY_RADIUS: f32 = 10.0;
-pub const KEY_SIZE: f32 = 18.0;
+pub fn key_size() -> f32 {
+    crate::typography::scaled(18.0)
+}
 pub const FIELD_HEIGHT: f32 = 56.0;
 /// The icon of an empty page, of a controller's card.
 pub const EMPTY_ICON: f32 = 48.0;
@@ -348,7 +374,9 @@ pub fn shape_svg(face: Face) -> Option<&'static str> {
 /// controller, tinted by the one who draws it.
 pub const GUIDE_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5" fill="black"/></svg>"#;
 /// Sherlock's words in his bubbles.
-pub const SHERLOCK_SIZE: f32 = 14.0;
+pub fn sherlock_size() -> f32 {
+    crate::typography::scaled(14.0)
+}
 /// The movements: the focused cover growing on a spring with a slight overshoot (lot G-13; it
 /// settles in about 250 ms), a screen coming in (and from how far below), the background
 /// crossing to another game, the parallax, a shelf sliding, the placeholders' breath and their
@@ -384,7 +412,9 @@ pub const FACT_ROW: f32 = 46.0;
 /// « Boutons », the page's title.
 pub const PAD_CARD: f32 = 96.0;
 pub const BUTTONS_ROW: f32 = 40.0;
-pub const PAGE_TITLE_SIZE: f32 = 32.0;
+pub fn page_title_size() -> f32 {
+    crate::typography::scaled(32.0)
+}
 
 /// The toast of lot J-40: how long it shows, its corners, the room around its words, its
 /// widest, its distance above the hint bar, and the strip at the bottom of the screen it is
@@ -398,7 +428,9 @@ pub const TOAST_STRIP: u32 = 140;
 /// The message screen of lot J-40: its icon, its title, the width of its sentences, the room
 /// between its parts, between its buttons and above them.
 pub const MESSAGE_ICON: f32 = 44.0;
-pub const MESSAGE_TITLE_SIZE: f32 = 36.0;
+pub fn message_title_size() -> f32 {
+    crate::typography::scaled(36.0)
+}
 pub const MESSAGE_WIDTH: f32 = 620.0;
 pub const MESSAGE_GAP: f32 = 16.0;
 pub const MESSAGE_BUTTON_GAP: f32 = 10.0;

@@ -1164,7 +1164,7 @@ mod tests {
         let window = bench.evidence_window().unwrap();
         let (top, _, _) = m::SIDEBAR_PADDING;
         let (section_top, _, section_bottom) = m::NAV_SECTION_PADDING;
-        let label = sherlock_ui::typography::SECTION_LABEL_SIZE * 1.3;
+        let label = sherlock_ui::typography::section_label_size() * 1.3;
         let y = m::TITLE_BAR_HEIGHT
             + m::TOOLBAR_HEIGHT
             + 2.0 * m::BORDER_WIDTH

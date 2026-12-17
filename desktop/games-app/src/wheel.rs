@@ -109,8 +109,8 @@ fn focused_and_neighbour(app: &mut App) -> (Target, Target) {
 fn render(app: &App, at: Point, events: &[Event], name: &str) -> RgbaImage {
     let settings = Settings {
         fonts: typography::FONTS.map(Cow::Borrowed).to_vec(),
-        default_font: typography::UI,
-        default_text_size: Pixels(typography::UI_SIZE),
+        default_font: typography::ui(),
+        default_text_size: Pixels(typography::ui_size()),
         ..Settings::default()
     };
     let size = app.logical();

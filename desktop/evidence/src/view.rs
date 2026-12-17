@@ -312,7 +312,7 @@ impl App {
             ],
             None => row![
                 badge,
-                ui::body(t::APP_NAME).font(typography::UI_SEMIBOLD),
+                ui::body(t::APP_NAME).font(typography::ui_semibold()),
                 ui::body(self.location_name()).color(color::palette().text_tertiary),
                 space::horizontal(),
                 controls,
@@ -701,12 +701,12 @@ impl App {
             - metrics::ICON_SIZE
             - metrics::GAP_ICON;
         if let Some(detail) = &detail {
-            room -= detail.chars().count() as f32 * typography::UI_CHAR_WIDTH + metrics::GAP_ICON;
+            room -= detail.chars().count() as f32 * typography::ui_char_width() + metrics::GAP_ICON;
         }
         if eject.is_some() {
             room -= metrics::ICON_BUTTON;
         }
-        let chars = (room / typography::UI_CHAR_WIDTH).max(3.0) as usize;
+        let chars = (room / typography::ui_char_width()).max(3.0) as usize;
         let glyph = if volume.locked {
             Icon::Lock
         } else {
@@ -943,7 +943,7 @@ impl App {
             }
             // Cut with « … » where the shaped text stops fitting (lot E-05).
             _ => ellipsis(crate::pathbar::visible(&entry.name))
-                .font(typography::UI_MEDIUM)
+                .font(typography::ui_medium())
                 .width(Length::Fill)
                 .into(),
         };
@@ -1057,8 +1057,8 @@ impl App {
                     - metrics::PREVIEW_GAP;
                 let title = column![
                     ellipsis(crate::pathbar::visible(&entry.name))
-                        .font(typography::UI_SEMIBOLD)
-                        .size(typography::CARD_TITLE_SIZE)
+                        .font(typography::ui_semibold())
+                        .size(typography::card_title_size())
                         .width(room),
                     ellipsis(subtitle)
                         .color(color::palette().text_secondary)
@@ -1079,7 +1079,7 @@ impl App {
                             Real::Zip => t::REAL_ZIP,
                         };
                         let warning = ui::body(t::disguised(&visible(&extension), real.get()))
-                            .font(typography::UI_SEMIBOLD)
+                            .font(typography::ui_semibold())
                             .color(color::palette().salmon_text);
                         column![header, warning]
                             .spacing(metrics::PREVIEW_GAP)
@@ -1178,7 +1178,7 @@ impl App {
         };
         let small = |content: String, tint| {
             ui::body(content)
-                .size(typography::SMALL_SIZE)
+                .size(typography::small_size())
                 .color(tint)
                 .wrapping(text::Wrapping::None)
         };
@@ -1277,9 +1277,9 @@ impl App {
             let active = i == self.tabs.active;
             let name = crate::pathbar::visible(&self.name_of(location)).into_owned();
             let font = if active {
-                typography::UI_SEMIBOLD
+                typography::ui_semibold()
             } else {
-                typography::UI
+                typography::ui()
             };
             let close =
                 ui::icon_button(Icon::Close, t::CLOSE_TAB.get(), Some(Message::CloseTab(i)));
@@ -1420,8 +1420,8 @@ impl App {
         let body = container(scroll(body).height(Length::Shrink)).max_height(room);
         let card = column![
             ui::body(name)
-                .font(typography::UI_SEMIBOLD)
-                .size(typography::CARD_TITLE_SIZE),
+                .font(typography::ui_semibold())
+                .size(typography::card_title_size()),
             body,
         ]
         .push(row![
@@ -1447,8 +1447,8 @@ impl App {
         };
         let card = column![
             ui::body(t::archive_password_title(&name))
-                .font(typography::UI_SEMIBOLD)
-                .size(typography::CARD_TITLE_SIZE),
+                .font(typography::ui_semibold())
+                .size(typography::card_title_size()),
             detail,
             ui::text_field(t::ARCHIVE_PASSWORD.get(), &ask.password, None)
                 .id(crate::app::PASSWORD_FIELD)
@@ -1483,8 +1483,8 @@ impl App {
         .align_y(Alignment::Center);
         let card = column![
             ui::body(t::login_title(&login.server))
-                .font(typography::UI_SEMIBOLD)
-                .size(typography::CARD_TITLE_SIZE),
+                .font(typography::ui_semibold())
+                .size(typography::card_title_size()),
             ui::description(t::NETWORK_CREDENTIALS),
             field(t::LOGIN_USER.get(), &login.user, Field::User),
             field(t::LOGIN_DOMAIN.get(), &login.domain, Field::Domain),
@@ -1535,12 +1535,12 @@ impl App {
             ui::body(
                 elide(
                     &crate::pathbar::visible(&entry.name),
-                    (width / typography::UI_CHAR_WIDTH) as usize
+                    (width / typography::ui_char_width()) as usize
                 )
                 .into_owned()
             )
-            .font(typography::UI_SEMIBOLD)
-            .size(typography::CARD_TITLE_SIZE)
+            .font(typography::ui_semibold())
+            .size(typography::card_title_size())
             .wrapping(text::Wrapping::None),
             container(body).height(Length::Fill),
         ]
@@ -1587,8 +1587,8 @@ impl App {
                 names.len(),
                 &crate::pathbar::visible(first)
             ))
-            .font(typography::UI_SEMIBOLD)
-            .size(typography::CARD_TITLE_SIZE),
+            .font(typography::ui_semibold())
+            .size(typography::card_title_size()),
             // On a server, which has no trash, a replaced item is deleted (lot E-34).
             ui::description(
                 if self
@@ -1661,8 +1661,8 @@ impl App {
         .spacing(metrics::BUTTON_STACK_GAP);
         let card = column![
             ui::body(t::EMPTY_TRASH_QUESTION)
-                .font(typography::UI_SEMIBOLD)
-                .size(typography::CARD_TITLE_SIZE),
+                .font(typography::ui_semibold())
+                .size(typography::card_title_size()),
             ui::description(t::empty_trash_detail(self.empty_ids_len())),
             actions,
         ]
@@ -1725,8 +1725,8 @@ impl App {
         .align_y(Alignment::Center);
         let card = column![
             ui::body(t::CHOOSER_TITLE)
-                .font(typography::UI_SEMIBOLD)
-                .size(typography::CARD_TITLE_SIZE),
+                .font(typography::ui_semibold())
+                .size(typography::card_title_size()),
             ui::search_field(
                 t::CHOOSER_SEARCH.get(),
                 search,

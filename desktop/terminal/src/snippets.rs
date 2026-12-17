@@ -229,7 +229,7 @@ impl App {
             }
             let names = column![
                 row![
-                    ui::ellipsis(snippet.name.clone()).font(typography::UI_SEMIBOLD),
+                    ui::ellipsis(snippet.name.clone()).font(typography::ui_semibold()),
                     tags
                 ]
                 .spacing(metrics::GAP_ICON)
@@ -242,8 +242,8 @@ impl App {
                         .unwrap_or_default()
                         .to_owned()
                 )
-                .font(typography::CODE)
-                .size(typography::CODE_SMALL_SIZE)
+                .font(typography::code())
+                .size(typography::code_small_size())
                 .color(p.text_secondary),
             ]
             .spacing(2.0)
@@ -282,7 +282,7 @@ impl App {
                 field(text::COMMAND_HINT.get(), &editor.command, |v| send(
                     SnippetMsg::Command(v)
                 ))
-                .font(typography::CODE),
+                .font(typography::code()),
             ),
             ui::description(text::COMMAND_LINE.get()),
             labelled(

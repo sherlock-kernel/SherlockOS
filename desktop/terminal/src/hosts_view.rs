@@ -24,8 +24,8 @@ pub(crate) fn labelled<'a>(
 ) -> Element<'a, Message> {
     column![
         text(label)
-            .font(typography::UI)
-            .size(typography::SMALL_SIZE)
+            .font(typography::ui())
+            .size(typography::small_size())
             .color(color::palette().text_secondary),
         field.into()
     ]
@@ -201,7 +201,7 @@ impl App {
             ),
         ));
         let mut swatches = row![sherlock_ui::component::pressable(
-            button(text(t::NO_COLOR.get()).size(typography::SMALL_SIZE))
+            button(text(t::NO_COLOR.get()).size(typography::small_size()))
                 .padding([2.0, metrics::GAP_ICON])
                 .on_press(send(HostMsg::Color(None)))
                 .style(look::palette_item(editor.color.is_none())),
@@ -218,7 +218,7 @@ impl App {
             );
             swatches = swatches.push(iced::widget::tooltip(
                 swatch,
-                text(color_name(choice)).size(typography::SMALL_SIZE),
+                text(color_name(choice)).size(typography::small_size()),
                 iced::widget::tooltip::Position::Bottom,
             ));
         }
@@ -292,13 +292,13 @@ impl App {
             card = card.push(
                 row![
                     text(key.kind.clone())
-                        .font(typography::CODE)
-                        .size(typography::SMALL_SIZE)
+                        .font(typography::code())
+                        .size(typography::small_size())
                         .color(p.text_tertiary)
                         .width(150.0),
                     text(key.fingerprint.clone())
-                        .font(typography::CODE)
-                        .size(typography::SMALL_SIZE)
+                        .font(typography::code())
+                        .size(typography::small_size())
                         .color(p.text_primary),
                 ]
                 .spacing(metrics::GAP_ICON),
@@ -332,7 +332,7 @@ impl App {
             field(f::STARTUP_HINT.get(), &editor.startup, |v| {
                 send(HostMsg::Field(Field::Startup, v))
             })
-            .font(typography::CODE),
+            .font(typography::code()),
         ));
         part = part.push(ui::description(f::STARTUP_LINE.get()));
         let mut rules = Column::new().spacing(metrics::GAP_ICON);
@@ -356,7 +356,7 @@ impl App {
                     ui::text_field(f::PORT_HINT.get(), &rule.port, None)
                         .width(Length::Fill)
                         .on_input(move |v| { send(HostMsg::Forward(index, RowEdit::Port(v))) })
-                        .font(typography::CODE)
+                        .font(typography::code())
                 )
                 .width(90.0),
             ]
@@ -373,7 +373,7 @@ impl App {
                         ui::text_field(f::TO_HINT.get(), &rule.to, None)
                             .width(Length::Fill)
                             .on_input(move |v| send(HostMsg::Forward(index, RowEdit::To(v))))
-                            .font(typography::CODE),
+                            .font(typography::code()),
                     );
             } else {
                 line = line.push(space::horizontal());
@@ -392,7 +392,7 @@ impl App {
                     rule.auto,
                     Some(send(HostMsg::Forward(index, RowEdit::Auto(!rule.auto))))
                 ),
-                text(f::AUTO.get()).size(typography::SMALL_SIZE),
+                text(f::AUTO.get()).size(typography::small_size()),
             ]
             .spacing(metrics::GAP_ICON)
             .align_y(Alignment::Center);

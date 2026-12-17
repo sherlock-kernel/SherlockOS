@@ -135,14 +135,14 @@ impl App {
                     palette_now().text_on_accent,
                 )
             } else {
-                label((n + 1).to_string(), typography::SMALL_SIZE)
-                    .font(typography::UI_SEMIBOLD)
+                label((n + 1).to_string(), typography::small_size())
+                    .font(typography::ui_semibold())
                     .into()
             };
-            let words = label(name.get(), look::META_SIZE).font(if current {
-                typography::UI_SEMIBOLD
+            let words = label(name.get(), look::meta_size()).font(if current {
+                typography::ui_semibold()
             } else {
-                typography::UI
+                typography::ui()
             });
             line = line.push(
                 row![
@@ -182,8 +182,8 @@ impl App {
     /// A step's title and its line.
     fn heading<'a>(&self, words: String, line: &'a str) -> Part<'a> {
         column![
-            title(words, typography::TITLE_SIZE),
-            muted(line, look::BODY_SIZE)
+            title(words, typography::title_size()),
+            muted(line, look::body_size())
         ]
         .spacing(look::TIGHT)
         .into()
@@ -193,7 +193,7 @@ impl App {
     fn big<'a>(&self, target: Target, words: &'a str, main: bool) -> Part<'a> {
         let focused = self.is_focused(&target);
         let held = self.shows_press(&target);
-        let button = button(label(words, look::PLAY_SIZE).font(typography::UI_SEMIBOLD))
+        let button = button(label(words, look::play_size()).font(typography::ui_semibold()))
             .height(look::PLAY_HEIGHT)
             .padding(look::PLAY_PADDING)
             .on_press(Message::Activate(target));
@@ -247,13 +247,13 @@ impl App {
                     }
                     _ => presence_words(presence).to_owned(),
                 },
-                look::META_SIZE
+                look::meta_size()
             ),
         ]
         .spacing(look::TIGHT)
         .align_y(Alignment::Center);
         let words = column![
-            label(service.name(), look::PLAY_SIZE).font(typography::UI_SEMIBOLD),
+            label(service.name(), look::play_size()).font(typography::ui_semibold()),
             state
         ]
         .spacing(4)
@@ -269,8 +269,8 @@ impl App {
             let content: Part<'_> = if presence == Presence::Installing {
                 sherlock_ui::component::spinner(look::QUICK_ICON)
             } else {
-                label(words, look::BODY_SIZE)
-                    .font(typography::UI_SEMIBOLD)
+                label(words, look::body_size())
+                    .font(typography::ui_semibold())
                     .into()
             };
             let main = matches!(presence, Presence::SignedOut | Presence::Installed);
@@ -336,15 +336,15 @@ impl App {
             crate::pad::Kind::Nintendo => t::KIND_NINTENDO,
         };
         let mut about = column![
-            label(pad.name.clone(), look::BODY_SIZE).font(typography::UI_SEMIBOLD),
-            muted(kind.get(), look::META_SIZE)
+            label(pad.name.clone(), look::body_size()).font(typography::ui_semibold()),
+            muted(kind.get(), look::meta_size())
         ]
         .spacing(4)
         .width(Length::Fill);
         if let Some(percent) = pad.battery {
             about = about.push(muted(
                 sherlock_ui::t!("games-battery", percent = percent),
-                look::META_SIZE,
+                look::meta_size(),
             ));
         }
         let mut card = row![
@@ -358,9 +358,11 @@ impl App {
             let focused = self.is_focused(&target);
             card = card.push(pressing(
                 self.shows_press(&target),
-                button(label(t::RUMBLE_TEST.get(), look::BODY_SIZE).font(typography::UI_MEDIUM))
-                    .padding(look::ACTION_PADDING)
-                    .on_press(Message::Activate(target)),
+                button(
+                    label(t::RUMBLE_TEST.get(), look::body_size()).font(typography::ui_medium()),
+                )
+                .padding(look::ACTION_PADDING)
+                .on_press(Message::Activate(target)),
                 look::action(focused),
             ));
         }
@@ -404,8 +406,8 @@ impl App {
                     })
                     .into()
             }
-            (look::Face::Letters(letters), None) => label(letters, look::PLAY_SIZE)
-                .font(typography::UI_SEMIBOLD)
+            (look::Face::Letters(letters), None) => label(letters, look::play_size())
+                .font(typography::ui_semibold())
                 .into(),
             _ => Space::new().into(),
         };
@@ -435,7 +437,7 @@ impl App {
             let line = container(
                 row![
                     container(mark).width(look::BUTTONS_MARK),
-                    label(words.get(), look::BODY_SIZE)
+                    label(words.get(), look::body_size())
                 ]
                 .spacing(look::SMALL_GAP)
                 .align_y(Alignment::Center),
@@ -470,8 +472,8 @@ impl App {
     fn guide_mark<'a>(&self) -> Part<'a> {
         if !self.input.now.marks() {
             return container(
-                label(t::CAP_GUIDE.get(), look::GLYPH_SIZE)
-                    .font(typography::UI_SEMIBOLD)
+                label(t::CAP_GUIDE.get(), look::glyph_size())
+                    .font(typography::ui_semibold())
                     .wrapping(text::Wrapping::None),
             )
             .center_y(look::BUTTON_GLYPH)
@@ -509,7 +511,7 @@ impl App {
         if let Some(notice) = &self.notice {
             hints = hints
                 .push(Space::new().width(Length::Fill))
-                .push(muted(notice.as_str(), look::META_SIZE));
+                .push(muted(notice.as_str(), look::meta_size()));
         }
         hints.into()
     }
@@ -523,9 +525,9 @@ impl App {
         column![
             title(
                 sherlock_ui::t!("games-connect-title", service = service.name()),
-                look::SECTION_TITLE_SIZE + 4.0
+                look::section_title_size() + 4.0
             ),
-            muted(line.get(), look::BODY_SIZE),
+            muted(line.get(), look::body_size()),
         ]
         .spacing(4)
         .align_x(Alignment::Center)
@@ -552,7 +554,7 @@ impl App {
         };
         let waiting: Part<'_> = match (discord, self.steam_wait()) {
             (Some(words), _) => text(words.get())
-                .size(look::BODY_SIZE)
+                .size(look::body_size())
                 .width(w - 2.0 * look::PANEL_PADDING)
                 .align_x(Alignment::Center)
                 .into(),
@@ -560,10 +562,10 @@ impl App {
                 icon(Icon::Warning, look::EMPTY_ICON / 1.5, palette_now().amber),
                 label(
                     sherlock_ui::t!("games-connect-late", service = name),
-                    look::BODY_SIZE
+                    look::body_size()
                 )
-                .font(typography::UI_SEMIBOLD),
-                muted(t::CONNECT_LATE_LINE.get(), look::META_SIZE).align_x(Alignment::Center),
+                .font(typography::ui_semibold()),
+                muted(t::CONNECT_LATE_LINE.get(), look::meta_size()).align_x(Alignment::Center),
             ]
             .spacing(look::SMALL_GAP)
             .align_x(Alignment::Center)
@@ -580,9 +582,9 @@ impl App {
                         ),
                         None => sherlock_ui::t!("games-connect-updating", service = name),
                     },
-                    look::BODY_SIZE
+                    look::body_size()
                 ),
-                muted(t::CONNECT_UPDATING_LINE.get(), look::META_SIZE),
+                muted(t::CONNECT_UPDATING_LINE.get(), look::meta_size()),
             ]
             .spacing(look::SMALL_GAP)
             .align_x(Alignment::Center)
@@ -591,7 +593,7 @@ impl App {
                 spinner(),
                 muted(
                     sherlock_ui::t!("games-connect-waiting", service = name),
-                    look::BODY_SIZE
+                    look::body_size()
                 ),
             ]
             .spacing(look::SMALL_GAP)
@@ -606,7 +608,7 @@ impl App {
             ),
             muted(
                 sherlock_ui::t!("games-connect-private", service = service.name()),
-                look::META_SIZE
+                look::meta_size()
             ),
         ]
         .spacing(look::TIGHT)
@@ -633,7 +635,7 @@ impl App {
         let action = |target: Target, words: &'static str| {
             pressing(
                 self.shows_press(&target),
-                button(label(words, look::BODY_SIZE).font(typography::UI_SEMIBOLD))
+                button(label(words, look::body_size()).font(typography::ui_semibold()))
                     .padding([4.0, look::TAB_PADDING])
                     .on_press(Message::Activate(target.clone())),
                 look::action(focused.as_ref() == Some(&target)),

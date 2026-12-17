@@ -90,7 +90,7 @@ fn run_winit() -> iced::Result {
     .title(App::title)
     .theme(|_: &App| theme::window_theme())
     .subscription(App::subscription)
-    .default_font(typography::UI)
+    .default_font(typography::ui())
     .window(iced::window::Settings {
         size: iced::Size::new(width, height),
         // Small enough for half a laptop screen, large enough for the right-click menu

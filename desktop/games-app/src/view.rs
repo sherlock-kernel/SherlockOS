@@ -94,7 +94,7 @@ fn generated_cover<'a>(id: &Id, name: &'a str, size: f32) -> Element<'a, Message
     container(
         text(name)
             .size(size)
-            .font(typography::UI_SEMIBOLD)
+            .font(typography::ui_semibold())
             .line_height(1.1)
             .wrapping(text::Wrapping::WordOrGlyph),
     )
@@ -109,7 +109,7 @@ fn generated_cover<'a>(id: &Id, name: &'a str, size: f32) -> Element<'a, Message
 }
 
 fn title<'a>(words: impl text::IntoFragment<'a>, size: f32) -> text::Text<'a> {
-    text(words).size(size).font(typography::TITLE)
+    text(words).size(size).font(typography::title())
 }
 
 /// A secondary text: descriptions, values.
@@ -122,8 +122,8 @@ fn muted<'a>(words: impl text::IntoFragment<'a>, size: f32) -> text::Text<'a> {
 /// An overline: a section's label, in capitals.
 fn overline<'a>(words: &str) -> text::Text<'a> {
     text(words.to_uppercase())
-        .size(look::OVERLINE_SIZE)
-        .font(typography::UI_SEMIBOLD)
+        .size(look::overline_size())
+        .font(typography::ui_semibold())
         .style(|theme| text::Style {
             color: Some(palette(theme).text_secondary.into()),
         })
@@ -293,14 +293,14 @@ impl App {
         };
         let hide = pressing(
             false,
-            button(label(words, look::BODY_SIZE).font(typography::UI_SEMIBOLD))
+            button(label(words, look::body_size()).font(typography::ui_semibold()))
                 .padding([4.0, look::TAB_PADDING])
                 .on_press(press),
             look::action(true),
         );
         let mut words = column![
             sherlock_ui::component::ellipsis(t::DISCORD_OVER.get())
-                .size(look::BODY_SIZE)
+                .size(look::body_size())
                 .width(Length::Fill),
         ]
         .spacing(2)
@@ -309,7 +309,7 @@ impl App {
         if self.input.now.marks() {
             words = words.push(
                 sherlock_ui::component::ellipsis(t::DISCORD_POINTER.get())
-                    .size(look::META_SIZE)
+                    .size(look::meta_size())
                     .color(sherlock_ui::color::palette().text_secondary)
                     .width(Length::Fill),
             );
@@ -394,9 +394,9 @@ impl App {
             part = part.push(
                 label(
                     sherlock_ui::t!("games-battery-level", percent = percent),
-                    look::BODY_SIZE,
+                    look::body_size(),
                 )
-                .font(typography::UI_SEMIBOLD),
+                .font(typography::ui_semibold()),
             );
         }
         Some(part.into())
@@ -416,19 +416,19 @@ impl App {
             .align_y(Alignment::Center);
         for tab in Tab::ALL {
             let font = if Some(tab) == chosen {
-                typography::UI_SEMIBOLD
+                typography::ui_semibold()
             } else {
-                typography::UI
+                typography::ui()
             };
-            let mut words = row![label(tab.label().get(), look::BODY_SIZE).font(font)]
+            let mut words = row![label(tab.label().get(), look::body_size()).font(font)]
                 .spacing(look::TIGHT)
                 .align_y(Alignment::Center);
             let count = self.downloads().len();
             if tab == Tab::Downloads && count > 0 {
                 words = words.push(
                     container(
-                        label(count.to_string(), typography::SMALL_SIZE)
-                            .font(typography::UI_SEMIBOLD),
+                        label(count.to_string(), typography::small_size())
+                            .font(typography::ui_semibold()),
                     )
                     .center(look::BADGE)
                     .style(look::badge),
@@ -460,16 +460,16 @@ impl App {
         .align_y(Alignment::Center);
         if typing {
             field = field
-                .push(sherlock_ui::component::ellipsis(self.search.clone()).size(look::BODY_SIZE))
+                .push(sherlock_ui::component::ellipsis(self.search.clone()).size(look::body_size()))
                 .push(
-                    container(Space::new().width(2.0).height(look::BODY_SIZE + 4.0))
+                    container(Space::new().width(2.0).height(look::body_size() + 4.0))
                         .style(look::caret),
                 )
                 .push(Space::new().width(Length::Fill));
         } else {
             field = field.push(
                 sherlock_ui::component::ellipsis(search_words)
-                    .size(look::BODY_SIZE)
+                    .size(look::body_size())
                     .width(Length::Fill),
             );
         }
@@ -506,8 +506,8 @@ impl App {
                             20.0,
                             amber
                         ),
-                        label(t::OFFLINE.get(), look::BODY_SIZE)
-                            .font(typography::UI_SEMIBOLD)
+                        label(t::OFFLINE.get(), look::body_size())
+                            .font(typography::ui_semibold())
                             .color(amber),
                     ]
                     .spacing(look::TIGHT)
@@ -517,8 +517,8 @@ impl App {
             None => {}
         }
         status = status.push(
-            label(self.clock.clone().unwrap_or_else(clock), look::BODY_SIZE)
-                .font(typography::UI_SEMIBOLD),
+            label(self.clock.clone().unwrap_or_else(clock), look::body_size())
+                .font(typography::ui_semibold()),
         );
         // The « Menu » panel (lot J-36), named under the pointer and in the hints.
         let menu = iced::widget::tooltip(
@@ -532,7 +532,7 @@ impl App {
                 .align_y(Alignment::Center),
                 look::back(self.account_menu.is_some()),
             ),
-            container(label(t::HINT_MENU.get(), look::META_SIZE))
+            container(label(t::HINT_MENU.get(), look::meta_size()))
                 .padding(sherlock_ui::metrics::MENU_PADDING)
                 .style(sherlock_ui::theme::tooltip),
             iced::widget::tooltip::Position::Bottom,
@@ -556,9 +556,12 @@ impl App {
         pressing(
             self.shows_press(&Target::Back),
             button(
-                row![back_icon(), label(self.back_label().get(), look::BODY_SIZE)]
-                    .spacing(look::TIGHT)
-                    .align_y(Alignment::Center),
+                row![
+                    back_icon(),
+                    label(self.back_label().get(), look::body_size())
+                ]
+                .spacing(look::TIGHT)
+                .align_y(Alignment::Center),
             )
             .padding([12.0, look::TAB_PADDING])
             .on_press(Message::Activate(Target::Back)),
@@ -664,7 +667,7 @@ impl App {
                     .height(height)
                     .into()
             }
-            None => title(game.name.as_str(), look::HERO_TITLE_SIZE).into(),
+            None => title(game.name.as_str(), look::hero_title_size()).into(),
         }
     }
 
@@ -694,7 +697,7 @@ impl App {
     fn busy_line<'a>(&self, busy: &Busy) -> Part<'a> {
         let mut line = row![
             sherlock_ui::component::spinner(16.0),
-            label(busy.label.clone(), look::BODY_SIZE)
+            label(busy.label.clone(), look::body_size())
         ]
         .spacing(look::TIGHT + 2.0)
         .align_y(Alignment::Center);
@@ -706,7 +709,7 @@ impl App {
                     done = look::bytes(done),
                     total = look::bytes(*total)
                 ),
-                look::META_SIZE,
+                look::meta_size(),
             ));
         }
         line.into()
@@ -770,9 +773,9 @@ impl App {
             Sheet::Install => return self.install_sheet(id, name),
         };
         let mut parts =
-            column![title(heading, look::SECTION_TITLE_SIZE)].spacing(look::TIGHT + 4.0);
+            column![title(heading, look::section_title_size())].spacing(look::TIGHT + 4.0);
         if let Some(line) = line {
-            parts = parts.push(muted(line, look::BODY_SIZE));
+            parts = parts.push(muted(line, look::body_size()));
         }
         for line in self.targets() {
             for target in line {
@@ -794,13 +797,13 @@ impl App {
         let needed = self.game(id).and_then(|g| g.size);
         let mut parts = column![title(
             sherlock_ui::t!("games-install-title", game = name),
-            look::SECTION_TITLE_SIZE
+            look::section_title_size()
         )]
         .spacing(look::TIGHT + 4.0);
         if let Some(size) = needed {
             parts = parts.push(muted(
                 sherlock_ui::t!("games-install-size", size = look::bytes(size)),
-                look::BODY_SIZE,
+                look::body_size(),
             ));
         }
         for index in 0..self.full.libraries.len() {
@@ -818,7 +821,7 @@ impl App {
             Choice::Libraries => t::INSTALL_CHOOSE,
             Choice::NoRoom => t::INSTALL_NO_ROOM,
         };
-        parts = parts.push(muted(next.get(), look::BODY_SIZE));
+        parts = parts.push(muted(next.get(), look::body_size()));
         for line in self.targets() {
             for target in line {
                 parts = parts.push(self.sheet_choice(target));
@@ -841,7 +844,7 @@ impl App {
         let library = self.full.libraries.get(index)?;
         let path = library.path.display().to_string();
         let name = library.label.clone().unwrap_or(path);
-        let mut words = column![label(name, look::BODY_SIZE).font(typography::UI_SEMIBOLD)];
+        let mut words = column![label(name, look::body_size()).font(typography::ui_semibold())];
         let mut room = true;
         if let Some(space) = library.space {
             words = words.push(muted(
@@ -850,7 +853,7 @@ impl App {
                     free = look::bytes(space.free),
                     total = look::bytes(space.total)
                 ),
-                look::META_SIZE,
+                look::meta_size(),
             ));
             if let Some(needed) = needed
                 && needed > space.free
@@ -862,7 +865,7 @@ impl App {
                         needed = look::bytes(needed),
                         free = look::bytes(space.free)
                     ),
-                    look::META_SIZE,
+                    look::meta_size(),
                 ));
             }
             let used = 1.0 - space.free as f32 / space.total.max(1) as f32;
@@ -888,16 +891,16 @@ impl App {
                 } else {
                     t::INSTALL_IN_STEAM
                 };
-                label(words.get(), look::BODY_SIZE)
-                    .font(typography::UI_SEMIBOLD)
+                label(words.get(), look::body_size())
+                    .font(typography::ui_semibold())
                     .into()
             }
-            Target::Confirm => label(t::UNINSTALL_CONFIRM.get(), look::BODY_SIZE)
-                .font(typography::UI_SEMIBOLD)
+            Target::Confirm => label(t::UNINSTALL_CONFIRM.get(), look::body_size())
+                .font(typography::ui_semibold())
                 .into(),
-            Target::Back => label(t::CANCEL.get(), look::BODY_SIZE).into(),
+            Target::Back => label(t::CANCEL.get(), look::body_size()).into(),
             _ => match self.words(&target) {
-                Some(words) => label(words, look::BODY_SIZE).into(),
+                Some(words) => label(words, look::body_size()).into(),
                 None => Space::new().into(),
             },
         };
@@ -933,8 +936,8 @@ impl App {
                 look::MESSAGE_ICON,
                 sherlock_ui::color::palette().amber_text,
             ),
-            title(heading, look::MESSAGE_TITLE_SIZE).align_x(Alignment::Center),
-            muted(line, look::BODY_SIZE).align_x(Alignment::Center)
+            title(heading, look::message_title_size()).align_x(Alignment::Center),
+            muted(line, look::body_size()).align_x(Alignment::Center)
         ]
         .spacing(look::MESSAGE_GAP)
         .max_width(look::MESSAGE_WIDTH)
@@ -950,7 +953,7 @@ impl App {
             };
             buttons = buttons.push(pressing(
                 self.shows_press(&target),
-                button(label(words, look::PLAY_SIZE).font(typography::UI_SEMIBOLD))
+                button(label(words, look::play_size()).font(typography::ui_semibold()))
                     .height(look::PLAY_HEIGHT)
                     .padding(look::PLAY_PADDING)
                     .on_press(Message::Activate(target)),
@@ -1027,8 +1030,8 @@ impl App {
     ) -> Part<'a> {
         if !input.marks() {
             return container(
-                label(look::key_cap(button).get(), look::GLYPH_SIZE)
-                    .font(typography::UI_SEMIBOLD)
+                label(look::key_cap(button).get(), look::glyph_size())
+                    .font(typography::ui_semibold())
                     .wrapping(text::Wrapping::None),
             )
             .center_y(look::BUTTON_GLYPH)
@@ -1048,8 +1051,8 @@ impl App {
                     })
                     .into()
             }
-            (look::Face::Letters(letters), None) => label(letters, look::GLYPH_SIZE)
-                .font(typography::UI_SEMIBOLD)
+            (look::Face::Letters(letters), None) => label(letters, look::glyph_size())
+                .font(typography::ui_semibold())
                 .wrapping(text::Wrapping::None)
                 .into(),
             _ => Space::new().into(),
@@ -1070,9 +1073,12 @@ impl App {
             row![].spacing(look::HINT_GAP).align_y(Alignment::Center),
             |bar, (i, (button, words))| {
                 bar.push(
-                    row![self.mark_of(button, i == 0), muted(words, look::HINT_SIZE)]
-                        .spacing(look::TIGHT)
-                        .align_y(Alignment::Center),
+                    row![
+                        self.mark_of(button, i == 0),
+                        muted(words, look::hint_size())
+                    ]
+                    .spacing(look::TIGHT)
+                    .align_y(Alignment::Center),
                 )
             },
         )
@@ -1135,7 +1141,7 @@ impl App {
             container(
                 row![
                     self.mark(look::Button::South),
-                    label(words.get(), look::BODY_SIZE).font(typography::UI_SEMIBOLD)
+                    label(words.get(), look::body_size()).font(typography::ui_semibold())
                 ]
                 .spacing(look::TIGHT + 2.0)
                 .align_y(Alignment::Center)
@@ -1175,8 +1181,8 @@ impl App {
                         20.0,
                         sherlock_ui::color::palette().text_secondary,
                     ),
-                    label(keyboard.shown(), look::KEY_SIZE),
-                    container(Space::new().width(2.0).height(look::KEY_SIZE + 4.0))
+                    label(keyboard.shown(), look::key_size()),
+                    container(Space::new().width(2.0).height(look::key_size() + 4.0))
                         .style(look::caret),
                 ]
                 .spacing(look::TIGHT + 2.0)
@@ -1221,7 +1227,7 @@ impl App {
                 pressing(
                     self.shows_press(&target),
                     button(
-                        container(label(words, look::KEY_SIZE).font(typography::UI_MEDIUM))
+                        container(label(words, look::key_size()).font(typography::ui_medium()))
                             .center(Length::Fill),
                     )
                     .width(Length::FillPortion(portion))

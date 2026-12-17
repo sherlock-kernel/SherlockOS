@@ -29,7 +29,7 @@ impl App {
     /// « Accès rapide » from there.
     pub(super) fn settings_layer<'a>(&'a self, page: &'a Settings) -> Part<'a> {
         let mut top = row![
-            title(t::TITLE.get(), look::PAGE_TITLE_SIZE),
+            title(t::TITLE.get(), look::page_title_size()),
             Space::new().width(Length::Fill),
         ]
         .spacing(look::SMALL_GAP)
@@ -40,9 +40,9 @@ impl App {
         top = top.push(
             label(
                 self.clock.clone().unwrap_or_else(super::clock),
-                look::BODY_SIZE,
+                look::body_size(),
             )
-            .font(typography::UI_SEMIBOLD),
+            .font(typography::ui_semibold()),
         );
         // The password: a page of its own, between the title and the hints, as the
         // console's; the rows under a sheet would cross its title.
@@ -54,7 +54,7 @@ impl App {
                             "games-settings-password-for",
                             network = network.ssid.as_str()
                         ),
-                        look::SECTION_TITLE_SIZE
+                        look::section_title_size()
                     ),
                     self.keys(keyboard, Some(Icon::Lock)),
                 ]
@@ -125,10 +125,10 @@ impl App {
                     container(
                         row![
                             sherlock_ui::component::icon(section.icon(), look::QUICK_ICON, ink),
-                            label(section.label().get(), look::BODY_SIZE + 1.0).font(if chosen {
-                                typography::UI_SEMIBOLD
+                            label(section.label().get(), look::body_size() + 1.0).font(if chosen {
+                                typography::ui_semibold()
                             } else {
-                                typography::UI_MEDIUM
+                                typography::ui_medium()
                             }),
                         ]
                         .spacing(look::TIGHT + 6.0)
@@ -159,7 +159,7 @@ impl App {
             Sub::Profiles => t::PROFILE.get().to_owned(),
             Sub::None => page.current().label().get().to_owned(),
         };
-        let mut list = column![title(heading, look::SECTION_TITLE_SIZE)].spacing(look::TIGHT);
+        let mut list = column![title(heading, look::section_title_size())].spacing(look::TIGHT);
         let focused = page
             .focused()
             .filter(|_| self.input.now.rings() && page.keyboard.is_none());
@@ -256,7 +256,7 @@ impl App {
         ]
         .spacing(look::SMALL_GAP);
         if let Some(words) = &page.line {
-            pane = pane.push(muted(words.clone(), look::META_SIZE + 1.0));
+            pane = pane.push(muted(words.clone(), look::meta_size() + 1.0));
         }
         container(pane)
             .width(Length::Fill)
@@ -494,10 +494,10 @@ impl App {
         let mut parts = column![
             row![
                 sherlock_ui::component::icon(icon, look::QUICK_ICON, p.text_primary),
-                label(name.to_owned(), look::BODY_SIZE)
-                    .font(typography::UI_MEDIUM)
+                label(name.to_owned(), look::body_size())
+                    .font(typography::ui_medium())
                     .width(Length::Fill),
-                muted(value, look::BODY_SIZE),
+                muted(value, look::body_size()),
             ]
             .spacing(look::PANEL_ROW_GAP)
             .align_y(Alignment::Center)
@@ -576,10 +576,10 @@ impl App {
                                     look::QUICK_ICON,
                                     sherlock_ui::color::palette().text_primary,
                                 ),
-                                label(name.to_owned(), look::BODY_SIZE)
-                                    .font(typography::UI_MEDIUM)
+                                label(name.to_owned(), look::body_size())
+                                    .font(typography::ui_medium())
                                     .width(Length::Fill),
-                                muted(words, look::BODY_SIZE),
+                                muted(words, look::body_size()),
                             ]
                             .spacing(look::PANEL_ROW_GAP)
                             .align_y(Alignment::Center),
@@ -629,10 +629,10 @@ impl App {
 fn info<'a>(name: &str, value: String) -> Part<'a> {
     container(
         row![
-            label(name.to_owned(), look::BODY_SIZE)
-                .font(typography::UI_MEDIUM)
+            label(name.to_owned(), look::body_size())
+                .font(typography::ui_medium())
                 .width(Length::Fill),
-            muted(value, look::BODY_SIZE),
+            muted(value, look::body_size()),
         ]
         .spacing(look::PANEL_ROW_GAP)
         .align_y(Alignment::Center),
@@ -645,7 +645,7 @@ fn info<'a>(name: &str, value: String) -> Part<'a> {
 
 /// A sentence under or between the rows.
 fn line<'a>(words: String) -> Part<'a> {
-    container(muted(words, look::META_SIZE + 1.0))
+    container(muted(words, look::meta_size() + 1.0))
         .padding([look::TIGHT, look::QUICK_CELL_PADDING])
         .into()
 }
