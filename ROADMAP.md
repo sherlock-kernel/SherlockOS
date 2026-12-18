@@ -748,6 +748,27 @@ screenshots.
 | AD-08 | The documentation and the manual test plan for the reference laptop | Done with AD-07 (#1209): `docs/apple-devices.md`, `docs/apple-devices-test-plan.md` (the desktop steps); the owner's test on the reference laptop to come |
 | AD-09 | Where the time of a receive goes: one journal line per step with its duration and the transfer's KB/s; the agent woken by Owly's output; the MT7921's speed explained (hidden access point, no Block Ack) and its tests in the plan | Done (#1286); the owner's timed receives and step 9 to come |
 
+## Phone Link
+
+The iPhone on the desktop as with Microsoft's Phone Link, over the Bluetooth pairing and nothing
+installed on it (ADR 0078, `docs/phone.md`): its notifications with their actions (ANCS), its SMS
+and iMessages read and answered (MAP), its calls taken and made through the computer's audio or
+the AirPods (HFP), its contacts' names (PBAP); a « Téléphone » application and a guided set-up in
+Control Room. iOS' limits said in the interface: only the messages received while connected, no
+group conversation, no media.
+
+| ID | Item | State |
+| --- | --- | --- |
+| PL-01 | ADR 0078 and the benchmark (Phone Link, Intel Unison, KDE Connect, ancs4linux): the profiles iOS gives, PipeWire's telephony for the HF role, obexd for MAP and PBAP, memory only, the lots | Done |
+| PL-02 | The `phone` library: ANCS's events, commands and answers (reassembled), bMessage read and written, vCards, phone numbers compared; every input from the phone bounded, tests on recorded frames | Planned |
+| PL-03 | `sherlockos-phone`, notifications: the phone chosen (`phone.conf`), the LE advertisement that solicits ANCS, the GATT client through BlueZ, the desktop's notifications with the iPhone's actions, every application by default, the muted ones dropped (`muted`); `org.sherlockos.Phone1`; tested on a private bus against a fake BlueZ and a fake iPhone's ANCS | Planned |
+| PL-04 | Messages: MAP through obexd (`bluez-obex` in `sherlockos-hardware`), the new messages fetched and shown with « Répondre », the reply pushed, the conversations in memory; tested against a fake obexd | Planned |
+| PL-05 | Contacts: PBAP through obexd, in memory, the names on messages and calls; tested against a fake obexd | Planned |
+| PL-06 | Calls: HFP's hands-free role through PipeWire's `org.pipewire.Telephony`, the incoming call's notification with « Répondre » and « Refuser », dialling, hanging up, « Muet », the keypad; tested against a fake telephony service | Planned |
+| PL-07 | « Téléphone », the application: conversations and replies with iOS' limits said, calls and the dial pad, the call window; captures | Planned |
+| PL-08 | Control Room › « Téléphone »: the guided set-up (pairing, the iPhone's « Afficher les notifications » and « Synchroniser les contacts »), the state and switch of each part, the iPhone's applications each with « Muet », « Tout effacer »; the owner's test plan | Planned |
+| PL-09 | The iPhone's battery (BlueZ's `Battery1`: HFP's `battchg`, or the BLE Battery Service; charging unknown) fed into the desktop's shared « Batteries » surface once it lands | Planned |
+
 ## Interface and experience
 
 The audit of every surface, of its motion and of the windows without our style, the direction and
