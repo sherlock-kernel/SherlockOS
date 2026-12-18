@@ -795,7 +795,7 @@ FUSE, the state of each file, a fake iCloud server for every test.
 | IC-08 | iCloud Photos' calls: the library by pages, the smart albums, the user's albums, the originals, the Live Photos' videos, the renderings; against the fake server | Done (#1391) |
 | IC-09 | « Photos iCloud » in the file system and Evidence: « Photothèque » by month, « Favoris », « Vidéos », the albums, thumbnails from Apple's renderings, HEIC and Live Photos | Planned |
 | IC-10 | Advanced Data Protection: the approval on a trusted device (`enableDeviceConsentForPCS`, `requestPCS`), asked again when it expires | Planned |
-| IC-11 | Calendars: CalDAV with an app-specific password, the events in the bar's calendar panel | Done (#PR) |
+| IC-11 | Calendars: CalDAV with an app-specific password, the events in the bar's calendar panel | Done (#1418) |
 | IC-12 | Contacts: CardDAV with the same password, in the launcher's search | Done (#PR) |
 | IC-13 | The owner's test plan on his account (`docs/icloud-test-plan.md`) | Planned |
 
@@ -817,7 +817,7 @@ group conversation, no media.
 | PL-05 | Contacts: PBAP through obexd, in memory, the names on messages and calls; tested against a fake obexd | Done |
 | PL-06 | Calls: HFP's hands-free role through PipeWire's `org.pipewire.Telephony`, the incoming call's notification with « Répondre » and « Refuser », dialling, hanging up, « Muet », the keypad; tested against a fake telephony service | Done |
 | PL-07 | « Téléphone », the application: conversations and replies with iOS' limits said, calls and the dial pad, the call window; captures | Done |
-| PL-08 | Control Room › « Téléphone »: the guided set-up (pairing, the iPhone's « Afficher les notifications » and « Synchroniser les contacts »), the state and switch of each part, the iPhone's applications each with « Muet », « Tout effacer »; the owner's test plan | Planned |
+| PL-08 | Control Room › « Téléphone »: the guided set-up (pairing, the iPhone's « Afficher les notifications » and « Synchroniser les contacts »), the state and switch of each part, the iPhone's applications each with « Muet », « Tout effacer »; the owner's test plan | Done |
 | PL-09 | The iPhone's battery (BlueZ's `Battery1`: HFP's `battchg`, or the BLE Battery Service; charging unknown) fed into the desktop's shared « Batteries » surface once it lands | Done |
 
 ## Android phones
@@ -842,7 +842,7 @@ Room page as the iPhone's (ADR 0078). Quick Share for files with Android phones,
 | AN-08 | Messages: the SMS and MMS history and sending, in « Téléphone » as a backend beside MAP (after PL-04, PL-07) | Planned |
 | AN-09 | Calls: ringing, missed, the caller's name, « Couper la sonnerie »; answering stays HFP's (after PL-06) | Planned |
 | AN-10 | Files over KDE Connect: received into « Téléchargements » (a bar, « Afficher dans Evidence »), texts and links shown; sent from the sharing agent's picker, where the linked phones come first beside the Apple devices, reached by « Envoyer à un appareil… » in Evidence, the desktop and the launcher | Done |
-| AN-11 | The phone as touchpad and keyboard through the compositor; the commands the phone may run, listed by the user | Planned |
+| AN-11 | The phone as touchpad and keyboard through the compositor; the commands the phone may run, listed by the user | Done |
 | AN-12 | The `quick-share` library: the mDNS service and endpoint, UKEY2, the secure channel, the frames, the four-digit code; tested against a fake peer | Planned |
 | AN-13 | Quick Share receiving in `sherlockos-share`: the same « Recevoir » window as AirDrop's, the BLE advertisement for its length only, the request's sheet with the code | Planned |
 | AN-14 | Quick Share sending: Android devices beside Apple ones in the same picker, from Evidence, the launcher and the Dock | Planned |
