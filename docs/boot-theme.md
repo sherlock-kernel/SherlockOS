@@ -3,7 +3,7 @@
 `sherlockos-boot-theme` gives GRUB the look of the board `docs/design/planches/MenuBoot.dc.html`
 (lot S-19): the background of the system screens with its two discs, SherlockOS's wordmark where the board has
 Sherlock, the title « Que veux-tu démarrer ? », the entries as cards (the chosen one in cream),
-the countdown, as a line of text and a thin bar that empties, and the keys to use. It works with the menu that
+the countdown, as a line of text and a thin bar that fills, and the keys to use. It works with the menu that
 `sherlockos-grub-config` writes (`docs/disk.md`): GRUB's menu and modules are on the EFI
 partition, and so is the theme.
 
@@ -56,7 +56,11 @@ language read and the French texts.
 GRUB cannot scale a theme: its fonts are pictures of a size. The theme is rendered three times:
 at scale 1 and at scale 2, with fonts made by `grub-mkfont` from Inter (13, 17 and 34 px, and
 their double) and JetBrains Mono for the command line, and a compact one for small screens (one
-column in proportions of the screen, 12, 15 and 24 px, no wordmark).
+column in proportions of the screen, the countdown and the keys counted from its bottom, 12, 15
+and 24 px, no wordmark). GRUB reads positions as whole numbers of percent and pixels
+(`50%+190`): « 83.5% » in the compact theme made it refuse the whole theme, with « invalid
+proportional value » and a key to press, then its text menu, on every screen under 1140 px wide
+until lot S-42.
 
 GRUB's `auto` mode is the firmware's, which on many laptops is not the panel's own: the picture is
 then stretched by the panel and looks soft. `sherlockos-boot-theme` reads the panel's native mode
@@ -72,10 +76,21 @@ mode stays `auto`. The scale follows the same mode: 2 from 1600 lines (a 2560 by
 
 The entries are cards filled by a faint white (4 %) with a 1 px outline, the chosen one in cream
 with a slightly larger radius (nine-piece pictures rendered at the scale, `item_*.png` and
-`select_*.png`). The countdown is a text (« Starting automatically in 3 s ») and, above it, a
-`progress_bar` with the same `__timeout__` id: a pill of 10 px (at scale 1) whose track
-(`bar_*.png`, faint white) and fill (`hl_*.png`, the board's green `#85C595`) are nine-piece
-pictures of one shape, the fill laid over the track (`highlight_overlay`), so that its end stays rounded as it shrinks. The icons are the
+`select_*.png`). The countdown is a text (« Starting automatically in 3 s », the `label` with the
+`__timeout__` id, its one place) and, above it, a `progress_bar` with the same id: the board's
+pill of 6 px (12 at scale 2), its track (`bar_*.png`) faint white, its fill (`hl_*.png`) the
+board's green `#85C595`, laid over the track (`highlight_overlay`) so that its end stays rounded.
+The bar fills as the time runs out.
+
+GRUB gives a `progress_bar` 28 px at least, whatever height the theme asks (`get_minimal_size`
+in `gui_progress_bar.c`), and stretches the bar's pictures over that height. Until lot S-42 the
+pill was nine pieces of 10 px: GRUB drew it 28 px high, over the countdown's text and the keys.
+Now the bar has a band of its own, from the end of the entries' box to the pill (22 px, the
+board's gap, then 6 px, doubled at scale 2), and only its three top pieces (`bar_nw`, `bar_n`,
+`bar_ne`, the same for `hl_`), each the band's height, transparent above the pill: GRUB draws
+nothing under them, however high it makes the band. The bar has no `text`: GRUB would make it as
+high as that text's font more, and say the time twice. GRUB's own « The highlighted entry will be
+executed automatically in 3s. » is its text menu's, never shown with the theme. The icons are the
 author's, reduced by area averaging from 1254 px pictures (`The icons` below); they are not
 resampled again.
 
@@ -90,8 +105,9 @@ splash is as sharp as the menu.
 
 GRUB has no variable for the screen's size, yet many machines start it at 800 by 600 or 1024 by
 768 (an old firmware, a projector, a virtual machine). So, when the menu shows, `entries.cfg`
-tries the themes from the largest: each folder has a probe font, whose characters (28 by 62 px at
-scale 1) are too big for GRUB to open its graphical terminal on a screen smaller than 1120 by 744
+tries the themes from the largest: each folder has a probe font, whose characters (28 by 47 px at
+scale 1, 56 by 96 at scale 2) are too big for GRUB to open its graphical terminal, inside its
+border of 10 px, on a screen smaller than 1140 by 584 (2260 by 1172)
 (40 columns and 12 rows at least). The first theme whose terminal opens is used, the compact one
 otherwise; if even that one cannot open, GRUB's own text menu stays on the firmware's console,
 never a black screen.
@@ -116,6 +132,7 @@ case; `grub-script-check` reads both files.
 | Path | Content |
 | --- | --- |
 | `distro/packages/sherlockos/boot-theme/render.sh` | Renders the theme at the build (`rsvg-convert`, `grub-mkfont`), before the workspace |
+| `distro/packages/sherlockos/boot-theme/tests/check-layout.py` | Checks the rendered theme's layout on every screen and in both languages (`The test` below) |
 | `distro/packages/sherlockos/boot-theme/theme.cfg` | Sourced at the top of `grub.cfg`: scale, fonts, `gfxterm`, French, the splash's command line |
 | `distro/packages/sherlockos/boot-theme/entries.cfg` | Sourced at its end: the other systems (`/efi/grub/other-systems.cfg`, counted in `sherlockos_others`), the firmware, the start of the themed menu |
 | `distro/packages/sherlockos/boot-theme/sherlockos-boot-theme` | Copies the theme to `/efi/grub/sherlockos`, writes `settings.cfg`, GRUB's French messages, `grubenv` |
@@ -193,11 +210,29 @@ command line, since the command line can no longer be edited.
 
 ## The test
 
+`distro/packages/sherlockos/boot-theme/tests/check-layout.py` checks the layout at the build,
+after `render.sh` (the recipe's `build()`): on 18 screens from 640 by 480 to 3840 by 2400 (16:9,
+16:10, 4:3, 1366 by 768, 1920 by 1200, 2560 by 1600), the theme GRUB takes there (its probe
+fonts), in English and in French, placed as GRUB places it (whole percents and pixels, then the
+least size of each component: 28 px for a bar, a label's font and text). It fails when a
+component leaves the screen or meets another, when the bar's pill comes within 4 px of a text,
+when the bar has a text or the countdown is in more than one label, when the menu shows fewer
+than 5 entries without scrolling, or when a nine-piece picture is missing or sized unlike its row
+and column. It reads the fonts and the pictures itself:
+
+    distro/packages/sherlockos/boot-theme/render.sh /tmp/theme
+    python3 -I distro/packages/sherlockos/boot-theme/tests/check-layout.py /tmp/theme
+
+The menu's box is the same with one entry or many: GRUB draws the entries inside it, and scrolls
+past the last one it holds.
+
 The CI job `disk` boots the disk through GRUB with `BOOT_CAPTURES=1`: the bench takes a screenshot
 every second (`capture-<second>.png` in the `disk-boot` artifact), the menu at 1920 by 1080 among
 the first. Then `distro/tests/disk-variant.sh` writes copies of the disk with GRUB at 800 by 600,
-1024 by 768 and 1920 by 1080 and a stand-in Windows entry (never booted), that the bench starts
-for screenshots only (`BOOT_CAPTURE_ONLY=1`, `boot-disk-<size>/`). The boot marker checks that the
+1024 by 768 (the compact theme), 1280 by 720 in French, 1920 by 1080, 1920 by 1200 in French (1x)
+and 2560 by 1600 (2x, the scale `sherlockos-boot-theme` gives that screen), and a stand-in
+Windows entry and snapshot (never booted), that the bench starts for screenshots only
+(`BOOT_CAPTURE_ONLY=1`, `boot-disk-<size>/`). The boot marker checks that the
 theme is on the EFI partition, that the command line holds `splash` (the theme's `theme.cfg` ran),
 that GRUB wrote `boot_success=0` and that `sherlockos-boot-done.service` then wrote `1`.
 
