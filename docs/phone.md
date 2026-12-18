@@ -32,6 +32,62 @@ iPhone writes them (`desktop/phone/tests/fixtures`).
 | `number` | Numbers compared on their last nine digits (`06 12 34 56 78` is `+33 6 12 34 56 78`), a number made dialable (`+`, digits, `*`, `#`), the book of names by number (`Book`) | 32 characters dialled |
 | `text` | A text of the phone before it is shown: invalid UTF-8 replaced, control characters and bidirectional overrides dropped, at most two line breaks in a row, cut with « … »; the markup of the desktop's notifications escaped | Its caller's |
 
+## The service (`sherlockos-phone`, lot PL-03)
+
+A program of the session, started and kept by `sherlockos-session` in the desktop mode, as the
+user, without privilege; a second one finds `org.sherlockos.Phone` taken and stops. One loop
+(`phone::service`) follows BlueZ's signals on the system bus, the desktop's notifications, the
+setting and the readers' requests, with a tick of 250 ms for time and BlueZ's bursts.
+
+**The setting**, `$XDG_CONFIG_HOME/sherlockos/phone.conf` (`desktop_config::phone`), read again
+when it changes:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `phone` | none: the first paired device whose icon is `phone` | The phone, by its Bluetooth address |
+| `notifications`, `messages`, `calls`, `contacts` | `true` | Each part on or off |
+| `muted` | empty | The iPhone's applications whose notifications are dropped, bundle identifiers, comma-separated |
+
+**Notifications (ANCS).**
+
+1. While notifications are on and no ANCS link is up, an LE advertisement is registered with
+   BlueZ (`/org/sherlockos/phone/advertisement`: `peripheral`, the adapter's name,
+   `SolicitUUIDs` = ANCS's service), so that the iPhone lists the computer and connects to it
+   over BLE; it is withdrawn once the link is up or the switch is off.
+2. The ANCS characteristics of a connected device (the phone's own, else any connected one:
+   over BLE an iPhone may be a device object of its own): when it is **paired**, `StartNotify`
+   on the Data Source, then on the Notification Source, on a thread (the first may wait for
+   the pairing the user confirms). When it is **not paired**, `Device1.Pair` once: the
+   session's agent shows the code, nothing pairs without « Confirmer ».
+3. Each event (`phone::center`): its attributes asked, then its application's name once per
+   application, one command at a time, an answer given up after 2 s. Every application is
+   shown, none filtered; a muted one is dropped and listed (`Apps`). Pre-existing ones show
+   without sound and at low urgency; an incoming call is urgent and stays after a button.
+4. The desktop's notification: the application's name as the sender, the title as the summary
+   (the application's name without one), the subtitle and the message as the body (markup
+   escaped), the iPhone's icon (`phone`), the actions' labels as buttons `positive` and
+   `negative`, which send Perform Notification Action. Removed on the iPhone, closed on the
+   desktop; at most 64 open, the oldest closed first.
+
+**`org.sherlockos.Phone1`** at `/org/sherlockos/Phone` on the session bus:
+
+| Member | What |
+| --- | --- |
+| `Phone`, `Address`, `Connected` | The phone's name, address, whether it is linked |
+| `Notifications` | `off`, `waiting` (no ANCS link yet), `pairing`, `on`, `unavailable` (no adapter) |
+| `Battery` | BlueZ's `Battery1` of the phone (or of its BLE device), 0 to 100; -1 unknown |
+| `Apps()` | The iPhone's applications seen since the session began: bundle identifier and name, by name |
+| `ClearAll()` | « Tout effacer »: the phone's notifications closed, everything the service holds forgotten |
+| `Changed` | A signal: something changed, read again |
+
+**Tests** (`cargo test -p phone`), on a private bus of their own (`tests/common`): a fake BlueZ
+(an adapter and its advertising manager, the iPhone's device and battery, its ANCS service whose
+Control Point answers on the Data Source in parts of 20 bytes, as an iPhone with a small MTU),
+and a fake notification daemon. The advertisement registered with its solicitation, the
+subscriptions in Apple's order, a message shown with its button, the button sent back, a muted
+application listed and not shown, a removal closing, « Tout effacer »; an unpaired iPhone asked
+to pair once and not listened to; nothing advertised nor listened to with notifications off.
+
 ## Privacy
 
 - The conversations, the calls and the contacts are kept **in memory only**, by the session
