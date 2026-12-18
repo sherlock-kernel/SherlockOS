@@ -83,30 +83,36 @@ impl Service {
             return;
         }
         self.contacts.pulling = true;
-        let session = zbus::blocking::Connection::from(self.session.clone());
+        // On the connection's executor, not a thread of its own: the phone may take its time to
+        // answer, the loop goes on meanwhile.
+        let session = self.session.clone();
         let inputs = self.inputs.clone();
-        let spawned = std::thread::Builder::new()
-            .name("phone-pbap".into())
-            .spawn(move || {
-                let created = obex::create_session(&session, &address, "pbap").and_then(|path| {
-                    session.call_method(
-                        Some(obex::SERVICE),
-                        path.as_str(),
-                        Some(obex::PHONEBOOK),
-                        "Select",
-                        &("int", "pb"),
-                    )?;
-                    Ok(path)
-                });
-                let _ = inputs.unbounded_send(Input::PbapSession(
-                    address,
-                    created.map_err(|e| e.to_string()),
-                ));
-            });
-        if let Err(error) = spawned {
-            tracing::warn!(%error, "no thread for PBAP");
-            self.contacts.pulling = false;
-        }
+        self.session
+            .executor()
+            .spawn(
+                async move {
+                    let created = async {
+                        let path = obex::create_session(&session, &address, "pbap").await?;
+                        session
+                            .call_method(
+                                Some(obex::SERVICE),
+                                path.as_str(),
+                                Some(obex::PHONEBOOK),
+                                "Select",
+                                &("int", "pb"),
+                            )
+                            .await?;
+                        Ok::<_, zbus::Error>(path)
+                    }
+                    .await;
+                    let _ = inputs.unbounded_send(Input::PbapSession(
+                        address,
+                        created.map_err(|e| e.to_string()),
+                    ));
+                },
+                "phone-pbap",
+            )
+            .detach();
     }
 
     /// The PBAP session is open: the whole book pulled, names and numbers only.

@@ -88,39 +88,39 @@ pub fn take(path: &Path, max: usize) -> std::io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// A session with the phone at `address`: `map` or `pbap`. May wait for the phone: called on a
-/// thread of its own.
-pub fn create_session(
-    session: &zbus::blocking::Connection,
+/// A session with the phone at `address`: `map` or `pbap`. May wait for the phone (until the
+/// connection's method timeout): run off the service's loop (`spawn`).
+pub async fn create_session(
+    session: &Connection,
     address: &str,
     target: &str,
 ) -> zbus::Result<String> {
     let mut args: HashMap<&str, Value<'_>> = HashMap::new();
     args.insert("Target", Value::from(target));
-    let reply = session.call_method(
-        Some(SERVICE),
-        CLIENT_PATH,
-        Some(CLIENT),
-        "CreateSession",
-        &(address, args),
-    )?;
+    let reply = session
+        .call_method(
+            Some(SERVICE),
+            CLIENT_PATH,
+            Some(CLIENT),
+            "CreateSession",
+            &(address, args),
+        )
+        .await?;
     let path: OwnedObjectPath = reply.body().deserialize()?;
     Ok(path.to_string())
 }
 
 /// MAP's working folder set to `folder` (`telecom/msg`).
-pub fn set_folder(
-    session: &zbus::blocking::Connection,
-    map: &str,
-    folder: &str,
-) -> zbus::Result<()> {
-    session.call_method(
-        Some(SERVICE),
-        map,
-        Some(MESSAGE_ACCESS),
-        "SetFolder",
-        &(folder,),
-    )?;
+pub async fn set_folder(session: &Connection, map: &str, folder: &str) -> zbus::Result<()> {
+    session
+        .call_method(
+            Some(SERVICE),
+            map,
+            Some(MESSAGE_ACCESS),
+            "SetFolder",
+            &(folder,),
+        )
+        .await?;
     Ok(())
 }
 

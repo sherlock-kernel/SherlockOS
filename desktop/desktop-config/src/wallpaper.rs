@@ -21,6 +21,13 @@
 //! interval = 30
 //! # true: in a shuffled order; false (default): in the order of their names.
 //! shuffle = false
+//! # A video of the user's, played in a loop without sound over `path`, its still frame (lot
+//! # PZ-13): it comes before the slideshow.
+//! video = /home/me/.cache/sherlockos/wallpaper-videos/waves.webm
+//! # On battery (lot PZ-14): pause (default), play, or a percentage below which it pauses.
+//! video-on-battery = pause
+//! # Frames per second at most: native (default, the video's own), or a number such as 30.
+//! video-fps = native
 //! ```
 
 use sherlock_ui::wallpapers::{self, ThemeVariant};
@@ -106,7 +113,69 @@ pub struct Config {
     pub slideshow: Slideshow,
     pub interval: Interval,
     pub shuffle: bool,
+    /// A video played in a loop, without sound, over `path`, its still frame (lot PZ-13): the
+    /// compositor shows the still first, then the video once its first frame is there. Every
+    /// other reader (the lock screen, the backdrops, the accent) takes the still.
+    pub video: Option<PathBuf>,
+    /// What the video does on battery (lot PZ-14).
+    pub on_battery: OnBattery,
+    /// Frames per second the video shows at most, `None` for its own (lot PZ-14).
+    pub video_fps: Option<u32>,
 }
+
+/// What a video wallpaper does while the machine runs on its battery (lot PZ-14).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OnBattery {
+    /// Paused as soon as the machine is unplugged, as Wallpaper Engine does by default.
+    #[default]
+    Pause,
+    /// Paused once the charge is below this percentage.
+    Below(u8),
+    /// Plays on.
+    Play,
+}
+
+impl OnBattery {
+    /// What Control Room offers: paused, below 50 % or 20 %, or always playing.
+    pub const OFFERED: [Self; 4] = [Self::Pause, Self::Below(50), Self::Below(20), Self::Play];
+
+    /// Whether the video waits, on battery at `percent`; plugged in (`None`), it never does.
+    pub fn pauses(self, battery: Option<u8>) -> bool {
+        match (self, battery) {
+            (_, None) | (Self::Play, _) => false,
+            (Self::Pause, Some(_)) => true,
+            (Self::Below(limit), Some(percent)) => percent < limit,
+        }
+    }
+}
+
+impl fmt::Display for OnBattery {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Pause => f.write_str("pause"),
+            Self::Play => f.write_str("play"),
+            Self::Below(percent) => write!(f, "{percent}"),
+        }
+    }
+}
+
+impl FromStr for OnBattery {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s {
+            "pause" => Ok(Self::Pause),
+            "play" => Ok(Self::Play),
+            _ => match s.parse::<u8>() {
+                Ok(p) if (1..=99).contains(&p) => Ok(Self::Below(p)),
+                _ => Err(format!("expected pause, play or 1 to 99, not {s:?}")),
+            },
+        }
+    }
+}
+
+/// The frame rates Control Room offers for a video, `None` for the video's own (lot PZ-14).
+pub const FPS_OFFERED: [Option<u32>; 3] = [None, Some(30), Some(15)];
 
 /// Where the pictures of a slideshow come from (lot PZ-04).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -291,6 +360,9 @@ impl Default for Config {
             slideshow: Slideshow::Off,
             interval: Interval::default(),
             shuffle: false,
+            video: None,
+            on_battery: OnBattery::default(),
+            video_fps: None,
         }
     }
 }
@@ -352,8 +424,12 @@ impl Config {
     }
 
     /// What shows in the theme `variant` at the `slot` of the slideshow (`slot`): its picture
-    /// of the moment, or `choice` without a slideshow or when it has no picture.
+    /// of the moment, or `choice` without a slideshow or when it has no picture. With a video
+    /// (lot PZ-13), its still: the video comes before the slideshow.
     pub fn shown(&self, variant: ThemeVariant, dirs: &[PathBuf], slot: u64) -> Choice {
+        if self.video.is_some() {
+            return self.choice(variant);
+        }
         let mut slides = self.slides(variant, dirs);
         if slides.is_empty() {
             return self.choice(variant);
@@ -439,6 +515,15 @@ impl Config {
                     .parse()
                     .map_err(|_| format!("expected true or false, not {value:?}"))?;
             }
+            "video" if value.is_empty() => self.video = None,
+            "video" if value.starts_with('/') => self.video = Some(value.into()),
+            "video" => return Err(format!("expected a video from /, not {value:?}")),
+            "video-on-battery" => self.on_battery = value.parse()?,
+            "video-fps" if value == "native" => self.video_fps = None,
+            "video-fps" => match value.parse::<u32>() {
+                Ok(fps) if (1..=240).contains(&fps) => self.video_fps = Some(fps),
+                _ => return Err(format!("expected native or 1 to 240, not {value:?}")),
+            },
             key => return Err(format!("unknown key {key:?}")),
         }
         Ok(())
@@ -465,10 +550,14 @@ impl Config {
     }
 
     /// Each key and its value as written in the file; an absent one is an empty value.
-    fn values(&self) -> [(&'static str, String); 9] {
+    fn values(&self) -> [(&'static str, String); 12] {
         let path = self.path.as_ref().map(|p| p.display().to_string());
         let own: Vec<String> = self.own.iter().map(|p| p.display().to_string()).collect();
         let light = self.path_light.as_ref().map(|p| p.display().to_string());
+        let video = self.video.as_ref().map(|p| p.display().to_string());
+        let fps = self
+            .video_fps
+            .map_or_else(|| String::from("native"), |f| f.to_string());
         let slideshow = match &self.slideshow {
             Slideshow::Off => String::new(),
             Slideshow::Collection => String::from("collection"),
@@ -484,6 +573,9 @@ impl Config {
             ("slideshow", slideshow),
             ("interval", self.interval.to_string()),
             ("shuffle", self.shuffle.to_string()),
+            ("video", video.unwrap_or_default()),
+            ("video-on-battery", self.on_battery.to_string()),
+            ("video-fps", fps),
         ]
     }
 
@@ -905,6 +997,58 @@ mod tests {
         // Relative paths in the file are left out.
         let read = Config::parse("own = walls/x.png;/walls/y.png").unwrap();
         assert_eq!(read.own, [PathBuf::from("/walls/y.png")]);
+    }
+
+    /// Lot PZ-13: a video, read and written back; its still shows, before any slideshow.
+    #[test]
+    fn a_video_comes_before_the_slideshow_with_its_still() {
+        let text = "video = /cache/waves.webm\npath = /cache/waves.png\nslideshow = collection\n";
+        let config = Config::parse(text).unwrap();
+        assert_eq!(
+            config.video.as_deref(),
+            Some(Path::new("/cache/waves.webm"))
+        );
+        assert_eq!(Config::parse(&config.write_into("")).unwrap(), config);
+        let still = Choice::Path("/cache/waves.png".into());
+        assert_eq!(config.shown(ThemeVariant::Dark, &[], 3), still);
+        // Taken away: the slideshow again; a relative video is refused.
+        let mut off = config.clone();
+        off.video = None;
+        let written = Config::parse(&off.write_into(text)).unwrap();
+        assert_eq!(written.video, None);
+        assert!(matches!(
+            written.shown(ThemeVariant::Dark, &[], 0),
+            Choice::Installed(_)
+        ));
+        assert!(Config::parse("video = waves.webm").is_err());
+        assert_eq!(Config::default().video, None);
+    }
+
+    /// Lot PZ-14: the video's power, read and written back; nothing written by default.
+    #[test]
+    fn the_videos_power_is_read_and_written_back() {
+        let config = Config::parse("video-on-battery = 20\nvideo-fps = 30\n").unwrap();
+        assert_eq!(config.on_battery, OnBattery::Below(20));
+        assert_eq!(config.video_fps, Some(30));
+        assert_eq!(Config::parse(&config.write_into("")).unwrap(), config);
+        assert_eq!(Config::default().write_into(""), "");
+        assert_eq!(Config::default().on_battery, OnBattery::Pause);
+        for wrong in [
+            "video-on-battery = 0",
+            "video-on-battery = 100",
+            "video-fps = 0",
+        ] {
+            assert!(Config::parse(wrong).is_err(), "{wrong}");
+        }
+        for offered in OnBattery::OFFERED {
+            assert_eq!(offered.to_string().parse::<OnBattery>(), Ok(offered));
+        }
+        // Plugged in, it plays; on battery, as the rule says.
+        assert!(!OnBattery::Pause.pauses(None));
+        assert!(OnBattery::Pause.pauses(Some(100)));
+        assert!(!OnBattery::Below(20).pauses(Some(20)));
+        assert!(OnBattery::Below(20).pauses(Some(19)));
+        assert!(!OnBattery::Play.pauses(Some(3)));
     }
 
     /// Lot PZ-04: the slideshow's keys, read and written back.

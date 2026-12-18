@@ -858,7 +858,8 @@ fn captures_of_the_apple_account() {
 /// The Bluetooth page (lot D-26o) with what BlueZ would give: a headset connected at 80 %, a
 /// mouse paired, a speaker around while the scan runs; then the question of a pairing. Both
 /// sizes, both themes: `bluetooth-<size>-<theme>`, `bluetooth-pairing-wide-dark`; the headset
-/// as earbuds with their batteries and modes, `bluetooth-earbuds-wide-dark` (lot EB-04b).
+/// as earbuds with their batteries and modes, `bluetooth-earbuds-wide-dark` (lot EB-04b), then
+/// with AirPods' own settings, `bluetooth-airpods-settings-wide-dark` (lot PH-04d).
 #[test]
 fn captures_of_the_bluetooth_page() {
     use crate::bluetooth::Msg;
@@ -932,16 +933,46 @@ fn captures_of_the_bluetooth_page() {
                 wear: (String::from("in-ear"), String::from("in-ear")),
             };
             // Lot PH-03: « Batteries », every device's level, and the switch of the warnings.
+            // Lot PH-04c: the headset, at its real BlueZ path, says how sound goes to it.
+            let mut linked = read.clone();
+            linked.devices[0].path = String::from("/org/bluez/hci0/dev_00_1B_66_00_00_01");
+            let link = |profile, codec| {
+                vec![system_services::audio::Link {
+                    address: String::from("00:1B:66:00:00:01"),
+                    profile,
+                    codec: Some(codec),
+                }]
+            };
+            use system_services::audio::Profile;
+            let _ = app.update(Message::Bluetooth(Msg::Read(Ok(linked))));
+            let _ = app.update(Message::Bluetooth(Msg::Links(link(
+                Profile::Listening,
+                "AAC",
+            ))));
             let _ = app.update(Message::Bluetooth(Msg::Batteries(sample_batteries())));
             app.settle();
             let path = capture(&app, "bluetooth-batteries-wide-dark", SIZES[0].0);
             assert!(path.exists());
             {
                 let mut ui = simulator(&app, SIZES[0].0);
-                for text in ["AirPods de Dorian", "MX Master 3", "18\u{202F}%"] {
+                for text in [
+                    "AirPods de Dorian",
+                    "MX Master 3",
+                    "18\u{202F}%",
+                    "Connecté · 80\u{202F}% · Haute qualité (AAC)",
+                ] {
                     assert!(ui.find(text).is_ok(), "{text} missing from « Batteries »");
                 }
             }
+            // An application uses the microphone: WirePlumber's call profile, said at once.
+            let _ = app.update(Message::Bluetooth(Msg::Links(link(Profile::Call, "mSBC"))));
+            {
+                let mut ui = simulator(&app, SIZES[0].0);
+                let call = "Connecté · 80\u{202F}% · Appel (mSBC)";
+                assert!(ui.find(call).is_ok(), "{call} missing");
+            }
+            let _ = app.update(Message::Bluetooth(Msg::Links(Vec::new())));
+            let _ = app.update(Message::Bluetooth(Msg::Read(Ok(read.clone()))));
             let _ = app.update(Message::Bluetooth(Msg::Batteries(Vec::new())));
             let _ = app.update(Message::Bluetooth(Msg::Earbuds(vec![entry])));
             app.settle();
@@ -960,6 +991,54 @@ fn captures_of_the_bluetooth_page() {
                 ),
                 "{messages:?}"
             );
+            // Lot PH-04d: AirPods' own settings, as the earbuds report them: ear detection and
+            // conversation awareness on, the long press through noise cancellation and
+            // transparency, the presses by default.
+            let settings = earbuds::Settings {
+                ear_detection: Some(true),
+                conversation_awareness: Some(true),
+                press_speed: Some(earbuds::Step::Default),
+                hold_duration: Some(earbuds::Step::Default),
+                long_press: earbuds::ModeSet::from_bits(0x06),
+                hold_actions: None,
+            };
+            let _ = app.update(Message::Bluetooth(Msg::Settings(vec![(
+                String::from("/dev/1"),
+                settings,
+            )])));
+            app.settle();
+            let path = capture(
+                &app,
+                "bluetooth-airpods-settings-wide-dark",
+                (1920.0, 1400.0),
+            );
+            assert!(path.exists());
+            let messages: Vec<Message> = {
+                let mut ui = simulator(&app, (1920.0, 1400.0));
+                for text in [
+                    sherlock_ui::earbuds::EAR_DETECTION.get(),
+                    sherlock_ui::earbuds::CONVERSATION.get(),
+                    sherlock_ui::earbuds::LONG_PRESS.get(),
+                ] {
+                    assert!(ui.find(text).is_ok(), "{text} missing");
+                }
+                ui.click("La plus lente")
+                    .expect("the press speed is chosen");
+                ui.click("La plus courte")
+                    .expect("the hold duration is chosen");
+                ui.into_messages().collect()
+            };
+            assert!(
+                matches!(
+                    messages.as_slice(),
+                    [
+                        Message::Bluetooth(Msg::Setting(speed, "press-speed", 2)),
+                        Message::Bluetooth(Msg::Setting(hold, "hold-duration", 2)),
+                    ] if speed == "/dev/1" && hold == "/dev/1"
+                ),
+                "{messages:?}"
+            );
+            let _ = app.update(Message::Bluetooth(Msg::Settings(Vec::new())));
             let _ = app.update(Message::Bluetooth(Msg::Earbuds(Vec::new())));
             app.settle();
             let messages: Vec<Message> = {

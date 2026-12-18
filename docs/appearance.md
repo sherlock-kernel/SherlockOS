@@ -224,6 +224,38 @@ or at each session; « Ordre aléatoire ». The compositor crossfades to the nex
 interval is over. « Pour le thème clair » gives a picture of the user's a pendant for the day,
 which follows the theme like the collection's pairs. See « Slideshow » in `docs/compositor.md`.
 
+**Video wallpapers (lots PZ-13 to PZ-17).** The owner asked for animated wallpapers, videos and
+links included (18 December 2026). What the best do:
+
+| | Wallpaper Engine | Lively Wallpaper | macOS Sonoma, Sequoia | KDE Plasma 6 (plugins) | mpvpaper |
+| --- | --- | --- | --- | --- | --- |
+| Sources | Its workshop, videos, scenes, Web pages | Videos, GIF, Web pages, YouTube links (streamed through yt-dlp) | Apple's aerials, downloaded on demand | A local video | Any file or URL mpv reads |
+| Decoder | Its own, GPU | mpv or libVLC, GPU | AVFoundation, GPU | QtMultimedia (GStreamer or FFmpeg) | libmpv, GPU |
+| Still frame | Its preview | The video's first frame | The aerial's frame, then the motion at login and unlock | None | None |
+| Pause | Fullscreen, maximised or focused application; battery; another user | Fullscreen, maximised, focused; battery; remote desktop | Always plays at the lock and the login, slows down later | Window maximised or fullscreen (some plugins) | When hidden (`-p`), no battery rule |
+| Frame rate | Capped (25 to 60, user's choice) | Capped | The aerial's own | Native | Native |
+| Sound | Off by default, choice | Off by default, choice | None | Choice | Choice |
+
+**The choices.** mpv decodes, out of the compositor's process, in a sandbox (ADR 0080): VA-API on
+AMD and Intel, NVDEC on NVIDIA, its frames a dmabuf the compositor draws without a copy; a still
+(the first frame) shows at once, then the video fades in over it. Never any sound. A link is
+downloaded once, never streamed, into a cache of its own. The lots:
+
+- **PZ-13**, the compositor plays `video` of `wallpaper.conf` over its still, with the fit modes,
+  paused while locked or dark; mpv in bubblewrap (`docs/compositor.md`, « Video wallpapers »);
+- **PZ-14**, power: paused under a fullscreen window or a game, when every screen is covered,
+  in the game mode, on battery (always, below a threshold, or never); a lower frame rate; the
+  cost measured;
+- **PZ-15**, « Apparence »: « Ajouter une vidéo… » through the file chooser, the still and a
+  short preview made by mpv, the video tiles animated on hover, « Retirer de la liste », found
+  by search;
+- **PZ-16**, « Ajouter depuis un lien… »: yt-dlp downloads the video alone (no sound), at the
+  largest screen's height at most, without the user's cookies, into
+  `~/.cache/sherlockos/wallpaper-videos`, with its progress and its errors in French; the cache's
+  size shown, each video with « Supprimer »;
+- **PZ-17**, a collection of free animated wallpapers, only if their licences are clean and
+  their size reasonable; otherwise none.
+
 **The lots, in the order of their value to the owner.** Each setting goes live at once,
 is found by Control Room's search, is kept in the settings file its program already reads
 (an update never touches `~/.config`), is on by default where it is a feature, and keeps

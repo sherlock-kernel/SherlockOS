@@ -188,6 +188,102 @@ mod tests {
         assert_eq!(sent.last(), Some(&b"closed".to_vec()));
     }
 
+    /// Lot PH-04d: the settings the fake AirPods report are published beside their entry; one
+    /// asked goes to them as its frame and is taken at once (no echo), with `Changed`; they go
+    /// with the earbuds.
+    #[test]
+    fn airpods_settings_are_published_and_taken() {
+        use earbuds::{Settings, Step};
+        let bus = Bus::start("settings");
+        let server = bus.connect();
+        let client = bus.connect();
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let fake = sent.clone();
+        let outbox = Outbox::default();
+        let to_send = outbox.clone();
+        let open: service::Opener = Arc::new(move |_: &Candidate| {
+            let (computer, other) = Link::pair()?;
+            airpods(other, fake.clone(), to_send.clone());
+            Ok(computer)
+        });
+        let (found, candidates) = mpsc::unbounded();
+        thread::spawn(move || {
+            let wear = wearing(Arc::default(), None);
+            let _ = zbus::block_on(service::serve(
+                &server,
+                bus::Shared::default(),
+                candidates.boxed(),
+                open,
+                wear,
+                futures::stream::pending().boxed(),
+            ));
+        });
+        found.unbounded_send(vec![candidate()]).unwrap();
+        wait_for(&client, |e| !e.is_empty());
+        let device = candidate().path;
+        let settings_when = |wanted: &dyn Fn(&Settings) -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                let all = zbus::block_on(bus::settings(&client)).unwrap_or_default();
+                let mine = all.iter().find(|(d, _)| *d == device).map(|(_, s)| *s);
+                if mine.as_ref().is_some_and(wanted) || Instant::now() > deadline {
+                    return mine;
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+        };
+        for frame in [
+            "04 00 04 00 09 00 0a 01 00 00 00",
+            "04 00 04 00 09 00 17 00 00 00 00",
+            "04 00 04 00 09 00 28 01 00 00 00",
+            // Out of bounds: refused, nothing published of it.
+            "04 00 04 00 09 00 18 07 00 00 00",
+        ] {
+            outbox.lock().unwrap().push(hex(frame));
+        }
+        let reported = settings_when(&|s| s.conversation_awareness.is_some()).unwrap();
+        assert_eq!(reported.ear_detection, Some(true));
+        assert_eq!(reported.press_speed, Some(Step::Default));
+        assert_eq!(reported.conversation_awareness, Some(true));
+        assert_eq!(reported.hold_duration, None);
+
+        let mut signals = zbus::block_on(bus::changes(&client)).unwrap();
+        zbus::block_on(bus::set_setting(
+            &client,
+            &device,
+            bus::keys::EAR_DETECTION,
+            0,
+        ))
+        .unwrap();
+        let taken = settings_when(&|s| s.ear_detection == Some(false)).unwrap();
+        assert_eq!(taken.ear_detection, Some(false));
+        assert!(zbus::block_on(signals.next()).is_some());
+        let off = hex("04 00 04 00 09 00 0a 02 00 00 00");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !sent.lock().unwrap().contains(&off) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(sent.lock().unwrap().contains(&off));
+        // Refused: nothing more sent.
+        let before = sent.lock().unwrap().len();
+        assert!(
+            zbus::block_on(bus::set_setting(
+                &client,
+                &device,
+                bus::keys::PRESS_SPEED,
+                9
+            ))
+            .is_err()
+        );
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(sent.lock().unwrap().len(), before);
+
+        // The earbuds leave: their settings go with them.
+        found.unbounded_send(vec![]).unwrap();
+        wait_for(&client, <[bus::Entry]>::is_empty);
+        assert!(zbus::block_on(bus::settings(&client)).unwrap().is_empty());
+    }
+
     #[test]
     fn a_channel_that_fails_is_tried_again_later() {
         let bus = Bus::start("retry");

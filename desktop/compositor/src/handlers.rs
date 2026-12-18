@@ -104,6 +104,8 @@ impl CompositorHandler for State {
                 if &root == surface {
                     self.toplevel_commit(window);
                 }
+            } else if self.video_commit(&root) {
+                // The video wallpaper's frame (lot PZ-13), drawn at the next frame.
             } else if &root == surface {
                 self.layer_commit(surface);
             }
@@ -575,6 +577,10 @@ impl XdgShellHandler for State {
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
+        // The video wallpaper's player (lot PZ-13): its image, never a window.
+        if self.take_video_surface(&surface) {
+            return;
+        }
         // Placed for good at its first content, when its size is known.
         let loc = self.output_area().map(|a| a.loc).unwrap_or_default();
         self.space
@@ -582,6 +588,9 @@ impl XdgShellHandler for State {
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        if self.video_surface_destroyed(&surface) {
+            return;
+        }
         // The keyboard goes back to a window only if this one had it: a window closing on a
         // hidden workspace, or while an anchored surface has the keyboard, takes nothing.
         if let Some(window) = self.window_for(surface.wl_surface()) {
