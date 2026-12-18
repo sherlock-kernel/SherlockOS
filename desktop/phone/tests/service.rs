@@ -25,7 +25,6 @@ fn start(bus: &Bus, settings: PathBuf) {
             let connect = || async {
                 zbus::connection::Builder::address(address.as_str())
                     .unwrap()
-                    .method_timeout(std::time::Duration::from_secs(20))
                     .build()
                     .await
                     .unwrap()
@@ -35,6 +34,7 @@ fn start(bus: &Bus, settings: PathBuf) {
             let paths = phone::service::Paths {
                 settings: Some(settings),
                 folder: None,
+                wpctl: None,
             };
             phone::service::serve(system, session, paths).await.unwrap();
         })
