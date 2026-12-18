@@ -236,6 +236,31 @@ pub mod evidence {
     pub const SERVERS_DISCONNECT: Tr = Tr("evidence-servers-disconnect");
     pub const SERVERS_EMPTY_TITLE: Tr = Tr("evidence-servers-empty-title");
     pub const SERVERS_EMPTY_LINE: Tr = Tr("evidence-servers-empty-line");
+    /// iCloud (lot IC-07): the sidebar's section and place, the card while no Apple account is
+    /// signed in, the banner while iCloud is out of reach, the menu, the deletion.
+    pub const ICLOUD: Tr = Tr("evidence-icloud");
+    pub const ICLOUD_DRIVE: Tr = Tr("evidence-icloud-drive");
+    pub const ICLOUD_CARD_TITLE: Tr = Tr("evidence-icloud-card-title");
+    pub const ICLOUD_CARD_LINE: Tr = Tr("evidence-icloud-card-line");
+    pub const ICLOUD_CARD_SIGN_IN: Tr = Tr("evidence-icloud-card-sign-in");
+    pub const ICLOUD_CARD_SIGNING: Tr = Tr("evidence-icloud-card-signing");
+    pub const ICLOUD_OPEN_SETTINGS: Tr = Tr("evidence-icloud-open-settings");
+    pub const ICLOUD_OFFLINE: Tr = Tr("evidence-icloud-offline");
+    pub fn icloud_pending(count: u32) -> String {
+        crate::t!("evidence-icloud-pending", count = count)
+    }
+    pub const ICLOUD_NEEDS_PASSWORD: Tr = Tr("evidence-icloud-needs-password");
+    pub const ICLOUD_SIGN_IN_AGAIN: Tr = Tr("evidence-icloud-sign-in-again");
+    pub const ICLOUD_BLOCKED: Tr = Tr("evidence-icloud-blocked");
+    pub const ICLOUD_WHY: Tr = Tr("evidence-icloud-why");
+    pub const ICLOUD_DOWNLOAD: Tr = Tr("evidence-icloud-download");
+    pub const ICLOUD_KEEP: Tr = Tr("evidence-icloud-keep");
+    pub const ICLOUD_FREE_UP: Tr = Tr("evidence-icloud-free-up");
+    pub const ICLOUD_DELETE_MENU: Tr = Tr("evidence-icloud-delete-menu");
+    pub const ICLOUD_DELETE_QUESTION: Tr = Tr("evidence-icloud-delete-question");
+    pub fn icloud_delete_detail(count: usize) -> String {
+        crate::t!("evidence-icloud-delete-detail", count = count)
+    }
     pub const SERVERS_KEYS: Tr = Tr("evidence-servers-keys");
     pub fn servers_count(count: usize) -> String {
         crate::t!("evidence-servers-count", count = count)

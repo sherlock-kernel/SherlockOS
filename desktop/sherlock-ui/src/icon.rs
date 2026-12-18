@@ -62,6 +62,8 @@ pub enum Icon {
     Lock,
     /// Network disconnected.
     NetworkOff,
+    /// iCloud, and a file in iCloud only (lot IC-07).
+    Cloud,
     /// Sound muted.
     SoundMuted,
     /// Battery.
@@ -179,7 +181,7 @@ macro_rules! pictures {
 
 impl Icon {
     /// All the icons, for the tests and the gallery.
-    pub const ALL: [Self; 79] = [
+    pub const ALL: [Self; 80] = [
         Self::Chevron,
         Self::Check,
         Self::Search,
@@ -210,6 +212,7 @@ impl Icon {
         Self::Eject,
         Self::Lock,
         Self::NetworkOff,
+        Self::Cloud,
         Self::SoundMuted,
         Self::Battery,
         Self::BatteryCharging,
@@ -375,6 +378,9 @@ impl Icon {
             Self::Lock => "M5.5 11h13v9h-13zM8.5 11V8a3.5 3.5 0 0 1 7 0v3",
             Self::NetworkOff => {
                 "M3 9.5a13 13 0 0 1 18 0M9.4 16.4a4 4 0 0 1 5.2 0M12 19.5h.01M4 4l16 16"
+            }
+            Self::Cloud => {
+                "M7 18.5h10.5a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.6 10.1A4.25 4.25 0 0 0 7 18.5z"
             }
             Self::SoundMuted => "M4 10v4h3.5L12 18V6L7.5 10zM16 9.5l5 5M21 9.5l-5 5",
             Self::Battery => {

@@ -34,6 +34,9 @@ mod columns;
 mod gallery;
 mod grid;
 mod host_edit;
+/// iCloud: its section, its card, its banner, its marks (lot IC-07).
+mod icloud;
+pub(crate) use icloud::cloud_mark;
 mod path;
 mod pick;
 mod search;
@@ -141,7 +144,12 @@ impl App {
             if let Some(side) = self.side.as_ref().filter(|_| panes.local > 0.0) {
                 body = body.push(self.side_pane(side, panes.local));
             }
-            body = body.push(self.list(now, panes.columns));
+            // iCloud Drive without an account: the card that signs in (lot IC-07).
+            if self.icloud_card_shown() {
+                body = body.push(self.icloud_card());
+            } else {
+                body = body.push(self.list(now, panes.columns));
+            }
         }
         let level = match self.remote.page {
             Some(_) => 0.0,
@@ -173,6 +181,7 @@ impl App {
             ui::divider(),
             self.tab_bar(),
             self.filter_bar(),
+            self.icloud_banner(),
         ];
         // The file picker's bar, above the status bar (lot D-75).
         let bottom = match &self.picking {
@@ -537,6 +546,8 @@ impl App {
             nav =
                 nav.push(container(self.drop_lit(item, &place)).id(crate::app::place_id(Some(i))));
         }
+        // iCloud, after the favourites as in the Finder (lot IC-07).
+        nav = self.icloud_section(nav);
         if !self.volumes.is_empty() {
             nav = nav.push(ui::nav_section(t::DEVICES.get()));
             for (i, volume) in self.volumes.iter().enumerate() {
