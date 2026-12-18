@@ -728,6 +728,22 @@ calls that keep the earbuds in listening quality when the computer has a microph
 | EB-08 | Other families: Fast Pair's battery over its Message Stream; the common base for the rest | Done (#1214) |
 | EB-09 | Wear detection on real AirPods: a log line at each step, the earbuds' sink in every naming, a fallback to the players that play on the default earbuds, the minimum handshake for AirPods without the adaptive mode | Done (#1288) |
 | EB-10 | The earbuds' battery in the bar: the lowest earbud's level or each one's, a popup with the case's, a click to their settings, « Afficher la batterie des écouteurs » in Control Room › « Barre » | Done (#1290) |
+| EB-11 | The headphones' buttons (the owner, 18 December: « les raccourcis AirPods genre skip music marchent pas »): no AVRCP player was registered with BlueZ, so AirPods sent no next or previous; the earbuds' service registers one that sends play, pause, next and previous to the session's player through MPRIS and shows BlueZ its status and track (`docs/earbuds.md`) | Done (#1365) |
+
+## Peripherals and their batteries
+
+Every device's battery in one place, as iOS's « Batteries » widget and Windows 11's Bluetooth
+devices show them: the phone, earbuds and headsets (AirPods as left, right and case), mice,
+keyboards, controllers and pens, with their charging, a warning when one runs low, and the
+Bluetooth page at the level of Windows 11 and macOS (`docs/batteries.md`). The phones' levels
+come from Phone Link (PL-*) and KDE Connect (AN-*) through the interface of PH-01.
+
+| ID | Item | State |
+| --- | --- | --- |
+| PH-01 | The devices' batteries, one source: `system_services::batteries` reads UPower's devices (mice, keyboards, controllers, pens, headsets, BlueZ's batteries among them), BlueZ's `Battery1` where UPower lacks one, the earbuds' service (left, right, case), and the programs that give a phone's level through `org.sherlockos.BatterySource1`; one entry per device, by its address; the interface documented for the phones' agents (`docs/batteries.md`); tested on private buses with a fake UPower, BlueZ, earbuds' service and source | Done (#1368) |
+| PH-02 | « Batteries » in the bar: the earbuds' battery of EB-10 becomes the devices' one, and its popup lists every device with its type's icon, its gauge, its level and its charging, AirPods as left, right and case | In review (#1369) |
+| PH-03 | A device's battery running low: a notification at 20 % and at 10 %, once each on the way down, never while it charges; « Batteries » in Control Room › Bluetooth with every device and « Prévenir quand un appareil est presque vide » | In review (#1373) |
+| PH-04 | Peripherals at the level of Windows 11 and macOS: the type's icon of each device in the bar's and Control Room's lists, connect and disconnect from the bar, a headset's codec and profile (« Haute qualité (AAC) », « Appel (mSBC) » while its microphone is used), AirPods' own settings over AAP (wear detection, press speed and hold duration, the modes of the long press) | Planned |
 
 ## Files with Apple devices
 
@@ -747,6 +763,27 @@ screenshots.
 | AD-07 | Control Room's « Appareils Apple » page: the card, the name others see, who can send | Done (#1209) |
 | AD-08 | The documentation and the manual test plan for the reference laptop | Done with AD-07 (#1209): `docs/apple-devices.md`, `docs/apple-devices-test-plan.md` (the desktop steps); the owner's test on the reference laptop to come |
 | AD-09 | Where the time of a receive goes: one journal line per step with its duration and the transfer's KB/s; the agent woken by Owly's output; the MT7921's speed explained (hidden access point, no Block Ack) and its tests in the plan | Done (#1286); the owner's timed receives and step 9 to come |
+
+## Phone Link
+
+The iPhone on the desktop as with Microsoft's Phone Link, over the Bluetooth pairing and nothing
+installed on it (ADR 0078, `docs/phone.md`): its notifications with their actions (ANCS), its SMS
+and iMessages read and answered (MAP), its calls taken and made through the computer's audio or
+the AirPods (HFP), its contacts' names (PBAP); a « Téléphone » application and a guided set-up in
+Control Room. iOS' limits said in the interface: only the messages received while connected, no
+group conversation, no media.
+
+| ID | Item | State |
+| --- | --- | --- |
+| PL-01 | ADR 0078 and the benchmark (Phone Link, Intel Unison, KDE Connect, ancs4linux): the profiles iOS gives, PipeWire's telephony for the HF role, obexd for MAP and PBAP, memory only, the lots | Done |
+| PL-02 | The `phone` library: ANCS's events, commands and answers (reassembled), bMessage read and written, vCards, phone numbers compared; every input from the phone bounded, tests on recorded frames | Planned |
+| PL-03 | `sherlockos-phone`, notifications: the phone chosen (`phone.conf`), the LE advertisement that solicits ANCS, the GATT client through BlueZ, the desktop's notifications with the iPhone's actions, every application by default, the muted ones dropped (`muted`); `org.sherlockos.Phone1`; tested on a private bus against a fake BlueZ and a fake iPhone's ANCS | Planned |
+| PL-04 | Messages: MAP through obexd (`bluez-obex` in `sherlockos-hardware`), the new messages fetched and shown with « Répondre », the reply pushed, the conversations in memory; tested against a fake obexd | Planned |
+| PL-05 | Contacts: PBAP through obexd, in memory, the names on messages and calls; tested against a fake obexd | Planned |
+| PL-06 | Calls: HFP's hands-free role through PipeWire's `org.pipewire.Telephony`, the incoming call's notification with « Répondre » and « Refuser », dialling, hanging up, « Muet », the keypad; tested against a fake telephony service | Planned |
+| PL-07 | « Téléphone », the application: conversations and replies with iOS' limits said, calls and the dial pad, the call window; captures | Planned |
+| PL-08 | Control Room › « Téléphone »: the guided set-up (pairing, the iPhone's « Afficher les notifications » and « Synchroniser les contacts »), the state and switch of each part, the iPhone's applications each with « Muet », « Tout effacer »; the owner's test plan | Planned |
+| PL-09 | The iPhone's battery (BlueZ's `Battery1`: HFP's `battchg`, or the BLE Battery Service; charging unknown) fed into the desktop's shared « Batteries » surface once it lands | Planned |
 
 ## Interface and experience
 
