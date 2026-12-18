@@ -7,7 +7,8 @@
 //!   rquickshare's, through BlueZ, for the window's length only (its `Timeout` says so to BlueZ
 //!   too). Without Bluetooth, or with it off, nothing is advertised: the network is enough.
 //!
-//! Both stop with the window (`nearby::Beacon`).
+//! Both stop with the window (`nearby::Beacon`). While the picker of a sending is open the same
+//! advertisement is sent, and the devices are looked for by their service (`Browse`, lot AN-14).
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -65,6 +66,76 @@ impl Beacon for Mdns {
             let _ = ended.recv_timeout(Duration::from_secs(1));
         }
         tracing::info!("Quick Share: no longer announced");
+    }
+}
+
+/// The Quick Share devices of the network, looked for while the picker is open (lot AN-14):
+/// each one resolved goes to the agent as `Command::Found`, each one gone as `Command::Lost`.
+pub struct Browse {
+    daemon: mdns_sd::ServiceDaemon,
+}
+
+impl Browse {
+    /// Looks for devices, `own` (this computer's receiving window, if open) left out.
+    pub fn start(
+        commands: std::sync::mpsc::Sender<crate::controller::Command>,
+        own: Option<String>,
+    ) -> Result<Browse, mdns_sd::Error> {
+        use crate::controller::Command;
+        use crate::nearby_send::Found;
+        let daemon = mdns_sd::ServiceDaemon::new()?;
+        let events = daemon.browse(SERVICE_TYPE)?;
+        let _ = std::thread::Builder::new()
+            .name(String::from("share-browse"))
+            .spawn(move || {
+                while let Ok(event) = events.recv() {
+                    match event {
+                        mdns_sd::ServiceEvent::ServiceResolved(service) => {
+                            if own.as_deref() == Some(service.get_fullname()) {
+                                continue;
+                            }
+                            let n = service
+                                .txt_properties
+                                .get_property_val_str("n")
+                                .map(str::to_owned);
+                            let addresses: Vec<std::net::IpAddr> = service
+                                .get_addresses()
+                                .iter()
+                                .map(mdns_sd::ScopedIp::to_ip_addr)
+                                .collect();
+                            let found = Found::of(
+                                service.get_fullname(),
+                                n.as_deref(),
+                                &addresses,
+                                service.get_port(),
+                            );
+                            if let Some(found) = found {
+                                tracing::info!(name = found.name, "Quick Share: a device found");
+                                if commands.send(Command::Found(found)).is_err() {
+                                    break;
+                                }
+                            }
+                        }
+                        mdns_sd::ServiceEvent::ServiceRemoved(_, fullname) => {
+                            if commands.send(Command::Lost(fullname)).is_err() {
+                                break;
+                            }
+                        }
+                        mdns_sd::ServiceEvent::SearchStopped(_) => break,
+                        _ => {}
+                    }
+                }
+            });
+        Ok(Browse { daemon })
+    }
+}
+
+impl Beacon for Browse {
+    fn stop(self: Box<Self>) {
+        let _ = self.daemon.stop_browse(SERVICE_TYPE);
+        if let Ok(ended) = self.daemon.shutdown() {
+            let _ = ended.recv_timeout(Duration::from_secs(1));
+        }
     }
 }
 

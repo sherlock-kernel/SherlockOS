@@ -7,6 +7,10 @@
 //! progress itself. When looking for Apple devices would cut the Wi-Fi (a card that cannot do
 //! both), the phones, which need it, are shown alone, and « Chercher les appareils Apple » asks
 //! for the radio.
+//!
+//! Android devices whose Quick Share is visible are listed too (ADR 0079, lot AN-14): found on
+//! the network while the picker looks, picked, the files go by `nearby_send`, the four digits
+//! shown while the device's user answers, then the progress.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -14,6 +18,9 @@ use std::time::{Duration, Instant};
 use owly_session::card::SEND_BOUND;
 use owly_session::event::{Device, Event};
 use owly_session::process::{Item, Outcome, Owly, Running, Sending, Step};
+
+use crate::nearby::Beacons;
+use crate::nearby_send::{self, Found};
 
 /// How long devices are looked for.
 pub const BROWSE: Duration = Duration::from_secs(45);
@@ -61,13 +68,19 @@ pub enum Shown {
         devices: Vec<Device>,
         searching: bool,
         apple: Apple,
+        /// The Quick Share devices found (lot AN-14), their ids `quickshare:<name>`, and
+        /// whether they are looked for at all.
+        nearby: Vec<Device>,
+        quick: bool,
     },
-    /// Sending to `name`: whether it accepted, the bytes sent.
+    /// Sending to `name`: whether it accepted, the bytes sent; the four digits a Quick Share
+    /// device shows too.
     Progress {
         name: String,
         accepted: bool,
         sent: u64,
         total: u64,
+        pin: Option<String>,
     },
 }
 
@@ -110,6 +123,14 @@ pub struct Outgoing {
     sent: u64,
     total: u64,
     pub wifi_cut: bool,
+    /// Quick Share (lot AN-14): whether it looks, since when, what announces it, the devices
+    /// found, the sending to one of them and its four digits.
+    quick: bool,
+    quick_since: Option<Instant>,
+    beacons: Beacons,
+    found: Vec<Found>,
+    quick_sending: Option<(nearby_send::Sending, Device)>,
+    pin: Option<String>,
 }
 
 impl Outgoing {
@@ -142,7 +163,96 @@ impl Outgoing {
             sent: 0,
             total: 0,
             wifi_cut: wifi_cut && owly.is_some(),
+            quick: false,
+            quick_since: None,
+            beacons: Beacons::default(),
+            found: Vec::new(),
+            quick_sending: None,
+            pin: None,
         })
+    }
+
+    /// Looks for Quick Share devices for `BROWSE`: the beacons that look and announce go in
+    /// what this returns.
+    pub fn look_nearby(&mut self, now: Instant) -> Beacons {
+        self.beacons.stop();
+        self.beacons = Beacons::default();
+        self.quick = true;
+        self.quick_since = Some(now);
+        self.beacons.clone()
+    }
+
+    /// Quick Share looked, and is looking no more: « Chercher de nouveau » looks again.
+    pub fn quick_ended(&self) -> bool {
+        self.quick && self.quick_since.is_none() && self.quick_sending.is_none()
+    }
+
+    /// Whether Quick Share devices are looked for now.
+    pub fn looking_nearby(&self) -> bool {
+        self.quick_since.is_some()
+    }
+
+    /// A Quick Share device found, or found again with a new address.
+    pub fn found(&mut self, found: Found) {
+        if self.quick_sending.is_some() {
+            return;
+        }
+        if let Some(kept) = self.found.iter_mut().find(|f| f.id == found.id) {
+            *kept = found;
+        } else if self.found.len() < DEVICES_MAX {
+            self.found.push(found);
+        }
+    }
+
+    /// A Quick Share device gone from the network.
+    pub fn lost(&mut self, id: &str) {
+        self.found.retain(|f| f.id != id);
+    }
+
+    /// The Quick Share device `id` of the picker (`quickshare:<name>`).
+    pub fn nearby(&self, id: &str) -> Option<Found> {
+        let id = id.strip_prefix(nearby_send::PREFIX)?;
+        self.found.iter().find(|f| f.id == id).cloned()
+    }
+
+    /// The files go to `found` through `sending`: the looking stops.
+    pub fn sending_nearby(&mut self, sending: nearby_send::Sending, found: &Found) {
+        if let Some(browse) = self.browse.take() {
+            browse.stop(BROWSE_STOP);
+        }
+        self.beacons.stop();
+        self.quick_since = None;
+        self.quick_sending = Some((
+            sending,
+            Device {
+                id: found.id.clone(),
+                name: found.name.clone(),
+            },
+        ));
+    }
+
+    /// What the Quick Share sending said; `Some` once it is over.
+    pub fn heard(&mut self, heard: nearby_send::Heard) -> Option<Ended> {
+        use nearby_send::{Heard, Outcome as Sent};
+        let name = self.quick_sending.as_ref()?.1.name.clone();
+        match heard {
+            Heard::Pin(pin) => self.pin = Some(pin),
+            Heard::Accepted => self.accepted = true,
+            Heard::Progress { sent, total } => {
+                self.accepted = true;
+                self.sent = sent;
+                self.total = total;
+            }
+            Heard::Ended(outcome) => {
+                return Some(match outcome {
+                    Sent::Delivered => Ended::Delivered(name),
+                    Sent::Declined => Ended::Declined(name),
+                    Sent::Cancelled => Ended::Cancelled,
+                    Sent::Failed => Ended::Failed,
+                });
+            }
+        }
+        None
     }
 
     /// Apple devices are not looked for yet: the radio would cut the Wi-Fi the phones need.
@@ -180,20 +290,37 @@ impl Outgoing {
     }
 
     pub fn shown(&self) -> Shown {
-        match &self.sending {
-            Some((_, device)) => Shown::Progress {
+        let sending = self
+            .sending
+            .as_ref()
+            .map(|(_, device)| device)
+            .or(self.quick_sending.as_ref().map(|(_, device)| device));
+        match sending {
+            Some(device) => Shown::Progress {
                 name: device.name.clone(),
                 accepted: self.accepted,
                 sent: self.sent,
                 total: self.total,
+                pin: self.pin.clone().filter(|_| self.quick_sending.is_some()),
             },
             None => Shown::Picker {
                 count: self.files.len(),
                 wifi_cut: self.wifi_cut,
                 phones: self.phones.clone(),
                 devices: self.devices.clone(),
-                searching: (self.radio.is_some() && !self.radio_ready) || self.browse.is_some(),
+                searching: (self.radio.is_some() && !self.radio_ready)
+                    || self.browse.is_some()
+                    || self.quick_since.is_some(),
                 apple: self.apple,
+                nearby: self
+                    .found
+                    .iter()
+                    .map(|f| Device {
+                        id: format!("{}{}", nearby_send::PREFIX, f.id),
+                        name: f.name.clone(),
+                    })
+                    .collect(),
+                quick: self.quick,
             },
         }
     }
@@ -221,6 +348,8 @@ impl Outgoing {
         if let Some(browse) = self.browse.take() {
             browse.stop(BROWSE_STOP);
         }
+        self.beacons.stop();
+        self.quick_since = None;
         match owly.send(&device.id, FIND, &self.files) {
             Ok(sending) => {
                 self.sending = Some((sending, device));
@@ -235,6 +364,13 @@ impl Outgoing {
 
     /// Reads the processes; `Some` once it is over.
     pub fn step(&mut self, owly: &Owly, now: Instant) -> Option<Ended> {
+        if self
+            .quick_since
+            .is_some_and(|since| now.saturating_duration_since(since) >= BROWSE)
+        {
+            self.beacons.stop();
+            self.quick_since = None;
+        }
         if let Some(radio) = &self.radio {
             let mut ready = false;
             while let Some(item) = radio.next(Duration::ZERO) {
@@ -304,6 +440,10 @@ impl Outgoing {
 
     /// Stops everything: the sending, the looking, then the radio.
     pub fn stop(mut self) {
+        if let Some((sending, _)) = self.quick_sending.take() {
+            sending.cancel();
+        }
+        self.beacons.stop();
         if let Some((sending, _)) = self.sending.take() {
             sending.stop(SEND_STOP);
         }

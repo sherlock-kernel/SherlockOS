@@ -21,6 +21,7 @@ use owly_session::window::{CONFIRM_WAIT, Input, Notice, Output, Phase, Window};
 use quick_share::{Answer, Endpoint};
 
 use crate::nearby::{self, Beacons, Heard, Nearby};
+use crate::nearby_send;
 use crate::notice::Said;
 use crate::outgoing::{self, Ended, Outgoing};
 use crate::preview::Picture;
@@ -50,7 +51,10 @@ pub enum Command {
     /// The answer of the sheet before the Wi-Fi is cut.
     Confirm(bool),
     /// The answer of a request's sheet.
-    Answer { id: u64, accept: bool },
+    Answer {
+        id: u64,
+        accept: bool,
+    },
     /// The computer is going to sleep.
     Sleep,
     /// The Wi-Fi is back, or not, after a window that cut it.
@@ -74,7 +78,15 @@ pub enum Command {
     /// A Quick Share connection said something (lot AN-13).
     Nearby(Heard),
     /// The answer of a Quick Share request's sheet.
-    NearbyAnswer { id: u64, accept: bool },
+    NearbyAnswer {
+        id: u64,
+        accept: bool,
+    },
+    /// A Quick Share device found on the network while the picker looks (lot AN-14), or gone.
+    Found(nearby_send::Found),
+    Lost(String),
+    /// What the Quick Share sending said.
+    NearbySent(nearby_send::Heard),
     /// The session ends.
     Quit,
 }
@@ -240,6 +252,18 @@ pub trait Sinks: Send {
     fn free_space(&mut self, folder: &Path) -> Option<u64>;
     /// A notification of its own (a text received, no room).
     fn say(&mut self, said: Said);
+    /// Looks for Quick Share devices (lot AN-14), off this thread: what is found goes to
+    /// `commands`, the beacons that look and announce in `beacons`; `own` is this computer's
+    /// receiving window, left out.
+    fn look_nearby(&mut self, own: Option<String>, beacons: Beacons, commands: Sender<Command>);
+    /// Sends `files` to a Quick Share device at `address` as `own`.
+    fn send_nearby(
+        &mut self,
+        address: std::net::SocketAddr,
+        own: Endpoint,
+        files: Vec<PathBuf>,
+        commands: Sender<Command>,
+    ) -> std::io::Result<nearby_send::Sending>;
 }
 
 /// A process and when it started.
@@ -587,6 +611,32 @@ impl<S: Sinks> Controller<S> {
                 self.send(files, now);
                 return;
             }
+            Command::Pick(id) if id.starts_with(nearby_send::PREFIX) => {
+                self.pick_nearby(&id, now);
+                return;
+            }
+            Command::Found(found) => {
+                if let Some(outgoing) = &mut self.outgoing {
+                    outgoing.found(found);
+                }
+                self.show_send();
+                return;
+            }
+            Command::Lost(id) => {
+                if let Some(outgoing) = &mut self.outgoing {
+                    outgoing.lost(&id);
+                }
+                self.show_send();
+                return;
+            }
+            Command::NearbySent(heard) => {
+                let ended = self.outgoing.as_mut().and_then(|o| o.heard(heard));
+                match ended {
+                    Some(ended) => self.end_send(ended, now),
+                    None => self.show_send(),
+                }
+                return;
+            }
             Command::Pick(id) => {
                 // An Android phone: the files handed to its service, the picker closed.
                 let phone = self.outgoing.as_ref().and_then(|o| {
@@ -614,6 +664,13 @@ impl<S: Sinks> Controller<S> {
                     .as_ref()
                     .and_then(Report::mode)
                     .is_some_and(|mode| !mode.keeps_wifi());
+                if let Some(outgoing) = &mut self.outgoing
+                    && outgoing.quick_ended()
+                {
+                    let beacons = outgoing.look_nearby(now);
+                    let own = self.own_service();
+                    self.sinks.look_nearby(own, beacons, self.commands.clone());
+                }
                 if let Some(outgoing) = &mut self.outgoing {
                     match outgoing.shown() {
                         // « Chercher les appareils Apple »: the radio now.
@@ -665,18 +722,25 @@ impl<S: Sinks> Controller<S> {
             return;
         };
         let phones = self.sinks.phones();
-        if mode.is_none() && phones.is_empty() {
+        let quick = self.quick_share;
+        if mode.is_none() && phones.is_empty() && !quick {
             tracing::info!("a sending asked with no card that can and no phone linked");
             return;
         }
         let cuts = mode.is_some_and(|mode| !mode.keeps_wifi());
-        let look_now = mode.is_some() && !(cuts && !phones.is_empty());
+        // The radio waits when it would cut the Wi-Fi the phones and Quick Share need.
+        let look_now = mode.is_some() && !(cuts && (!phones.is_empty() || quick));
         self.sinks.hold_sleep(&self.commands);
         let owly = look_now.then_some(&self.owly);
         match Outgoing::start(owly, files, cuts, phones, now) {
             Ok(mut outgoing) => {
                 if mode.is_some() && !look_now {
                     outgoing.wait_for_apple();
+                }
+                if quick {
+                    let beacons = outgoing.look_nearby(now);
+                    let own = self.own_service();
+                    self.sinks.look_nearby(own, beacons, self.commands.clone());
                 }
                 self.outgoing = Some(outgoing);
                 self.show_send();
@@ -688,6 +752,45 @@ impl<S: Sinks> Controller<S> {
             }
         }
         self.publish(now);
+    }
+
+    /// This computer's Quick Share service while its receiving window is open: not listed.
+    fn own_service(&self) -> Option<String> {
+        self.nearby.as_ref().map(|nearby| {
+            format!(
+                "{}.{}",
+                nearby.endpoint.service_name(),
+                quick_share::endpoint::SERVICE_TYPE
+            )
+        })
+    }
+
+    /// The Quick Share device `id` was picked: the files go (lot AN-14).
+    fn pick_nearby(&mut self, id: &str, now: Instant) {
+        let Some(outgoing) = &self.outgoing else {
+            return;
+        };
+        let Some(found) = outgoing.nearby(id) else {
+            return;
+        };
+        let files = outgoing.files().to_vec();
+        let own = Endpoint::new(&self.name, quick_share::Kind::Laptop);
+        tracing::info!(name = found.name, "Quick Share: sending");
+        match self
+            .sinks
+            .send_nearby(found.address, own, files, self.commands.clone())
+        {
+            Ok(sending) => {
+                if let Some(outgoing) = &mut self.outgoing {
+                    outgoing.sending_nearby(sending, &found);
+                }
+                self.show_send();
+            }
+            Err(error) => {
+                tracing::warn!(%error, "Quick Share: the sending did not start");
+                self.end_send(Ended::Failed, now);
+            }
+        }
     }
 
     /// Shows the sending's sheet when it changed.
@@ -1148,6 +1251,8 @@ mod tests {
         Sent(Ended),
         Announced(u16),
         Said(String),
+        /// Quick Share devices looked for (lot AN-14), this computer's window left out.
+        Looked(Option<String>),
     }
 
     #[derive(Default)]
@@ -1209,6 +1314,19 @@ mod tests {
         }
         fn say(&mut self, said: Said) {
             self.did.push(Did::Said(said.summary));
+        }
+        fn look_nearby(&mut self, own: Option<String>, beacons: Beacons, _: Sender<Command>) {
+            self.did.push(Did::Looked(own));
+            beacons.add(Box::new(Beacon(self.beacons_stopped.clone())));
+        }
+        fn send_nearby(
+            &mut self,
+            address: std::net::SocketAddr,
+            own: Endpoint,
+            files: Vec<PathBuf>,
+            commands: Sender<Command>,
+        ) -> std::io::Result<nearby_send::Sending> {
+            nearby_send::Sending::start(address, own, files, commands)
         }
     }
 
@@ -1643,7 +1761,8 @@ mod tests {
             fake.dir.join("Downloads"),
             String::from("test"),
             true,
-        );
+        )
+        .with_quick_share(false);
         controller.command(Command::Send(vec![file.clone()]), Instant::now());
         assert!(controller.outgoing.is_none(), "no card, no phone");
         controller.sinks.phones = vec![phone()];
@@ -1964,5 +2083,191 @@ mod tests {
             assert!(Instant::now() < limit, "the beacon was not stopped");
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    /// A fake Android phone receiving through Quick Share on the loopback (lot AN-14): it
+    /// accepts, and keeps the four digits it saw.
+    struct Receiver {
+        pin: Arc<std::sync::Mutex<String>>,
+        accept: bool,
+    }
+
+    impl quick_share::receive::Host for Receiver {
+        fn offered(&mut self, offer: &quick_share::Offer) {
+            *self.pin.lock().expect("the pin") = offer.pin.clone();
+        }
+        fn answer(&mut self) -> Option<quick_share::Answer> {
+            Some(if self.accept {
+                quick_share::Answer::Accept
+            } else {
+                quick_share::Answer::Reject
+            })
+        }
+        fn progress(&mut self, _: u64, _: u64) {}
+        fn cancelled(&mut self) -> bool {
+            false
+        }
+    }
+
+    type Receiving = std::thread::JoinHandle<Result<quick_share::Received, quick_share::Error>>;
+
+    /// The phone listens on the loopback, receives once into `folder`.
+    fn phone_receives(
+        folder: PathBuf,
+        accept: bool,
+    ) -> (nearby_send::Found, Arc<std::sync::Mutex<String>>, Receiving) {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
+        let address = listener.local_addr().expect("its address");
+        let pin = Arc::new(std::sync::Mutex::new(String::new()));
+        let mut host = Receiver {
+            pin: pin.clone(),
+            accept,
+        };
+        let receiving = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().expect("the computer");
+            let how = quick_share::Receiving {
+                folder,
+                fallback_name: String::from("file"),
+                answer_within: Duration::from_secs(10),
+            };
+            quick_share::receive(stream, &how, &mut host)
+        });
+        let phone = Endpoint::new("Pixel 9", quick_share::Kind::Phone);
+        let found = nearby_send::Found {
+            id: format!(
+                "{}.{}",
+                phone.service_name(),
+                quick_share::endpoint::SERVICE_TYPE
+            ),
+            name: String::from("Pixel 9"),
+            kind: quick_share::Kind::Phone,
+            address,
+        };
+        (found, pin, receiving)
+    }
+
+    /// Lot AN-14: without a card, the picker looks for Quick Share devices; one found is listed,
+    /// picked, its four digits shown while it answers, the file sent whole, the end said.
+    #[test]
+    fn an_android_device_found_through_quick_share_is_sent_the_files() {
+        let fake = Fake::new();
+        let (mut controller, heard) = nearby_controller(&fake, None);
+        let file = fake.dir.join("photo.jpg");
+        let bytes: Vec<u8> = (0..900_000u32).map(|i| (i % 253) as u8).collect();
+        fs::write(&file, &bytes).expect("written");
+        controller.command(Command::Send(vec![file]), Instant::now());
+        assert!(controller.sinks.did.contains(&Did::Looked(None)));
+        let Some(outgoing::Shown::Picker {
+            quick: true,
+            searching: true,
+            apple: outgoing::Apple::None,
+            ..
+        }) = last_picker(&controller)
+        else {
+            panic!("no picker: {:?}", controller.sinks.did);
+        };
+        let folder = fake.dir.join("phone");
+        fs::create_dir_all(&folder).expect("a folder");
+        let (found, pin, receiving) = phone_receives(folder.clone(), true);
+        controller.command(Command::Found(found.clone()), Instant::now());
+        let id = format!("{}{}", nearby_send::PREFIX, found.id);
+        assert!(matches!(
+            last_picker(&controller),
+            Some(outgoing::Shown::Picker { nearby, .. }) if nearby.iter().any(|d| d.id == id && d.name == "Pixel 9")
+        ));
+        controller.command(Command::Pick(id), Instant::now());
+        pump(&mut controller, &heard, |c| {
+            c.sinks
+                .did
+                .contains(&Did::Sent(Ended::Delivered(String::from("Pixel 9"))))
+        });
+        let shown_pin = controller.sinks.did.iter().find_map(|did| match did {
+            Did::Show(Show::Send(outgoing::Shown::Progress { pin: Some(pin), .. })) => {
+                Some(pin.clone())
+            }
+            _ => None,
+        });
+        let received = receiving.join().expect("the phone").expect("received");
+        assert_eq!(received.files.len(), 1);
+        assert_eq!(fs::read(&received.files[0]).expect("whole"), bytes);
+        assert_eq!(
+            shown_pin.as_deref(),
+            Some(pin.lock().expect("pin").as_str())
+        );
+        assert!(controller.outgoing.is_none());
+        assert!(controller.sinks.did.contains(&Did::Show(Show::CloseSend)));
+    }
+
+    /// Lot AN-14: a device that refuses is said; one gone from the network leaves the picker.
+    #[test]
+    fn a_quick_share_device_that_refuses_or_leaves() {
+        let fake = Fake::new();
+        let (mut controller, heard) = nearby_controller(&fake, None);
+        let file = fake.dir.join("a.txt");
+        fs::write(&file, b"hello").expect("written");
+        controller.command(Command::Send(vec![file.clone()]), Instant::now());
+        let (found, _, receiving) = phone_receives(fake.dir.clone(), false);
+        controller.command(Command::Found(found.clone()), Instant::now());
+        controller.command(Command::Lost(found.id.clone()), Instant::now());
+        assert!(matches!(
+            last_picker(&controller),
+            Some(outgoing::Shown::Picker { nearby, .. }) if nearby.is_empty()
+        ));
+        controller.command(Command::Found(found.clone()), Instant::now());
+        controller.command(
+            Command::Pick(format!("{}{}", nearby_send::PREFIX, found.id)),
+            Instant::now(),
+        );
+        pump(&mut controller, &heard, |c| c.outgoing.is_none());
+        assert!(
+            controller
+                .sinks
+                .did
+                .contains(&Did::Sent(Ended::Declined(String::from("Pixel 9"))))
+        );
+        assert!(matches!(
+            receiving.join().expect("the phone"),
+            Err(quick_share::Error::Declined)
+        ));
+    }
+
+    /// Lot AN-14: with a card that would cut the Wi-Fi, Quick Share is looked for and the radio
+    /// waits, as for a linked phone; looking ends after its time, « Chercher de nouveau » looks
+    /// again.
+    #[test]
+    fn quick_share_keeps_the_wifi_a_card_would_cut() {
+        let fake = Fake::new();
+        let (mut controller, _heard) = nearby_controller(&fake, Some("exclusive"));
+        let file = fake.dir.join("a.txt");
+        fs::write(&file, b"x").expect("written");
+        let t0 = Instant::now();
+        controller.command(Command::Send(vec![file]), t0);
+        assert!(matches!(
+            last_picker(&controller),
+            Some(outgoing::Shown::Picker {
+                apple: outgoing::Apple::Waiting,
+                quick: true,
+                wifi_cut: false,
+                ..
+            })
+        ));
+        assert!(!fake.log().contains("radio"), "{}", fake.log());
+        controller.step(t0 + outgoing::BROWSE);
+        assert!(matches!(
+            last_picker(&controller),
+            Some(outgoing::Shown::Picker {
+                searching: false,
+                ..
+            })
+        ));
+        controller.command(Command::SearchAgain, t0 + outgoing::BROWSE);
+        let looked = controller
+            .sinks
+            .did
+            .iter()
+            .filter(|did| matches!(did, Did::Looked(_)))
+            .count();
+        assert_eq!(looked, 2);
+        controller.command(Command::CancelSend, Instant::now());
     }
 }

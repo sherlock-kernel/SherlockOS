@@ -184,8 +184,10 @@ linked phone alone is enough to send.
 
 **Where the menus look.** Evidence, the desktop's items and the launcher read
 `$XDG_RUNTIME_DIR/sherlockos-share/available`, which the agent writes while the card can and
-removes otherwise, and `$XDG_RUNTIME_DIR/sherlockos-android/linked`, which the Android service
-writes while a paired phone is linked (`sherlock_ui::share::send_offered`): they never wake
+removes otherwise, `nearby` beside it, which the agent writes while Quick Share can send (lot
+AN-14: wherever it runs, and the bar starts it with the session), and
+`$XDG_RUNTIME_DIR/sherlockos-android/linked`, which the Android service writes while a paired
+phone is linked (`sherlock_ui::share::send_offered`): they never wake
 anything, and show the entry only then. The screenshot
 thumbnail has no menu to put the entry in, and the desktop has no share target yet: neither
 offers it.

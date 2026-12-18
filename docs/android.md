@@ -618,3 +618,42 @@ nothing without a powered adapter. `tests/sheets.rs`: the choice answering by it
 armed, a request accepted and refused, the captures `share-sheet-choose-*` and
 `share-sheet-quick-share-*`. The bar: `control-centre-receive`. Nothing touches the machine's
 Wi-Fi or Bluetooth: the real mDNS daemon and BlueZ are only started in the session.
+
+## Quick Share: sending (lot AN-14)
+
+The same « Envoyer à un appareil… » as AirDrop's and KDE Connect's (Evidence, the desktop's
+items, the launcher's action on a file): one picker for every device, as Phone Link's « Envoyer
+à mon téléphone » and Quick Share for Windows' device list together.
+
+- **Offered everywhere.** The agent runs from the start of the session (the bar wakes it) and
+  writes `$XDG_RUNTIME_DIR/sherlockos-share/nearby` while Quick Share works, so
+  `sherlock_ui::share::send_offered` offers the entry on every computer, card or not, phone
+  paired or not.
+- **The picker.** The paired phones linked through KDE Connect first, then the Android devices
+  whose Quick Share is visible on the network, with a phone's icon, then the Apple devices.
+  Quick Share's devices are looked for 45 s (`outgoing::BROWSE`): the mDNS service
+  `_FC9F5ED42C8A._tcp` browsed (each one resolved read from its TXT `n`: its name and kind, an
+  IPv4 address; one visible to its contacts only gives no name and is not listed; this
+  computer's own receiving window is left out), while the BLE `FE2C` advertisement tells the
+  phones nearby that a device wants to share. A device gone is removed. « Chercher de nouveau »
+  looks again. A card whose AirDrop mode would cut the Wi-Fi keeps its radio for
+  « Chercher les appareils Apple », as for a linked phone.
+- **Picked.** `quick_share::send` on a thread: « Envoi à Pixel 9 », « En attente de l'accord
+  de … », the four digits the device shows too with « Vérifie que l'appareil affiche le même
+  code. », then the bar; « Annuler » stops it (the device is told). The end: « Envoyé à … »,
+  « … a refusé », or « Envoi impossible ».
+- **The texts** say « un appareil »: « Envoyer 2 fichiers à un appareil »; nothing found:
+  « Déverrouille l'appareil : sur un téléphone Android, rends Quick Share visible par tout le
+  monde ; sur un iPhone, ouvre son partage AirDrop. »
+
+**Tests.** `controller.rs`: without a card, the picker looks for Quick Share devices; one found
+(a receiver of the library on the loopback, as a phone) is listed, picked, its four digits shown
+and the same as the phone's, the file whole on the phone's side, « Envoyé à Pixel 9 »; a device
+that refuses is said, one gone leaves the list; with a card that would cut the Wi-Fi the radio
+waits and Quick Share is looked for, again after its time on « Chercher de nouveau ».
+`nearby_send.rs`: a service read as a device, IPv4 only, a hidden one or another service not.
+`sherlock-ui`: the entry offered by any of the three markers. Captures:
+`share-sheet-picker-android-*`, `share-sheet-sending-code-*`.
+
+**Galaxy phones.** Sending to a Galaxy fails often in every open implementation (Packet issue
+103); Samsung's own way for a computer is the QR code (AN-15).

@@ -146,7 +146,7 @@ impl Beacons {
     }
 
     /// Stops them all, off the agent's thread: saying goodbye takes a moment.
-    fn stop(&self) {
+    pub fn stop(&self) {
         let gone: Vec<Box<dyn Beacon>> = {
             let mut kept = lock(&self.0);
             kept.0 = true;
