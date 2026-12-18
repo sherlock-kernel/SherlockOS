@@ -146,6 +146,11 @@ impl Options {
     pub fn scale(&self, i: usize) -> f64 {
         scale_of(&self.scales, i)
     }
+
+    /// Scale of the screen number `i` when `--scale` gives one.
+    pub fn scale_given(&self, i: usize) -> Option<f64> {
+        (!self.scales.is_empty()).then(|| scale_of(&self.scales, i))
+    }
 }
 
 fn scale_of(scales: &[f64], i: usize) -> f64 {

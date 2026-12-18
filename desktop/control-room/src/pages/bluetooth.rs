@@ -3,6 +3,7 @@
 //! the agent's question while a device pairs.
 
 use desktop_config::dynamic_lock::Address;
+use earbuds::Step;
 use iced::widget::{Column, column, container, row, space, text};
 use iced::{Alignment, Element, Length};
 use sherlock_ui::component as ui;
@@ -211,7 +212,8 @@ impl App {
         let state = &self.bluetooth;
         let earbuds = state.earbuds(&device.path)?;
         let parts = parts(earbuds);
-        if parts.is_empty() && earbuds.modes.is_empty() {
+        let settings = self.airpods_settings(device, earbuds);
+        if parts.is_empty() && earbuds.modes.is_empty() && settings.is_none() {
             return None;
         }
         let mut block = column![].spacing(metrics::GAP_ICON);
@@ -239,7 +241,101 @@ impl App {
         if state.mode_failed.as_deref() == Some(device.path.as_str()) {
             block = block.push(error_line(look::MODE_FAILED.get()));
         }
+        if let Some(settings) = settings {
+            block = block.push(settings);
+        }
         Some(block.into())
+    }
+
+    /// AirPods' own settings (lot PH-04d), those the earbuds reported or were given: « Détection
+    /// automatique de l'oreille » and « Détection des conversations » as switches, the modes of
+    /// « Appui long » as check boxes (two at least stay checked), « Vitesse d'appui » and « Durée
+    /// du maintien » as segmented controls. Nothing when none is known.
+    fn airpods_settings<'a>(
+        &'a self,
+        device: &'a Device,
+        earbuds: &'a earbuds::State,
+    ) -> Option<Element<'a, Message>> {
+        use earbuds::bus::keys;
+        let state = &self.bluetooth;
+        let settings = state.settings(&device.path).filter(|s| !s.is_empty())?;
+        let path = device.path.as_str();
+        let ask =
+            move |key: &'static str, value: u32| bt(Msg::Setting(path.to_owned(), key, value));
+        let mut lines = column![ui::divider()].spacing(metrics::GAP_ROW);
+        let switch = |label: &'a str, help: &'a str, key: &'static str, on: bool| {
+            let toggle = ui::toggle_to(on, Some(ask(key, u32::from(!on))));
+            ui::setting_row(label, help, toggle)
+        };
+        if let Some(on) = settings.ear_detection {
+            lines = lines.push(switch(
+                look::EAR_DETECTION.get(),
+                look::EAR_DETECTION_HELP.get(),
+                keys::EAR_DETECTION,
+                on,
+            ));
+        }
+        if let Some(on) = settings.conversation_awareness {
+            lines = lines.push(switch(
+                look::CONVERSATION.get(),
+                look::CONVERSATION_HELP.get(),
+                keys::CONVERSATION_AWARENESS,
+                on,
+            ));
+        }
+        // The modes of the long press: those the earbuds offer. One of the last two checked
+        // stays checked, as on iOS: its click is asked, and `Msg::Setting` lets it go
+        // (`earbuds::bus::asked`), the box drawn as it is rather than greyed out.
+        if let Some(chosen) = settings.long_press
+            && !earbuds.modes.is_empty()
+        {
+            let boxes = earbuds.modes.iter().filter_map(|&mode| {
+                let name = shown(mode)?.name();
+                let checked = chosen.contains(mode);
+                let next = chosen.with(mode, !checked);
+                let press = Some(ask(keys::LONG_PRESS_MODES, u32::from(next.bits())));
+                Some(ui::checkbox_sending(name, checked, press).into())
+            });
+            let boxes: Vec<Element<'a, Message>> = boxes.collect();
+            lines = lines.push(labelled(
+                look::LONG_PRESS.get(),
+                look::LONG_PRESS_HELP.get(),
+                iced::widget::Row::with_children(boxes)
+                    .spacing(metrics::GAP_ROW)
+                    .wrap()
+                    .into(),
+            ));
+        }
+        let steps = |names: [sherlock_ui::i18n::Tr; 3], key: &'static str, current: Step| {
+            let choices = Step::ALL
+                .into_iter()
+                .zip(names)
+                .map(|(step, name)| {
+                    // The current one too, as the modes: asking it again changes nothing.
+                    let press = Some(ask(key, u32::from(step.value())));
+                    (name.get(), step == current, press)
+                })
+                .collect();
+            ui::segmented(choices)
+        };
+        if let Some(speed) = settings.press_speed {
+            lines = lines.push(labelled(
+                look::PRESS_SPEED.get(),
+                look::PRESS_SPEED_HELP.get(),
+                steps(look::PRESS_SPEED_STEPS, keys::PRESS_SPEED, speed),
+            ));
+        }
+        if let Some(duration) = settings.hold_duration {
+            lines = lines.push(labelled(
+                look::HOLD_DURATION.get(),
+                look::HOLD_DURATION_HELP.get(),
+                steps(look::HOLD_DURATION_STEPS, keys::HOLD_DURATION, duration),
+            ));
+        }
+        if state.setting_failed.as_deref() == Some(path) {
+            lines = lines.push(error_line(look::SETTING_FAILED.get()));
+        }
+        Some(lines.into())
     }
 
     /// « Batteries » (lot PH-03): every connected device's level, as the bar's popup, and
@@ -390,6 +486,27 @@ fn device_head<'a>(glyph: Glyph, device: &'a Device, line: String) -> Element<'a
     ]
     .spacing(metrics::GAP_ICON)
     .align_y(Alignment::Center)
+    .into()
+}
+
+/// A setting over its control: its name, its help line, then the control.
+fn labelled<'a>(
+    label: &'a str,
+    help: &'a str,
+    control: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let p = color::palette();
+    column![
+        column![
+            ui::body(label).font(typography::ui_medium()),
+            text(help)
+                .font(typography::ui())
+                .size(typography::small_size())
+                .color(p.text_secondary),
+        ],
+        control,
+    ]
+    .spacing(metrics::GAP_TIGHT * 3.0)
     .into()
 }
 
