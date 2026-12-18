@@ -806,7 +806,7 @@ group conversation, no media.
 | PL-06 | Calls: HFP's hands-free role through PipeWire's `org.pipewire.Telephony`, the incoming call's notification with « Répondre » and « Refuser », dialling, hanging up, « Muet », the keypad; tested against a fake telephony service | Done |
 | PL-07 | « Téléphone », the application: conversations and replies with iOS' limits said, calls and the dial pad, the call window; captures | Planned |
 | PL-08 | Control Room › « Téléphone »: the guided set-up (pairing, the iPhone's « Afficher les notifications » and « Synchroniser les contacts »), the state and switch of each part, the iPhone's applications each with « Muet », « Tout effacer »; the owner's test plan | Planned |
-| PL-09 | The iPhone's battery (BlueZ's `Battery1`: HFP's `battchg`, or the BLE Battery Service; charging unknown) fed into the desktop's shared « Batteries » surface once it lands | Planned |
+| PL-09 | The iPhone's battery (BlueZ's `Battery1`: HFP's `battchg`, or the BLE Battery Service; charging unknown) fed into the desktop's shared « Batteries » surface once it lands | Done |
 
 ## Android phones
 

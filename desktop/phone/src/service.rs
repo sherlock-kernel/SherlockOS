@@ -33,6 +33,8 @@ use crate::number::Book;
 use crate::{advertising, ancs};
 use crate::{obex, telephony};
 
+/// The name of the battery source: `org.sherlockos.BatterySource.PhoneLink`.
+pub const BATTERY_SOURCE: &str = "PhoneLink";
 /// How often the loop looks at time, the setting and BlueZ's changes.
 const TICK: Duration = Duration::from_millis(250);
 /// A failed advertisement or ANCS subscription is tried again after this.
@@ -127,6 +129,7 @@ struct Service {
     /// The contacts themselves, for the search of « Téléphone ».
     contacts_list: Arc<Mutex<Vec<crate::vcard::Contact>>>,
     calls: calls::Calls,
+    batteries: system_services::batteries::Source,
 }
 
 /// BlueZ's signals: properties under `/org/bluez`, objects added and removed.
@@ -248,6 +251,10 @@ pub async fn serve(system: Connection, session: Connection, paths: Paths) -> Res
             },
         )
         .await?;
+    let batteries = system_services::batteries::Source::default();
+    if let Err(error) = batteries.serve(&session, BATTERY_SOURCE).await {
+        tracing::warn!(%error, "the iPhone's battery not given to « Batteries »");
+    }
     if let Err(error) = advertising::serve(&system).await {
         tracing::warn!(%error, "the advertisement not served: the iPhone must connect by itself");
     }
@@ -308,6 +315,7 @@ pub async fn serve(system: Connection, session: Connection, paths: Paths) -> Res
             dirty: true,
             ..Default::default()
         },
+        batteries,
     };
     service.read_settings();
     while let Some(input) = all.next().await {
@@ -755,6 +763,7 @@ impl Service {
         } else {
             Part::Waiting
         };
+        self.give_battery().await;
         let phone = self.view.phone.as_ref();
         let new = State {
             phone: phone.map(|p| p.name.clone()).unwrap_or_default(),
@@ -786,6 +795,43 @@ impl Service {
         };
         if changed {
             self.changed().await;
+        }
+    }
+
+    /// The iPhone's level for the desktop's « Batteries »: BlueZ's `Battery1` on the phone
+    /// (HFP's indicator), else on its LE side (the Battery Service, at another address), given
+    /// with the phone's own address and name so that it is one device. iOS says nothing of the
+    /// charging over either: it is given as not charging. Nothing while the phone is away.
+    async fn give_battery(&self) {
+        let phone = self.view.phone.as_ref();
+        let percent = phone
+            .filter(|p| p.connected)
+            .and_then(|p| p.battery)
+            .or_else(|| {
+                self.view
+                    .ancs
+                    .as_ref()
+                    .filter(|a| a.connected)
+                    .and_then(|a| a.battery)
+            });
+        let given = match (phone, percent) {
+            (Some(phone), Some(percent)) if percent <= 100 => {
+                vec![system_services::batteries::Given {
+                    id: String::from("iphone"),
+                    name: phone.name.clone(),
+                    kind: system_services::batteries::Kind::Phone,
+                    levels: vec![system_services::batteries::Level {
+                        part: system_services::batteries::Part::Main,
+                        percent,
+                        charging: false,
+                    }],
+                    address: Some(phone.address.clone()),
+                }]
+            }
+            _ => Vec::new(),
+        };
+        if let Err(error) = self.batteries.set(&self.session, given).await {
+            tracing::debug!(%error, "the battery's change not said");
         }
     }
 
