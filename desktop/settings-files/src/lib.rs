@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use appearance_config::AppearanceConfig;
 use desktop_config::{
     alerts, clipboard, desktop, dynamic_lock, earbuds, games, graphics, keyboard, locale, lock,
-    pointer, power, sherlock, sounds, time, touchpad, wallpaper,
+    pointer, power, screen_edges, sherlock, sounds, time, touchpad, wallpaper,
 };
 use dock_config::DockConfig;
 use dock_config::bar::BarConfig;
@@ -48,6 +48,9 @@ pub struct Paths {
     pub graphics: PathBuf,
     /// The desktop's icons (lot DK-04).
     pub desktop: PathBuf,
+    /// The edges of each screen, « Ajuster les bords » (lot Q-324): the compositor follows
+    /// it.
+    pub screen_edges: PathBuf,
     /// The session's language and region, `$XDG_CONFIG_HOME/locale.conf`, and whether the
     /// time zone follows the location (lot I-07).
     pub locale: PathBuf,
@@ -87,6 +90,7 @@ impl Paths {
             sounds: desktop.join(sounds::FILE),
             graphics: desktop.join(graphics::FILE),
             desktop: desktop.join(desktop::FILE),
+            screen_edges: desktop.join(screen_edges::FILE),
             locale: config_home.join(locale::FILE),
             time: desktop.join(time::FILE),
             bar: config_home.join("bar/bar.conf"),
@@ -124,6 +128,7 @@ impl Paths {
             sounds: sounds::config_file(var)?,
             graphics: graphics::config_file(var)?,
             desktop: desktop::config_file(var)?,
+            screen_edges: screen_edges::config_file(var)?,
             locale: std::env::var_os("XDG_CONFIG_HOME")
                 .map(PathBuf::from)
                 .filter(|p| p.is_absolute())

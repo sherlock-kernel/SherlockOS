@@ -135,7 +135,7 @@ parcel for « SherlockOS », « Arch Linux » and « Applications », the chip f
 
 | Page | Setting | File | Read by |
 | --- | --- | --- | --- |
-| « Écrans » | Arrangement (dragged), resolution, refresh, scale (100 to 200 %), rotation, main screen, on or off | `$XDG_CONFIG_HOME/sherlockos/displays.conf`, per screen (EDID), written by the compositor | « Compositor », « through `wlr-output-management` (ADR 0025) » |
+| « Écrans » | Arrangement (dragged), resolution, refresh, scale (100 to 200 %), rotation, « Ajuster les bords » (0 to 10 %, lot Q-324), main screen, on or off | `$XDG_CONFIG_HOME/sherlockos/displays.conf`, per screen (EDID), written by the compositor; `screen-edges.conf`, written by the page | « Compositor », « through `wlr-output-management` (ADR 0025) » |
 | « Apparence » | Theme: Sombre, Clair, Auto, and the hours of Auto (half-hour steps) | `$XDG_CONFIG_HOME/appearance/appearance.conf` | « Every program (`appearance-config`) » |
 | « Apparence » | « Couleur d'accentuation »: eight colours or the wallpaper's (lot PZ-01, `docs/appearance.md`); « Personnaliser aussi » leads to « Bureau », « Dock », « Barre », « Accessibilité » and « Utilisateurs » | `$XDG_CONFIG_HOME/appearance/appearance.conf` (`Accent`, `AccentColor`) | « Every program (`appearance-config`) », « live » |
 | « Apparence » | The user's pictures (« Ajouter une image… », « Retirer de la liste »), « Remplissage » (lot PZ-03) | `$XDG_CONFIG_HOME/sherlockos/wallpaper.conf` (`path`, `own`, `mode`) | « Compositor » |
@@ -212,6 +212,19 @@ screen on cannot be switched off. The compositor keeps the setting of each scree
 EDID names and gives it back when the screen comes back; it writes it only once a change has
 held for 20 seconds, so that a change never confirmed is not kept. Under `--nested`, a screen
 is a slice of the host window: its resolution cannot change and it cannot turn.
+
+**« Ajuster les bords »** (lot Q-324). On every screen but a laptop's own (`eDP`, `LVDS`,
+`DSI`), the last resort for a television or a projector that crops the picture, as Windows and
+AMD Software offer it: a slider from 0 to 10 % on each side, by halves, its value beside it,
+« Automatique » while none was chosen and a button « Automatique » back to it once one was. The
+page writes `$XDG_CONFIG_HOME/sherlockos/screen-edges.conf` (`desktop_config::screen_edges`)
+under the screen's EDID names (make, model and serial number, from `wlr-output-management`), off
+the interface thread, the last change first; the compositor follows it within half a second, the
+card's underscan where the connector has it, its own inset elsewhere ("The edges of televisions
+and projectors" in `docs/compositor.md`). Nothing goes black, so nothing waits for « Garder ».
+Without a choice, the compositor adjusts a television or a projector by itself. Test:
+`scenarios::the_edges_of_a_screen_are_chosen_by_hand`, capture
+`control-room-displays-edges-wide-dark`.
 
 | Captures | |
 | --- | --- |
