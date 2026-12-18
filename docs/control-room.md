@@ -100,7 +100,7 @@ follows the rules of the board.
 
 | Section | Pages |
 | --- | --- |
-| « Connexions » ("Connections") | « Réseau », « Bluetooth » |
+| « Connexions » ("Connections") | « Réseau », « Bluetooth », « Téléphone » (lot PL-08), « Appareils Apple » (only while the sharing agent says the card can) |
 | « Écrans et son » ("Displays and sound") | « Écrans », « Son » |
 | « Personnalisation » ("Personalization") | « Apparence », « Bureau », « Dock », « Barre » |
 | « Saisie » ("Input") | « Clavier », « Éclairage du clavier » (only with a lit device, below), « Pavé tactile et souris », « Langue et région », « Accessibilité » |
@@ -289,7 +289,7 @@ under its network) and writes `network-saved-*`.
 ![The saved networks, one opened](../desktop/visual-check/references/control-room-network-saved-wide-dark.png)
 
 **One window (lot D-26n).** `control-room --page <id>` opens a page: `displays`, `network`,
-`bluetooth`, `energy`, `sound`, `appearance`, `desktop`, `dock`, `bar`, `keyboard`, `touchpad`, `lock`, `clipboard`, `accessibility`, `apps`, `containers`, `fans`, `graphics`, `modules`, `about`, `updates`, `users`. The first Control Room listens on
+`bluetooth`, `phone`, `energy`, `sound`, `appearance`, `desktop`, `dock`, `bar`, `keyboard`, `touchpad`, `lock`, `clipboard`, `accessibility`, `apps`, `containers`, `fans`, `graphics`, `modules`, `about`, `updates`, `users`. The first Control Room listens on
 `$XDG_RUNTIME_DIR/sherlockos-control-room.sock`; a second one hands it its page (one line of at
 most 64 bytes) and leaves, and the window shows that page and takes the focus. The bar's
 « Ouvrir les Réglages », under a network it cannot join, runs `control-room --page network`.
@@ -419,6 +419,15 @@ connected, or heard by a classic inquiry (it has a `Class`), never is one. They 
 under « Appareils à proximité » (« 1 balise masquée… »), with, when one is Apple's, how to put
 AirPods in pairing mode: they then show as a classic device, named, with an audio class.
 BlueZ does not say whether an advertisement is connectable, so that is not a criterion.
+
+### Phone (PL-08, ADR 0078)
+
+« Téléphone » sets up Phone Link and holds its settings, `phone.conf`
+(`settings_files::File::Phone`): a guided set-up in numbered steps while no iPhone is chosen or
+the link is not up, then the iPhone, « Ouvrir Téléphone » and each part with its state in words
+and its switch; the iPhone's applications each with « Muet »; « Tout effacer », asked first,
+through `org.sherlockos.Phone1`; iOS' limits. Its own icon, `Icon::Phone`. The page, what it
+reads, its tests and captures, and the owner's test with his iPhone: `docs/phone.md`.
 
 ### Dock (D-26l)
 

@@ -526,6 +526,11 @@ pub enum Change {
     /// The phone of the dynamic lock.
     Phone(Address),
     Sensitivity(Sensitivity),
+    /// Phone Link (« Téléphone », lot PL-08, `phone.conf`): the iPhone, a part's switch, an
+    /// application of the iPhone muted or not (its bundle identifier, `intern_name`).
+    LinkPhone(Address),
+    LinkPart(crate::phone_link::Part, bool),
+    LinkMuted(&'static str, bool),
     /// After how long the screens go off (« Énergie », lot D-32).
     ScreenOff(Delay),
     ClipboardHistory(bool),
@@ -653,6 +658,9 @@ pub enum Message {
     Fans(crate::fans::Msg),
     /// The « Appareils Apple » page (lot AD-07).
     Apple(crate::apple::Msg),
+    /// The « Téléphone » page (lot PL-08): the phones and the service read, « Tout effacer »,
+    /// « Ouvrir Téléphone ».
+    PhoneLink(crate::phone_link::Msg),
     /// « À propos »: the system and the machine read (lot D-26e); its link to the release notes.
     About(Box<crate::about::About>),
     OpenReleaseNotes,
@@ -780,6 +788,8 @@ pub struct App {
     /// The fans and the cooling modes found (lot Q-242): the page shows only when there are some.
     pub(crate) fans: crate::fans::Fans,
     pub(crate) apple: crate::apple::Apple,
+    /// The phones and Phone Link's service, while the « Téléphone » page is open (lot PL-08).
+    pub(crate) phone_link: crate::phone_link::PhoneLink,
     /// The system and the machine, once read (« À propos », lot D-26e), and where from.
     pub(crate) about: Option<crate::about::About>,
     pub(crate) security: crate::security::View,
@@ -909,6 +919,7 @@ impl App {
             keylight: crate::keylight::KeyLight::default(),
             fans: crate::fans::Fans::default(),
             apple: crate::apple::Apple::default(),
+            phone_link: crate::phone_link::PhoneLink::default(),
             about: None,
             security: crate::security::View::default(),
             recommendations: crate::recommendations::Recommendations::default(),
@@ -962,6 +973,7 @@ impl App {
         let bluetooth = match app.page {
             Page::Bluetooth => app.bluetooth.open().map(Message::Bluetooth),
             Page::Lock => app.dynamic_lock.open().map(Message::DynamicLock),
+            Page::Phone => app.phone_link.open().map(Message::PhoneLink),
             _ => Task::none(),
         };
         let network = match app.page == Page::Network {
@@ -1184,6 +1196,8 @@ impl App {
             Subscription::run(crate::bluetooth::changes).map(Message::Bluetooth)
         } else if self.page == Page::Lock {
             Subscription::run(crate::dynamic_lock::follow).map(Message::DynamicLock)
+        } else if self.page == Page::Phone {
+            Subscription::run(crate::phone_link::follow).map(Message::PhoneLink)
         } else {
             Subscription::none()
         };
@@ -1273,10 +1287,16 @@ impl App {
             true => self.dynamic_lock.open(),
             false => Task::none(),
         };
+        // The « Téléphone » page reads the phones and Phone Link's service (lot PL-08).
+        let phone = match before != Page::Phone && self.page == Page::Phone {
+            true => self.phone_link.open(),
+            false => Task::none(),
+        };
         Task::batch([
             task,
             follow.map(Message::Bluetooth),
             lock.map(Message::DynamicLock),
+            phone.map(Message::PhoneLink),
         ])
     }
 
@@ -1319,6 +1339,9 @@ impl App {
             }
             Message::Apple(message) => {
                 return self.apple.update(message).map(Message::Apple);
+            }
+            Message::PhoneLink(message) => {
+                return self.phone_link.update(message).map(Message::PhoneLink);
             }
             Message::KeyLight(message) => {
                 return self.keylight.update(message).map(Message::KeyLight);
@@ -2100,6 +2123,7 @@ pub(crate) fn file_of(change: Change) -> File {
         Change::DesktopSounds(_) | Change::SoundTheme(_) | Change::SoundEvent(..) => File::Sounds,
         Change::LockAfter(_) | Change::LockWarning(_) => File::Lock,
         Change::DynamicLock(..) | Change::Phone(_) | Change::Sensitivity(_) => File::DynamicLock,
+        Change::LinkPhone(_) | Change::LinkPart(..) | Change::LinkMuted(..) => File::Phone,
         Change::ScreenOff(_) => File::Power,
         Change::Layout(_)
         | Change::RepeatDelay(_)
@@ -2293,6 +2317,9 @@ fn apply(s: &mut Settings, change: Change) {
         }
         Change::Phone(phone) => s.dynamic_lock.phone = Some(phone),
         Change::Sensitivity(sensitivity) => s.dynamic_lock.sensitivity = sensitivity,
+        Change::LinkPhone(phone) => s.phone.phone = Some(phone),
+        Change::LinkPart(part, on) => part.set(&mut s.phone, on),
+        Change::LinkMuted(app, muted) => s.phone.set_muted(app, muted),
         Change::LockWarning(Warning(seconds)) => s.lock.warn_seconds = seconds,
         Change::ScreenOff(Delay(minutes)) => s.power.screen_off_minutes = minutes,
         Change::ClipboardHistory(on) => s.clipboard.history = on,

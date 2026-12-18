@@ -29,6 +29,7 @@ pub mod memory;
 pub mod modules;
 pub mod network;
 mod pages;
+pub mod phone_link;
 pub mod recommendations;
 pub mod scroll;
 pub mod search;

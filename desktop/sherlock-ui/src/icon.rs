@@ -146,6 +146,8 @@ pub enum Icon {
     Compose,
     /// A screen with icons on it: Control Room's « Bureau » page (lot DK-04).
     DesktopIcons,
+    /// A phone, its earpiece and its home bar: Control Room's « Téléphone » page (lot PL-08).
+    Phone,
 }
 
 /// The sides, in pixels, of the reductions of the picture icons: twice the small, the usual
@@ -179,7 +181,7 @@ macro_rules! pictures {
 
 impl Icon {
     /// All the icons, for the tests and the gallery.
-    pub const ALL: [Self; 79] = [
+    pub const ALL: [Self; 80] = [
         Self::Chevron,
         Self::Check,
         Self::Search,
@@ -259,6 +261,7 @@ impl Icon {
         Self::Stop,
         Self::Compose,
         Self::DesktopIcons,
+        Self::Phone,
     ];
 
     /// The name of a picture icon, that of its source `icons/interface/<name>.png`; `None` for
@@ -413,6 +416,10 @@ impl Icon {
             Self::Restart => "M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4v4h4",
             Self::Power => "M12 3v8M7.2 6.2a7.5 7.5 0 1 0 9.6 0",
             Self::Spinner => "M12 4a8 8 0 1 1-8 8",
+            // Drawn for Control Room on the grid and stroke of the others (lot PL-08).
+            Self::Phone => {
+                "M8.5 2.5h7A2 2 0 0 1 17.5 4.5v15a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2zM10.5 5h3M10.5 18.5h3"
+            }
             // The Reglages board's.
             Self::Bluetooth => "M7 7l10 10-5 4V3l5 4L7 17",
             // A touchpad with its button line, drawn for Control Room.
