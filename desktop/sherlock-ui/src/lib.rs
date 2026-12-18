@@ -58,6 +58,7 @@ pub mod notifications;
 pub mod optical;
 pub mod osd;
 pub mod panels;
+pub mod phone;
 pub mod pictograms;
 pub mod presence;
 pub mod projection;
