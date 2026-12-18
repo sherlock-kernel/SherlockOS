@@ -48,6 +48,7 @@ fn start(bus: &Bus, root: &Path, wpctl: PathBuf, settings: &str) {
             let connect = || async {
                 zbus::connection::Builder::address(address.as_str())
                     .unwrap()
+                    .method_timeout(std::time::Duration::from_secs(20))
                     .build()
                     .await
                     .unwrap()

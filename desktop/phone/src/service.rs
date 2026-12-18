@@ -35,6 +35,8 @@ use crate::{obex, telephony};
 
 /// The name of the battery source: `org.sherlockos.BatterySource.PhoneLink`.
 pub const BATTERY_SOURCE: &str = "PhoneLink";
+/// The longest a call to BlueZ, obexd or PipeWire may wait for its reply.
+pub const CALL_TIMEOUT: Duration = Duration::from_secs(90);
 /// How often the loop looks at time, the setting and BlueZ's changes.
 const TICK: Duration = Duration::from_millis(250);
 /// A failed advertisement or ANCS subscription is tried again after this.

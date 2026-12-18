@@ -25,6 +25,7 @@ fn start(bus: &Bus, folder: PathBuf, settings: &str) {
             let connect = || async {
                 zbus::connection::Builder::address(address.as_str())
                     .unwrap()
+                    .method_timeout(std::time::Duration::from_secs(20))
                     .build()
                     .await
                     .unwrap()
@@ -232,6 +233,10 @@ fn property<T: TryFrom<zbus::zvariant::OwnedValue>>(bus: &Connection, name: &str
 
 #[test]
 fn contacts_are_read_once_named_and_forgotten() {
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter("phone=debug")
+        .with_test_writer()
+        .try_init();
     let root = std::env::temp_dir().join(format!("phone-pbap-files-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let folder = root.join("runtime");
