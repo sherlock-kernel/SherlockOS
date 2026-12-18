@@ -18,6 +18,8 @@
 //! - `center`: the iPhone's notification centre as the desktop shows it, without any bus;
 //! - `desktop`: the desktop's notifications, shown, closed, their buttons heard;
 //! - `bus`: `org.sherlockos.Phone1` on the session bus, for « Téléphone » and Control Room;
+//! - `obex`: obexd's MAP and PBAP sessions, its transfers, the runtime folder of their files;
+//! - `messages`: the conversations of the session, in memory, bounded (lot PL-04);
 //! - `service`: the loop that puts them together.
 
 pub mod advertising;
@@ -27,7 +29,9 @@ pub mod bmessage;
 pub mod bus;
 pub mod center;
 pub mod desktop;
+pub mod messages;
 pub mod number;
+pub mod obex;
 pub mod service;
 pub mod text;
 pub mod vcard;
