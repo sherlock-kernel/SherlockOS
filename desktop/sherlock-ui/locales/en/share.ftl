@@ -71,11 +71,11 @@ share-wifi-cut-short = Off while receiving
 # Sending (lot AD-06): the menus, the picker, the progress, the notifications.
 share-send-to = Send to a device…
 share-send-title = { $count ->
-    [one] Send a file to an Apple device
-   *[other] Send { $count } files to an Apple device
+    [one] Send a file to a device
+   *[other] Send { $count } files to a device
 }
 share-send-searching = Looking for devices nearby…
-share-send-none = No device found. Unlock the device and open its AirDrop sharing, then look again.
+share-send-none = No device found. Unlock the device: on an Android phone, make Quick Share visible to everyone; on an iPhone, open its AirDrop sharing. Then look again.
 share-send-wifi = The Wi-Fi is off while sending, then reconnects by itself.
 share-search-again = Look again
 # With an Android phone linked, when looking for Apple devices cuts the Wi-Fi (lot AN-10).

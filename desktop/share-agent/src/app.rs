@@ -106,9 +106,12 @@ impl Card {
             // « Chercher de nouveau » once the looking ended; « Annuler ».
             // « Chercher les appareils Apple » too (lot AN-10): the same command.
             Card::Send(Shown::Picker {
-                searching, apple, ..
+                searching,
+                apple,
+                quick,
+                ..
             }) => (
-                (!searching && *apple != Apple::None).then_some(Command::SearchAgain),
+                (!searching && (*apple != Apple::None || *quick)).then_some(Command::SearchAgain),
                 Some(Command::CancelSend),
             ),
             Card::Send(Shown::Progress { .. }) => (None, Some(Command::CancelSend)),
@@ -561,6 +564,8 @@ impl Sheet {
                 devices,
                 searching,
                 apple,
+                nearby,
+                quick,
             } => {
                 content = content.push(title(texts::send_title(*count)));
                 if *wifi_cut {
@@ -572,14 +577,19 @@ impl Sheet {
                 }
                 let mut list = column![].spacing(metrics::GAP_TIGHT).width(Length::Fill);
                 // The Android phones linked first (lot AN-10), then the Apple devices found.
+                let no_phone = phones.is_empty();
                 let phones = phones.iter().map(|phone| {
                     let id = format!("{}{}", crate::outgoing::PHONE, phone.id);
                     (Icon::Phone, phone, id)
                 });
+                // Then the Android devices found through Quick Share (lot AN-14).
+                let quicks = nearby
+                    .iter()
+                    .map(|device| (Icon::Phone, device, device.id.clone()));
                 let apples = devices
                     .iter()
                     .map(|device| (Icon::Person, device, device.id.clone()));
-                for (glyph, device, id) in phones.chain(apples) {
+                for (glyph, device, id) in phones.chain(quicks).chain(apples) {
                     let name = if device.name.is_empty() {
                         texts::SOMEONE.get().to_owned()
                     } else {
@@ -613,13 +623,18 @@ impl Sheet {
                     );
                 } else if *apple == Apple::Waiting {
                     list = list.push(ui::description(texts::SEARCH_APPLE_CUTS.get()));
-                } else if devices.is_empty() && *apple == Apple::Looked {
+                } else if devices.is_empty()
+                    && nearby.is_empty()
+                    && no_phone
+                    && (*apple == Apple::Looked || *quick)
+                {
                     list = list.push(ui::description(texts::SEND_NONE.get()));
                 }
                 content = content.push(list);
                 let again = match apple {
                     Apple::Waiting => Some(texts::SEARCH_APPLE.get()),
                     Apple::Looked => Some(texts::SEARCH_AGAIN.get()),
+                    Apple::None if *quick => Some(texts::SEARCH_AGAIN.get()),
                     Apple::None => None,
                 };
                 main = again
@@ -631,6 +646,7 @@ impl Sheet {
                 accepted,
                 sent,
                 total,
+                pin,
             } => {
                 content = content.push(title(texts::progress_title(name)));
                 let line = if *accepted {
@@ -639,6 +655,15 @@ impl Sheet {
                     texts::progress_waiting(name)
                 };
                 content = content.push(ui::description(line));
+                // Quick Share's four digits, until the device's user answers (lot AN-14).
+                if let Some(pin) = pin.as_deref().filter(|_| !*accepted) {
+                    content = content.push(view_code(pin));
+                    content = content.push(
+                        ui::description(texts::CODE_CHECK.get())
+                            .align_x(Alignment::Center)
+                            .width(Length::Fill),
+                    );
+                }
                 let done = if *total > 0 {
                     (*sent as f32 / *total as f32).clamp(0.0, 1.0)
                 } else {
@@ -928,6 +953,8 @@ mod tests {
                 devices,
                 searching,
                 apple: Apple::Looked,
+                nearby: Vec::new(),
+                quick: false,
             })
         };
         sheet.origin = Instant::now();

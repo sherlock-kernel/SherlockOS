@@ -12,6 +12,7 @@ mod tests {
     use iced_test::simulator::Simulator;
     use share_agent::controller::{Choice, Command, Show};
     use share_agent::nearby::Request;
+    use share_agent::outgoing::{Apple, Shown};
     use share_agent::{Message, Sheet};
     use sherlock_ui::i18n::{self, Language};
     use sherlock_ui::{color, theme};
@@ -115,6 +116,7 @@ mod tests {
                 Simulator::with_size(launcher::settings(), (960.0, 600.0), sheet.view_sheet());
             let snapshot = ui.snapshot(&theme::theme()).expect("a snapshot");
             let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.png"));
+            let _ = std::fs::remove_file(path.with_file_name(format!("{name}-tiny-skia.png")));
             assert!(snapshot.matches_image(&path).expect("written"), "{name}");
             i18n::set_thread_language(None);
         };
@@ -129,6 +131,47 @@ mod tests {
             let (sheet, _) = self::sheet(Show::NearbyRequest(request()));
             capture(
                 &format!("share-sheet-quick-share-{suffix}"),
+                &sheet,
+                theme,
+                Language::French,
+            );
+        }
+        // Lot AN-14: the picker with a linked phone, two Quick Share devices and an iPhone;
+        // then sending to one, its four digits shown until it answers.
+        let device = |id: &str, name: &str| owly_session::event::Device {
+            id: id.to_owned(),
+            name: name.to_owned(),
+        };
+        for (theme, suffix) in [(color::Theme::Dark, "dark"), (color::Theme::Light, "light")] {
+            let (sheet, _) = self::sheet(Show::Send(Shown::Picker {
+                count: 2,
+                wifi_cut: false,
+                phones: vec![device("4f3a9c1e2b7d4e8f9a0b1c2d3e4f5a6b", "Galaxy S24")],
+                devices: vec![device("abc", "iPhone de Camille")],
+                // The spinner turns with the clock: the capture shows the looking ended.
+                searching: false,
+                apple: Apple::Looked,
+                nearby: vec![
+                    device("quickshare:a", "Pixel 9 de Louis"),
+                    device("quickshare:b", "Galaxy Tab S9"),
+                ],
+                quick: true,
+            }));
+            capture(
+                &format!("share-sheet-picker-android-{suffix}"),
+                &sheet,
+                theme,
+                Language::French,
+            );
+            let (sheet, _) = self::sheet(Show::Send(Shown::Progress {
+                name: String::from("Pixel 9 de Louis"),
+                accepted: false,
+                sent: 0,
+                total: 0,
+                pin: Some(String::from("7310")),
+            }));
+            capture(
+                &format!("share-sheet-sending-code-{suffix}"),
                 &sheet,
                 theme,
                 Language::French,

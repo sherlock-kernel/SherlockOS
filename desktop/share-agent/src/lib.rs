@@ -16,6 +16,7 @@ pub mod beacon;
 pub mod bus;
 pub mod controller;
 pub mod nearby;
+pub mod nearby_send;
 pub mod notice;
 pub mod outgoing;
 pub mod preview;
@@ -92,7 +93,8 @@ impl Sinks for Live {
 
     fn status(&mut self, status: &Status) {
         self.served.publish(status);
-        mark(status.apple());
+        mark(marker(), status.apple());
+        mark(nearby_marker(), status.quick_share);
     }
 
     fn notify(&mut self, notice: Notice, folder: &Path) {
@@ -171,6 +173,36 @@ impl Sinks for Live {
         notice::send(said);
     }
 
+    fn look_nearby(
+        &mut self,
+        own: Option<String>,
+        beacons: nearby::Beacons,
+        commands: Sender<Command>,
+    ) {
+        let _ = std::thread::Builder::new()
+            .name(String::from("share-look"))
+            .spawn(move || {
+                match beacon::Browse::start(commands, own) {
+                    Ok(browse) => beacons.add(Box::new(browse)),
+                    Err(error) => tracing::warn!(%error, "Quick Share: devices not looked for"),
+                }
+                // Phones nearby make their Quick Share visible when a device wants to share.
+                if let Some(ble) = beacon::Ble::start(outgoing::BROWSE) {
+                    beacons.add(Box::new(ble));
+                }
+            });
+    }
+
+    fn send_nearby(
+        &mut self,
+        address: std::net::SocketAddr,
+        own: quick_share::Endpoint,
+        files: Vec<PathBuf>,
+        commands: Sender<Command>,
+    ) -> std::io::Result<nearby_send::Sending> {
+        nearby_send::Sending::start(address, own, files, commands)
+    }
+
     fn decode(&mut self, id: u64, bytes: Vec<u8>) {
         let ui = self.ui.clone();
         let _ = std::thread::Builder::new()
@@ -202,9 +234,15 @@ pub fn marker() -> Option<PathBuf> {
         .then(|| runtime.join("sherlockos-share").join("available"))
 }
 
-/// Writes or removes the marker.
-fn mark(available: bool) {
-    let Some(marker) = marker() else {
+/// The file that says Quick Share can send (lot AN-14), beside `marker`: « Envoyer à un
+/// appareil… » is offered on every computer where the agent runs.
+pub fn nearby_marker() -> Option<PathBuf> {
+    marker().map(|marker| marker.with_file_name("nearby"))
+}
+
+/// Writes or removes a marker.
+fn mark(marker: Option<PathBuf>, available: bool) {
+    let Some(marker) = marker else {
         return;
     };
     if available {
@@ -334,7 +372,8 @@ pub fn run() -> Result<bool, iced_exwlshell::Error> {
     // The session is over, or the sheets cannot show: everything is given back.
     let _ = commands.send(Command::Quit);
     let _ = worker.join();
-    mark(false);
+    mark(marker(), false);
+    mark(nearby_marker(), false);
     ran.map(|()| true)
 }
 

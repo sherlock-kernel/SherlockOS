@@ -71,11 +71,11 @@ share-wifi-cut-short = Coupé pendant la réception
 # Sending (lot AD-06): the menus, the picker, the progress, the notifications.
 share-send-to = Envoyer à un appareil…
 share-send-title = { $count ->
-    [one] Envoyer un fichier à un appareil Apple
-   *[other] Envoyer { $count } fichiers à un appareil Apple
+    [one] Envoyer un fichier à un appareil
+   *[other] Envoyer { $count } fichiers à un appareil
 }
 share-send-searching = Recherche des appareils à proximité…
-share-send-none = Aucun appareil trouvé. Déverrouille l'appareil et ouvre son partage AirDrop, puis cherche de nouveau.
+share-send-none = Aucun appareil trouvé. Déverrouille l'appareil : sur un téléphone Android, rends Quick Share visible par tout le monde ; sur un iPhone, ouvre son partage AirDrop. Puis cherche de nouveau.
 share-send-wifi = Le Wi-Fi est coupé pendant l'envoi, puis se reconnecte tout seul.
 share-search-again = Chercher de nouveau
 # With an Android phone linked, when looking for Apple devices cuts the Wi-Fi (lot AN-10).

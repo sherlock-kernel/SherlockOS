@@ -384,7 +384,15 @@ impl Bar {
         };
         // « Verr. Maj activé » under the Wi-Fi password (lot D-80d).
         bar.quick.caps_lock = sherlock_ui::caps_lock::CapsLock::session();
-        (bar, pins::load())
+        // The sharing agent from the start of the session (lot AN-14): it writes the marker
+        // that offers « Envoyer à un appareil… » in Evidence, the desktop and the launcher.
+        let share = Task::perform(crate::apple::wake(), |done| {
+            if let Err(error) = done {
+                tracing::info!(%error, "the sharing agent did not start");
+            }
+            Message::Pointer
+        });
+        (bar, Task::batch([pins::load(), share]))
     }
 
     /// What the connectivity check says: a captive portal behind a connection opens its page
