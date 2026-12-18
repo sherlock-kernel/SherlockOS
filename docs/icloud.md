@@ -162,7 +162,7 @@ everything, and looks for each.
 offline, blocked or waiting for its password), the service mounts iCloud Drive with FUSE at
 `$XDG_RUNTIME_DIR/sherlockos-icloud/iCloud Drive`: `fuser` speaks the protocol without
 libfuse, `fusermount3` (package `fuse3`) mounts, and unmounts once the service is gone
-(`auto_unmount`). The mount is the user's alone (`default_permissions`, folders 0700, files
+(`auto_unmount`; with a fusermount3 older than 3.15, which cannot do it without `allow_other`, the service unmounts as it stops, and a mount left by a crash is detached at the next start). The mount is the user's alone (`default_permissions`, folders 0700, files
 0600, no `allow_other`), without devices nor set-user-ID; four threads serve it, so that a
 download blocks one of them only. Apple is asked only while the account is `ready`.
 
