@@ -43,6 +43,8 @@ pub struct Screen {
     pub name: String,
     pub make: String,
     pub model: String,
+    /// The serial number its EDID gives: with the make and model, who it is (lot Q-324).
+    pub serial: String,
     /// The preferred mode first.
     pub modes: Vec<Mode>,
     /// On, at this mode, place, rotation and scale; `None` when off.
@@ -104,6 +106,7 @@ struct Head {
     name: String,
     make: String,
     model: String,
+    serial: String,
     modes: Vec<(ZwlrOutputModeV1, Mode, bool)>,
     enabled: bool,
     current: Option<ZwlrOutputModeV1>,
@@ -156,6 +159,7 @@ impl State {
                     name: h.name.clone(),
                     make: h.make.clone(),
                     model: h.model.clone(),
+                    serial: h.serial.clone(),
                     modes,
                     on,
                 }
@@ -243,6 +247,7 @@ impl Dispatch<ZwlrOutputHeadV1, ()> for State {
             head::Event::Name { name } => head.name = bounded(name),
             head::Event::Make { make } => head.make = bounded(make),
             head::Event::Model { model } => head.model = bounded(model),
+            head::Event::SerialNumber { serial_number } => head.serial = bounded(serial_number),
             head::Event::Mode { mode } => {
                 if head.modes.len() < MAX_MODES {
                     let blank = Mode {

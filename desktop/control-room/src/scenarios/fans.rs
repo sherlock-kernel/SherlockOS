@@ -73,7 +73,7 @@ fn the_fan_page_shows_only_with_a_fan_and_changes_nothing() {
     assert!(!app.fans.found());
     let without: Vec<Page> = Page::ALL
         .into_iter()
-        .filter(|page| !matches!(page, Page::KeyLight | Page::Fans | Page::Apple))
+        .filter(|page| !matches!(page, Page::KeyLight | Page::Fans))
         .collect();
     assert_eq!(sidebar_pages(&app), without);
     let _ = app.update(Message::Search(String::from("ventilateur")));
@@ -125,7 +125,7 @@ fn the_fan_page_shows_only_with_a_fan_and_changes_nothing() {
     );
     let all_but_light: Vec<Page> = Page::ALL
         .into_iter()
-        .filter(|page| !matches!(page, Page::KeyLight | Page::Apple))
+        .filter(|page| !matches!(page, Page::KeyLight))
         .collect();
     assert_eq!(
         sidebar_pages(&app),

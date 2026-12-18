@@ -23,7 +23,7 @@ cr-bluetooth-words = sans fil casque écouteurs souris clavier manette appairer
 
 ## The « Appareils Apple » page (lot AD-07, ADR 0072, docs/apple-devices.md)
 cr-apple = Appareils Apple
-cr-apple-about = Recevoir des fichiers d'un iPhone, d'un iPad ou d'un Mac, et leur en envoyer.
+cr-apple-about = Ton compte Apple pour iCloud Drive et Photos iCloud, et les fichiers échangés avec un iPhone, un iPad ou un Mac.
 cr-apple-none = La carte Wi-Fi de cet ordinateur ne peut pas échanger de fichiers avec les appareils Apple.
 cr-apple-receive-card = Réception
 cr-apple-this-card = Cet ordinateur
@@ -210,6 +210,11 @@ cr-main-display = Écran principal
 cr-main-display-help = La barre et les notifications s'affichent sur cet écran.
 cr-make-main = En faire l'écran principal
 cr-is-main = C'est l'écran principal.
+cr-edges = Ajuster les bords
+cr-edges-help = Si l'image déborde d'un téléviseur ou d'un projecteur, réduis-la jusqu'à voir ses quatre bords.
+cr-edges-auto = Automatique
+cr-edges-percent = { $value } %
+cr-edges-words = bords marges débordement overscan underscan téléviseur projecteur coupé rogné
 cr-display-on = Utiliser cet écran
 cr-display-on-help = Désactivé, l'écran n'affiche plus rien.
 cr-graphics-card = Carte graphique
