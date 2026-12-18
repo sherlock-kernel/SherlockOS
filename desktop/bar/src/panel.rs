@@ -15,6 +15,7 @@ use sherlock_ui::scroll::scroll;
 use sherlock_ui::surface::{self, Elevation};
 use sherlock_ui::{metrics, strings, typography};
 
+use crate::agenda::Agenda;
 use crate::app::Message;
 use crate::calendar::{Date, Month};
 use crate::history::{self, Entry, Group};
@@ -35,6 +36,9 @@ thread_local! {
     /// Whether the panel of the clock keeps room for « En cours de lecture » (D-79): set when
     /// a popup opens, from the players there then, and kept while it is open.
     static MEDIA: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The lines the agenda under the calendar keeps (lot IC-11): set when a popup opens, from
+    /// the agenda read last, and kept while it is open.
+    static AGENDA: std::cell::Cell<usize> = const { std::cell::Cell::new(1) };
 }
 
 /// Room kept free under a panel, above the bottom of the screen (where the dock may be).
@@ -53,6 +57,22 @@ pub fn reserve_media(on: bool) {
     MEDIA.with(|cell| cell.set(on));
 }
 
+/// Tells the panel of the clock how many lines the agenda takes, from 1 to `AGENDA_LINES`.
+pub fn reserve_agenda(lines: usize) {
+    AGENDA.with(|cell| cell.set(lines.clamp(1, panels::AGENDA_LINES)));
+}
+
+/// The lines the agenda keeps.
+pub fn agenda_lines() -> usize {
+    AGENDA.with(std::cell::Cell::get)
+}
+
+/// The height of the calendar's glass: the board's, and a line more for each line of the
+/// agenda past its first.
+pub fn calendar_height() -> f32 {
+    panels::CALENDAR_HEIGHT + agenda_lines().saturating_sub(1) as f32 * panels::AGENDA_LINE
+}
+
 /// The room « En cours de lecture » takes in the panel of the clock: its glass and the gap
 /// above it, when the panel keeps room for it.
 pub fn media_room() -> f32 {
@@ -69,7 +89,7 @@ pub fn media_room() -> f32 {
 /// beyond, everything scrolls.
 pub fn calendar_heights(card: bool) -> (f32, f32) {
     let (_, content) = Panel::Calendar.content_size();
-    let above = panels::CALENDAR_HEIGHT
+    let above = calendar_height()
         + panels::PANEL_GAP
         + if card {
             panels::MEDIA_HEIGHT + panels::PANEL_GAP
@@ -95,7 +115,7 @@ pub fn available() -> f32 {
 /// The height of the notification centre under the calendar: the board's, else what the
 /// screen leaves, `CENTER_MIN` at least.
 pub fn center_height() -> f32 {
-    let left = available() - panels::CALENDAR_HEIGHT - panels::PANEL_GAP - media_room();
+    let left = available() - calendar_height() - panels::PANEL_GAP - media_room();
     left.clamp(CENTER_MIN, panels::CENTER_HEIGHT)
 }
 
@@ -114,7 +134,7 @@ impl Panel {
             Self::Control => (panels::QUICK_WIDTH, panels::CONTROL_HEIGHT),
             Self::Calendar => (
                 panels::CENTER_WIDTH,
-                panels::CALENDAR_HEIGHT + panels::PANEL_GAP + media_room() + center_height(),
+                calendar_height() + panels::PANEL_GAP + media_room() + center_height(),
             ),
         }
     }
@@ -450,8 +470,8 @@ fn notification(entry: &Entry, timed: bool, options: bool) -> Element<'_, Messag
 }
 
 /// The calendar: the month shown and its arrows, the weekday heads, six weeks with today
-/// marked, then the slot of the future agenda.
-pub fn calendar(month: Month, today: Option<Date>) -> Element<'static, Message> {
+/// marked, then the agenda (lot IC-11) in the lines kept for it.
+pub fn calendar(month: Month, today: Option<Date>, agenda: &Agenda) -> Element<'static, Message> {
     let title = text(words::month_title(month.month, month.year))
         .font(typography::title())
         .size(panels::title_size());
@@ -497,9 +517,10 @@ pub fn calendar(month: Month, today: Option<Date>) -> Element<'static, Message> 
         }))
         .into()
     });
+    let lines = agenda_lines();
     let agenda = column![
         ui::section_label(words::AGENDA.get()),
-        ui::description(words::AGENDA_SOON.get()),
+        agenda_view(&agenda.within(lines)),
     ]
     .spacing(metrics::GAP_TIGHT * 2.0)
     .padding(Padding {
@@ -507,7 +528,7 @@ pub fn calendar(month: Month, today: Option<Date>) -> Element<'static, Message> 
         ..Padding::ZERO
     })
     .width(Length::Fill)
-    .height(panels::AGENDA_HEIGHT);
+    .height(panels::AGENDA_HEIGHT + lines.saturating_sub(1) as f32 * panels::AGENDA_LINE);
     column![
         head,
         space().height(panels::CALENDAR_GAP),
@@ -520,6 +541,80 @@ pub fn calendar(month: Month, today: Option<Date>) -> Element<'static, Message> 
     .width(Length::Fill)
     .align_x(Alignment::Center)
     .into()
+}
+
+/// The agenda's lines, each `AGENDA_LINE` high: the days' names, their events after a bar of
+/// their calendar's colour with their times on the right; or « Calendriers ».
+fn agenda_view(agenda: &Agenda) -> Element<'static, Message> {
+    let line = |content: Element<'static, Message>| -> Element<'static, Message> {
+        container(content)
+            .height(panels::AGENDA_LINE)
+            .align_y(Alignment::Center)
+            .width(Length::Fill)
+            .into()
+    };
+    let small = |s: String| {
+        text(s)
+            .font(typography::ui())
+            .size(typography::small_size())
+            .style(panels::secondary_text)
+    };
+    let days = match agenda {
+        Agenda::Setup => {
+            let link = ui::text_link(
+                text(words::AGENDA_CALENDARS.get())
+                    .font(typography::ui())
+                    .size(typography::small_size()),
+                Message::Quick(crate::quick::Message::OpenSettings(Some("apple"))),
+            );
+            return line(
+                row![
+                    small(words::AGENDA_SETUP.get().to_owned()),
+                    space::horizontal(),
+                    link
+                ]
+                .align_y(Alignment::Center)
+                .into(),
+            );
+        }
+        Agenda::Days(days) => days,
+    };
+    if days.iter().all(|d| d.items.is_empty()) {
+        return line(small(words::AGENDA_NOTHING.get().to_owned()).into());
+    }
+    let mut lines: Vec<Element<'static, Message>> = Vec::new();
+    for (i, day) in days.iter().enumerate() {
+        lines.push(line(
+            text(day.label.clone())
+                .font(typography::ui_semibold())
+                .size(typography::small_size())
+                .style(panels::secondary_text)
+                .into(),
+        ));
+        if i == 0 && day.items.is_empty() {
+            lines.push(line(
+                small(words::AGENDA_NOTHING_TODAY.get().to_owned()).into(),
+            ));
+        }
+        for item in &day.items {
+            let tint = item.color;
+            let bar = container(space().width(3.0).height(14.0)).style(move |_| container::Style {
+                background: tint.map(iced::Background::from),
+                border: iced::Border::default().rounded(1.5),
+                ..container::Style::default()
+            });
+            let title = ui::ellipsis(item.title.clone())
+                .size(typography::small_size())
+                .width(Length::Fill);
+            lines.push(line(
+                row![bar, title, small(item.when.clone())]
+                    .spacing(metrics::GAP_TIGHT * 2.0)
+                    .align_y(Alignment::Center)
+                    .into(),
+            ));
+        }
+    }
+    Column::with_children(lines).width(Length::Fill).into()
 }
 
 /// The date of today from the bar's clock, for the calendar.

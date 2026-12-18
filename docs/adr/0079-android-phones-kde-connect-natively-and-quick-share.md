@@ -138,6 +138,11 @@ backend; there is no second application.
   switch); files sent and received (AN-10); the phone's music and the computer's both ways
   through MPRIS (AN-07); « Faire sonner » (AN-06); the phone as touchpad and keyboard, and the
   commands the phone may run (AN-11, the commands listed by the user only).
+- Addendum (AN-11, December 2026): the phone's touchpad and keyboard go through the compositor,
+  never uinput: `sherlock_remote_input_v1` on the shell socket, its checks in the compositor
+  (nothing while locked or while the consent window shows, the session's keys refused, bounded
+  steps, a short list of keys); see `docs/compositor.md`. The commands are listed in
+  `phone-commands.conf`, none by default, run by their name only.
 
 ### Pairing, in Control Room › « Téléphone »
 

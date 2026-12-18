@@ -7,10 +7,17 @@ use std::sync::mpsc::channel;
 use std::time::Duration;
 
 use android_link::battery::Battery;
+use android_link::calls::CallsPlugin;
+use android_link::clipboard::{self, Clipboard};
+use android_link::commands::Commands;
 use android_link::files::{self, Files};
 use android_link::media::Media;
+use android_link::messages::Messages;
+use android_link::mousepad::{self, Mousepad};
 use android_link::notifications::{self, Notifications};
+use android_link::players::Players;
 use android_link::service::{Config, Plugin};
+use android_link::telephone::Telephone;
 use android_link::{bus, network, vault};
 use kdeconnect::identity::{MAX_TCP_PORT, MIN_TCP_PORT, UDP_PORT};
 
@@ -63,8 +70,14 @@ fn main() {
         .map(|dir| dir.join(notifications::SETTINGS));
     let pictures = notifications::pictures_dir()
         .unwrap_or_else(|| std::env::temp_dir().join("sherlockos-android"));
+    // What « Téléphone » reads of the phone: its messages and its calls.
+    let telephone = Telephone::new(session.clone());
     let plugins: Vec<Box<dyn Plugin>> = vec![
-        Box::new(Notifications::new(session.clone(), settings, pictures)),
+        Box::new(Notifications::new(
+            session.clone(),
+            settings.clone(),
+            pictures,
+        )),
         // The phone's level and charging, in the desktop's « Batteries ».
         Box::new(Battery::new(session.clone())),
         // The phone's music as a player of the session: the bar's card, the media keys.
@@ -73,6 +86,31 @@ fn main() {
         }))),
         // Files both ways: received into « Téléchargements », sent from the sharing picker.
         Box::new(Files::new(session.clone(), files::Places::session())),
+        // The SMS and MMS and the contacts, in « Téléphone ».
+        Box::new(Messages::new(session.clone(), telephone.clone())),
+        // The calls: a call that rings, « Couper la sonnerie », the calls of the session.
+        Box::new(CallsPlugin::new(session.clone(), telephone)),
+        // The clipboard both ways, through the compositor's shell socket; phone.conf's switch.
+        Box::new({
+            let (desktop, copied) = clipboard::shell();
+            Clipboard::new(settings.clone(), desktop, copied)
+        }),
+        // The desktop's players on the phone.
+        Box::new(Players::new(
+            Box::new(|| {
+                zbus::block_on(
+                    zbus::connection::Builder::session()?
+                        .method_timeout(Duration::from_secs(1))
+                        .build(),
+                )
+            }),
+            IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+            kdeconnect::payload::MIN_PORT..=kdeconnect::payload::MAX_PORT,
+        )),
+        // The phone as touchpad and keyboard, through the compositor.
+        Box::new(Mousepad::new(Box::new(mousepad::Compositor::default()))),
+        // The commands the user listed in phone-commands.conf, run from the phone.
+        Box::new(Commands::session()),
     ];
     let (events, receiver) = channel();
     if let Err(error) =

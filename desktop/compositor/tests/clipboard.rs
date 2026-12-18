@@ -25,6 +25,7 @@ mod tests {
     use shell_protocol::clipboard::client::sherlock_clipboard_history_v1::{
         self as history, SherlockClipboardHistoryV1,
     };
+    use shell_protocol::clipboard_text::ClipboardText;
     use smithay::{
         desktop::Window,
         reexports::calloop::EventLoop,
@@ -298,7 +299,10 @@ mod tests {
     delegate_noop!(Seen: ZwpPrimarySelectionDeviceManagerV1);
 
     fn shm_file(size: u64) -> File {
-        let name = format!("clipboard-test-{}", std::process::id());
+        // One name per window: the tests run at the same time in this process.
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let name = format!("clipboard-test-{}-{n}", std::process::id());
         let path = std::env::temp_dir().join(name);
         let file = OpenOptions::new()
             .read(true)
@@ -1212,6 +1216,159 @@ mod tests {
         h.wl_copy(false, &[(TEXT, &Arc::new(b"off".to_vec()))]);
         h.idle(Duration::from_millis(300));
         assert!(h.state.clipboard_history().entries().is_empty());
+        h.state.shutdown();
+    }
+
+    /// A follower of the text copied (lot AN-07b), connected through the shell socket. The
+    /// connection's first round trip needs the compositor's loop, which this thread runs.
+    fn follow(h: &mut Harness) -> ClipboardText {
+        let (server_side, client_side) = UnixStream::pair().unwrap();
+        h.state.insert_shell_client(server_side);
+        let (sender, reply) = mpsc::channel();
+        thread::spawn(move || {
+            let conn = Connection::from_socket(client_side).unwrap();
+            let _ = sender.send(ClipboardText::with_connection(conn).map_err(|e| e.to_string()));
+        });
+        h.join("the follower bound", reply).unwrap()
+    }
+
+    /// What `follower` received while the loop ran for `time`.
+    fn copies(h: &mut Harness, follower: &mut ClipboardText, time: Duration) -> Vec<String> {
+        let end = Instant::now() + time;
+        let mut got = Vec::new();
+        while Instant::now() < end {
+            h.pump();
+            got.extend(
+                follower
+                    .wait(Duration::ZERO)
+                    .unwrap()
+                    .into_iter()
+                    .map(|c| c.text),
+            );
+        }
+        got
+    }
+
+    /// The next text `follower` receives.
+    fn next_copy(h: &mut Harness, follower: &mut ClipboardText) -> String {
+        h.wait("a text copied", |_| {
+            follower.wait(Duration::ZERO).unwrap().pop().map(|c| c.text)
+        })
+    }
+
+    /// Version 2 of the history protocol (lot AN-07b): a service of the shell follows the text
+    /// copied, whole, with the history on or off, but no secret and nothing while locked; it
+    /// gives a text, which applications paste and the history keeps, and which it is not given
+    /// back; one that starts to follow gets the clipboard's text first.
+    #[test]
+    fn a_service_of_the_shell_follows_the_text_copied_and_gives_one() {
+        let event_loop = EventLoop::try_new().unwrap();
+        let mut state = State::new(&event_loop).unwrap();
+        state.add_output((800, 600).into(), 1.0);
+        // No lock program: nothing is started, the session stays locked once locked.
+        state.set_lock_programs(Programs {
+            client: Vec::new(),
+            rescue: None,
+            swaylock: None,
+        });
+        let (server_side, client_side) = UnixStream::pair().unwrap();
+        state.insert_client(server_side);
+        let conn = Connection::from_socket(client_side).unwrap();
+        let queue = conn.new_event_queue();
+        let registry = conn.display().get_registry(&queue.handle(), ());
+        let mut h = Harness {
+            event_loop,
+            state,
+            conn,
+            queue,
+            seen: Seen::default(),
+            registry,
+            devices: None,
+            _file: None,
+        };
+        h.wait("the globals", |h| {
+            (!h.seen.globals.is_empty()).then_some(())
+        });
+        h.show_window();
+        let window = wayland_window(&h.state).unwrap();
+        h.focus(&window);
+
+        // An application's client cannot follow: the global is the shell socket's.
+        let (server_side, client_side) = UnixStream::pair().unwrap();
+        h.state.insert_client(server_side);
+        let (sender, reply) = mpsc::channel();
+        thread::spawn(move || {
+            let conn = Connection::from_socket(client_side).unwrap();
+            let _ = sender.send(ClipboardText::with_connection(conn).is_err());
+        });
+        assert!(h.join("the application refused", reply));
+
+        let mut phone = follow(&mut h);
+        assert!(copies(&mut h, &mut phone, Duration::from_millis(50)).is_empty());
+        h.wl_copy(false, &[(TEXT, &Arc::new(b"hello".to_vec()))]);
+        assert_eq!(next_copy(&mut h, &mut phone), "hello");
+        // Whole, far above what a Wayland message holds.
+        let long = "Lorem ipsum dolor sit amet. ".repeat(10_000);
+        h.wl_copy(false, &[(TEXT, &Arc::new(long.as_bytes().to_vec()))]);
+        assert_eq!(next_copy(&mut h, &mut phone), long);
+
+        // A password manager's copy is never given.
+        let secret = Arc::new(b"hunter2".to_vec());
+        let hint = Arc::new(b"secret".to_vec());
+        h.wl_copy(false, &[(TEXT, &secret), (compositor::SECRET_HINT, &hint)]);
+        assert!(copies(&mut h, &mut phone, Duration::from_millis(300)).is_empty());
+
+        // The history off, the text is still followed, and nothing is kept.
+        let mut settings = h.state.clipboard_settings();
+        settings.history = false;
+        h.state.set_clipboard_settings(settings);
+        h.wl_copy(false, &[(TEXT, &Arc::new(b"no history".to_vec()))]);
+        assert_eq!(next_copy(&mut h, &mut phone), "no history");
+        assert!(h.state.clipboard_history().entries().is_empty());
+        settings.history = true;
+        h.state.set_clipboard_settings(settings);
+
+        // A text given becomes the clipboard: the application pastes it, the history keeps it
+        // from where it came; the others that follow get it, not the one that gave it.
+        let mut other = follow(&mut h);
+        assert_eq!(next_copy(&mut h, &mut other), "no history");
+        let before = h.seen.selections;
+        phone.set("du téléphone", "sherlockos-android").unwrap();
+        h.wl_offered(false, before, TEXT);
+        assert_eq!(h.wl_paste(false, TEXT), "du téléphone".as_bytes());
+        assert_eq!(next_copy(&mut h, &mut other), "du téléphone");
+        assert!(copies(&mut h, &mut phone, Duration::from_millis(200)).is_empty());
+        let entry = h.state.clipboard_history().entries()[0].clone();
+        assert_eq!(entry.content.preview, "du téléphone");
+        assert_eq!(entry.app, "sherlockos-android");
+
+        // One that starts to follow now gets the clipboard's text first.
+        let mut late = follow(&mut h);
+        assert_eq!(next_copy(&mut h, &mut late), "du téléphone");
+
+        // A picture copied is not text: nothing, and the next follower gets nothing first.
+        let mut png = Vec::new();
+        image::RgbaImage::new(8, 8)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        h.wl_copy(false, &[(PNG, &Arc::new(png))]);
+        assert!(copies(&mut h, &mut phone, Duration::from_millis(300)).is_empty());
+        let mut after_picture = follow(&mut h);
+        assert!(copies(&mut h, &mut after_picture, Duration::from_millis(100)).is_empty());
+
+        // Locked: nothing copied is followed, nothing given is taken.
+        h.state.lock_session();
+        assert!(h.state.is_locked());
+        let before = h.seen.selections;
+        phone
+            .set("pendant le verrouillage", "sherlockos-android")
+            .unwrap();
+        assert!(copies(&mut h, &mut other, Duration::from_millis(300)).is_empty());
+        assert_eq!(h.seen.selections, before);
+        assert_ne!(
+            h.state.clipboard_history().entries()[0].content.preview,
+            "pendant le verrouillage"
+        );
         h.state.shutdown();
     }
 }

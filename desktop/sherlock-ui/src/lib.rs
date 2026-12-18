@@ -60,6 +60,7 @@ pub mod optical;
 pub mod osd;
 pub mod panels;
 pub mod phone;
+pub mod phone_settings;
 pub mod pictograms;
 pub mod presence;
 pub mod projection;
