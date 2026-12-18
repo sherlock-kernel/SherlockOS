@@ -131,6 +131,77 @@ start, pushes that can fail): a message fetched, shown with « Répondre », its
 outbox then sent; a refused one failed then sent again; a message typed on the iPhone filed as
 sent; « Tout effacer ».
 
+## Contacts (PBAP through obexd, lot PL-05)
+
+1. Once per connection of the phone (paired, connected, contacts on), on a thread:
+   `CreateSession(address, {Target: pbap})`, `Select("int", "pb")`, then
+   `PullAll(file, {Format: vcard30, Fields: [VERSION, FN, N, TEL]})`: names and numbers only.
+2. When the transfer is `complete`, the file (8 MiB at most) is read and removed at once, the
+   session removed, the vCards parsed (`vcard`, 5 000 contacts at most) **into memory only**.
+   The conversations take their names (`messages::Store::name_with`), and so will the calls.
+3. Failed, it is tried again after 60 s. obexd's `Forbidden` (« Synchroniser les contacts »
+   off in the iPhone's Bluetooth settings for this computer) makes the state `refused`, which
+   Control Room explains (lot PL-08).
+4. The switch off, or « Tout effacer », forgets them; they come back at the next connection.
+
+`org.sherlockos.Phone1` gains `Contacts` (`off`, `waiting`, `on`, `refused`, `unavailable`),
+`ContactsCount`, `SearchContacts(query)` (name holding the query, case ignored, or number holding
+its digits, by name, at most 50 lines of name and number) and `ContactName(number)`.
+
+**Tests**: `tests/map.rs`, `contacts_are_read_once_named_and_forgotten`: the book pulled once,
+its file and session removed, the search by name and by digits, a number named in another form,
+« Tout effacer » forgetting them without reading them again.
+
+## Calls (HFP through PipeWire, lot PL-06)
+
+PipeWire's Bluetooth backend plays HFP's hands-free role for the phone (`hfp_hf`, on by
+default) and publishes its calls on the session bus, `org.pipewire.Telephony`: one
+`AudioGateway1` per phone at `/org/pipewire/Telephony/agN`, each an object manager of its
+`Call1` objects (`LineIdentification`, `Name`, `State`). The call's audio is a PipeWire stream of
+the « Communication » role, which WirePlumber routes to the default output and input: the
+laptop's speakers and microphone, or the AirPods when they are connected. No oFono, no BlueZ
+change.
+
+1. The service reads PipeWire's gateways and calls (`telephony::look`) at start, at each of its
+   signals (objects added or removed, properties, the name's owner) and when the phone comes or
+   goes, and keeps the gateway whose `Address` is the phone's.
+2. **A call rings** (`incoming` or `waiting`): a critical, resident notification, « Téléphone »,
+   the contact's name (PBAP), else the phone's, else the number, else « Numéro masqué »,
+   « Appel entrant » and the number, « Répondre » and « Refuser ». `Call1.Answer` or
+   `Call1.Hangup`; once answered, « Téléphone » opens on the call
+   (`sherlockos-phone-app --call`). The call no longer ringing, the notification closes.
+3. **With ANCS up**, the iPhone's own notification of the call rings instead (unless its calls'
+   app is muted), so it does not come twice; its « Accepter » and « Refuser » go through
+   PipeWire while it has the call, so that the audio comes to the computer, and through ANCS
+   otherwise.
+4. **From « Téléphone »**: `Dial(number)` (checked: `+`, digits, `*`, `#`), `Answer(call)`,
+   `Hangup(call)`, `HangupAll()`, `SendTones(tones)` (the keypad, at most 32 of `0`–`9`, `*`,
+   `#`), `SetMuted(bool)` (`wpctl set-mute @DEFAULT_AUDIO_SOURCE@`, given back when the last
+   call ends), `MoveAudioHere()` (the transport's `Activate`, when the iPhone kept the audio).
+5. `Phone1` gains `Calls` (`off`, `waiting`: no hands-free link with the phone yet, `on`,
+   `unavailable`: no PipeWire telephony), `CallList()` (path, number, title, state), `Muted`,
+   `AudioHere`.
+
+**Tests**: `tests/calls.rs` against a fake of PipeWire's telephony (a gateway with the fake
+iPhone's address, calls that ring, are answered, hung up, dialled) and a fake `wpctl`: a call
+rings with its buttons, is answered from the notification and opens the call window, muted,
+its tones sent, its audio brought here, hung up with the microphone given back; a number
+dialled, a hidden number refused; with ANCS up, one notification for one call and its
+« Accepter » through HFP, nothing written to ANCS.
+
+## Battery (lot PL-09)
+
+The iPhone's level goes to the desktop's « Batteries » (`docs/batteries.md`), with no display of
+its own: the service serves `org.sherlockos.BatterySource1` as
+`org.sherlockos.BatterySource.PhoneLink` and gives one device, `iphone`, kind `phone`, named as
+the phone is, with the phone's Bluetooth address so that it is one entry with BlueZ's view of
+it. The level is BlueZ's `Battery1` of the phone while connected (HFP's `battchg` indicator,
+which PipeWire's hands-free role reports, in steps of 20 %), else of its LE side, which has an
+address of its own (the Battery Service). iOS gives the charging over neither link: it is given
+as not charging. The phone away, the list is empty.
+
+**Test**: `tests/service.rs`, `the_iphones_battery_goes_to_the_desktops_batteries`.
+
 ## Privacy
 
 - The conversations, the calls and the contacts are kept **in memory only**, by the session
