@@ -9,10 +9,10 @@ use sherlock_ui::{metrics, theme};
 /// Default size of the window.
 pub const WINDOW: (f32, f32) = (1080.0, 720.0);
 /// The sections' column: its width and padding (vertical, horizontal).
-pub const SIDEBAR_WIDTH: f32 = 220.0;
+pub const SIDEBAR_WIDTH: f32 = metrics::SIDEBAR_WIDTH + metrics::GAP_ICON;
 pub const SIDEBAR_PADDING: (f32, f32) = (16.0, 10.0);
 /// The phone's card at the head of the column, and the dot of its state.
-pub const PHONE_CARD_PADDING: f32 = 12.0;
+pub const PHONE_CARD_PADDING: f32 = metrics::GAP_INLINE;
 pub const PHONE_GLYPH: f32 = 34.0;
 pub const DOT: f32 = 8.0;
 /// The list of conversations: its width, a row's height, the avatar of a person.
@@ -22,17 +22,17 @@ pub const AVATAR: f32 = 38.0;
 pub const AVATAR_LARGE: f32 = 88.0;
 /// A page's padding (vertical, horizontal), and the gap under its head.
 pub const PAGE_PADDING: (f32, f32) = (18.0, 20.0);
-pub const PAGE_GAP: f32 = 14.0;
+pub const PAGE_GAP: f32 = metrics::GAP_SECTION;
 /// A bubble: its widest, its padding, its radius, the gap between two.
 pub const BUBBLE_MAX_WIDTH: f32 = 440.0;
 pub const BUBBLE_PADDING: (f32, f32) = (8.0, 12.0);
-pub const BUBBLE_RADIUS: f32 = 16.0;
-pub const BUBBLE_GAP: f32 = 6.0;
+pub const BUBBLE_RADIUS: f32 = metrics::WINDOW_RADIUS;
+pub const BUBBLE_GAP: f32 = metrics::STATUS_ICON_GAP;
 /// A moment written over the messages after this long without one, in seconds.
 pub const STAMP_AFTER: i64 = 15 * 60;
 /// A key of the keypad, and the keypad's gap.
 pub const KEY: (f32, f32) = (76.0, 52.0);
-pub const KEY_GAP: f32 = 10.0;
+pub const KEY_GAP: f32 = metrics::GAP_ICON;
 pub fn key_size() -> f32 {
     sherlock_ui::typography::scaled(22.0)
 }
