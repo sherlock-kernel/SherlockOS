@@ -1,6 +1,8 @@
-//! What the window needs to offer « beside Windows » (ADR 0049), read as root without writing:
-//! each Windows partition of a disk, its state, the least size `ntfsresize` allows. The window
-//! runs `pkexec sherlockos-install probe <disk>` and reads the JSON it prints.
+//! What the window needs to offer SherlockOS beside the systems of a disk, read as root without
+//! writing: each Windows partition, its state, the least size `ntfsresize` allows (ADR 0049); the
+//! other Linux systems, their layout and least size, what starts them (lot S-41a, [`others`]);
+//! the disk's free space; whether Secure Boot is on. The window runs
+//! `pkexec sherlockos-install probe <disk>` and reads the JSON it prints.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -8,6 +10,7 @@ use std::process::{Command, Stdio};
 use serde::{Deserialize, Serialize};
 
 use crate::disks::{self, Kind};
+use crate::others::{self, Linux, Loader};
 use crate::steps::{self, WindowsState};
 
 /// A Windows partition, as the window shows it.
@@ -25,6 +28,97 @@ pub struct Windows {
 pub struct Probe {
     pub device: PathBuf,
     pub windows: Vec<Windows>,
+    /// The other Linux systems (lot S-41a).
+    #[serde(default)]
+    pub linux: Vec<Linux>,
+    /// The loaders of the disk's EFI partitions, Windows' included.
+    #[serde(default)]
+    pub loaders: Vec<Loader>,
+    /// The bytes of the disk's largest free space, aligned on 1 MiB, that no partition holds.
+    #[serde(default)]
+    pub free: u64,
+    /// The disk's partition table is GPT: SherlockOS goes beside other systems on GPT only.
+    #[serde(default)]
+    pub gpt: bool,
+    /// The firmware started the key with Secure Boot on.
+    #[serde(default)]
+    pub secure_boot: bool,
+}
+
+impl Probe {
+    /// A probe that found nothing on `device`.
+    pub fn empty(device: PathBuf) -> Self {
+        Self {
+            device,
+            windows: Vec::new(),
+            linux: Vec::new(),
+            loaders: Vec::new(),
+            free: 0,
+            gpt: false,
+            secure_boot: false,
+        }
+    }
+
+    /// Whether a system kept on the disk can start with Secure Boot on (Windows, or a system
+    /// started through shim), or Secure Boot is on now: SherlockOS then needs it turned off
+    /// to start, until `sherlockos-secure-boot setup` (docs/secure-boot.md).
+    pub fn secure_boot_kept(&self) -> bool {
+        self.secure_boot
+            || !self.windows.is_empty()
+            || self.linux.iter().any(Linux::secure_boot)
+            || self.loaders.iter().any(|l| l.kind.secure_boot())
+    }
+}
+
+/// The firmware's variable that says whether Secure Boot is on (UEFI's global variable GUID).
+pub const SECURE_BOOT_VARIABLE: &str =
+    "/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c";
+
+/// Whether Secure Boot is on, from the bytes of its variable: four of attributes, then 1 or 0.
+pub fn secure_boot_on(variable: &[u8]) -> bool {
+    variable.get(4) == Some(&1)
+}
+
+/// Where the probe mounts a file system a moment, read-only.
+const MOUNT_POINT: &str = "/run/sherlockos-install/probe";
+
+/// The machine's own disks, read as root: their tools, and `mount` read-only.
+pub struct System;
+
+impl others::Reader for System {
+    fn ask(&self, program: &str, args: &[&str]) -> Option<(bool, String)> {
+        ask(program, args)
+    }
+
+    fn read_only(&self, node: &Path, fstype: &str, read: &mut dyn FnMut(&Path)) -> bool {
+        // Nothing replayed, nothing written: ext4's journal and XFS's log left as they are,
+        // btrfs's log tree too, and btrfs from its top so that its subvolumes show.
+        let options: &[&str] = match fstype {
+            "ext4" | "ext3" | "ext2" => &["ro,noload"],
+            "btrfs" => &["ro,subvolid=5,rescue=nologreplay", "ro,subvolid=5"],
+            "xfs" => &["ro,norecovery"],
+            "vfat" => &["ro"],
+            _ => &["ro"],
+        };
+        let point = Path::new(MOUNT_POINT);
+        if std::fs::create_dir_all(point).is_err() {
+            return false;
+        }
+        let shown = node.display().to_string();
+        let mounted = options.iter().any(|option| {
+            ask("mount", &["-t", fstype, "-o", option, &shown, MOUNT_POINT])
+                .is_some_and(|(ok, _)| ok)
+        });
+        if !mounted {
+            return false;
+        }
+        read(point);
+        // The disk must be free again for the installation: a lazy unmount when the first fails.
+        if !ask("umount", &[MOUNT_POINT]).is_some_and(|(ok, _)| ok) {
+            let _ = ask("umount", &["--lazy", MOUNT_POINT]);
+        }
+        true
+    }
 }
 
 /// Runs a program for what it says, nothing through a shell: success and both outputs.
@@ -62,8 +156,8 @@ fn without_udev(device: &str) -> disks::Probed {
     disks::Probed { types, filesystems }
 }
 
-/// Reads `device`'s Windows partitions. Writes nothing: `ntfsfix --no-action`,
-/// `ntfsresize --info`.
+/// Reads `device`'s systems and free space. Writes nothing: `ntfsfix --no-action`,
+/// `ntfsresize --info`, the Linux file systems mounted read-only.
 pub fn probe(device: &Path) -> Result<Probe, String> {
     let shown = device.display().to_string();
     let (ok, listing) = ask(
@@ -80,6 +174,9 @@ pub fn probe(device: &Path) -> Result<Probe, String> {
     if !ok {
         return Err(format!("lsblk failed on {shown}"));
     }
+    let table = ask("sfdisk", &["--json", &shown])
+        .filter(|(ok, _)| *ok)
+        .map(|(_, json)| json);
     let disk = disks::parse_with(&listing, &without_udev(&shown))
         .map_err(|err| err.to_string())?
         .into_iter()
@@ -106,10 +203,26 @@ pub fn probe(device: &Path) -> Result<Probe, String> {
             minimum,
         });
     }
-    Ok(Probe {
-        device: device.to_path_buf(),
+    let survey = others::survey(&disk, &System);
+    let mut probe = Probe {
         windows,
-    })
+        linux: survey.linux,
+        loaders: survey.loaders,
+        secure_boot: std::fs::read(SECURE_BOOT_VARIABLE).is_ok_and(|v| secure_boot_on(&v)),
+        ..Probe::empty(device.to_path_buf())
+    };
+    if let Some(json) = table {
+        (probe.gpt, probe.free) = free_space(&json);
+    }
+    Ok(probe)
+}
+
+/// Whether `sfdisk --json` shows a GPT table, and the bytes of its largest free space.
+pub fn free_space(json: &str) -> (bool, u64) {
+    let gpt = serde_json::from_str::<serde_json::Value>(json)
+        .is_ok_and(|v| v["partitiontable"]["label"] == "gpt");
+    let free = steps::table(json).map_or(0, |table| table.largest_gap_bytes());
+    (gpt, if gpt { free } else { 0 })
 }
 
 /// The sizes the window's slider offers Windows, in bytes: from what it needs, with room for
@@ -181,11 +294,37 @@ mod tests {
     #[test]
     fn the_probe_is_read_back() {
         let probe = Probe {
-            device: PathBuf::from("/dev/vdb"),
             windows: vec![windows(40 * GIB, 5 * GIB)],
+            ..Probe::empty(PathBuf::from("/dev/vdb"))
         };
         let json = serde_json::to_string(&probe).unwrap();
         assert!(json.contains("\"state\":\"ready\""));
         assert_eq!(serde_json::from_str::<Probe>(&json).unwrap(), probe);
+        // An older engine's probe, without the Linux systems, is read too.
+        let older = r#"{"device":"/dev/vdb","windows":[]}"#;
+        assert_eq!(
+            serde_json::from_str::<Probe>(older).unwrap(),
+            Probe::empty(PathBuf::from("/dev/vdb"))
+        );
+    }
+
+    #[test]
+    fn secure_boot_is_read_from_its_variable() {
+        assert!(secure_boot_on(&[6, 0, 0, 0, 1]));
+        assert!(!secure_boot_on(&[6, 0, 0, 0, 0]));
+        assert!(!secure_boot_on(&[]));
+    }
+
+    #[test]
+    fn the_free_space_is_counted_on_gpt_only() {
+        let gpt = r#"{ "partitiontable": { "label": "gpt", "sectorsize": 512,
+            "firstlba": 2048, "lastlba": 41943006, "partitions": [
+              { "node": "/dev/vdb1", "start": 2048, "size": 1048576 } ] } }"#;
+        let (is_gpt, free) = free_space(gpt);
+        assert!(is_gpt);
+        assert_eq!(free, (41943007 - 1050624) / 2048 * 2048 * 512);
+        let dos = gpt.replace("\"gpt\"", "\"dos\"");
+        assert_eq!(free_space(&dos), (false, 0));
+        assert_eq!(free_space("not json"), (false, 0));
     }
 }

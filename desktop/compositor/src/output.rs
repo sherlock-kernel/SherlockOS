@@ -64,6 +64,10 @@ pub struct Details {
     pub modes: Vec<Mode>,
     /// It can be rotated: never a slice of the host window.
     pub rotates: bool,
+    /// Whether it crops the borders, from its EDID, and what its connector lets the card do
+    /// about it (lot Q-323).
+    pub sink: crate::overscan::Sink,
+    pub offers: crate::overscan::Offers,
 }
 
 /// Modes of a virtual screen without a host window (`--headless` and the tests), besides its
@@ -134,6 +138,7 @@ impl State {
                         modes
                     }),
                 rotates: true,
+                ..Details::default()
             },
         };
         output.change_current_state(Some(mode(size.into())), None, None, None);
@@ -184,6 +189,11 @@ impl State {
         });
         self.place_screens();
         self.home_pointer();
+        // A television or a projector is not cropped (lot Q-323).
+        if let Some(screen) = self.screens.last() {
+            let output = screen.output.clone();
+            self.apply_screen_edges(&output);
+        }
         // A second screen is projected on as it was last time (lot D-39).
         if let Some(screen) = self.screens.last() {
             let output = screen.output.clone();
@@ -445,8 +455,33 @@ impl State {
     }
 
     /// What `output` shows through `view`: its own scene, or the scene of the screen it mirrors,
-    /// fitted into its frame and centred, the rest left to the background (lot Q-82).
+    /// fitted into its frame and centred, the rest left to the background (lot Q-82); inset by
+    /// its edges when the compositor makes them (lot Q-323, `overscan`).
     pub fn shown_as(&self, output: &Output, view: View) -> (Output, View) {
+        let (source, view) = self.mirrored_as(output, view);
+        let percent = self.screen_inset(output);
+        if percent <= 0.0 {
+            return (source, view);
+        }
+        let shrink = 1.0 - 2.0 * percent / 100.0;
+        let frame = view.frame;
+        let size: Size<i32, Physical> = (
+            (f64::from(frame.size.w) * shrink).round() as i32,
+            (f64::from(frame.size.h) * shrink).round() as i32,
+        )
+            .into();
+        let loc =
+            frame.loc + Point::from(((frame.size.w - size.w) / 2, (frame.size.h - size.h) / 2));
+        let view = View {
+            frame: Rectangle::new(loc, size),
+            scale: view.scale * shrink,
+            ..view
+        };
+        (source, view)
+    }
+
+    /// `shown_as` without the edges.
+    fn mirrored_as(&self, output: &Output, view: View) -> (Output, View) {
         let Some(source) = self.mirror_of(output) else {
             return (output.clone(), view);
         };

@@ -222,7 +222,10 @@ log, and the check is green in a few seconds on GitHub's machines.
   without them (`CI` set) and say so and pass elsewhere. `mpv` plays the video wallpapers (lot
   PZ-13) and `ffmpeg` makes the two-second video the compositor's test has it play
   (`desktop/compositor/tests/video_wallpaper.rs`): the test fails on the CI without them, and
-  says so and passes elsewhere. Any system library added here is also added to the
+  says so and passes elsewhere. `btrfs-progs`, `cryptsetup-bin` and `dosfstools`, with `e2fsprogs`
+  and `util-linux`, make the disk images on which the installer's probe of other systems is
+  tested (`desktop/install-engine/tests/others.rs`, lot S-41a); `INSTALL_ENGINE_IMAGE_TESTS=required`
+  makes it fail rather than skip without them. Any system library added here is also added to the
   prerequisites of the local machine.
 - **Mascot.** `just mascot` downloads the 3D model of Sherlock (`sherlock.glb`, 1.4 MiB) from
   the public repository `dodolereporter/sherlock`, at the revision and SHA-256 pinned in the
@@ -535,7 +538,9 @@ python-pyftpdlib` on Arch; without them Evidence's server tests say so and pass)
 `remote-hosts` says so and passes), `heif-dec` (`libheif-examples libheif-plugin-libde265` on
 Debian, `libheif libpng` on Arch; without it the HEIC tests say so and pass), `mpv` and `ffmpeg`
 (the same names on both; without them the test of the video wallpaper's real player says so and
-passes) and, for the
+passes), the file systems' tools (`btrfs-progs cryptsetup-bin dosfstools` on Debian,
+`btrfs-progs cryptsetup dosfstools` on Arch; without them the installer's probe tests on disk
+images say so and pass) and, for the
 mascot's off-screen render on a machine without an AMD chip, Mesa's Vulkan drivers
 (`mesa-vulkan-drivers`). The tests of `sherlock-3d` need `just mascot` first; without the model
 they say so and pass. Inquiry's conformance test needs `just esctest` first; without the suite it
