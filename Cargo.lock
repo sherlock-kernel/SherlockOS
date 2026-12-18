@@ -3730,6 +3730,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "phone-app"
+version = "2027.0.0"
+dependencies = [
+ "appearance-config",
+ "iced",
+ "iced_exwlshell",
+ "iced_runtime",
+ "iced_test",
+ "mime-apps",
+ "phone",
+ "sherlock-ui",
+ "tracing",
+ "tracing-subscriber",
+ "wayland-client",
+ "zbus",
+]
+
+[[package]]
 name = "pico-args"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
