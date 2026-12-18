@@ -1,14 +1,15 @@
 //! `org.sherlockos.ICloud1.Dav` on the session bus, beside `org.sherlockos.ICloud1` at the same
-//! path (lot IC-11): calendars and, later, contacts, with the app-specific password.
+//! path (lot IC-11): calendars and contacts (lot IC-12), with the app-specific password.
 //!
 //! Methods: `Connect(s password)` (the app-specific password as typed, checked with Apple
 //! before it is kept), `Disconnect()`, `Refresh()`, `Calendars() → a(sss)` (identifier, name,
 //! colour `#RRGGBB`), `Events(x from, x to) → a(ssssxxb)` (calendar, uid, title, place, start,
 //! end, all day: the occurrences that meet `[from, to)`, instants in seconds since the epoch; a
-//! day's event starts and ends at 00:00 UTC of its first day and of the day after its last).
+//! day's event starts and ends at 00:00 UTC of its first day and of the day after its last),
+//! `Contacts() → a(sssasas)` (uid, name, organisation, addresses, numbers; by name).
 //! Properties, each announced by `PropertiesChanged`: `State` (s: `off`, `connecting`, `ready`,
-//! `offline`), `Error` (s), `Updated` (t). The signal `Changed()` says the calendars or the
-//! events changed.
+//! `offline`), `Error` (s), `Updated` (t), `ContactCount` (u). The signal `Changed()` says the
+//! calendars, the events or the contacts changed.
 //!
 //! The password crosses the user's own bus once, to this service; it is never a property, never
 //! logged, never sent back.
@@ -83,6 +84,24 @@ impl DavObject {
         })
     }
 
+    #[allow(clippy::type_complexity)]
+    fn contacts(&self) -> Vec<(String, String, String, Vec<String>, Vec<String>)> {
+        self.shared.read(|d| {
+            d.contacts
+                .iter()
+                .map(|c| {
+                    (
+                        c.uid.clone(),
+                        c.name.clone(),
+                        c.organization.clone(),
+                        c.emails.clone(),
+                        c.phones.clone(),
+                    )
+                })
+                .collect()
+        })
+    }
+
     #[zbus(property)]
     fn state(&self) -> String {
         self.shared.read(|d| d.state.id().to_owned())
@@ -96,6 +115,12 @@ impl DavObject {
     #[zbus(property)]
     fn updated(&self) -> u64 {
         self.shared.read(|d| d.updated)
+    }
+
+    #[zbus(property)]
+    fn contact_count(&self) -> u32 {
+        self.shared
+            .read(|d| u32::try_from(d.contacts.len()).unwrap_or(u32::MAX))
     }
 
     #[zbus(signal)]
@@ -136,7 +161,13 @@ pub fn publish(bus: &zbus::blocking::Connection, shared: &Shared, data: &Data) {
         if before.updated != data.updated {
             dav.updated_changed(emitter).await?;
         }
-        if before.calendars != data.calendars || before.events != data.events {
+        if before.contacts.len() != data.contacts.len() {
+            dav.contact_count_changed(emitter).await?;
+        }
+        if before.calendars != data.calendars
+            || before.events != data.events
+            || before.contacts != data.contacts
+        {
             DavObject::changed(emitter).await?;
         }
         zbus::Result::Ok(())

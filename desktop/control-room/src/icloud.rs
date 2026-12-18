@@ -74,6 +74,8 @@ pub struct Calendars {
     pub error: String,
     /// The calendars' names and colours.
     pub calendars: Vec<(String, String)>,
+    /// How many contacts (lot IC-12).
+    pub contacts: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -362,6 +364,10 @@ pub fn calendars_from(
                 )
             })
             .collect(),
+        contacts: all
+            .get("ContactCount")
+            .and_then(|v| u32::try_from(v.clone()).ok())
+            .unwrap_or(0),
     }
 }
 
