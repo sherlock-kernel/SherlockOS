@@ -7,6 +7,7 @@ use std::sync::mpsc::channel;
 use std::time::Duration;
 
 use android_link::battery::Battery;
+use android_link::files::{self, Files};
 use android_link::media::Media;
 use android_link::notifications::{self, Notifications};
 use android_link::service::{Config, Plugin};
@@ -70,6 +71,8 @@ fn main() {
         Box::new(Media::new(Box::new(|| {
             zbus::block_on(zbus::connection::Builder::session()?.build())
         }))),
+        // Files both ways: received into « Téléchargements », sent from the sharing picker.
+        Box::new(Files::new(session.clone(), files::Places::session())),
     ];
     let (events, receiver) = channel();
     if let Err(error) =
