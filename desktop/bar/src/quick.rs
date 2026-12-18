@@ -267,6 +267,9 @@ impl SoundQueue {
 pub struct Quick {
     pub wifi: Load<Wifi>,
     pub bluetooth: Load<Bluetooth>,
+    /// How sound goes to each headset (lot PH-04c): read when the panel opens and at each change
+    /// of the sound devices, shown on the devices' lines.
+    pub links: Vec<crate::system::audio::Link>,
     pub sound: Load<Output>,
     /// The outputs, the inputs and the microphone, read while their page is open (D-20g).
     pub audio: Load<Devices>,
@@ -417,6 +420,8 @@ pub enum Message {
     Changed(Service),
     /// The earbuds' service (lot EB-04a).
     Earbuds(earbuds::Event),
+    /// The headsets' links read (lot PH-04c).
+    Links(Vec<crate::system::audio::Link>),
     /// The « Appareils Apple » tile: opens a window, or stops it.
     ToggleApple,
     /// A call to the sharing agent ended, with its problem.
@@ -514,7 +519,17 @@ impl Quick {
             self.read(Service::Brightness),
             self.read(Service::Energy),
             self.read_earbuds(),
+            self.read_links(),
         ])
+    }
+
+    /// Reads how sound goes to each headset; nothing when `pactl` does not answer.
+    fn read_links(&self) -> Task<Message> {
+        let pactl = self.pactl.clone();
+        blocking(
+            move || pactl.bluetooth_links(),
+            |r| Message::Links(r.unwrap_or_default()),
+        )
     }
 
     fn read(&mut self, service: Service) -> Task<Message> {
@@ -828,8 +843,15 @@ impl Quick {
             Message::Changed(Service::Sound) if self.page == Page::Sound => {
                 // Another output chosen elsewhere, a headset plugged in: the page follows.
                 let sound = self.read(Service::Sound);
-                return Task::batch([sound, self.read(Service::Microphone)]);
+                let links = self.read_links();
+                return Task::batch([sound, self.read(Service::Microphone), links]);
             }
+            Message::Changed(Service::Sound) => {
+                // A headset switched to its call profile, or back (lot PH-04c).
+                let links = self.read_links();
+                return Task::batch([self.read(Service::Sound), links]);
+            }
+            Message::Links(links) => self.links = links,
             Message::Changed(service) => return self.read(service),
             Message::ToggleApple => {
                 let call = if self.apple.on() {
