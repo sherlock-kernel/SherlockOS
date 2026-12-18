@@ -436,6 +436,10 @@ keep "$0/sherlockos-apps" --resident &
 # Wireless earbuds (ADR 0073): the battery, the listening mode and wear of AirPods, published on
 # the session bus for the bar and Control Room. A second one finds the first and stops.
 [ -x "$0/sherlockos-earbuds" ] && keep "$0/sherlockos-earbuds" &
+# iCloud (ADR 0077): the Apple account signed in from Control Room, its session kept in the
+# keyring and renewed, on the session bus for Control Room and Evidence. Signed out, it asks
+# nothing of Apple. A second one finds the first and stops.
+[ -x "$0/sherlockos-icloud" ] && keep "$0/sherlockos-icloud" &
 fi
 # The polkit agent, started again like the shell programs, and kwalletd6 without
 # gnome-keyring-daemon (lot D-35b). In the game mode, the Games interface is the agent: its
