@@ -88,6 +88,7 @@ pub mod trace;
 pub mod triggers;
 pub mod udev;
 pub mod unresponsive;
+pub mod video;
 pub mod waiting_clock;
 pub mod wallpaper;
 pub mod window_anim;
@@ -302,6 +303,8 @@ pub struct State {
     pub frame_stats: Option<stats::FrameStats>,
     /// Wallpaper setting and the images decoded for it.
     pub wallpaper: wallpaper::Wallpaper,
+    /// The video wallpaper's player and its surface (lot PZ-13).
+    pub video: video::Video,
     /// X11 window manager, once XWayland is ready.
     xwm: Option<X11Wm>,
     /// Number of the X11 display (`DISPLAY=:N`), once XWayland is ready.
@@ -578,6 +581,7 @@ impl State {
             ),
             frame_stats: None,
             wallpaper: wallpaper::Wallpaper::default(),
+            video: video::Video::default(),
             xwm: None,
             x_display: None,
             steam_install_file: steam_install::default_file(),
@@ -952,6 +956,7 @@ impl State {
         }
         self.send_lock_frames(output, time);
         self.send_drag_frames(output, time);
+        self.send_video_frames(output, time);
     }
 
     /// Something that may show on a screen changed: the screens draw a frame, those of the
@@ -997,6 +1002,7 @@ impl State {
         self.end_show_desktop();
         self.end_screenshot_tool();
         self.refresh_curtain();
+        self.video_tick();
         self.refresh_screencast();
         self.end_drag_return();
         // Before the edges: a pointer held by a client brings nothing out (lot Q-279).
