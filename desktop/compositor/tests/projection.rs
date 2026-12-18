@@ -515,4 +515,88 @@ mod tests {
             assert!(screen.scale >= 1.0, "{text}");
         }
     }
+
+    /// Lot Q-323: the projector crops the borders (its EDID says so). Its connector offers
+    /// nothing (NVIDIA's driver): the compositor draws it inset by 2.5 % on each side. Told the
+    /// picture is a computer's (`content type`) and nothing more: whole. With the card's
+    /// underscan (amdgpu): the card is asked, out of the backend's way. « Ajuster les bords »
+    /// in `screen-edges.conf` decides over all of it, and is followed at once.
+    #[test]
+    fn the_projectors_edges_are_kept_on_the_wall() {
+        use compositor::overscan::{Edges, Offers, Sink};
+        use std::{cell::RefCell, rc::Rc};
+        let (mut h, _) = classroom("q323-edges", "");
+        let projector = output(&h, "virtual-2");
+        let crops = Sink {
+            cea: true,
+            crops: true,
+        };
+        h.state
+            .set_screen_sink(&projector, crops, Offers::default());
+        assert_eq!(
+            h.state.screen_edges_of(&projector),
+            Edges::Inset { percent: 2.5 }
+        );
+        let views = h.state.views();
+        let view = views.iter().find(|(o, _)| *o == projector).unwrap().1;
+        let (_, inset) = h.state.shown_as(&projector, view);
+        assert_eq!(inset.frame.size, (973, 730).into());
+        assert_eq!(inset.frame.loc - view.frame.loc, (25, 19).into());
+        assert!((inset.scale - 0.95).abs() < 1e-9);
+        // `content type` alone: the projector is told, nothing more.
+        let content_type = Offers {
+            content_type: true,
+            underscan: false,
+        };
+        h.state.set_screen_sink(&projector, crops, content_type);
+        assert_eq!(h.state.screen_edges_of(&projector), Edges::None);
+        assert_eq!(h.state.shown_as(&projector, view).1, view);
+        // The card's underscan: asked of the card, never drawn inset.
+        let asked = Rc::new(RefCell::new(Vec::new()));
+        let seen = asked.clone();
+        h.state.set_edges_driver(Box::new(move |output, percent| {
+            seen.borrow_mut().push((output.name(), percent));
+            Ok(())
+        }));
+        let amdgpu = Offers {
+            content_type: true,
+            underscan: true,
+        };
+        h.state.set_screen_sink(&projector, crops, amdgpu);
+        h.turn();
+        assert_eq!(*asked.borrow(), [("virtual-2".to_owned(), 2.5)]);
+        assert_eq!(h.state.shown_as(&projector, view).1, view);
+        // « Ajuster les bords »: 4 %, then none.
+        let file = h.dir.join("screen-edges.conf");
+        let write = |edges: &str| {
+            let text = format!(
+                "[screen]\nmake = compositor\nmodel = virtual\nserial = 1\nedges = {edges}\n"
+            );
+            std::fs::write(&file, text).unwrap();
+        };
+        write("4");
+        let handle = h.event_loop.handle();
+        h.state.watch_screen_edges(&handle, Some(file.clone()));
+        assert_eq!(
+            h.state.screen_edges_of(&projector),
+            Edges::Underscan { percent: 4.0 }
+        );
+        h.turn();
+        assert_eq!(asked.borrow().last(), Some(&("virtual-2".to_owned(), 4.0)));
+        // Rewritten: followed by the next look (the length changes, whatever the clock).
+        write("0.0");
+        let until = std::time::Instant::now() + Duration::from_secs(10);
+        while h.state.screen_edges_of(&projector) != Edges::None
+            && std::time::Instant::now() < until
+        {
+            h.turn();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(h.state.screen_edges_of(&projector), Edges::None);
+        h.turn();
+        assert_eq!(asked.borrow().last(), Some(&("virtual-2".to_owned(), 0.0)));
+        // The laptop's screen, which crops nothing, was never touched.
+        let laptop = output(&h, "virtual-1");
+        assert_eq!(h.state.screen_edges_of(&laptop), Edges::None);
+    }
 }

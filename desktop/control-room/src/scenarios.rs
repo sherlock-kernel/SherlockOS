@@ -3605,6 +3605,166 @@ fn own_pictures_the_fit_and_the_lock_screen_picture() {
     assert!(app.message(Change::Fit(Fit::Center)).is_none());
 }
 
+/// Lot PZ-15: a video of the user's, chosen through the file chooser, its stills made by mpv,
+/// shown over its still and kept first in the picker, its preview played on hover; its power;
+/// a picture or a slideshow chosen stops it; a file that is not a video says so.
+#[test]
+fn own_videos_their_stills_their_preview_and_their_power() {
+    use crate::app::{PictureFor, VideoStatus};
+    use desktop_config::wallpaper::OnBattery;
+    use desktop_config::wallpaper_video;
+    let (_, dirs) = wallpapers();
+    let (tmp, mut app) = bench("own-videos", dirs.clone());
+    let _ = app.update(Message::Thumbnails(Arc::new(thumbnails::load(dirs))));
+    // « Ajouter une vidéo… » asks the file chooser; the power rows wait for a video.
+    let messages: Vec<Message> = {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 2600.0));
+        assert!(ui.find(t::OWN_VIDEOS.get()).is_ok());
+        assert!(ui.find(t::VIDEO_BATTERY.get()).is_ok());
+        ui.click(t::ADD_VIDEO.get()).expect("add a video");
+        ui.into_messages().collect()
+    };
+    assert!(matches!(
+        messages.as_slice(),
+        [Message::Choose(PictureFor::Video)]
+    ));
+    assert!(app.message(Change::VideoFps(Some(30))).is_some());
+    // A file that is not a video: said, nothing changed.
+    let broken = tmp.0.join("broken.webm");
+    fs::write(&broken, b"not a video").expect("broken");
+    let _ = app.update(Message::Chosen(PictureFor::Video, Some(broken.clone())));
+    assert_eq!(app.video_status, VideoStatus::Preparing);
+    let failed = wallpaper_video::make(&app.paths.video_cache, &broken).map_err(|e| match e {
+        wallpaper_video::Error::NoPlayer => VideoStatus::NoPlayer,
+        _ => VideoStatus::Unreadable,
+    });
+    let no_player = matches!(failed, Err(VideoStatus::NoPlayer));
+    let _ = app.update(Message::VideoReady(
+        broken.clone(),
+        failed.map(|_| unreachable!()),
+    ));
+    assert_eq!(app.settings.wallpaper.video, None);
+    {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 2600.0));
+        let said = if no_player {
+            t::VIDEO_NO_PLAYER
+        } else {
+            t::VIDEO_UNREADABLE
+        };
+        assert!(ui.find(said.get()).is_ok());
+    }
+    // A real video, made by ffmpeg, its stills by mpv; without them (no CI) the rest is moot.
+    let video = tmp.0.join("waves.webm");
+    let made = std::process::Command::new("ffmpeg")
+        .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi"])
+        .args(["-i", "testsrc2=size=320x180:rate=25:duration=3"])
+        .args(["-c:v", "libvpx-vp9", "-b:v", "300k", "-an"])
+        .arg(&video)
+        .status()
+        .is_ok_and(|s| s.success());
+    let stills = made
+        .then(|| wallpaper_video::make(&app.paths.video_cache, &video).ok())
+        .flatten();
+    let Some(stills) = stills else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "the CI installs mpv and ffmpeg"
+        );
+        return;
+    };
+    assert!(stills.still.starts_with(&app.paths.video_cache));
+    let _ = app.update(Message::Set(Change::Accent(
+        appearance_config::AccentChoice::Wallpaper,
+    )));
+    let _ = app.update(Message::VideoReady(video.clone(), Ok(stills.clone())));
+    assert_eq!(app.video_status, VideoStatus::Idle);
+    let wallpaper = &app.settings.wallpaper;
+    assert_eq!(wallpaper.video.as_deref(), Some(video.as_path()));
+    assert_eq!(wallpaper.path.as_deref(), Some(stills.still.as_path()));
+    assert_eq!(wallpaper.videos, std::slice::from_ref(&video));
+    let found = thumbnails::videos(&app.paths.video_cache, &app.settings.wallpaper.videos);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].preview.len(), wallpaper_video::PREVIEW_FRAMES);
+    let _ = app.update(Message::VideoTiles(Arc::new(found)));
+    let own = thumbnails::own(std::slice::from_ref(&stills.still));
+    let _ = app.update(Message::OwnThumbnails(Arc::new(own)));
+    app.finish_writes();
+    let text = fs::read_to_string(&app.paths.wallpaper).expect("file");
+    assert!(
+        text.contains(&format!("video = {}\n", video.display())),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("videos = {}\n", video.display())),
+        "{text}"
+    );
+    // The accent is drawn from the still.
+    assert!(app.shown_wallpaper_accent().is_some());
+    {
+        let mut ui = simulator(&app, (cr::WINDOW.0, 2600.0));
+        assert!(ui.find("waves.webm").is_ok());
+        assert!(ui.find(t::VIDEO_BADGE.get()).is_ok());
+        // The still is not an image of the user's list.
+        assert!(ui.find(t::FORGET_IMAGE.get()).is_ok());
+    }
+    // On hover the preview plays; it stops when the pointer leaves.
+    let _ = app.update(Message::VideoHover(Some(video.clone())));
+    assert!(app.video_hover.is_some());
+    let _ = app.update(Message::VideoHover(None));
+    assert!(app.video_hover.is_none());
+    // Its power.
+    let _ = app.update(Message::Set(Change::VideoOnBattery(OnBattery::Below(20))));
+    let _ = app.update(Message::Set(Change::VideoFps(Some(15))));
+    app.finish_writes();
+    let text = fs::read_to_string(&app.paths.wallpaper).expect("file");
+    assert!(text.contains("video-on-battery = 20\n"), "{text}");
+    assert!(text.contains("video-fps = 15\n"), "{text}");
+    // A picture of the collection stops it, the video kept in the list.
+    let id = app.settings.wallpaper.wallpaper.clone();
+    let first = crate::app::intern_name(id.as_deref().unwrap_or(sherlock_ui::wallpapers::DEFAULT));
+    let _ = app.update(Message::Set(Change::Wallpaper(first)));
+    assert_eq!(app.settings.wallpaper.video, None);
+    assert_eq!(app.settings.wallpaper.videos.len(), 1);
+    // Chosen again by its tile, then a slideshow stops it with its still.
+    let still = crate::app::intern(stills.still.clone());
+    let _ = app.update(Message::Set(Change::Video(
+        crate::app::intern(video.clone()),
+        still,
+    )));
+    assert!(app.settings.wallpaper.video.is_some());
+    let _ = app.update(Message::Set(Change::SlideshowCollection));
+    assert_eq!(
+        (
+            app.settings.wallpaper.video.clone(),
+            app.settings.wallpaper.path.clone()
+        ),
+        (None, None)
+    );
+    // « Retirer de la liste ».
+    let _ = app.update(Message::Set(Change::Video(
+        crate::app::intern(video.clone()),
+        still,
+    )));
+    let _ = app.update(Message::Set(Change::ForgetVideo(crate::app::intern(
+        video.clone(),
+    ))));
+    app.finish_writes();
+    let read = Settings::load(&app.paths).0.wallpaper;
+    assert_eq!((read.video, read.path), (None, None));
+    assert!(read.videos.is_empty());
+    // The search finds them.
+    for (query, setting) in [
+        ("video", Setting::OwnVideos),
+        ("fond anime", Setting::OwnVideos),
+        ("gif", Setting::OwnVideos),
+        ("batterie video", Setting::VideoOnBattery),
+        ("images par seconde", Setting::VideoFps),
+    ] {
+        let hits = crate::search::search(query);
+        assert!(hits.iter().any(|h| h.setting == setting), "{query}");
+    }
+}
+
 /// Lot PZ-04: a slideshow of the collection or of a folder chosen through the file chooser,
 /// its interval and its order, the light theme's own picture; a picture chosen stops it.
 #[test]
