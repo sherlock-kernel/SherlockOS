@@ -51,12 +51,14 @@ pub struct Target {
 pub enum Layout {
     /// Everything on the disk is erased: a new partition table, SherlockOS alone.
     Erase,
-    /// Beside the systems already on the disk (ADR 0049): SherlockOS in the largest free space,
-    /// once Windows' partition is shrunk if `shrink` says so; the disk's EFI partition shared.
+    /// Beside the systems already on the disk (ADR 0049, lot S-41): SherlockOS in the largest
+    /// free space, once another system's partition is shrunk if `shrink` says so; the disk's EFI
+    /// partition shared.
     Beside { shrink: Option<Shrink> },
 }
 
-/// Windows' NTFS partition, shrunk to `bytes` to make room.
+/// Another system's partition shrunk to `bytes` to make room: Windows' NTFS, or another Linux
+/// system's ext4 or btrfs; the engine reads which.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Shrink {
@@ -64,7 +66,7 @@ pub struct Shrink {
     pub bytes: u64,
 }
 
-/// The smallest size Windows' partition may be shrunk to.
+/// The smallest size another system's partition may be shrunk to.
 pub const SHRINK_MIN_BYTES: u64 = 16 << 30;
 
 /// The settings of the installed system.
