@@ -1294,7 +1294,18 @@ impl Backend {
             // pointer then draws nothing.
             cursor,
         )?;
-        let scale = self.options.scale(state.outputs().len());
+        // Without `--scale`, a screen other than the laptop's takes its natural scale, from its
+        // size and its pixels; never under 1 (lot Q-322). Its saved one wins (`plug_screen`).
+        let scale = self
+            .options
+            .scale_given(state.outputs().len())
+            .unwrap_or_else(|| match crate::projection::internal_connector(&name) {
+                true => 1.0,
+                false => crate::projection::natural_scale(
+                    (wl_mode.size.w, wl_mode.size.h),
+                    (w as i32, h as i32),
+                ),
+            });
         tracing::info!(screen = name, ?mode, scale, ?identity, "screen plugged in");
         let details = Details {
             identity,

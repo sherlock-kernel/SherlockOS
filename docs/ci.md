@@ -469,6 +469,7 @@ The first references, 23 pictures (2.9 MB), cover what is used every day and hol
 | Evidence (`desktop/evidence/src/scenarios.rs`) | `evidence`, `evidence-light`, `evidence-menu-selection-dark`; since lot Q-304, `evidence-photo-upright-dark` (a phone's photo stored on its side, shown upright) |
 | Games (`desktop/games-app/src/captures.rs`, lot J-27) | `games-home-dark`, `games-home-light`, `games-grid-dark`, `games-grid-light`, `games-page-dark`, `games-page-light`; since lot J-54, a state of each game mode board instead, listed in `docs/games.md` (« The interface ») |
 | Supplies (`desktop/store/src/app/tests.rs`, lot ST-04) | `store-<page>-dark-1080p` and `store-<page>-light-small` for « Découvrir », a category, a search, « Mises à jour » and « Installées » (ST-06), a sheet and its plans (ST-05), on fixture catalogs |
+| « Téléphone » (`desktop/phone-app/tests/captures.rs`, lot PL-07) | `phone-<screen>-dark` and `phone-<screen>-light` for a conversation open, the conversations, « Nouveau message », the keypad, a call under way, a call that rings, its strip over « Messages », the contacts and the iPhone away, on a fixture service at a fixed day and zone |
 
 **Stability, measured** before choosing them: the five crates' capture tests run twice, a process
 per test as nextest does, wrote 161 captures; 153 were the same bytes. `control-room-search`
