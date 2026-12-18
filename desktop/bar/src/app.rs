@@ -192,6 +192,8 @@ pub struct Bar {
     earbuds_margins: Padding,
     /// Every device's battery, for the popup and the bar without earbuds (lot PH-02).
     pub batteries: Vec<system_services::batteries::Device>,
+    /// The low batteries already warned of (lot PH-03).
+    warned: batteries::Warned,
 }
 
 /// An indicator of the bar. Together they make one button, which opens the control centre.
@@ -576,8 +578,18 @@ impl Bar {
             Message::EarbudsHover(on) => return self.earbuds_hover(on),
             Message::EarbudsButton(bounds) => self.earbuds_button_at(bounds),
             Message::Batteries(devices) => {
+                let warnings = self.warned.check(&devices);
                 self.batteries = devices;
-                return self.settle_earbuds();
+                let notified = if self.settings.low_battery {
+                    Task::batch(
+                        warnings
+                            .into_iter()
+                            .map(|warning| Task::future(batteries::notify(warning)).discard()),
+                    )
+                } else {
+                    Task::none()
+                };
+                return self.settle_earbuds().chain(notified);
             }
             Message::ToggleKeyboardMenu => return self.toggle_keyboard_menu(),
             Message::TrayClick(key, click) => return self.tray_click(&key, click),

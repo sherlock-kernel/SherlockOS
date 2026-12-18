@@ -30,3 +30,11 @@ earbuds-pair = Appairer
 
 # The devices' batteries (lot PH-02): the bar's popup and Control Room's section.
 batteries-title = Batteries
+# A device's battery running low (lot PH-03): the notification, and Control Room's switch.
+batteries-low = { $name } : batterie faible
+batteries-low-body = Il reste { $level } %.
+batteries-low-part = { $part } : il reste { $level } %.
+batteries-warn = Prévenir quand un appareil est presque vide
+batteries-warn-help = Une notification à 20 % puis à 10 %, jamais pendant la charge.
+batteries-none = Aucun appareil connecté ne donne le niveau de sa batterie.
+batteries-words = batterie batteries niveau faible presque vide notification téléphone souris clavier manette écouteurs appareils
