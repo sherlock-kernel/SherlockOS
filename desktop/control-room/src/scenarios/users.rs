@@ -20,14 +20,14 @@ use super::*;
 use crate::users::{self, Failure, Form, Msg, Setup, Target};
 
 /// A private bus: its own `dbus-daemon`, socket in a folder of its own, killed on drop.
-struct Bus {
+pub(super) struct Bus {
     daemon: Child,
-    address: String,
-    served: Vec<zbus::blocking::Connection>,
+    pub(super) address: String,
+    pub(super) served: Vec<zbus::blocking::Connection>,
 }
 
 impl Bus {
-    fn start(dir: &Path) -> Self {
+    pub(super) fn start(dir: &Path) -> Self {
         let config = dir.join("bus.conf");
         fs::write(
             &config,

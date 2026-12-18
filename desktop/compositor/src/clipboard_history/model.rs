@@ -111,6 +111,14 @@ impl Content {
         }
     }
 
+    /// The whole text of a text or a link, as copied.
+    pub fn text(&self) -> Option<Arc<[u8]>> {
+        match self.kind {
+            Kind::Text | Kind::Link => self.held.bytes("text/plain;charset=utf-8"),
+            Kind::Files | Kind::Image => None,
+        }
+    }
+
     pub fn with_thumbnail(mut self, png: Arc<[u8]>) -> Self {
         self.thumbnail = Some(png);
         self
