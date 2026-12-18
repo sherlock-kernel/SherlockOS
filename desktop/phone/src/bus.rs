@@ -25,6 +25,8 @@ pub enum Part {
     On,
     /// The computer cannot (no adapter, no telephony service).
     Unavailable,
+    /// The phone said no (contacts: « Synchroniser les contacts » off on the iPhone).
+    Refused,
 }
 
 impl Part {
@@ -35,6 +37,7 @@ impl Part {
             Self::Pairing => "pairing",
             Self::On => "on",
             Self::Unavailable => "unavailable",
+            Self::Refused => "refused",
         }
     }
 
@@ -44,6 +47,7 @@ impl Part {
             "pairing" => Self::Pairing,
             "on" => Self::On,
             "unavailable" => Self::Unavailable,
+            "refused" => Self::Refused,
             _ => Self::Waiting,
         }
     }
@@ -58,6 +62,8 @@ pub struct State {
     pub connected: bool,
     pub notifications: Part,
     pub messages: Part,
+    pub contacts: Part,
+    pub contacts_count: u32,
     /// The phone's battery, 0 to 100.
     pub battery: Option<u8>,
     /// The iPhone's applications seen: bundle identifier and name.
@@ -81,6 +87,7 @@ pub enum Request {
 pub struct Phone {
     pub state: Arc<Mutex<State>>,
     pub store: Arc<Mutex<crate::messages::Store>>,
+    pub contacts: Arc<Mutex<Vec<crate::vcard::Contact>>>,
     pub requests: UnboundedSender<Request>,
 }
 
@@ -187,6 +194,49 @@ impl Phone {
         let _ = self
             .requests
             .unbounded_send(Request::MarkRead(key.to_owned()));
+    }
+
+    /// `off`, `waiting`, `on`, `refused` (« Synchroniser les contacts » off on the iPhone) or
+    /// `unavailable`.
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn contacts(&self) -> String {
+        self.read(|s| s.contacts.key().to_owned())
+    }
+
+    /// How many contacts were read.
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn contacts_count(&self) -> u32 {
+        self.read(|s| s.contacts_count)
+    }
+
+    /// The contacts whose name holds `query` (case ignored) or whose number holds its digits
+    /// (two at least), by name, at most 50: name and number, one line per number.
+    fn search_contacts(&self, query: &str) -> Vec<(String, String)> {
+        let query = query.trim().to_lowercase();
+        let digits = crate::number::digits(&query);
+        let contacts = self.contacts.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut found: Vec<(String, String)> = contacts
+            .iter()
+            .flat_map(|c| c.numbers.iter().map(move |n| (c.name.clone(), n.clone())))
+            .filter(|(name, number)| {
+                query.is_empty()
+                    || name.to_lowercase().contains(&query)
+                    || (digits.len() >= 2 && crate::number::digits(number).contains(&digits))
+            })
+            .collect();
+        found.sort_by_key(|(name, _)| name.to_lowercase());
+        found.truncate(50);
+        found
+    }
+
+    /// The name of `number` among the contacts, empty when none has it.
+    fn contact_name(&self, number: &str) -> String {
+        let contacts = self.contacts.lock().unwrap_or_else(PoisonError::into_inner);
+        contacts
+            .iter()
+            .find(|c| c.numbers.iter().any(|n| crate::number::same(n, number)))
+            .map(|c| c.name.clone())
+            .unwrap_or_default()
     }
 
     /// 0 to 100, -1 when unknown.
