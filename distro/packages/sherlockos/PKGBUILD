@@ -78,7 +78,7 @@ _programs=(
   notifications lock autostart dynamic-lock
   evidence control-room portal sherlockd toolkit-theme greeter install-engine installer
   sherlock-app sherlock-conversations games-app gpu-run terminal lab store sandbox-engine
-  earbuds icloud-agent android-link
+  earbuds icloud-agent android-link phone
 )
 
 prepare() {
