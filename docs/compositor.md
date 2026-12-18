@@ -3519,7 +3519,7 @@ itself, as Windows does with an AMD card (`src/overscan.rs`):
   screen inset by as much (`State::shown_as`: the frame shrunk around its centre, the scale with
   it; the pointer follows). A connector that offers `content type` alone is not inset: the
   television was told.
-- **« Ajuster les bords »**, in Control Room › Écrans, is the last resort, as on Windows and in
+- **« Ajuster les bords »**, on Control Room's « Écrans » page, is the last resort, as on Windows and in
   AMD Software: `screen-edges.conf` in the configuration folder (`desktop_config::screen_edges`)
   keeps, per screen (its EDID names), the edges chosen by hand, 0 to 10 % on each side by halves;
   the compositor looks at it every half second and applies it at once, the card's underscan where

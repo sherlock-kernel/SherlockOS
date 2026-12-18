@@ -1,8 +1,8 @@
 //! The edges of each screen, `<config dir>/screen-edges.conf` (lot Q-323): how much of its
 //! width and height a screen leaves black on each side, for a television or a projector that
-//! crops the borders of the picture (overscan). Chosen with « Ajuster les bords » in Control
-//! Room › Écrans, as Windows and AMD Software offer it; the compositor reads it every half second
-//! and applies it at once. A screen not listed is left to the compositor, which adjusts a
+//! crops the borders of the picture (overscan). Chosen with « Ajuster les bords » on Control
+//! Room's « Écrans » page, as Windows and AMD Software offer it; the compositor reads it every
+//! half second and applies it at once. A screen not listed is left to the compositor, which adjusts a
 //! television or a projector by itself.
 //!
 //! ```text
@@ -173,9 +173,8 @@ impl Config {
 
     /// The whole file.
     pub fn to_text(&self) -> String {
-        let mut text = String::from(
-            "# The edges of each screen, from Control Room › Écrans › « Ajuster les bords ».\n",
-        );
+        let mut text =
+            String::from("# The edges of each screen, chosen by hand in Control Room.\n");
         for s in &self.screens {
             let _ = write!(
                 text,

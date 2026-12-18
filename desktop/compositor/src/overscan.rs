@@ -9,7 +9,7 @@
 //!   the connector offers it (`underscan`, amdgpu and nouveau): the picture is shrunk by
 //!   `AUTO_EDGES` on each side and the borders left black;
 //! - only when the connector offers neither, the compositor draws the screen inset by as much;
-//! - « Ajuster les bords » in Control Room › Écrans chooses the edges by hand
+//! - « Ajuster les bords » on Control Room's « Écrans » page chooses the edges by hand
 //!   (`desktop_config::screen_edges`), the card's underscan where it can, the inset elsewhere.
 
 use std::{
