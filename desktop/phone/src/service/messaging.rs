@@ -211,7 +211,9 @@ impl Service {
                 if interface != obex::TRANSFER {
                     return;
                 }
-                if let Some(status) = property::<String>(&changed, "Status") {
+                if let Some(status) = property::<String>(&changed, "Status")
+                    && !self.contacts_transfer(&path, &status).await
+                {
                     self.transfer(&path, &status).await;
                 }
             }

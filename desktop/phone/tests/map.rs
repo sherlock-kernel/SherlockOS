@@ -121,12 +121,14 @@ fn messages_come_are_answered_and_forgotten() {
     let _bluez = Fake::start(&mut bus, true, None);
     let obexd = obexd::Fake::start(&mut bus);
     let reader = bus.connect_blocking();
-    start(&bus, folder.clone(), "");
+    start(&bus, folder.clone(), "contacts = false\n");
 
     wait_for("the MAP session", || messages_state(&reader) == "on");
-    assert_eq!(
-        obexd.seen().created,
-        [(bluez::ADDRESS.to_owned(), "map".to_owned())]
+    assert!(
+        obexd
+            .seen()
+            .created
+            .contains(&(bluez::ADDRESS.to_owned(), "map".to_owned()))
     );
     assert_eq!(obexd.seen().folders, ["telecom/msg"]);
 
@@ -211,5 +213,97 @@ fn messages_come_are_answered_and_forgotten() {
     wait_for("its notification closed", || {
         got.lock().unwrap().closed.contains(&shown.id)
     });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn property<T: TryFrom<zbus::zvariant::OwnedValue>>(bus: &Connection, name: &str) -> Option<T> {
+    bus.call_method(
+        Some(phone::bus::NAME),
+        phone::bus::PATH,
+        Some("org.freedesktop.DBus.Properties"),
+        "Get",
+        &(phone::bus::INTERFACE, name),
+    )
+    .ok()
+    .and_then(|r| r.body().deserialize::<zbus::zvariant::OwnedValue>().ok())
+    .and_then(|v| T::try_from(v).ok())
+}
+
+#[test]
+fn contacts_are_read_once_named_and_forgotten() {
+    let root = std::env::temp_dir().join(format!("phone-pbap-files-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let folder = root.join("runtime");
+    std::fs::create_dir_all(&root).unwrap();
+    let mut bus = Bus::start("pbap");
+    let (_daemon, _got) = notifications::start(&mut bus);
+    let _bluez = Fake::start(&mut bus, true, None);
+    let obexd = obexd::Fake::start(&mut bus);
+    let reader = bus.connect_blocking();
+    start(&bus, folder.clone(), "messages = false\n");
+
+    wait_for("the contacts", || {
+        property::<String>(&reader, "Contacts").as_deref() == Some("on")
+    });
+    wait_for("their count", || {
+        property::<u32>(&reader, "ContactsCount") == Some(2)
+    });
+    assert_eq!(
+        obexd.seen().created,
+        [(bluez::ADDRESS.to_owned(), "pbap".to_owned())]
+    );
+    assert!(empty(&folder), "the phone book's file is removed once read");
+    wait_for("the PBAP session removed", || {
+        obexd
+            .seen()
+            .removed
+            .contains(&"/org/bluez/obex/client/session1".to_owned())
+    });
+
+    let found: Vec<(String, String)> = call!(reader, "SearchContacts", &("mam",))
+        .unwrap()
+        .body()
+        .deserialize()
+        .unwrap();
+    assert_eq!(
+        found,
+        [("Maman".to_owned(), "+33 6 00 00 00 01".to_owned())]
+    );
+    let found: Vec<(String, String)> = call!(reader, "SearchContacts", &("1234",))
+        .unwrap()
+        .body()
+        .deserialize()
+        .unwrap();
+    assert_eq!(
+        found,
+        [("Claire Martin".to_owned(), "06 12 34 56 78".to_owned())]
+    );
+    let name: String = call!(reader, "ContactName", &("+33612345678",))
+        .unwrap()
+        .body()
+        .deserialize()
+        .unwrap();
+    assert_eq!(name, "Claire Martin");
+
+    // Read once per connection: no second pull while the phone stays.
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    assert_eq!(obexd.seen().pulled.len(), 1);
+
+    call!(reader, "ClearAll", &()).unwrap();
+    wait_for("forgotten", || {
+        property::<u32>(&reader, "ContactsCount") == Some(0)
+    });
+    let found: Vec<(String, String)> = call!(reader, "SearchContacts", &("",))
+        .unwrap()
+        .body()
+        .deserialize()
+        .unwrap();
+    assert!(found.is_empty());
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    assert_eq!(
+        obexd.seen().pulled.len(),
+        1,
+        "not read again before the next connection"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
