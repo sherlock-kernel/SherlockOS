@@ -481,6 +481,22 @@ mod tests {
         assert_eq!(s.out("earbuds").trim(), "started", "{log}");
     }
 
+    /// Lot PL-03: Phone Link's service starts with the desktop session, when it is installed.
+    #[test]
+    fn the_phone_service_starts_with_the_session() {
+        let s = Session::new("phone");
+        let o = s.dir.join("out");
+        write(
+            &s.dir.join("bin/sherlockos-phone"),
+            &format!(
+                "#!/bin/sh\necho started > '{}/phone'\nsleep 3\n",
+                o.display()
+            ),
+        );
+        let log = s.run(&[]);
+        assert_eq!(s.out("phone").trim(), "started", "{log}");
+    }
+
     /// Lot UX-01: the password is asked by SherlockOS's own sheet. `sherlockos-auth`, next to
     /// the script, comes before any other agent installed on the system.
     #[test]

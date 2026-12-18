@@ -7,9 +7,28 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[[bin]]
+name = "sherlockos-phone"
+path = "src/main.rs"
+
 # What the phone sends (ANCS's frames, bMessages, vCards) is read with the standard library only,
-# by hand and with bounds: bytes in, values out.
+# by hand and with bounds: bytes in, values out (`ancs`, `bmessage`, `vcard`, `number`, `text`).
+# The session service:
 [dependencies]
+# BlueZ on the system bus, the notifications and `org.sherlockos.Phone1` on the session bus: the
+# version and features the earbuds' service pins (blocking API, its own small executor).
+zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
+# The streams of the service's inputs: the version the earbuds' service pins.
+futures = { version = "=0.3.34", default-features = false, features = ["std", "async-await"] }
+# The service's ticks: the version the earbuds' service pins.
+async-io = "=2.6.0"
+# `phone.conf` (workspace crate).
+desktop-config = { path = "../desktop-config" }
+tracing = "=0.1.44"
+tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
+    "env-filter",
+    "fmt",
+] }
 
 [lints]
 workspace = true

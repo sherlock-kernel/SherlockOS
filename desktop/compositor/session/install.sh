@@ -15,6 +15,8 @@ programs="compositor bar dock desktop-icons launcher sherlockos-apps sherlockos-
 programs="$programs sherlockos-dynamic-lock"
 # The earbuds' service (ADR 0073).
 programs="$programs sherlockos-earbuds"
+# Phone Link's service (ADR 0078).
+programs="$programs sherlockos-phone"
 
 icons=/usr/local/share/icons
 themes="sherlockos sherlockos-light"
