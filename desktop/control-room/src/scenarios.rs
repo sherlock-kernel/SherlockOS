@@ -3639,7 +3639,6 @@ fn a_video_from_a_link() {
     let _ = app.update(Message::Link(LinkMsg::Start));
     assert!(app.link.as_ref().is_some_and(|l| l.downloading.is_none()));
     assert!(simulator(&app, size).find(t::LINK_NOT_A_LINK.get()).is_ok());
-    capture(&app, "appearance-video-link", (cr::WINDOW.0, 1600.0));
     // A web link: its progress, then the network's failure.
     let _ = app.update(Message::Link(LinkMsg::Edit(
         " https://example.org/v ".into(),
