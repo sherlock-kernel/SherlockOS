@@ -27,3 +27,14 @@ earbuds-connect = Connect
 earbuds-pairing = Earbuds ready to pair
 earbuds-pairing-body = Their case is open next to the computer.
 earbuds-pair = Pair
+
+# The devices' batteries (lot PH-02): the bar's popup and Control Room's section.
+batteries-title = Batteries
+# A device's battery running low (lot PH-03): the notification, and Control Room's switch.
+batteries-low = { $name }: battery low
+batteries-low-body = { $level } % left.
+batteries-low-part = { $part }: { $level } % left.
+batteries-warn = Warn when a device is almost empty
+batteries-warn-help = A notification at 20 % then at 10 %, never while it charges.
+batteries-none = No connected device gives its battery level.
+batteries-words = battery batteries level low almost empty notification phone mouse keyboard controller earbuds devices

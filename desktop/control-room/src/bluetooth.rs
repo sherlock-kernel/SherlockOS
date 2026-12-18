@@ -17,7 +17,7 @@ use iced::futures::stream::{self, BoxStream};
 use iced::futures::{Future, StreamExt};
 use sherlock_ui::control_room::texts as t;
 use system_services::Problem;
-use system_services::bluetooth::{self, Asked, Bluetooth, Device, Kind, Pairing, Reply, Trouble};
+use system_services::bluetooth::{self, Asked, Bluetooth, Device, Pairing, Reply, Trouble};
 use zbus::Connection;
 
 /// Longest wait for a read, and for an action (polkit may ask the user).
@@ -81,6 +81,8 @@ pub struct State {
     pub asking: Option<(String, earbuds::Mode)>,
     /// The device whose last mode could not be asked.
     pub mode_failed: Option<String>,
+    /// Every device's battery (lot PH-03), read when the page opens and at each change.
+    pub batteries: Vec<system_services::batteries::Device>,
     /// The paired devices and those around, as rows that arrive and leave (lot UX-12): a
     /// device found opens its place, one that is gone closes it.
     pub mine: Rows,
@@ -118,6 +120,9 @@ pub enum Msg {
     Mode(String, sherlock_ui::earbuds::Mode),
     /// The service took the mode asked, or refused it.
     ModeAsked(String, Result<(), String>),
+    /// A source of the devices' batteries changed: read them again (lot PH-03).
+    BatteriesChanged,
+    Batteries(Vec<system_services::batteries::Device>),
 }
 
 /// Runs `call` on the system bus for actions; its result comes back as `Msg::Done`.
@@ -176,10 +181,41 @@ pub fn read_earbuds() -> Task<Msg> {
     )
 }
 
-/// What BlueZ and the earbuds' service announce, while the page is open; nothing without a
-/// bus.
+/// Reads every device's battery (lot PH-03).
+pub fn read_batteries() -> Task<Msg> {
+    Task::perform(
+        async {
+            let (Ok(system), Ok(session)) = (bus().await, session().await) else {
+                return Vec::new();
+            };
+            system_services::batteries::read(&system, &session).await
+        },
+        Msg::Batteries,
+    )
+}
+
+/// What BlueZ, the earbuds' service and the batteries' sources announce, while the page is
+/// open; nothing without a bus.
 pub fn changes() -> BoxStream<'static, Msg> {
-    stream::select(bluez_changes(), earbuds_changes()).boxed()
+    stream::select(
+        stream::select(bluez_changes(), earbuds_changes()),
+        batteries_changes(),
+    )
+    .boxed()
+}
+
+fn batteries_changes() -> BoxStream<'static, Msg> {
+    stream::once(async {
+        let (Ok(system), Ok(session)) = (bus().await, session().await) else {
+            return None;
+        };
+        system_services::batteries::changes(&system, &session)
+            .await
+            .ok()
+    })
+    .flat_map(|changes| changes.unwrap_or_else(|| stream::empty().boxed()))
+    .map(|()| Msg::BatteriesChanged)
+    .boxed()
 }
 
 fn earbuds_changes() -> BoxStream<'static, Msg> {
@@ -225,8 +261,8 @@ pub fn failure(problem: &Problem, device: Option<&Device>) -> String {
         Trouble::InProgress => return t::BT_IN_PROGRESS.get().to_owned(),
         Trouble::NoAnswer => match device {
             Some(d) if d.paired => t::BT_NO_ANSWER,
-            Some(d) if d.apple && d.kind == Kind::Audio => t::BT_NO_ANSWER_APPLE,
-            Some(d) if d.kind == Kind::Audio => t::BT_NO_ANSWER_AUDIO,
+            Some(d) if d.apple && d.kind.is_audio() => t::BT_NO_ANSWER_APPLE,
+            Some(d) if d.kind.is_audio() => t::BT_NO_ANSWER_AUDIO,
             _ => t::BT_NO_ANSWER_PAIRING,
         },
         Trouble::Rejected => t::BT_REJECTED,
@@ -296,7 +332,7 @@ impl State {
     pub fn open(&mut self) -> Task<Msg> {
         self.failure = None;
         self.mode_failed = None;
-        Task::batch([read(), read_earbuds()])
+        Task::batch([read(), read_earbuds(), read_batteries()])
     }
 
     /// The earbuds read: a mode asked is forgotten once the earbuds confirm it, report
@@ -445,6 +481,8 @@ impl State {
                 }
             }
             Msg::EarbudsChanged => return read_earbuds(),
+            Msg::BatteriesChanged => return read_batteries(),
+            Msg::Batteries(devices) => self.batteries = devices,
             Msg::Earbuds(entries) => self.earbuds_read(entries),
             Msg::Mode(path, mode) => return self.choose_mode(path, mode),
             Msg::ModeAsked(_, Ok(())) => {}
@@ -522,7 +560,7 @@ mod tests {
         let device = |path: &str, name: &str, paired, connected| Device {
             path: path.to_owned(),
             name: name.to_owned(),
-            kind: Kind::Audio,
+            kind: Kind::Headset,
             paired,
             connected,
             battery: Some(80),
@@ -550,7 +588,7 @@ mod tests {
         let headset = |apple| Device {
             path: String::from("/dev/9"),
             name: String::from("AirPods Pro"),
-            kind: Kind::Audio,
+            kind: Kind::Headset,
             paired: false,
             connected: false,
             battery: None,

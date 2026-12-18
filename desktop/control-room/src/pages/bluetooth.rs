@@ -49,6 +49,7 @@ impl App {
             first.push(error_line(failure.as_str()));
         }
         let mut cards = vec![self.card(None, first)];
+        cards.push(self.batteries_card(width));
         cards.push(self.earbuds_card(width));
         if !read.powered {
             let note =
@@ -144,7 +145,12 @@ impl App {
             ui::secondary_button(t::FORGET.get(), Some(bt(Msg::Forget(path.clone())))),
         ]
         .spacing(metrics::GAP_TIGHT * 3.0);
-        let mut lines = column![device_head(device, line)].spacing(metrics::GAP_ICON);
+        // Earbuds the service talks to are earbuds, whatever BlueZ calls them (lot PH-04b).
+        let glyph = match state.earbuds(&device.path) {
+            Some(_) => Glyph::Earbuds,
+            None => glyph(device.kind),
+        };
+        let mut lines = column![device_head(glyph, device, line)].spacing(metrics::GAP_ICON);
         // Earbuds the session service talks to (lot EB-04b): their batteries and mode.
         if device.connected
             && let Some(earbuds) = self.earbuds(device)
@@ -231,6 +237,44 @@ impl App {
         Some(block.into())
     }
 
+    /// « Batteries » (lot PH-03): every connected device's level, as the bar's popup, and
+    /// « Prévenir quand un appareil est presque vide », which the bar reads live.
+    fn batteries_card(&self, width: f32) -> Element<'_, Message> {
+        let devices = &self.bluetooth.batteries;
+        let list: Element<'_, Message> = if devices.is_empty() {
+            ui::description(sherlock_ui::earbuds::BATTERIES_NONE.get()).into()
+        } else {
+            let rows: Vec<sherlock_ui::earbuds::DeviceRow> = devices
+                .iter()
+                .map(|d| {
+                    let parts: Vec<(&str, u8, bool)> = d
+                        .levels
+                        .iter()
+                        .map(|l| (l.part.id(), l.percent, l.charging))
+                        .collect();
+                    sherlock_ui::earbuds::DeviceRow::of(d.kind.id(), &d.name, &parts)
+                })
+                .collect();
+            sherlock_ui::earbuds::devices(&rows)
+        };
+        let switch = ui::toggle(
+            self.settings.bar.low_battery,
+            self.enabled(File::Bar, |on| Message::Set(Change::LowBattery(on))),
+        );
+        let row = self.row(
+            Setting::LowBattery,
+            width,
+            sherlock_ui::earbuds::BATTERIES_WARN_HELP.get(),
+            switch.into(),
+            false,
+        );
+        let list = container(list).padding([metrics::GAP_ICON, 0.0]);
+        self.card(
+            Some(sherlock_ui::earbuds::BATTERIES.get()),
+            vec![list.into(), row],
+        )
+    }
+
     /// « Mettre en pause quand tu retires un écouteur » (ADR 0073): the earbuds' service reads
     /// it at each change of wear, so the switch counts at once.
     fn earbuds_card(&self, width: f32) -> Element<'_, Message> {
@@ -263,7 +307,7 @@ impl App {
             ui::secondary_button(t::PAIR.get(), pair).into()
         };
         row![
-            container(device_head(device, String::new())).width(Length::Fill),
+            container(device_head(glyph(device.kind), device, String::new())).width(Length::Fill),
             control,
         ]
         .spacing(metrics::GAP_ROW)
@@ -310,7 +354,7 @@ impl App {
 }
 
 /// The glyph of a kind of device, its name (« … » when too long) and `line` under it.
-fn device_head<'a>(device: &'a Device, line: String) -> Element<'a, Message> {
+fn device_head<'a>(glyph: Glyph, device: &'a Device, line: String) -> Element<'a, Message> {
     let p = color::palette();
     let mut texts = column![ellipsis(device.name.as_str()).font(typography::ui_medium())];
     if !line.is_empty() {
@@ -321,7 +365,7 @@ fn device_head<'a>(device: &'a Device, line: String) -> Element<'a, Message> {
         );
     }
     row![
-        panels::glyph(glyph(device.kind), p.text_secondary),
+        panels::glyph(glyph, p.text_secondary),
         texts.width(Length::Fill)
     ]
     .spacing(metrics::GAP_ICON)
@@ -343,17 +387,9 @@ fn shown(mode: earbuds::Mode) -> Option<look::Mode> {
     look::Mode::from_id(mode.id())
 }
 
-/// The glyph of a kind of device, as in the bar.
+/// The glyph of a kind of device, as in the bar and the batteries' list (lot PH-04b).
 fn glyph(kind: Kind) -> Glyph {
-    match kind {
-        Kind::Audio => Glyph::Headphones,
-        Kind::Mouse => Glyph::Mouse,
-        Kind::Keyboard => Glyph::Keyboard,
-        Kind::Phone => Glyph::Phone,
-        Kind::Computer => Glyph::Computer,
-        Kind::Gamepad => Glyph::Gamepad,
-        Kind::Other => Glyph::Bluetooth,
-    }
+    look::glyph_of(system_services::batteries::Kind::of_bluetooth(kind).id())
 }
 
 /// A device with the key of its row: its BlueZ path.
