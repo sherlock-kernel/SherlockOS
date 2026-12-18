@@ -30,6 +30,15 @@ android-files = { $count ->
 }
 # The name of a file the phone sent without one.
 android-file = fichier
+# An MMS without text, in the list of conversations of « Téléphone » (lot AN-08).
+android-sms-photo = Photo
+android-sms-video = Vidéo
+android-sms-audio = Audio
+android-sms-attachment = Pièce jointe
+# A call of the Android phone that rings (lot AN-09): its notification, under the caller's name.
+android-call-ringing = Appel entrant sur « { $phone } »
+android-call-silence = Couper la sonnerie
+android-call-silenced = Sonnerie coupée
 # The top of phone-commands.conf, made when the phone asks to add a command: each line becomes
 # a comment.
 android-commands-file =

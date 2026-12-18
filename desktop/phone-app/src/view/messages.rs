@@ -1,6 +1,7 @@
 //! « Messages »: the conversations on the left, the most recent first; on the right the one
 //! open with its bubbles and the reply field, or « Nouveau message ». iOS' limits are said
-//! above the list and in the conversation.
+//! above the list and in the conversation; the Android phone has none of them, and its MMS
+//! show their pictures with « Enregistrer ».
 
 use iced::widget::{Column, button, column, container, row, space, text};
 use iced::{Alignment, Element, Length, Padding};
@@ -12,7 +13,7 @@ use sherlock_ui::{color, metrics, typography};
 use super::{Which, avatar, centered, head, note};
 use crate::app::{App, Message, Pane, typed_number};
 use crate::look;
-use crate::service::{Conversation, Snapshot, Status, Text};
+use crate::service::{Attachment, Conversation, Kind, Snapshot, Status, Text};
 use crate::when;
 
 /// The id of the reply field, and of the « À » field.
@@ -47,8 +48,14 @@ impl App {
         for conversation in &s.conversations {
             list = list.push(self.conversation_row(conversation));
         }
+        let iphone = s.kind == Kind::Iphone;
         let body: Element<'a, Message> = if s.conversations.is_empty() {
-            container(ui::description(t::NO_CONVERSATION.get()))
+            let none = if iphone {
+                t::NO_CONVERSATION.get()
+            } else {
+                t::ANDROID_NO_CONVERSATION.get()
+            };
+            container(ui::description(none))
                 .padding([metrics::GAP_ICON, metrics::GAP_TIGHT])
                 .into()
         } else {
@@ -57,20 +64,22 @@ impl App {
                 .into()
         };
         let (vertical, horizontal) = look::PAGE_PADDING;
-        container(
-            column![head, note(t::LIMITS_SHORT.get()), body]
-                .spacing(metrics::GAP_INLINE)
-                .height(Length::Fill),
-        )
-        .width(look::LIST_WIDTH)
-        .height(Length::Fill)
-        .padding(Padding {
-            top: vertical,
-            right: horizontal / 2.0,
-            bottom: vertical,
-            left: horizontal / 2.0,
-        })
-        .into()
+        let mut all = column![head]
+            .spacing(metrics::GAP_INLINE)
+            .height(Length::Fill);
+        if iphone {
+            all = all.push(note(t::LIMITS_SHORT.get()));
+        }
+        container(all.push(body))
+            .width(look::LIST_WIDTH)
+            .height(Length::Fill)
+            .padding(Padding {
+                top: vertical,
+                right: horizontal / 2.0,
+                bottom: vertical,
+                left: horizontal / 2.0,
+            })
+            .into()
     }
 
     fn conversation_row<'a>(&'a self, c: &'a Conversation) -> Element<'a, Message> {
@@ -145,24 +154,28 @@ impl App {
 
     fn pane<'a>(&'a self, s: &'a Snapshot) -> Element<'a, Message> {
         match &self.pane {
-            Pane::Empty => self.no_pane(),
+            Pane::Empty => self.no_pane(s),
             Pane::New => self.new_message(s),
             Pane::Conversation(key) => match s.conversation(key) {
                 Some(c) => self.conversation(s, c),
-                None => self.no_pane(),
+                None => self.no_pane(s),
             },
         }
     }
 
-    /// Nothing open: what to do, and iOS' limits in full.
-    fn no_pane(&self) -> Element<'_, Message> {
+    /// Nothing open: what to do, and iOS' limits in full, or what the Android phone gives.
+    fn no_pane(&self, s: &Snapshot) -> Element<'_, Message> {
         let p = color::palette();
+        let words = match s.kind {
+            Kind::Iphone => t::LIMITS.get(),
+            Kind::Android => t::ANDROID_HISTORY.get(),
+        };
         let all = column![
             ui::icon(Icon::Message, look::EMPTY_GLYPH, p.text_tertiary),
             text(t::CHOOSE.get())
                 .font(typography::ui_semibold())
                 .size(typography::card_title_size()),
-            ui::description(t::LIMITS.get()).align_x(Alignment::Center),
+            ui::description(words).align_x(Alignment::Center),
             ui::secondary_button(t::NEW_MESSAGE.get(), Some(Message::NewMessage)),
         ]
         .spacing(metrics::GAP_ICON)
@@ -174,8 +187,10 @@ impl App {
     /// A conversation: its head with « Appeler », its messages, the reply field.
     fn conversation<'a>(&'a self, s: &'a Snapshot, c: &'a Conversation) -> Element<'a, Message> {
         let detail = (c.title != c.number && !c.number.is_empty()).then(|| c.number.clone());
+        // A group is not called.
+        let one = !c.number.is_empty() && !c.number.contains(',');
         let call: Option<Element<'a, Message>> =
-            (!c.number.is_empty() && s.calls == phone::bus::Part::On && s.connected).then(|| {
+            (one && s.calls == phone::bus::Part::On && s.connected).then(|| {
                 ui::secondary_button(t::CALL.get(), Some(Message::Call(c.number.clone()))).into()
             });
         let mut texts = column![
@@ -202,7 +217,7 @@ impl App {
             .height(metrics::BORDER_WIDTH)
             .style(look::divider);
         let thread = sherlock_ui::scroll::scroll(
-            container(self.bubbles())
+            container(self.bubbles(s.kind))
                 .width(Length::Fill)
                 .padding([vertical, horizontal]),
         )
@@ -225,19 +240,22 @@ impl App {
     }
 
     /// The messages as bubbles, a moment written over them after a pause, iOS' limit first.
-    fn bubbles(&self) -> Element<'_, Message> {
+    fn bubbles(&self, kind: Kind) -> Element<'_, Message> {
         let p = color::palette();
-        let mut all = Column::new().spacing(look::BUBBLE_GAP).push(
-            container(
-                text(t::LIMITS_THREAD.get())
-                    .size(typography::small_size())
-                    .color(p.text_tertiary)
-                    .align_x(Alignment::Center),
-            )
-            .width(Length::Fill)
-            .center_x(Length::Fill)
-            .padding([0.0, 0.0]),
-        );
+        let mut all = Column::new().spacing(look::BUBBLE_GAP);
+        if kind == Kind::Iphone {
+            all = all.push(
+                container(
+                    text(t::LIMITS_THREAD.get())
+                        .size(typography::small_size())
+                        .color(p.text_tertiary)
+                        .align_x(Alignment::Center),
+                )
+                .width(Length::Fill)
+                .center_x(Length::Fill)
+                .padding([0.0, 0.0]),
+            );
+        }
         let now = when::civil(self.epoch, self.offset_at(self.epoch));
         let mut last: Option<i64> = None;
         for message in &self.thread {
@@ -285,6 +303,11 @@ impl App {
                 crate::service::Refusal::Silent => t::SEND_SILENT.get(),
             };
             all = all.push(ui::warning(words));
+        }
+        if let Some(failure) = &self.failure
+            && let crate::service::Ask::SaveAttachment { .. } = failure.ask
+        {
+            all = all.push(ui::warning(t::SAVE_SILENT.get()));
         }
         all.into()
     }
@@ -355,13 +378,19 @@ impl App {
                 ));
             }
             if self.to_found.is_empty() && s.contacts != phone::bus::Part::On {
-                choices = choices.push(ui::description(t::TYPE_NUMBER.get()));
+                let words = match s.kind {
+                    Kind::Iphone => t::TYPE_NUMBER.get(),
+                    Kind::Android => t::ANDROID_TYPE_NUMBER.get(),
+                };
+                choices = choices.push(ui::description(words));
             }
         }
         let middle: Element<'a, Message> = if self.to.is_none() {
             sherlock_ui::scroll::scroll(choices)
                 .height(Length::Fill)
                 .into()
+        } else if s.kind == Kind::Android {
+            iced::widget::Space::new().height(Length::Fill).into()
         } else {
             container(note(t::LIMITS_GROUP.get()))
                 .height(Length::Fill)
@@ -414,7 +443,8 @@ fn choice_row<'a>(
     ui::pressable(row, true)
 }
 
-/// A message: on the left received, on the right sent with its state under it.
+/// A message: on the left received, on the right sent with its state under it; an MMS's
+/// pictures above its text.
 fn bubble(message: &Text) -> Element<'_, Message> {
     let p = color::palette();
     let style: fn(&iced::Theme) -> container::Style = match (message.outgoing, message.status) {
@@ -422,7 +452,14 @@ fn bubble(message: &Text) -> Element<'_, Message> {
         (true, Status::Failed) => look::bubble_failed,
         (true, _) => look::bubble_out,
     };
-    let shape = container(text(message.text.as_str()).size(typography::ui_size()))
+    let mut inside = Column::new().spacing(metrics::GAP_TIGHT * 3.0);
+    for attachment in &message.attachments {
+        inside = inside.push(attachment_view(message.id, attachment));
+    }
+    if !message.text.is_empty() || message.attachments.is_empty() {
+        inside = inside.push(text(message.text.as_str()).size(typography::ui_size()));
+    }
+    let shape = container(inside)
         .padding([look::BUBBLE_PADDING.0, look::BUBBLE_PADDING.1])
         .max_width(look::BUBBLE_MAX_WIDTH)
         .style(style);
@@ -460,6 +497,45 @@ fn bubble(message: &Text) -> Element<'_, Message> {
     ]
     .spacing(metrics::GAP_TIGHT)
     .into()
+}
+
+/// An MMS's file: the phone's picture of it (else its kind), and « Enregistrer », which asks
+/// the phone for the file into « Téléchargements ».
+fn attachment_view(id: u64, attachment: &Attachment) -> Element<'_, Message> {
+    let p = color::palette();
+    let kind = if attachment.mime.starts_with("image/") {
+        sherlock_ui::android::SMS_PHOTO
+    } else if attachment.mime.starts_with("video/") {
+        sherlock_ui::android::SMS_VIDEO
+    } else if attachment.mime.starts_with("audio/") {
+        sherlock_ui::android::SMS_AUDIO
+    } else {
+        sherlock_ui::android::SMS_ATTACHMENT
+    };
+    let picture: Element<'_, Message> = match &attachment.thumbnail {
+        Some(handle) => iced::widget::image(handle.clone())
+            .width(look::THUMBNAIL)
+            .height(look::THUMBNAIL)
+            .content_fit(iced::ContentFit::Cover)
+            .border_radius(metrics::GAP_TIGHT * 3.0)
+            .into(),
+        None => row![
+            ui::icon(Icon::Image, metrics::ICON_SIZE, p.text_secondary),
+            text(kind.get()).size(typography::small_size()),
+        ]
+        .spacing(metrics::GAP_TIGHT * 3.0)
+        .align_y(Alignment::Center)
+        .into(),
+    };
+    let save = ui::text_link(
+        text(t::SAVE.get())
+            .size(typography::small_size())
+            .font(typography::ui_semibold()),
+        Message::SaveAttachment(id, attachment.part),
+    );
+    column![picture, save,]
+        .spacing(metrics::GAP_TIGHT * 2.0)
+        .into()
 }
 
 /// A text on one line: its line breaks become spaces.
