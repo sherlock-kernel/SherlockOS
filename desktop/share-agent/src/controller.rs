@@ -184,6 +184,10 @@ pub trait Sinks: Send {
     fn decode(&mut self, id: u64, bytes: Vec<u8>);
     /// How a sending ended, as a notification.
     fn sent(&mut self, ended: Ended);
+    /// The paired Android phones linked now (`org.sherlockos.Android1.Files`, lot AN-10).
+    fn phones(&mut self) -> Vec<owly_session::event::Device>;
+    /// Hands `files` to `sherlockos-android` for the phone `device`: whether it took them.
+    fn send_to_phone(&mut self, device: &str, files: &[PathBuf]) -> bool;
 }
 
 /// A process and when it started.
@@ -433,6 +437,16 @@ impl<S: Sinks> Controller<S> {
                 return;
             }
             Command::Pick(id) => {
+                // An Android phone: the files handed to its service, the picker closed.
+                let phone = self.outgoing.as_ref().and_then(|o| {
+                    let (device, _) = o.phone(&id)?;
+                    Some((device, o.files().to_vec()))
+                });
+                if let Some((device, files)) = phone {
+                    let handed = self.sinks.send_to_phone(&device, &files);
+                    self.end_send(if handed { Ended::Handed } else { Ended::Failed }, now);
+                    return;
+                }
                 let ended = match &mut self.outgoing {
                     Some(outgoing) => outgoing.pick(&self.owly, &id),
                     None => None,
@@ -444,8 +458,24 @@ impl<S: Sinks> Controller<S> {
                 return;
             }
             Command::SearchAgain => {
+                let cuts = self
+                    .report
+                    .as_ref()
+                    .and_then(Report::mode)
+                    .is_some_and(|mode| !mode.keeps_wifi());
                 if let Some(outgoing) = &mut self.outgoing {
-                    outgoing.search_again(&self.owly, now);
+                    match outgoing.shown() {
+                        // « Chercher les appareils Apple »: the radio now.
+                        outgoing::Shown::Picker {
+                            apple: outgoing::Apple::Waiting,
+                            ..
+                        } => {
+                            if let Err(error) = outgoing.look_for_apple(&self.owly, cuts, now) {
+                                tracing::warn!(%error, "owly radio did not start for a sending");
+                            }
+                        }
+                        _ => outgoing.search_again(&self.owly, now),
+                    }
                 }
                 self.show_send();
                 return;
@@ -472,19 +502,31 @@ impl<S: Sinks> Controller<S> {
         self.drain(now);
     }
 
-    /// Starts a sending, when the card can and nothing else holds the radio.
+    /// Starts a sending, when the card can or an Android phone is linked, and nothing else
+    /// holds the radio. The radio waits when it would cut the Wi-Fi the phones need.
     fn send(&mut self, files: Vec<PathBuf>, now: Instant) {
         let mode = self.report.as_ref().and_then(Report::mode);
-        let (Some(mode), Phase::Closed, None) = (mode, self.phase(), &self.outgoing) else {
-            tracing::info!("a sending asked while the radio is busy or the card cannot");
+        if self.phase() != Phase::Closed || self.outgoing.is_some() {
+            tracing::info!("a sending asked while the radio is busy");
             return;
-        };
+        }
         let Some(files) = outgoing::files(&files) else {
             return;
         };
+        let phones = self.sinks.phones();
+        if mode.is_none() && phones.is_empty() {
+            tracing::info!("a sending asked with no card that can and no phone linked");
+            return;
+        }
+        let cuts = mode.is_some_and(|mode| !mode.keeps_wifi());
+        let look_now = mode.is_some() && !(cuts && !phones.is_empty());
         self.sinks.hold_sleep(&self.commands);
-        match Outgoing::start(&self.owly, files, !mode.keeps_wifi(), now) {
-            Ok(outgoing) => {
+        let owly = look_now.then_some(&self.owly);
+        match Outgoing::start(owly, files, cuts, phones, now) {
+            Ok(mut outgoing) => {
+                if mode.is_some() && !look_now {
+                    outgoing.wait_for_apple();
+                }
                 self.outgoing = Some(outgoing);
                 self.show_send();
             }
@@ -797,6 +839,9 @@ mod tests {
     struct Recorder {
         did: Vec<Did>,
         statuses: Vec<Status>,
+        /// The Android phones linked (lot AN-10), and what was handed to them.
+        phones: Vec<owly_session::event::Device>,
+        handed: Vec<(String, Vec<PathBuf>)>,
     }
 
     impl Sinks for Recorder {
@@ -826,6 +871,13 @@ mod tests {
         }
         fn sent(&mut self, ended: Ended) {
             self.did.push(Did::Sent(ended));
+        }
+        fn phones(&mut self) -> Vec<owly_session::event::Device> {
+            self.phones.clone()
+        }
+        fn send_to_phone(&mut self, device: &str, files: &[PathBuf]) -> bool {
+            self.handed.push((device.to_owned(), files.to_vec()));
+            true
         }
     }
 
@@ -1158,6 +1210,112 @@ mod tests {
             "the Wi-Fi was kept"
         );
         assert_eq!(controller.status().state(), "closed");
+    }
+
+    fn phone() -> owly_session::event::Device {
+        owly_session::event::Device {
+            id: String::from("4f3a9c1e2b7d4e8f9a0b1c2d3e4f5a6b"),
+            name: String::from("Galaxy S24"),
+        }
+    }
+
+    fn last_picker(c: &Controller<Recorder>) -> Option<outgoing::Shown> {
+        c.sinks.did.iter().rev().find_map(|did| match did {
+            Did::Show(Show::Send(shown @ outgoing::Shown::Picker { .. })) => Some(shown.clone()),
+            _ => None,
+        })
+    }
+
+    /// Lot AN-10: with a card that cuts the Wi-Fi, a linked Android phone is offered alone, the
+    /// radio not taken; picked, the files go to its service, nothing cut, nothing more said.
+    #[test]
+    fn a_linked_phone_is_offered_first_and_the_wifi_it_needs_is_kept() {
+        let fake = Fake::new();
+        fake.write("browse.jsonl", "");
+        let file = fake.dir.join("photo.jpg");
+        fs::write(&file, b"x").expect("written");
+        let mut controller = fake.controller("exclusive");
+        controller.sinks.phones = vec![phone()];
+        controller.command(Command::Send(vec![file.clone()]), Instant::now());
+        let Some(outgoing::Shown::Picker {
+            phones,
+            apple,
+            searching,
+            wifi_cut,
+            ..
+        }) = last_picker(&controller)
+        else {
+            panic!("no picker: {:?}", controller.sinks.did);
+        };
+        assert_eq!(phones, [phone()]);
+        assert_eq!(apple, outgoing::Apple::Waiting);
+        assert!(!searching && !wifi_cut);
+        assert!(!fake.log().contains("radio"), "{}", fake.log());
+        controller.command(
+            Command::Pick(format!("{}{}", outgoing::PHONE, phone().id)),
+            Instant::now(),
+        );
+        assert!(controller.outgoing.is_none());
+        assert_eq!(controller.sinks.handed, [(phone().id, vec![file])]);
+        assert!(controller.sinks.did.contains(&Did::Sent(Ended::Handed)));
+        assert!(controller.sinks.did.contains(&Did::Show(Show::CloseSend)));
+        assert!(!controller.sinks.did.contains(&Did::WatchWifi));
+    }
+
+    /// Lot AN-10: « Chercher les appareils Apple » takes the radio, the Wi-Fi cut as before.
+    #[test]
+    fn apple_devices_are_looked_for_when_asked() {
+        let fake = Fake::new();
+        fake.write(
+            "browse.jsonl",
+            r#"{"event":"receiver","id":"abc","name":"Jane's iPhone","address":"fe80::1"}"#,
+        );
+        let file = fake.dir.join("a.txt");
+        fs::write(&file, b"x").expect("written");
+        let mut controller = fake.controller("exclusive");
+        controller.sinks.phones = vec![phone()];
+        controller.command(Command::Send(vec![file]), Instant::now());
+        controller.command(Command::SearchAgain, Instant::now());
+        let found = |c: &Controller<Recorder>| {
+            matches!(last_picker(c), Some(outgoing::Shown::Picker { devices, phones, apple: outgoing::Apple::Looked, .. })
+                if devices.iter().any(|d| d.id == "abc") && phones.len() == 1)
+        };
+        until(&mut controller, found);
+        assert!(controller.status().wifi_cut);
+        controller.command(Command::CancelSend, Instant::now());
+        assert!(controller.sinks.did.contains(&Did::WatchWifi));
+    }
+
+    /// Lot AN-10: without a card that can, a linked phone still gets files; without either,
+    /// nothing starts.
+    #[test]
+    fn a_phone_alone_is_enough_to_send() {
+        let fake = Fake::new();
+        let file = fake.dir.join("a.txt");
+        fs::write(&file, b"x").expect("written");
+        let (commands, _) = mpsc::channel();
+        let mut controller = Controller::new(
+            fake.owly.clone(),
+            Recorder::default(),
+            commands,
+            fake.dir.join("Downloads"),
+            String::from("test"),
+            true,
+        );
+        controller.command(Command::Send(vec![file.clone()]), Instant::now());
+        assert!(controller.outgoing.is_none(), "no card, no phone");
+        controller.sinks.phones = vec![phone()];
+        controller.command(Command::Send(vec![file]), Instant::now());
+        assert!(matches!(
+            last_picker(&controller),
+            Some(outgoing::Shown::Picker {
+                apple: outgoing::Apple::None,
+                searching: false,
+                ..
+            })
+        ));
+        controller.command(Command::CancelSend, Instant::now());
+        assert!(controller.outgoing.is_none());
     }
 
     #[test]

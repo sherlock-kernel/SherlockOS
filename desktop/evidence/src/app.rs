@@ -2938,7 +2938,8 @@ impl App {
                         .unwrap_or(items.len());
                     items.splice(at..at, [vec![Separator], icloud].concat());
                 }
-                // Files with Apple devices (lot AD-06), after « Demander à Sherlock ».
+                // Files with Apple devices and Android phones (lots AD-06, AN-10), after
+                // « Demander à Sherlock ».
                 if self.apple_offered() {
                     items.insert(
                         3,
@@ -3139,8 +3140,9 @@ impl App {
         items
     }
 
-    /// « Envoyer à un appareil Apple… », in a folder's menu (never the trash's): files only, on
-    /// this computer, and the sharing agent saying the card can (ADR 0072).
+    /// « Envoyer à un appareil… », in a folder's menu (never the trash's): files only, on this
+    /// computer, and the sharing agent saying the card can (ADR 0072) or an Android phone linked
+    /// (ADR 0079, lot AN-10).
     fn apple_offered(&self) -> bool {
         let selected: Vec<_> = self
             .selection
@@ -3157,7 +3159,7 @@ impl App {
             && self
                 .share_marker
                 .as_ref()
-                .is_some_and(|marker| marker.exists())
+                .is_some_and(|marker| sherlock_ui::share::send_offered(marker))
     }
 
     /// « Ouvrir dans un bac à sable »: one file selected, not in the trash, and the sandboxes'
