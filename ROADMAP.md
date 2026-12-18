@@ -748,6 +748,33 @@ screenshots.
 | AD-08 | The documentation and the manual test plan for the reference laptop | Done with AD-07 (#1209): `docs/apple-devices.md`, `docs/apple-devices-test-plan.md` (the desktop steps); the owner's test on the reference laptop to come |
 | AD-09 | Where the time of a receive goes: one journal line per step with its duration and the transfer's KB/s; the agent woken by Owly's output; the MT7921's speed explained (hidden access point, no Block Ack) and its tests in the plan | Done (#1286); the owner's timed receives and step 9 to come |
 
+## Android phones
+
+An Android phone as the iPhone is (ADR 0079, `docs/android.md`): KDE Connect's protocol spoken
+by a session service of ours, with the free KDE Connect application on the phone; every
+notification with its reply, the SMS history, the battery, the clipboard, the music, files,
+ringing the phone, the phone as a touchpad; in the same « Téléphone » application and Control
+Room page as the iPhone's (ADR 0078). Quick Share for files with Android phones, beside AirDrop.
+
+| ID | Item | State |
+| --- | --- | --- |
+| AN-01 | ADR 0079 and the benchmark (Phone Link, Samsung Flow, KDE Connect, GSConnect, Valent, Quick Share for Windows, rquickshare, Packet, NearDrop): KDE Connect natively rather than kdeconnectd or Valent, the keys in the keyring, the ports and trusted networks, one phone experience, Quick Share beside AirDrop, Samsung's possible and impossible, the lots | Done |
+| AN-02 | The `kdeconnect` library: packets, the hello and the identity of protocol 8, the computer's certificate, TLS pinned, links both ways, pairing and its verification key (Android's vectors), payloads, UDP hellos; tested against a fake phone (TLS 1.2, P-384) on the loopback | Done |
+| AN-03 | `sherlockos-android`: the computer's key and the phones' pins in the keyring, listening and announcing on private networks only, links kept and tried again, pairing asked in a notification with the eight characters, `org.sherlockos.Android1`, started by the session; tested on the loopback against a fake phone, with a keyring in memory, and on a private bus | Done |
+| AN-04 | Notifications: every one of the phone's, no application filtered, « Répondre » and the phone's actions, dismissed both ways, « Muet » per application in `phone.conf`; not twice with the Bluetooth path | Planned |
+| AN-05 | Control Room › « Téléphone », Android: the set-up in French (the QR code to KDE Connect, the same Wi-Fi, the eight characters), the phones nearby, « Ajouter par adresse IP », the paired phone's state and parts, « Oublier ce téléphone » | Planned |
+| AN-06 | The battery with its charging fed into the shared « Batteries » surface; « Faire sonner »; the phone's signal | Planned |
+| AN-07 | The clipboard both ways (a switch, on); the phone's music on the desktop and the desktop's on the phone, through MPRIS | Planned |
+| AN-08 | Messages: the SMS and MMS history and sending, in « Téléphone » as a backend beside MAP (after PL-04, PL-07) | Planned |
+| AN-09 | Calls: ringing, missed, the caller's name, « Couper la sonnerie »; answering stays HFP's (after PL-06) | Planned |
+| AN-10 | Files over KDE Connect: received into « Téléchargements », sent from Evidence, the launcher and the Dock | Planned |
+| AN-11 | The phone as touchpad and keyboard through the compositor; the commands the phone may run, listed by the user | Planned |
+| AN-12 | The `quick-share` library: the mDNS service and endpoint, UKEY2, the secure channel, the frames, the four-digit code; tested against a fake peer | Planned |
+| AN-13 | Quick Share receiving in `sherlockos-share`: the same « Recevoir » window as AirDrop's, the BLE advertisement for its length only, the request's sheet with the code | Planned |
+| AN-14 | Quick Share sending: Android devices beside Apple ones in the same picker, from Evidence, the launcher and the Dock | Planned |
+| AN-15 | Quick Share with Galaxy phones: the QR code | Planned |
+| AN-16 | Samsung's extras (`scrcpy`, the set-up's advice for One UI), what is not possible said, the owner's test plan with an Android phone and a Galaxy | Planned |
+
 ## Interface and experience
 
 The audit of every surface, of its motion and of the windows without our style, the direction and

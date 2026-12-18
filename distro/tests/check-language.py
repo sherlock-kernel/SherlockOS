@@ -138,6 +138,8 @@ INTERFACE_NAMES = {
     "commande", "delai", "ecriture",
     # Names of other people's crates, in English: rustls's certificate check (lot A-57).
     "rustls_platform_verifier", "Verifier", "with_custom_certificate_verifier",
+    # rustls's checks of the peer's certificate, with Android phones (ADR 0079).
+    "ServerCertVerifier", "ClientCertVerifier", "with_client_cert_verifier",
 }
 
 # Marker for a French name kept on purpose in a script or configuration file, such as a former

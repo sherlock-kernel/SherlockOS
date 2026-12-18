@@ -35,12 +35,12 @@ pub struct Expected {
 }
 
 #[derive(Debug)]
-struct PinVerifier {
+struct PinCheck {
     expected: Expected,
     algorithms: WebPkiSupportedAlgorithms,
 }
 
-impl PinVerifier {
+impl PinCheck {
     fn check(
         &self,
         end_entity: &CertificateDer<'_>,
@@ -64,7 +64,7 @@ impl PinVerifier {
     }
 }
 
-impl ServerCertVerifier for PinVerifier {
+impl ServerCertVerifier for PinCheck {
     fn verify_server_cert(
         &self,
         end_entity: &CertificateDer<'_>,
@@ -100,7 +100,7 @@ impl ServerCertVerifier for PinVerifier {
     }
 }
 
-impl ClientCertVerifier for PinVerifier {
+impl ClientCertVerifier for PinCheck {
     fn root_hint_subjects(&self) -> &[DistinguishedName] {
         &[]
     }
@@ -142,8 +142,8 @@ fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::aws_lc_rs::default_provider())
 }
 
-fn verifier(provider: &CryptoProvider, expected: Expected) -> Arc<PinVerifier> {
-    Arc::new(PinVerifier {
+fn pin_check(provider: &CryptoProvider, expected: Expected) -> Arc<PinCheck> {
+    Arc::new(PinCheck {
         expected,
         algorithms: provider.signature_verification_algorithms,
     })
@@ -155,7 +155,7 @@ pub fn server(own: &Own, expected: Expected) -> Result<Arc<ServerConfig>, rustls
     let provider = provider();
     let config = ServerConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()?
-        .with_client_cert_verifier(verifier(&provider, expected))
+        .with_client_cert_verifier(pin_check(&provider, expected))
         .with_single_cert(own.chain(), own.private_key())?;
     Ok(Arc::new(config))
 }
@@ -167,13 +167,13 @@ pub fn client(own: &Own, expected: Expected) -> Result<Arc<ClientConfig>, rustls
     let mut config = ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()?
         .dangerous()
-        .with_custom_certificate_verifier(verifier(&provider, expected))
+        .with_custom_certificate_verifier(pin_check(&provider, expected))
         .with_client_auth_cert(own.chain(), own.private_key())?;
     config.enable_sni = false;
     Ok(Arc::new(config))
 }
 
-/// The name given to rustls: never sent (no SNI), never checked (`PinVerifier`).
+/// The name given to rustls: never sent (no SNI), never checked (`PinCheck`).
 pub fn server_name() -> ServerName<'static> {
     ServerName::IpAddress(std::net::Ipv4Addr::UNSPECIFIED.into())
 }
