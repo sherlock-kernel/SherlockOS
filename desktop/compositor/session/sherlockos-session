@@ -436,6 +436,9 @@ keep "$0/sherlockos-apps" --resident &
 # Wireless earbuds (ADR 0073): the battery, the listening mode and wear of AirPods, published on
 # the session bus for the bar and Control Room. A second one finds the first and stops.
 [ -x "$0/sherlockos-earbuds" ] && keep "$0/sherlockos-earbuds" &
+# Android phones through KDE Connect (ADR 0079): pairing, the keys in the keyring, visible on
+# private networks only. A second one finds the first and stops.
+[ -x "$0/sherlockos-android" ] && keep "$0/sherlockos-android" &
 fi
 # The polkit agent, started again like the shell programs, and kwalletd6 without
 # gnome-keyring-daemon (lot D-35b). In the game mode, the Games interface is the agent: its
