@@ -488,6 +488,11 @@ pub mod texts {
     pub const MAIN_DISPLAY_HELP: Tr = Tr("cr-main-display-help");
     pub const MAKE_MAIN: Tr = Tr("cr-make-main");
     pub const IS_MAIN: Tr = Tr("cr-is-main");
+    // « Ajuster les bords » (lot Q-324).
+    pub const EDGES: Tr = Tr("cr-edges");
+    pub const EDGES_HELP: Tr = Tr("cr-edges-help");
+    pub const EDGES_AUTO: Tr = Tr("cr-edges-auto");
+    pub const EDGES_WORDS: Tr = Tr("cr-edges-words");
     pub const DISPLAY_ON: Tr = Tr("cr-display-on");
     pub const DISPLAY_ON_HELP: Tr = Tr("cr-display-on-help");
     pub const GRAPHICS_CARD: Tr = Tr("cr-graphics-card");
@@ -536,6 +541,17 @@ pub mod texts {
         Tr("cr-scale-labels-3"),
         Tr("cr-scale-labels-4"),
     ];
+
+    /// The edges of a screen, percent on each side, by halves: « 2,5 % ».
+    pub fn edges(percent: f64) -> String {
+        let digits = if (percent * 2.0).round() % 2.0 == 0.0 {
+            0
+        } else {
+            1
+        };
+        let value = crate::i18n::Region::current().number(percent, digits);
+        crate::t!("cr-edges-percent", value = value)
+    }
 
     /// A scale as a percentage: « 125 % ».
     pub fn percent(scale: f64) -> String {

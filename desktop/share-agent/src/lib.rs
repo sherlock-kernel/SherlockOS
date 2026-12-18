@@ -9,6 +9,7 @@
 //! delay inhibitor) and when the session ends; `owlyd` itself ends the lease when its owner
 //! leaves the bus or its time is over.
 
+pub mod android;
 pub mod app;
 pub mod bus;
 pub mod controller;
@@ -128,6 +129,14 @@ impl Sinks for Live {
         if let Some(said) = notice::sent(&ended) {
             notice::send(said);
         }
+    }
+
+    fn phones(&mut self) -> Vec<owly_session::event::Device> {
+        android::linked(&self.served.bus)
+    }
+
+    fn send_to_phone(&mut self, device: &str, files: &[PathBuf]) -> bool {
+        android::send(&self.served.bus, device, files)
     }
 
     fn decode(&mut self, id: u64, bytes: Vec<u8>) {
