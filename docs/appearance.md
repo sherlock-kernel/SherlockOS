@@ -247,12 +247,13 @@ downloaded once, never streamed, into a cache of its own. The lots:
   in the game mode, on battery (always, below a threshold, or never); a lower frame rate; the
   cost measured;
 - **PZ-15**, « Apparence »: « Ajouter une vidéo… » through the file chooser, the still and a
-  short preview made by mpv, the video tiles animated on hover, « Retirer de la liste », found
-  by search;
+  short preview made by mpv in its sandbox, the video tiles animated on hover, « Retirer de la
+  liste », « Vidéo sur batterie », « Fluidité de la vidéo », found by search;
 - **PZ-16**, « Ajouter depuis un lien… »: yt-dlp downloads the video alone (no sound), at the
   largest screen's height at most, without the user's cookies, into
-  `~/.cache/sherlockos/wallpaper-videos`, with its progress and its errors in French; the cache's
-  size shown, each video with « Supprimer »;
+  `~/.cache/sherlockos/wallpaper-videos/downloads`, in bubblewrap's sandbox with the home folder
+  hidden, with its progress and its errors in French; the downloads' size shown with
+  « Supprimer » (`docs/control-room.md`);
 - **PZ-17**, a collection of free animated wallpapers, only if their licences are clean and
   their size reasonable; otherwise none.
 
