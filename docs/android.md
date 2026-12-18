@@ -81,3 +81,29 @@ sharing surfaces.
   services; nothing to speak with from Linux.
 - **Answering a call through KDE Connect**: the protocol has no packet for it; answering is
   HFP's, over Bluetooth (ADR 0078).
+
+## The library (`desktop/kdeconnect`, lot AN-02)
+
+KDE Connect's protocol 8, with standard library threads and no async runtime: each call blocks at
+most the time it is given. rustls on aws-lc-rs (sherlockd's), rcgen for the certificate.
+
+| Module | What it does |
+| --- | --- |
+| `packet` | One JSON object a line. `LineReader` keeps a line begun across reads that time out and refuses one above its bound: 8 KiB for a hello in clear, 64 KiB from a device not paired, 32 MiB once paired. `Body` reads a field of the type asked or nothing; a string is cut to 64 KiB |
+| `identity` | `Hello`, in clear (the broadcast's `tcpPort`, kept as said and checked against 1716 to 1764 by the service; the TCP socket's `targetDeviceId`), and `Identity`, inside TLS. Protocol 8 only. A device id is 32 to 38 of `[A-Za-z0-9_-]`, ours a UUID without dashes; a name loses `"',;:.!?()[]<>`, control and direction characters, and is cut to 32 |
+| `cert` | The computer's key (ECDSA P-256) and self-signed certificate (CN the device id, O « KDE », OU « KDE Connect », from a year ago for ten years). `to_secret` and `from_secret` for the keyring, the key overwritten when dropped |
+| `der` | The common name and the `SubjectPublicKeyInfo` of a peer's certificate, read by hand with bounds |
+| `tls` | TLS 1.2 and 1.3; the peer's one certificate must name the device of its hello and, when paired, be the pinned one byte for byte; the handshake's signatures checked as usual; no SNI |
+| `link` | `Link::open` (we connect, say hello, serve TLS) and `Link::accept` (we read the hello, check it is meant for us, are TLS's client); the identities inside TLS, the same id; then `send` and `receive` |
+| `pair` | The pairing's packets and state (30 s, 30 minutes of clock skew at most, a paired phone asking again is told it is paired) and the eight characters both screens show |
+| `payload` | `Offer` listens on 1739 to 1764 for one connection from the device's address, within 30 s; `fetch` takes at most the announced size and refuses above the daemon's bound |
+| `discovery` | The TCP port (the first free of 1716 to 1764) and the UDP socket of 1716: our hello sent to an address, the others' heard, ours skipped |
+
+**Tests.** The unit tests read the documentation's packets and Android's two certificates, and
+find Android's verification keys (`54DC916E`, `8C07153A`). `tests/fake_phone.rs` runs a fake phone
+written apart from the library, as Android's application behaves (a P-384 key, TLS 1.2 only,
+any certificate taken on first use), on the loopback: links both ways over TLS 1.2, a pairing
+with the same key on both sides, a paired phone with another certificate refused, a certificate
+naming another device refused, a hello meant for another computer or of protocol 7 refused, a
+hello or an unpaired packet too long refused, a file fetched whole and one above the bound
+refused, UDP hellos heard and ours skipped.
