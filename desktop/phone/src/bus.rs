@@ -25,6 +25,8 @@ pub enum Part {
     On,
     /// The computer cannot (no adapter, no telephony service).
     Unavailable,
+    /// The phone said no (contacts: « Synchroniser les contacts » off on the iPhone).
+    Refused,
 }
 
 impl Part {
@@ -35,6 +37,7 @@ impl Part {
             Self::Pairing => "pairing",
             Self::On => "on",
             Self::Unavailable => "unavailable",
+            Self::Refused => "refused",
         }
     }
 
@@ -44,6 +47,7 @@ impl Part {
             "pairing" => Self::Pairing,
             "on" => Self::On,
             "unavailable" => Self::Unavailable,
+            "refused" => Self::Refused,
             _ => Self::Waiting,
         }
     }
@@ -58,6 +62,13 @@ pub struct State {
     pub connected: bool,
     pub notifications: Part,
     pub messages: Part,
+    pub contacts: Part,
+    pub contacts_count: u32,
+    pub calls: Part,
+    /// Path, number, title, state.
+    pub call_list: Vec<(String, String, String, String)>,
+    pub muted: bool,
+    pub audio_here: bool,
     /// The phone's battery, 0 to 100.
     pub battery: Option<u8>,
     /// The iPhone's applications seen: bundle identifier and name.
@@ -70,21 +81,30 @@ pub enum Request {
     /// « Tout effacer »: what the service holds of the phone forgotten, its notifications closed.
     ClearAll,
     /// A reply of `text` to `number`, checked already.
-    Send { number: String, text: String },
+    Send {
+        number: String,
+        text: String,
+    },
     /// A reply that failed, sent again.
     Retry(u64),
     /// A conversation read.
     MarkRead(String),
+    Call(crate::service::CallRequest),
 }
 
 /// The served object.
 pub struct Phone {
     pub state: Arc<Mutex<State>>,
     pub store: Arc<Mutex<crate::messages::Store>>,
+    pub contacts: Arc<Mutex<Vec<crate::vcard::Contact>>>,
     pub requests: UnboundedSender<Request>,
 }
 
 impl Phone {
+    fn call(&self, request: crate::service::CallRequest) {
+        let _ = self.requests.unbounded_send(Request::Call(request));
+    }
+
     fn read<T>(&self, f: impl FnOnce(&State) -> T) -> T {
         f(&self.state.lock().unwrap_or_else(PoisonError::into_inner))
     }
@@ -187,6 +207,120 @@ impl Phone {
         let _ = self
             .requests
             .unbounded_send(Request::MarkRead(key.to_owned()));
+    }
+
+    /// `off`, `waiting`, `on`, `refused` (« Synchroniser les contacts » off on the iPhone) or
+    /// `unavailable`.
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn contacts(&self) -> String {
+        self.read(|s| s.contacts.key().to_owned())
+    }
+
+    /// How many contacts were read.
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn contacts_count(&self) -> u32 {
+        self.read(|s| s.contacts_count)
+    }
+
+    /// The contacts whose name holds `query` (case ignored) or whose number holds its digits
+    /// (two at least), by name, at most 50: name and number, one line per number.
+    fn search_contacts(&self, query: &str) -> Vec<(String, String)> {
+        let query = query.trim().to_lowercase();
+        let digits = crate::number::digits(&query);
+        let contacts = self.contacts.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut found: Vec<(String, String)> = contacts
+            .iter()
+            .flat_map(|c| c.numbers.iter().map(move |n| (c.name.clone(), n.clone())))
+            .filter(|(name, number)| {
+                query.is_empty()
+                    || name.to_lowercase().contains(&query)
+                    || (digits.len() >= 2 && crate::number::digits(number).contains(&digits))
+            })
+            .collect();
+        found.sort_by_key(|(name, _)| name.to_lowercase());
+        found.truncate(50);
+        found
+    }
+
+    /// The name of `number` among the contacts, empty when none has it.
+    fn contact_name(&self, number: &str) -> String {
+        let contacts = self.contacts.lock().unwrap_or_else(PoisonError::into_inner);
+        contacts
+            .iter()
+            .find(|c| c.numbers.iter().any(|n| crate::number::same(n, number)))
+            .map(|c| c.name.clone())
+            .unwrap_or_default()
+    }
+
+    /// `off`, `waiting` (the phone's hands-free link not up), `on` or `unavailable` (no
+    /// PipeWire telephony, no adapter).
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn calls(&self) -> String {
+        self.read(|s| s.calls.key().to_owned())
+    }
+
+    /// The phone's calls: path, number (empty when hidden), title (the contact's name, the
+    /// phone's, the number or « Numéro masqué »), state (`dialing`, `alerting`, `incoming`,
+    /// `waiting`, `active`, `held`, `disconnected`).
+    fn call_list(&self) -> Vec<(String, String, String, String)> {
+        self.read(|s| s.call_list.clone())
+    }
+
+    /// Whether the microphone is muted from here during the call.
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn muted(&self) -> bool {
+        self.read(|s| s.muted)
+    }
+
+    /// Whether the call's audio is on the computer.
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn audio_here(&self) -> bool {
+        self.read(|s| s.audio_here)
+    }
+
+    /// `number` called through the phone; `InvalidArgs` when it cannot be dialled.
+    fn dial(&self, number: &str) -> zbus::fdo::Result<()> {
+        let number = crate::number::dialable(number)
+            .filter(|n| !n.is_empty())
+            .ok_or_else(|| zbus::fdo::Error::InvalidArgs("not a number".into()))?;
+        self.call(crate::service::CallRequest::Dial(number));
+        Ok(())
+    }
+
+    fn answer(&self, call: &str) {
+        self.call(crate::service::CallRequest::Answer(call.to_owned()));
+    }
+
+    fn hangup(&self, call: &str) {
+        self.call(crate::service::CallRequest::Hangup(call.to_owned()));
+    }
+
+    fn hangup_all(&self) {
+        self.call(crate::service::CallRequest::HangupAll);
+    }
+
+    /// Keypad tones during a call: `0`–`9`, `*`, `#`, at most 32.
+    fn send_tones(&self, tones: &str) -> zbus::fdo::Result<()> {
+        if tones.is_empty()
+            || tones.len() > 32
+            || !tones
+                .chars()
+                .all(|c| c.is_ascii_digit() || c == '*' || c == '#')
+        {
+            return Err(zbus::fdo::Error::InvalidArgs("not keypad tones".into()));
+        }
+        self.call(crate::service::CallRequest::Tones(tones.to_owned()));
+        Ok(())
+    }
+
+    /// The microphone muted or given back, during a call.
+    fn set_muted(&self, muted: bool) {
+        self.call(crate::service::CallRequest::Mute(muted));
+    }
+
+    /// The call's audio brought to the computer, when the phone kept it.
+    fn move_audio_here(&self) {
+        self.call(crate::service::CallRequest::AudioHere);
     }
 
     /// 0 to 100, -1 when unknown.

@@ -481,6 +481,23 @@ mod tests {
         assert_eq!(s.out("earbuds").trim(), "started", "{log}");
     }
 
+    /// Lot AN-03: the Android phones' service starts with the desktop session, when it is
+    /// installed.
+    #[test]
+    fn the_android_service_starts_with_the_session() {
+        let s = Session::new("android");
+        let o = s.dir.join("out");
+        write(
+            &s.dir.join("bin/sherlockos-android"),
+            &format!(
+                "#!/bin/sh\necho started > '{}/android'\nsleep 3\n",
+                o.display()
+            ),
+        );
+        let log = s.run(&[]);
+        assert_eq!(s.out("android").trim(), "started", "{log}");
+    }
+
     /// Lot PL-03: Phone Link's service starts with the desktop session, when it is installed.
     #[test]
     fn the_phone_service_starts_with_the_session() {
@@ -497,21 +514,20 @@ mod tests {
         assert_eq!(s.out("phone").trim(), "started", "{log}");
     }
 
-    /// Lot AN-03: the Android phones' service starts with the desktop session, when it is
-    /// installed.
+    /// Lot IC-04: the iCloud service starts with the desktop session, when it is installed.
     #[test]
-    fn the_android_service_starts_with_the_session() {
-        let s = Session::new("android");
+    fn the_icloud_service_starts_with_the_session() {
+        let s = Session::new("icloud");
         let o = s.dir.join("out");
         write(
-            &s.dir.join("bin/sherlockos-android"),
+            &s.dir.join("bin/sherlockos-icloud"),
             &format!(
-                "#!/bin/sh\necho started > '{}/android'\nsleep 3\n",
+                "#!/bin/sh\necho started > '{}/icloud'\nsleep 3\n",
                 o.display()
             ),
         );
         let log = s.run(&[]);
-        assert_eq!(s.out("android").trim(), "started", "{log}");
+        assert_eq!(s.out("icloud").trim(), "started", "{log}");
     }
 
     /// Lot UX-01: the password is asked by SherlockOS's own sheet. `sherlockos-auth`, next to

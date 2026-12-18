@@ -94,6 +94,31 @@ line, as in the bar's popup (`sherlock_ui::earbuds::devices`), or « Aucun appar
 donne le niveau de sa batterie. », then the switch, found by the search. The page reads the list
 when it opens and at each change of a source.
 
+## Each device's icon (lot PH-04b)
+
+The bar's control centre (« Mes appareils », « Autres appareils »), Control Room › Bluetooth and
+the « Batteries » lists draw each device with its kind's icon, as Windows 11 and macOS do:
+earbuds, headphones, a headset (headphones with a microphone's boom), a speaker, a watch, a
+mouse, a keyboard, a phone, a controller, a computer; Bluetooth's own mark otherwise.
+`system_services::bluetooth::Kind` starts from BlueZ's `Icon` and makes it precise where BlueZ is
+vague (`Kind::refined`):
+
+| What BlueZ gives | Kind |
+| --- | --- |
+| `Modalias` of Apple's AirPods (`bluetooth:v004Cp2002`, `200F`, `2013`, `2019`, `201B`, `200E`, `2014`, `2024`, `2027`) | earbuds (AirPods Max stay headphones) |
+| LE `Appearance` `0x0941`, `0x0942`, `0x0943`/`0x0944` (Bluetooth SIG, wearable audio) | earbuds, headset, headphones |
+| LE `Appearance` of category `0x021` (audio sink), `0x003` (watch) | speaker, watch |
+| `Class` major 4 minor 5 (loudspeaker), major 7 minor 1 (wristwatch) | speaker, watch: BlueZ gives `audio-card` or no icon |
+| `Icon` `audio-headset`, `audio-headphones`, `audio-card`, `input-mouse`, `input-keyboard`, `input-gaming`, `input-tablet`, `phone`, `computer` | headset, headphones, speaker, mouse, keyboard, controller, pen, phone, computer |
+
+Earbuds the earbuds' service talks to (Fast Pair's among them) are earbuds whatever BlueZ calls
+them. The batteries' list takes the same kind (`batteries::Kind::of_bluetooth`), and one glyph
+per kind (`sherlock_ui::earbuds::glyph_of`) serves the bar, its popup and Control Room.
+
+Tests: `bluetooth`: AirPods by their product, AirPods Max kept headphones, the appearances and
+classes of earbuds, headphones, a speaker and a watch, a mouse left alone. Captures:
+`control-room-bluetooth-earbuds-wide-dark` (earbuds, a speaker), `bluetooth-devices`.
+
 ## Tests
 
 `system_services::batteries`: addresses read from a BlueZ path, a kernel supply and an address;
