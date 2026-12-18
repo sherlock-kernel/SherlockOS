@@ -9,9 +9,11 @@ use std::time::Duration;
 use android_link::battery::Battery;
 use android_link::calls::CallsPlugin;
 use android_link::clipboard::{self, Clipboard};
+use android_link::commands::Commands;
 use android_link::files::{self, Files};
 use android_link::media::Media;
 use android_link::messages::Messages;
+use android_link::mousepad::{self, Mousepad};
 use android_link::notifications::{self, Notifications};
 use android_link::players::Players;
 use android_link::service::{Config, Plugin};
@@ -105,6 +107,10 @@ fn main() {
             IpAddr::V4(Ipv4Addr::UNSPECIFIED),
             kdeconnect::payload::MIN_PORT..=kdeconnect::payload::MAX_PORT,
         )),
+        // The phone as touchpad and keyboard, through the compositor.
+        Box::new(Mousepad::new(Box::new(mousepad::Compositor::default()))),
+        // The commands the user listed in phone-commands.conf, run from the phone.
+        Box::new(Commands::session()),
     ];
     let (events, receiver) = channel();
     if let Err(error) =
