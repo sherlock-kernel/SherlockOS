@@ -506,7 +506,7 @@ looked at and accepted (`just accept-screenshots <name>`, from the artifact with
 or it is listed in `references/unreferenced.txt`, one name per line, a name ending in `*` for
 every capture it begins, with the reason in a comment. That list started with the captures the
 tests wrote on 18 December 2026 that had no reference: those of the docs' `screenshots/`
-folders, the animations' frames and the states checked by their own assertions. The pictures in each program's `screenshots/` folder stay the docs'
+folders, the animations' frames and the states checked by their own assertions: 933 names. The pictures in each program's `screenshots/` folder stay the docs'
 illustrations: they are not compared.
 
 ## Running it locally
