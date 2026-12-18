@@ -35,6 +35,7 @@ fn start(bus: &Bus, settings: PathBuf) {
             let paths = phone::service::Paths {
                 settings: Some(settings),
                 folder: None,
+                wpctl: None,
             };
             phone::service::serve(system, session, paths).await.unwrap();
         })
@@ -231,4 +232,49 @@ fn notifications_off_nothing_is_advertised_nor_listened_to() {
     std::thread::sleep(std::time::Duration::from_millis(600));
     assert!(fake.seen().registered.is_empty());
     assert!(fake.seen().started.is_empty());
+}
+
+type Given = (
+    String,
+    String,
+    String,
+    Vec<(String, u8, bool)>,
+    std::collections::HashMap<String, OwnedValue>,
+);
+
+fn batteries(bus: &zbus::blocking::Connection) -> Option<Vec<Given>> {
+    bus.call_method(
+        Some("org.sherlockos.BatterySource.PhoneLink"),
+        "/org/sherlockos/BatterySource",
+        Some("org.sherlockos.BatterySource1"),
+        "Devices",
+        &(),
+    )
+    .ok()
+    .and_then(|r| r.body().deserialize().ok())
+}
+
+#[test]
+fn the_iphones_battery_goes_to_the_desktops_batteries() {
+    let mut bus = Bus::start("battery");
+    let _daemon = notifications::start(&mut bus);
+    let _fake = Fake::start(&mut bus, true, Some(64));
+    let reader = bus.connect_blocking();
+    start(&bus, settings("battery", ""));
+    wait_for("the phone's level", || {
+        batteries(&reader).is_some_and(|d| !d.is_empty())
+    });
+    let devices = batteries(&reader).unwrap();
+    assert_eq!(devices.len(), 1);
+    let (id, name, kind, levels, more) = &devices[0];
+    assert_eq!(
+        (id.as_str(), name.as_str(), kind.as_str()),
+        ("iphone", "iPhone de Dorian", "phone")
+    );
+    // iOS says nothing of the charging.
+    assert_eq!(levels, &[("main".to_owned(), 64, false)]);
+    assert_eq!(
+        String::try_from(more["address"].try_clone().unwrap()).unwrap(),
+        bluez::ADDRESS
+    );
 }

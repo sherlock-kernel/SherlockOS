@@ -1,12 +1,14 @@
 //! The session service `sherlockos-phone` (ADR 0078): one loop that follows BlueZ, the
 //! desktop's notifications, the setting and the readers' requests, and keeps the phone's parts
 //! running. Lot PL-03: the notifications (ANCS); lot PL-04: the messages (MAP, `messaging`); lot PL-05: the contacts
-//! (PBAP, `contacts`).
+//! (PBAP, `contacts`); lot PL-06: the calls (HFP through PipeWire, `calls`).
 //!
 //! `serve` takes the system and session connections and the paths it uses (`Paths`), so that
 //! the tests give it a private bus with a fake BlueZ, a fake obexd and a fake notification
 //! daemon.
 
+mod calls;
+pub use calls::CallRequest;
 mod contacts;
 mod messaging;
 
@@ -28,9 +30,11 @@ use crate::center::{Center, Effect};
 use crate::desktop::{self, Said};
 use crate::messages::Store;
 use crate::number::Book;
-use crate::obex;
 use crate::{advertising, ancs};
+use crate::{obex, telephony};
 
+/// The name of the battery source: `org.sherlockos.BatterySource.PhoneLink`.
+pub const BATTERY_SOURCE: &str = "PhoneLink";
 /// The longest a call to BlueZ, obexd or PipeWire may wait for its reply.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(90);
 /// How often the loop looks at time, the setting and BlueZ's changes.
@@ -51,6 +55,8 @@ enum Input {
     MapSession(String, Result<String, String>),
     /// A thread opened a PBAP session with the phone at this address, or failed to.
     PbapSession(String, Result<String, String>),
+    /// A signal of PipeWire's telephony.
+    Telephony,
 }
 
 /// The files the service uses.
@@ -60,6 +66,8 @@ pub struct Paths {
     pub settings: Option<PathBuf>,
     /// The folder of the files exchanged with obexd; without one, no messages nor contacts.
     pub folder: Option<obex::Folder>,
+    /// `wpctl`, which mutes the microphone during a call; `None`: the one of the `PATH`.
+    pub wpctl: Option<PathBuf>,
 }
 
 /// The ANCS link in use.
@@ -122,6 +130,8 @@ struct Service {
     contacts: contacts::Contacts,
     /// The contacts themselves, for the search of « Téléphone ».
     contacts_list: Arc<Mutex<Vec<crate::vcard::Contact>>>,
+    calls: calls::Calls,
+    batteries: system_services::batteries::Source,
 }
 
 /// BlueZ's signals: properties under `/org/bluez`, objects added and removed.
@@ -147,6 +157,35 @@ async fn bluez_signals(system: &Connection) -> zbus::Result<BoxStream<'static, I
                 .filter_map(|m| async move { m.ok().map(Input::Bluez) })
                 .boxed(),
         );
+    }
+    Ok(stream::select_all(streams).boxed())
+}
+
+/// PipeWire's telephony's signals: gateways and calls added or removed, their properties.
+async fn telephony_signals(session: &Connection) -> zbus::Result<BoxStream<'static, Input>> {
+    let properties = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender(telephony::SERVICE)?
+        .interface("org.freedesktop.DBus.Properties")?
+        .member("PropertiesChanged")?
+        .path_namespace(telephony::PATH)?
+        .build();
+    let objects = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender(telephony::SERVICE)?
+        .interface("org.freedesktop.DBus.ObjectManager")?
+        .build();
+    // PipeWire restarted: its telephony again.
+    let owner = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender("org.freedesktop.DBus")?
+        .member("NameOwnerChanged")?
+        .arg(0, telephony::SERVICE)?
+        .build();
+    let mut streams = Vec::new();
+    for rule in [properties, objects, owner] {
+        let messages = zbus::MessageStream::for_match_rule(rule, session, Some(64)).await?;
+        streams.push(messages.map(|_| Input::Telephony).boxed());
     }
     Ok(stream::select_all(streams).boxed())
 }
@@ -214,6 +253,10 @@ pub async fn serve(system: Connection, session: Connection, paths: Paths) -> Res
             },
         )
         .await?;
+    let batteries = system_services::batteries::Source::default();
+    if let Err(error) = batteries.serve(&session, BATTERY_SOURCE).await {
+        tracing::warn!(%error, "the iPhone's battery not given to « Batteries »");
+    }
     if let Err(error) = advertising::serve(&system).await {
         tracing::warn!(%error, "the advertisement not served: the iPhone must connect by itself");
     }
@@ -232,10 +275,18 @@ pub async fn serve(system: Connection, session: Connection, paths: Paths) -> Res
             stream::pending().boxed()
         }
     };
+    let calls = match telephony_signals(&session).await {
+        Ok(calls) => calls,
+        Err(error) => {
+            tracing::warn!(%error, "PipeWire's telephony not followed");
+            stream::pending().boxed()
+        }
+    };
     let ticks = async_io::Timer::interval(TICK).map(|_| Input::Tick).boxed();
     let mut all = stream::select_all([
         signals,
         obexd,
+        calls,
         said,
         ticks,
         requests.boxed(),
@@ -262,6 +313,11 @@ pub async fn serve(system: Connection, session: Connection, paths: Paths) -> Res
         book: Book::default(),
         contacts: contacts::Contacts::default(),
         contacts_list,
+        calls: calls::Calls {
+            dirty: true,
+            ..Default::default()
+        },
+        batteries,
     };
     service.read_settings();
     while let Some(input) = all.next().await {
@@ -276,7 +332,7 @@ impl Service {
         match input {
             Input::Bluez(message) => self.bluez(message).await,
             Input::Desktop(Said::Action(id, key)) => {
-                if self.opened(id, &key) {
+                if self.opened(id, &key) || self.call_action(id, &key).await {
                     return;
                 }
                 if let Some(command) = self.center.action(id, &key) {
@@ -286,7 +342,11 @@ impl Service {
             Input::Desktop(Said::Closed(id)) => {
                 self.center.closed(id);
                 self.messaging.notes.remove(&id);
+                self.calls.notes.remove(&id);
+                self.calls.ancs_ring.remove(&id);
             }
+            Input::Telephony => self.calls.dirty = true,
+            Input::Request(Request::Call(request)) => self.call_request(request).await,
             Input::Obex(message) => self.obex(message).await,
             Input::MapSession(address, created) => self.map_session(address, created).await,
             Input::PbapSession(address, created) => self.pbap_session(address, created).await,
@@ -306,6 +366,7 @@ impl Service {
                 if self.messaging.due(now) || self.contacts.due(now) {
                     self.dirty = true;
                 }
+                self.calls.due(now);
                 if due(self.failed.as_ref().map(|f| f.1)) || due(self.advertise_failed) {
                     self.failed = None;
                     self.advertise_failed = None;
@@ -317,6 +378,11 @@ impl Service {
                 if self.dirty {
                     self.dirty = false;
                     self.look().await;
+                    // The phone may have come or gone: its gateway chosen again.
+                    self.calls.dirty = true;
+                }
+                if self.calls.dirty {
+                    self.look_calls().await;
                 }
                 let config = self.config.clone();
                 let effects = self
@@ -651,6 +717,9 @@ impl Service {
                     match desktop::notify(&self.session, &spec).await {
                         Ok(id) => {
                             self.center.shown(shown.uid, id);
+                            if shown.category == ancs::Category::IncomingCall {
+                                self.calls.ancs_ring.insert(id);
+                            }
                             if reply {
                                 let title = shown.notification.title.clone();
                                 self.messaging
@@ -696,6 +765,7 @@ impl Service {
         } else {
             Part::Waiting
         };
+        self.give_battery().await;
         let phone = self.view.phone.as_ref();
         let new = State {
             phone: phone.map(|p| p.name.clone()).unwrap_or_default(),
@@ -705,6 +775,10 @@ impl Service {
             notifications,
             messages: self.messages_part(),
             contacts: self.contacts_part(),
+            calls: self.calls_part(),
+            call_list: self.call_list(),
+            muted: self.calls.muted,
+            audio_here: self.gateway().is_some_and(|g| g.audio_here),
             contacts_count: self
                 .contacts_list
                 .lock()
@@ -723,6 +797,43 @@ impl Service {
         };
         if changed {
             self.changed().await;
+        }
+    }
+
+    /// The iPhone's level for the desktop's « Batteries »: BlueZ's `Battery1` on the phone
+    /// (HFP's indicator), else on its LE side (the Battery Service, at another address), given
+    /// with the phone's own address and name so that it is one device. iOS says nothing of the
+    /// charging over either: it is given as not charging. Nothing while the phone is away.
+    async fn give_battery(&self) {
+        let phone = self.view.phone.as_ref();
+        let percent = phone
+            .filter(|p| p.connected)
+            .and_then(|p| p.battery)
+            .or_else(|| {
+                self.view
+                    .ancs
+                    .as_ref()
+                    .filter(|a| a.connected)
+                    .and_then(|a| a.battery)
+            });
+        let given = match (phone, percent) {
+            (Some(phone), Some(percent)) if percent <= 100 => {
+                vec![system_services::batteries::Given {
+                    id: String::from("iphone"),
+                    name: phone.name.clone(),
+                    kind: system_services::batteries::Kind::Phone,
+                    levels: vec![system_services::batteries::Level {
+                        part: system_services::batteries::Part::Main,
+                        percent,
+                        charging: false,
+                    }],
+                    address: Some(phone.address.clone()),
+                }]
+            }
+            _ => Vec::new(),
+        };
+        if let Err(error) = self.batteries.set(&self.session, given).await {
+            tracing::debug!(%error, "the battery's change not said");
         }
     }
 

@@ -33,6 +33,7 @@ fn start(bus: &Bus, folder: PathBuf, settings: &str) {
             let paths = phone::service::Paths {
                 settings: Some(conf),
                 folder: Some(phone::obex::Folder { path: folder }),
+                wpctl: None,
             };
             phone::service::serve(connect().await, connect().await, paths)
                 .await

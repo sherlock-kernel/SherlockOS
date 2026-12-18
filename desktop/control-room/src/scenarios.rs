@@ -880,7 +880,7 @@ fn captures_of_the_bluetooth_page() {
             device(
                 "/dev/1",
                 "Casque WH-1000XM4",
-                Kind::Audio,
+                Kind::Headphones,
                 true,
                 true,
                 Some(80),
@@ -896,7 +896,7 @@ fn captures_of_the_bluetooth_page() {
             device(
                 "/dev/3",
                 "Enceinte du salon",
-                Kind::Audio,
+                Kind::Speaker,
                 false,
                 false,
                 None,
@@ -989,7 +989,7 @@ fn captures_of_the_bluetooth_page() {
             // left out of the list; the pairing of AirPods that did not answer says why.
             app.bluetooth.asked = None;
             app.bluetooth.busy = None;
-            let airpods = device("/dev/4", "AirPods Pro", Kind::Audio, false, false, None);
+            let airpods = device("/dev/4", "AirPods Pro", Kind::Earbuds, false, false, None);
             let airpods = Device {
                 apple: true,
                 ..airpods
@@ -3136,7 +3136,7 @@ fn the_dynamic_lock_takes_a_paired_phone() {
     let headset = device(
         "/org/bluez/hci0/dev_00_1B_66_00_00_01",
         "Casque WH-1000XM4",
-        DeviceKind::Audio,
+        DeviceKind::Headphones,
         true,
         Some(80),
     );
