@@ -50,25 +50,42 @@ const APPLE_BEACONS: [u8; 12] = [
 /// The marker of an action a device left unanswered, BlueZ still answering: `Trouble::NoAnswer`.
 const NO_ANSWER: &str = "org.sherlockos.Bluetooth.NoAnswer";
 
-/// What a device is, from its BlueZ `Icon` (a freedesktop icon name).
+/// What a device is: from its BlueZ `Icon` (a freedesktop icon name), refined by its class, its
+/// appearance and Apple's product (`Kind::refined`, lot PH-04b), for the icon of its line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    Audio,
+    Earbuds,
+    Headphones,
+    Headset,
+    Speaker,
     Mouse,
     Keyboard,
     Phone,
+    Tablet,
+    Watch,
     Computer,
     Gamepad,
+    Pen,
     Other,
 }
 
+/// AirPods by their product in Apple's Device ID (`Modalias` `bluetooth:v004Cp<product>…`), as
+/// LibrePods lists them: AirPods 1 to 4, Pro 1 to 3. AirPods Max (`0x200A`, `0x201F`) are
+/// headphones.
+const AIRPODS: [u16; 9] = [
+    0x2002, 0x200F, 0x2013, 0x2019, 0x201B, 0x200E, 0x2014, 0x2024, 0x2027,
+];
+
 impl Kind {
+    /// From BlueZ's `Icon` alone. BlueZ names a speaker `audio-card`, as any sound device that
+    /// is no headset nor headphones.
     pub fn of(icon: &str) -> Self {
         match icon {
-            "audio-headset" | "audio-headphones" | "audio-card" | "multimedia-player" => {
-                Self::Audio
-            }
-            "input-mouse" | "input-tablet" => Self::Mouse,
+            "audio-headset" => Self::Headset,
+            "audio-headphones" => Self::Headphones,
+            "audio-card" | "multimedia-player" => Self::Speaker,
+            "input-mouse" => Self::Mouse,
+            "input-tablet" => Self::Pen,
             "input-keyboard" => Self::Keyboard,
             "phone" => Self::Phone,
             "computer" => Self::Computer,
@@ -76,6 +93,61 @@ impl Kind {
             _ => Self::Other,
         }
     }
+
+    /// Sound goes to it: earbuds, headphones, a headset or a speaker.
+    pub fn is_audio(self) -> bool {
+        matches!(
+            self,
+            Self::Earbuds | Self::Headphones | Self::Headset | Self::Speaker
+        )
+    }
+
+    /// The kind BlueZ's `Icon` gives, made precise where BlueZ is vague: AirPods by Apple's
+    /// product are earbuds; an LE appearance of earbuds, headphones, a headset, a speaker or a
+    /// watch (Bluetooth SIG's assigned numbers, categories `0x025`, `0x021` and `0x003`); a
+    /// classic class of a loudspeaker or a wristwatch, which BlueZ gives no icon of.
+    pub fn refined(self, class: Option<u32>, appearance: Option<u16>, modalias: &str) -> Self {
+        if apple_product(modalias).is_some_and(|product| AIRPODS.contains(&product)) {
+            return Self::Earbuds;
+        }
+        if let Some(appearance) = appearance {
+            match (appearance >> 6, appearance & 0x3F) {
+                (0x025, 0x01) => return Self::Earbuds,
+                (0x025, 0x02) => return Self::Headset,
+                (0x025, 0x03 | 0x04) => return Self::Headphones,
+                (0x021, _) => return Self::Speaker,
+                (0x003, _) => return Self::Watch,
+                _ => {}
+            }
+        }
+        if let Some(class) = class {
+            let (major, minor) = ((class >> 8) & 0x1F, (class >> 2) & 0x3F);
+            match (major, minor) {
+                (0x04, 0x05) => return Self::Speaker,
+                (0x07, 0x01) => return Self::Watch,
+                _ => {}
+            }
+        }
+        self
+    }
+}
+
+/// The product of Apple's Device ID, `bluetooth:v004Cp2027d0B21` giving `0x2027`.
+fn apple_product(modalias: &str) -> Option<u16> {
+    let rest = modalias.to_ascii_lowercase();
+    let rest = rest.strip_prefix("bluetooth:v004cp")?;
+    u16::from_str_radix(rest.get(..4)?, 16).ok()
+}
+
+/// The kind of a BlueZ device from its properties (`Kind::refined`).
+pub fn kind_of(properties: &HashMap<String, OwnedValue>) -> Kind {
+    let icon: Option<String> = property(properties, "Icon");
+    let modalias: Option<String> = property(properties, "Modalias");
+    Kind::of(icon.as_deref().unwrap_or_default()).refined(
+        property(properties, "Class"),
+        property(properties, "Appearance"),
+        modalias.as_deref().unwrap_or_default(),
+    )
 }
 
 /// A device of the adapter.
@@ -233,7 +305,6 @@ fn device(path: &str, interfaces: &Interfaces) -> Option<Device> {
         (None, Some(alias)) if paired => alias,
         (None, _) => return None,
     };
-    let icon: Option<String> = property(properties, "Icon");
     let battery = interfaces
         .get(BATTERY)
         .and_then(|b| property::<u8>(b, "Percentage"))
@@ -242,7 +313,7 @@ fn device(path: &str, interfaces: &Interfaces) -> Option<Device> {
         path: path.to_owned(),
         // Chosen by whoever owns the device, near: cleaned before it is shown.
         name: crate::names::shown(&name),
-        kind: Kind::of(icon.as_deref().unwrap_or_default()),
+        kind: kind_of(properties),
         paired,
         connected: flag(properties, "Connected"),
         battery,
@@ -972,13 +1043,46 @@ mod tests {
 
     #[test]
     fn the_kind_of_a_device_comes_from_its_icon() {
-        assert_eq!(Kind::of("audio-headset"), Kind::Audio);
+        assert_eq!(Kind::of("audio-headset"), Kind::Headset);
         assert_eq!(Kind::of("input-mouse"), Kind::Mouse);
         assert_eq!(Kind::of("input-keyboard"), Kind::Keyboard);
         assert_eq!(Kind::of("phone"), Kind::Phone);
         assert_eq!(Kind::of(""), Kind::Other);
         assert_eq!(code(42), "000042");
         assert!(fresh_code() < 1_000_000);
+    }
+
+    /// Lot PH-04b: BlueZ's icon made precise, for the icon of each line.
+    #[test]
+    fn earbuds_speakers_and_watches_are_told_apart() {
+        let airpods = "bluetooth:v004Cp2027d0B21";
+        let headset = Kind::of("audio-headset");
+        assert_eq!(
+            headset.refined(Some(0x240404), None, airpods),
+            Kind::Earbuds
+        );
+        // AirPods Max are headphones, as BlueZ says.
+        let max = "bluetooth:v004Cp201Fd0100";
+        assert_eq!(Kind::Headphones.refined(None, None, max), Kind::Headphones);
+        assert_eq!(headset.refined(Some(0x240404), None, ""), Kind::Headset);
+        // LE appearances: earbud, headphones, a speaker, a watch.
+        assert_eq!(Kind::Other.refined(None, Some(0x0941), ""), Kind::Earbuds);
+        assert_eq!(
+            Kind::Other.refined(None, Some(0x0943), ""),
+            Kind::Headphones
+        );
+        assert_eq!(Kind::Other.refined(None, Some(0x0841), ""), Kind::Speaker);
+        assert_eq!(Kind::Other.refined(None, Some(0x00C2), ""), Kind::Watch);
+        // Classes: a loudspeaker BlueZ calls `audio-card`, a wristwatch it gives no icon.
+        let speaker = Kind::of("audio-card");
+        assert_eq!(speaker, Kind::Speaker);
+        assert_eq!(Kind::Other.refined(Some(0x240414), None, ""), Kind::Speaker);
+        assert_eq!(Kind::Other.refined(Some(0x000704), None, ""), Kind::Watch);
+        assert_eq!(Kind::Mouse.refined(Some(0x002580), None, ""), Kind::Mouse);
+        assert!(Kind::Earbuds.is_audio() && Kind::Speaker.is_audio());
+        assert!(!Kind::Watch.is_audio());
+        assert_eq!(apple_product("garbage"), None);
+        assert_eq!(apple_product("bluetooth:v004Cp20"), None);
     }
 
     #[test]
@@ -1210,7 +1314,7 @@ mod tests {
             .iter()
             .map(|d| (d.name.as_str(), d.kind, d.apple))
             .collect();
-        assert_eq!(names, [("AirPods Pro", Kind::Audio, true)]);
+        assert_eq!(names, [("AirPods Pro", Kind::Earbuds, true)]);
         assert_eq!(read.beacons.count, 1);
     }
 
