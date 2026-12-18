@@ -35,3 +35,10 @@ android-sms-photo = Photo
 android-sms-video = Vidéo
 android-sms-audio = Audio
 android-sms-attachment = Pièce jointe
+# The top of phone-commands.conf, made when the phone asks to add a command: each line becomes
+# a comment.
+android-commands-file =
+    Les commandes que ton téléphone peut lancer sur cet ordinateur depuis KDE Connect.
+    Une par ligne : le nom que le téléphone affiche = la commande.
+    Pour essayer, enlève le # au début de la ligne suivante, puis enregistre.
+android-commands-example = Verrouiller l'écran

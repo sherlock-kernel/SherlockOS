@@ -71,6 +71,11 @@ fn bench(name: &str, wallpapers: Vec<PathBuf>) -> (TempDir, App) {
         read: None,
         name: String::from("bench"),
     };
+    // Never this computer's name on « Téléphone » (lot PL-08): the captures hold it.
+    app.phone_link = crate::phone_link::PhoneLink {
+        computer: String::from("sherlockos"),
+        ..crate::phone_link::PhoneLink::default()
+    };
     // Never the user's MCP servers nor Claude Desktop's (lot A-44).
     app.mcp = crate::mcp::Mcp::at(
         Some(tmp.0.join("config").join(sherlock_mcp::FILE)),
@@ -659,7 +664,7 @@ fn the_sidebar_shows_its_sections_and_tab_follows_them() {
     use sherlock_ui::i18n::{Language, set_thread_language};
     let _theme = in_theme(Theme::Dark);
     // Tall enough for the whole sidebar.
-    let tall = (cr::WINDOW.0, 1210.0);
+    let tall = (cr::WINDOW.0, 1250.0);
     for (language, code, connections, system) in [
         (Language::French, "fr", "CONNEXIONS", "SYSTÈME"),
         (Language::English, "en", "CONNECTIONS", "SYSTEM"),
@@ -2850,6 +2855,7 @@ mod graphics;
 mod keylight;
 mod modules;
 mod network;
+mod phone;
 mod recommendations;
 mod users;
 

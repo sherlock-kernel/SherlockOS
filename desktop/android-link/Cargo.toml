@@ -36,8 +36,9 @@ libc = "=0.2.191"
 phone = { path = "../phone" }
 # The MMS's thumbnails, in Base64 in the packets: the version the workspace pins.
 base64 = { version = "=0.22.1", default-features = false, features = ["alloc"] }
-# The text copied, followed and given through the compositor's shell socket (workspace crate).
-shell-protocol = { path = "../shell-protocol", features = ["clipboard-text"] }
+# The text copied, followed and given, and the pointer and the keyboard driven for the phone's
+# touchpad, through the compositor's shell socket (workspace crate).
+shell-protocol = { path = "../shell-protocol", features = ["clipboard-text", "remote-input"] }
 # The signals of the notifications, read as a stream: the version system-services pins.
 futures-lite = { version = "=2.6.1", default-features = false, features = ["std"] }
 tracing = "=0.1.44"

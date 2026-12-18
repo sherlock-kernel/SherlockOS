@@ -403,3 +403,63 @@ same name again kept beside it, a text and a link shown, a script's link not, fi
 or to a phone not linked, the marker gone at the unpairing. The share agent's tests: a phone
 offered alone when the radio would cut the Wi-Fi, picked and handed over; the Apple devices
 looked for when asked; a phone alone enough to send.
+
+## The phone as touchpad and keyboard (lot AN-11)
+
+As KDE Connect's « Remote input », which Phone Link has not: the phone's touchpad screen moves
+the pointer, taps click (one finger, two for the right button, three for the middle), a long
+press drags, two fingers scroll; its keyboard types on the desktop. The `mousepad` plugin takes
+`kdeconnect.mousepad.request` and tells the phone at the link that the keyboard is taken
+(`kdeconnect.mousepad.keyboardstate`, `state: true`).
+
+| From the phone | On the desktop |
+| --- | --- |
+| `dx`, `dy` | The pointer moves |
+| `singleclick`, `doubleclick`, `rightclick`, `middleclick` | A click, two 20 ms apart, the right or middle button |
+| `singlehold`, `singlerelease` | The left button pressed, released; released too when the phone goes |
+| `scroll` with `dx`, `dy` | A scroll, as two fingers on the touchpad |
+| `key` | The text typed with the layout in use, 256 characters a packet |
+| `specialKey` (1 to 32) | KDE Connect's keys: Backspace, Tab, the arrows, Page Up and Down, Home, End, Return, Delete, Escape, Print, Scroll Lock, Control, Alt, Shift, Super, F1 to F12 |
+| `ctrl`, `alt`, `shift`, `super` | Held around the key or the text |
+
+Everything goes through the compositor (`sherlock_remote_input_v1` on the shell socket,
+`shell_protocol::remote`), never uinput; the compositor refuses it all while the session is
+locked or Sherlock asks for consent, and refuses the session's keys (Control + Alt with F1 to
+F12, Backspace or Delete): `docs/compositor.md` › « Input from a paired phone ». Without the
+compositor (another session), the service tries again every 2 seconds.
+
+## The commands the phone runs (lot AN-11)
+
+As KDE Connect's « Run command »: the phone lists the commands the user chose on this computer
+and runs one with a touch, its output shown on the phone. The `commands` plugin
+(`kdeconnect.runcommand`, `.request`, `.output`).
+
+The commands are in `$XDG_CONFIG_HOME/sherlockos/phone-commands.conf`
+(`desktop_config::phone_commands`), **none by default**, one a line, the name the phone shows,
+then the command:
+
+```text
+# The name on the phone = the command.
+Verrouiller l'écran = loginctl lock-session
+Mettre en veille = systemctl suspend
+```
+
+The phone's « add a command » button makes the file when it is missing, with its explanation in
+the user's language and an example commented out, and opens it on the computer (`xdg-open`). The
+list goes to each phone at the link and again within 2 seconds of a change of the file. At most
+64 commands, names of 64 bytes, commands of 4096.
+
+The phone sends only a name: a name not listed runs nothing (the log says so), and no command
+line from the phone is ever run. A command runs as the user, with `/bin/sh -c`, in the home
+folder, without input, in its own process group; its lines go back 5 a packet (2000 lines at
+most, 1000 characters each), then its exit code. The phone's « stop » ends that phone's commands
+and what they started (`SIGTERM` to the group); the service's end ends them all.
+
+**Tests** (`tests/mousepad.rs`, `tests/commands.rs`, the fake phone on the loopback): the
+keyboard state at the link; a step, a click, a scroll, a text, Backspace, Alt + F1, Ctrl + V and
+a drag given to a recording input, the drag released when the phone goes; the list empty by
+default, « add a command » making the explained file and opening it, the list sent again once
+written, keyed by name; a command run in the home folder with its output and errors, 12 lines in
+packets of 5, an exit code of 3, a name not listed and a command line not run, a long command
+stopped by the phone (`SIGTERM`, exit code 143). The compositor's own test covers the input
+path (`docs/compositor.md`).
