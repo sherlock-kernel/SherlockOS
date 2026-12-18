@@ -159,8 +159,9 @@ package_sherlockos-shell() {
   # hands the password to polkit's own helper.
   # libheif and libpng: the preview of an AirDrop request sent as a HEIC, decoded by libheif's
   # heif-dec into a PNG (sherlockos-share, lot Q-307; libpng is heif-dec's PNG writer).
+  # fuse3: fusermount3, with which sherlockos-icloud mounts iCloud Drive (ADR 0077, lot IC-06).
   depends=(sherlockos-compositor sherlockos-themes libgcc glibc sh pam dbus wayland libxkbcommon
-    vulkan-icd-loader mesa xdg-user-dirs polkit libheif libpng)
+    vulkan-icd-loader mesa xdg-user-dirs polkit libheif libpng fuse3)
   optdepends=(
     'sherlockos-evidence: the file manager'
     'sherlockos-control-room: the settings'

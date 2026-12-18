@@ -113,13 +113,18 @@ of Apple.
 | `SendSms(u phone)` | Sends the code by text message to this number instead |
 | `Retry()` | After ADP, the web access, Apple refusing or the network: asks again with the kept session |
 | `SignOut()` | Forgets everything (below) |
+| `Download(as paths)` | « Télécharger maintenant »: the files, or everything the folders hold, downloaded (lot IC-06) |
+| `Keep(as paths, b on)` | « Toujours conserver sur cet appareil »: downloaded and never freed; a kept folder's new files too |
+| `FreeUp(as paths)` | « Libérer de l'espace »: the contents removed from the cache, no longer kept; a file waiting to be sent stays |
 
 The methods return at once; the answer comes as the properties change, each announced by
 `PropertiesChanged`: `State` (`signed-out`, `signing-in`, `needs-code`, `ready`, `offline`,
 `needs-password`, `blocked`), `AppleId`, `Name`, `Error` (`icloud::Error::id`, empty for
 none), `Phones` (`a(us)`, the numbers as Apple hides them), `CodeSent` (`device`, `sms:<id>`),
 `Drive`, `Photos`, `PausedUntil` (seconds since the epoch: nothing is asked to Apple before),
-`Kept` (the session is in the keyring).
+`Kept` (the session is in the keyring). Read when asked, not announced: `DrivePath` (where iCloud
+Drive is mounted, empty when it is not) and `Pending` (the files waiting to be sent). The paths
+of `Download`, `Keep` and `FreeUp` are absolute, in the mount.
 
 **The states.** A wrong password leaves `signed-out` with the error; a wrong or expired code
 stays on `needs-code`. ADP, the web access off and new terms are `blocked`: the session is kept,
@@ -144,9 +149,54 @@ code.
 cache `~/.cache/sherlockos/icloud` deleted, the memory emptied. The next sign-in asks the code
 again.
 
+**« Se déconnecter »** unmounts iCloud Drive too, before its cache is deleted; a file written
+and not sent yet is lost with it.
+
 **The log.** The state and the error's identifier, never the Apple ID, a password, a code or a
 token: `tests/log.rs` signs in, renews, fails and signs out under a subscriber that records
 everything, and looks for each.
+
+## iCloud Drive's file system
+
+`desktop/icloud-agent/src/drive` and `fuse.rs` (lot IC-06). While an account is there (ready,
+offline, blocked or waiting for its password), the service mounts iCloud Drive with FUSE at
+`$XDG_RUNTIME_DIR/sherlockos-icloud/iCloud Drive`: `fuser` speaks the protocol without
+libfuse, `fusermount3` (package `fuse3`) mounts, and unmounts once the service is gone
+(`auto_unmount`). The mount is the user's alone (`default_permissions`, folders 0700, files
+0600, no `allow_other`), without devices nor set-user-ID; four threads serve it, so that a
+download blocks one of them only. Apple is asked only while the account is `ready`.
+
+**The cache** is the account's folder of `~/.cache/sherlockos/icloud` (a hash of the Apple ID,
+0700): `listings/` (each folder's listing, named by a hash of its identifier), `files/` (the
+contents, under numbers of ours, never Apple's names) and `index.json` (each file's content,
+whether it is whole, kept, waiting to be sent, when it was last used; the kept folders; the files
+made here not sent yet). Each is written to a temporary file then renamed.
+
+| What a program does | What happens |
+| --- | --- |
+| Lists a folder | From Apple when its copy is older than 30 s, from the cache otherwise or offline; a folder never listed offline is `ENETUNREACH` |
+| Opens a file in iCloud only | Downloaded into the cache first (`downloading`), then read from it; offline, `ENETUNREACH` at once |
+| Opens a downloaded file | Read from the cache, online or not; a newer content on iCloud (another etag) is downloaded again |
+| Writes and closes | Written to the cache, sent 2 s after it is closed (`waiting-upload`, `uploading`), the same document when it is one of iCloud's; offline, it waits, even across a restart |
+| Makes a file | Made in the cache and sent once closed, offline too |
+| Writes a copy and renames it over a file (an editor's save) | The copy becomes the file's new content, sent as the same document: no « Notes 2.txt », no copy left on iCloud |
+| Makes a folder, renames, moves, deletes | Done on iCloud (`createFolders`, `renameItems`, `moveItems`, `moveItemsToTrash`, « Suppressions récentes »); offline, `ENETUNREACH`; a folder with something in it is not removed (`ENOTEMPTY`) |
+| Reads `user.sherlockos.icloud.state` | `cloud`, `local`, `kept`, `downloading`, `waiting-upload`, `uploading` or `error`; a folder says `kept` when it or one above it is kept |
+| `stat` | Apple's size and date; a file in iCloud only takes no block, so `du` says 0 |
+| `statfs` | The cache's disk: what can be written before it is sent |
+
+Two items whose names are one once cleaned (NFD and NFC, a `/` shown as « ∕ ») are told apart:
+« Café (2).txt ». A file deleted on iCloud leaves the tree and the cache when its folder is
+listed again; one written here and deleted on iCloud is sent again as a new file. A file sent
+while a listing already showed it is not shown twice.
+
+**The cache's room**: downloaded files not kept are freed oldest first once the cache passes 10 %
+of the disk's free room (at least 1 GiB, at most 50 GiB). A kept file, a file waiting to be sent
+and an open file are never freed.
+
+**The session**: the file system's calls use clients made from the session the agent keeps,
+handed over each time it changes. A call Apple answers « session ended » asks the agent to renew
+it (once a minute at most), waits for the new session up to 20 s and calls once more.
 
 ## Tests
 
@@ -171,6 +221,17 @@ the keyring in memory (a code, a text message, a wrong password, Apple refusing 
 ADP then « Réessayer », the session ended by Apple, offline, a locked keyring, « Se
 déconnecter »); `tests/bus.rs` signs in and out through `org.sherlockos.ICloud1` on a private
 `dbus-daemon`, never the user's bus nor keyring.
+
+`desktop/icloud-agent/tests/drive.rs` runs the file system's calls against the fake drive
+without mounting: the tree from Apple then from the cache offline, a download once then the
+cache, a newer content downloaded again, a write sent once settled as the same document, a new
+file, an editor's save, folders made, items renamed, moved and trashed, everything refused
+offline with `ENETUNREACH`, what is written offline sent after a restart, « Toujours
+conserver » and « Libérer de l'espace », the room, an upload Apple refuses, a file deleted on
+iCloud. `tests/fuse.rs` mounts the drive in a folder of the test and goes through the kernel:
+the listing, the modes, the size without blocks, the state attribute, a file read, written and
+sent, a folder made, a move, offline; it needs `/dev/fuse` and `fusermount3`, which SherlockOS
+and the CI have, and says so without them.
 
 `desktop/icloud/tests/sign_in.rs` runs each case end to end, and checks what must never
 travel: the password in any request, Apple's sign-in cookies sent to iCloud, iCloud's sent to

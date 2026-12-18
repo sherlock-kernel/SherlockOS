@@ -69,7 +69,7 @@ of the desktop (`docs/sherlock-capabilities.md`).
 | Every answer read with a bound before it is parsed: 1 MiB for the sign-in's, 4 MiB for a listing or a query; a download is written with its announced size as a bound, and stops past it | IC-02, IC-03, IC-08 |
 | JSON parsed into typed structures; unknown fields ignored, missing ones an error of the call, never a panic | IC-02 |
 | Names cleaned before they become file names: NFD made NFC, no `/`, NUL, control or bidirectional character, not `.` nor `..`, at most 255 bytes; two names equal after cleaning get a suffix | IC-03, IC-06 |
-| Files of the cache named by a hash of Apple's identifier, never by Apple's name; the cache's paths are built by us | IC-06 |
+| Files of the cache named by numbers of ours and listings by a hash of the folder's identifier, never by Apple's name; the cache's paths are built by us | IC-06 |
 | Sizes and dates bounded (no negative size, no date past 9999); counts bounded (100,000 items in a folder) | IC-03, IC-06 |
 | Text shown to the user (the account's name, a phone number, an album's name) cleaned as AirDrop's names are (`owly_session::clean`) | IC-04, IC-09 |
 | Pictures from Apple (renderings) are decoded in a time-limited subprocess for HEIC, as Q-307 does, and by `image` with size limits for JPEG | IC-09 |

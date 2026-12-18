@@ -15,6 +15,9 @@ use crate::vault::Vault;
 /// How long nothing is asked to Apple after it refused (ADR 0077).
 pub const PAUSE: Duration = Duration::from_secs(15 * 60);
 
+/// Hears the session each time it is kept, and `None` at sign-out.
+pub type Watch = Box<dyn FnMut(Option<&SessionData>)>;
+
 /// What the bus, the timers and logind ask.
 pub enum Command {
     SignIn {
@@ -52,6 +55,8 @@ pub struct Agent<V: Vault> {
     status: Status,
     /// The folder of the cache, wiped at sign-out.
     cache: Option<PathBuf>,
+    /// Hears the session each time it is kept, and `None` at sign-out (iCloud Drive's clients).
+    watch: Option<Watch>,
 }
 
 fn seconds(time: SystemTime) -> u64 {
@@ -70,6 +75,7 @@ impl<V: Vault> Agent<V> {
             client: None,
             status: Status::default(),
             cache,
+            watch: None,
         };
         if let Some(data) = agent
             .vault
@@ -95,6 +101,12 @@ impl<V: Vault> Agent<V> {
 
     pub fn status(&self) -> &Status {
         &self.status
+    }
+
+    /// Calls `watch` with the session now and each time it is kept or forgotten.
+    pub fn watch_session(&mut self, mut watch: Watch) {
+        watch(self.client.as_ref().map(Client::session));
+        self.watch = Some(watch);
     }
 
     /// Whether a kept session waits to be renewed.
@@ -312,6 +324,9 @@ impl<V: Vault> Agent<V> {
             if !self.status.kept {
                 tracing::info!("icloud: the session lives in memory only");
             }
+            if let Some(watch) = self.watch.as_mut() {
+                watch(Some(client.session()));
+            }
         }
     }
 
@@ -349,6 +364,9 @@ impl<V: Vault> Agent<V> {
     fn sign_out(&mut self) {
         if let Some(mut client) = self.client.take() {
             client.sign_out();
+        }
+        if let Some(watch) = self.watch.as_mut() {
+            watch(None);
         }
         self.vault.forget();
         if let Some(cache) = &self.cache

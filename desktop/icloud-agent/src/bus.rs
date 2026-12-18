@@ -2,11 +2,16 @@
 //! the service, and what it says of the account.
 //!
 //! Methods: `SignIn(s apple_id, s password)`, `SendCode(s code, u phone)` (0 for a trusted
-//! device's code), `SendSms(u phone)`, `Retry()`, `SignOut()`. They return at once; the answer
-//! comes as the properties change. Properties, each announced by `PropertiesChanged`: `State`
-//! (s, `status::State::id`), `AppleId` (s), `Name` (s), `Error` (s, `icloud::Error::id`, empty
-//! for none), `Phones` (a(us)), `CodeSent` (s: device, sms:<id> or empty), `Drive` (b),
-//! `Photos` (b), `PausedUntil` (t, seconds since the epoch), `Kept` (b).
+//! device's code), `SendSms(u phone)`, `Retry()`, `SignOut()`; for iCloud Drive's items, by
+//! their paths in the mount (lot IC-06): `Download(as paths)` (« Télécharger maintenant »),
+//! `Keep(as paths, b on)` (« Toujours conserver sur cet appareil »), `FreeUp(as paths)`
+//! (« Libérer de l'espace »). They return at once; the answer comes as the properties change.
+//! Properties, each announced by `PropertiesChanged`: `State` (s, `status::State::id`),
+//! `AppleId` (s), `Name` (s), `Error` (s, `icloud::Error::id`, empty for none), `Phones`
+//! (a(us)), `CodeSent` (s: device, sms:<id> or empty), `Drive` (b), `Photos` (b), `PausedUntil`
+//! (t, seconds since the epoch), `Kept` (b). Read when asked, not announced: `DrivePath` (s,
+//! where iCloud Drive is mounted, empty when it is not), `Pending` (u, the files waiting to be
+//! sent).
 //!
 //! The password crosses the user's own session bus once, to this service, which forgets it as
 //! soon as Apple answered; it is never a property, never logged.
@@ -17,6 +22,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use zeroize::Zeroizing;
 
 use crate::agent::Command;
+use crate::drives::{Ask, Drives};
 use crate::status::Status;
 
 pub const NAME: &str = "org.sherlockos.ICloud1";
@@ -24,18 +30,34 @@ pub const PATH: &str = "/org/sherlockos/ICloud1";
 
 /// The longest code accepted: Apple's are 6 digits.
 const MAX_CODE: usize = 16;
+/// The most paths a request of the drive takes.
+const MAX_PATHS: usize = 10_000;
 
 /// The object served.
 pub struct ICloud {
     commands: Mutex<Sender<Command>>,
     status: Arc<Mutex<Status>>,
+    drives: Option<Arc<Drives>>,
 }
 
 impl ICloud {
-    pub fn new(commands: Sender<Command>, status: Arc<Mutex<Status>>) -> Self {
+    pub fn new(
+        commands: Sender<Command>,
+        status: Arc<Mutex<Status>>,
+        drives: Option<Arc<Drives>>,
+    ) -> Self {
         Self {
             commands: Mutex::new(commands),
             status,
+            drives,
+        }
+    }
+
+    fn ask(&self, paths: Vec<String>, ask: Ask) {
+        if let Some(drives) = &self.drives
+            && paths.len() <= MAX_PATHS
+        {
+            drives.ask(paths, ask);
         }
     }
 
@@ -77,6 +99,28 @@ impl ICloud {
 
     fn sign_out(&self) {
         self.send(Command::SignOut);
+    }
+
+    fn download(&self, paths: Vec<String>) {
+        self.ask(paths, Ask::Download);
+    }
+
+    fn keep(&self, paths: Vec<String>, on: bool) {
+        self.ask(paths, Ask::Keep(on));
+    }
+
+    fn free_up(&self, paths: Vec<String>) {
+        self.ask(paths, Ask::FreeUp);
+    }
+
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn drive_path(&self) -> String {
+        self.drives.as_ref().map(|d| d.path()).unwrap_or_default()
+    }
+
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn pending(&self) -> u32 {
+        self.drives.as_ref().map_or(0, |d| d.pending())
     }
 
     #[zbus(property)]
@@ -143,9 +187,19 @@ pub fn serve(
     commands: Sender<Command>,
     status: Status,
 ) -> zbus::Result<Option<Served>> {
+    serve_with(builder, commands, status, None)
+}
+
+/// `serve`, with iCloud Drive's requests going to `drives`.
+pub fn serve_with(
+    builder: zbus::blocking::connection::Builder<'_>,
+    commands: Sender<Command>,
+    status: Status,
+    drives: Option<Arc<Drives>>,
+) -> zbus::Result<Option<Served>> {
     let status = Arc::new(Mutex::new(status));
     let bus = builder
-        .serve_at(PATH, ICloud::new(commands, status.clone()))?
+        .serve_at(PATH, ICloud::new(commands, status.clone(), drives))?
         .build()?;
     match bus.request_name_with_flags(NAME, zbus::fdo::RequestNameFlags::DoNotQueue.into()) {
         Ok(zbus::fdo::RequestNameReply::PrimaryOwner) => Ok(Some(Served { bus, status })),
