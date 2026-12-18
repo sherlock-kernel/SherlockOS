@@ -985,7 +985,7 @@ Room's search, kept in its program's settings file, and keeps today's look by de
 | PZ-14 | The video's power: paused under a fullscreen or maximized window on every screen, while a game shows, in the game mode, on battery (`video-on-battery`: always, below a percentage, never); a lower frame rate (`video-fps`); its cost measured (`measure_the_cost_of_a_video_wallpaper`) | Done (#1393) |
 | PZ-15 | « Apparence »: « Ajouter une vidéo… » (file chooser), the still and a short preview made by mpv in its sandbox, video tiles animated on hover, « Retirer de la liste », « Vidéo sur batterie », « Fluidité de la vidéo », found by search | Done (#1398) |
 | PZ-16 | « Ajouter depuis un lien… »: yt-dlp downloads the video alone, at the screen's height at most, without cookies, into a cache of its own, in bubblewrap's sandbox with the home folder hidden, with its progress and its errors in French; the cache's size, « Supprimer » | Done (#1405) |
-| PZ-17 | A collection of free animated wallpapers, if their licences are clean and their size reasonable; otherwise none | Planned |
+| PZ-17 | A collection of free animated wallpapers, if their licences are clean and their size reasonable; otherwise none: none, the licences found forbid redistribution or are not loops, and the size would weigh on every image (`docs/appearance.md`) | Done (#1417) |
 
 ## Beyond the first beta
 

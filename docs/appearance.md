@@ -254,8 +254,15 @@ downloaded once, never streamed, into a cache of its own. The lots:
   `~/.cache/sherlockos/wallpaper-videos/downloads`, in bubblewrap's sandbox with the home folder
   hidden, with its progress and its errors in French; the downloads' size shown with
   « Supprimer » (`docs/control-room.md`);
-- **PZ-17**, a collection of free animated wallpapers, only if their licences are clean and
-  their size reasonable; otherwise none.
+- **PZ-17**, a collection of free animated wallpapers: **none**. The sources looked at (18
+  December 2026): Pexels and Pixabay videos are free to use, but their licences forbid
+  redistributing them as they are, and Pexels' names wallpaper collections; the Blender
+  Foundation's open films (CC BY) are cuts of films, not seamless loops; the CC0 loops of
+  Wikimedia Commons are few and rarely at 1080p. A loop at 1080p or 4K takes 20 to 80 MB: five
+  of them would add 100 to 400 MB to every image of the system, for a look most users change.
+  The user's own videos and links (PZ-15, PZ-16) give any video; a collection can come later as
+  a module of its own, downloaded on demand like macOS's aerials, once loops made for SherlockOS
+  exist under a clean licence.
 
 **The lots, in the order of their value to the owner.** Each setting goes live at once,
 is found by Control Room's search, is kept in the settings file its program already reads
