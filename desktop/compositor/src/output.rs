@@ -66,9 +66,8 @@ pub struct Details {
     pub rotates: bool,
 }
 
-/// Modes of a virtual screen without a host window (`--headless` and the tests).
-/// The modes of a virtual screen besides its own size; 1024 × 768 is the projector of a
-/// classroom, 4:3 (lot Q-322).
+/// Modes of a virtual screen without a host window (`--headless` and the tests), besides its
+/// own size; 1024 × 768 is a classroom's projector, 4:3 (lot Q-322).
 const VIRTUAL_MODES: [(i32, i32); 5] = [
     (1024, 768),
     (1280, 800),
