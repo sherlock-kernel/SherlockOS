@@ -7,10 +7,12 @@ use std::sync::mpsc::channel;
 use std::time::Duration;
 
 use android_link::battery::Battery;
+use android_link::clipboard::{self, Clipboard};
 use android_link::files::{self, Files};
 use android_link::media::Media;
 use android_link::messages::Messages;
 use android_link::notifications::{self, Notifications};
+use android_link::players::Players;
 use android_link::service::{Config, Plugin};
 use android_link::telephone::Telephone;
 use android_link::{bus, network, vault};
@@ -66,7 +68,11 @@ fn main() {
     let pictures = notifications::pictures_dir()
         .unwrap_or_else(|| std::env::temp_dir().join("sherlockos-android"));
     let plugins: Vec<Box<dyn Plugin>> = vec![
-        Box::new(Notifications::new(session.clone(), settings, pictures)),
+        Box::new(Notifications::new(
+            session.clone(),
+            settings.clone(),
+            pictures,
+        )),
         // The phone's level and charging, in the desktop's « Batteries ».
         Box::new(Battery::new(session.clone())),
         // The phone's music as a player of the session: the bar's card, the media keys.
@@ -79,6 +85,23 @@ fn main() {
         Box::new(Messages::new(
             session.clone(),
             Telephone::new(session.clone()),
+        )),
+        // The clipboard both ways, through the compositor's shell socket; phone.conf's switch.
+        Box::new({
+            let (desktop, copied) = clipboard::shell();
+            Clipboard::new(settings.clone(), desktop, copied)
+        }),
+        // The desktop's players on the phone.
+        Box::new(Players::new(
+            Box::new(|| {
+                zbus::block_on(
+                    zbus::connection::Builder::session()?
+                        .method_timeout(Duration::from_secs(1))
+                        .build(),
+                )
+            }),
+            IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+            kdeconnect::payload::MIN_PORT..=kdeconnect::payload::MAX_PORT,
         )),
     ];
     let (events, receiver) = channel();

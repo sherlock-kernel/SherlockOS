@@ -12,6 +12,10 @@
 
 use std::path::{Path, PathBuf};
 
+/// The text copied, followed and given by a service of the session (lot AN-07b).
+#[cfg(feature = "clipboard-text")]
+pub mod clipboard_text;
+
 /// What the shell socket adds to the name of the session's Wayland socket.
 pub const SOCKET_SUFFIX: &str = "-shell";
 

@@ -235,13 +235,69 @@ texts are cleaned and bounded, 16 players a phone at most; the album art is a pa
 and is not shown. Android's KDE Connect gives its players once its notification access is granted
 (the same access the notifications need).
 
-**Not yet** (AN-07b): the clipboard both ways needs the compositor to hand the shell socket the
-copied text and to take one; the desktop's players on the phone.
+The other way, the desktop's players on the phone, is AN-07b's below.
 
 **Tests** (`tests/media.rs`): the fake phone paired, its two players listed and each asked for,
 Spotify playing shown on a private bus with its title and identity, `PlayPause`, `Next`, `Seek`
 and the volume sent back, a pause kept on the same player, the other player shown when it starts,
 the name gone when the link ends.
+
+## The clipboard both ways (lot AN-07b)
+
+As KDE Connect's clipboard plugin and Phone Link's « copy and paste across devices » (which
+Microsoft gives only to some Samsung and HONOR phones): a text copied on the
+desktop is on the phone, a text copied on the phone is on the desktop, with nothing in between
+but the paired link. **On by default**; `phone.conf`'s `clipboard = false` stops it both ways
+(read again at each copy; the switch goes in Control Room's « Téléphone » page with AN-05). The
+`clipboard` plugin, KDE Connect's packets (kdeconnect-kde `plugins/clipboard/clipboardplugin.cpp`,
+kdeconnect-android `plugins/clipboard/ClipboardPlugin.kt`, read on 18 December 2026):
+
+| Packet | Way | What |
+| --- | --- | --- |
+| `kdeconnect.clipboard` `{content}` | both | A text copied: to every paired phone linked; from the phone, the desktop's clipboard, and the other linked phones' |
+| `kdeconnect.clipboard.connect` `{content, timestamp}` | both | At the link, the clipboard and when it changed (ms); taken only when newer than the desktop's, never when 0 |
+
+The desktop's side is the compositor's (`docs/compositor.md`, « Clipboard history »): the
+service follows the text copied on the shell socket (`sherlock_clipboard_history_v1` version 2,
+`shell_protocol::clipboard_text`) and gives the phone's there. So the history's rules hold:
+**never a secret** (a password manager's copy, KeePassXC's mark; where kdeconnect-kde sends
+passwords by default), nothing while the session is locked, and the phone's text taken neither.
+The phone's text is an item of Super + V's history, its application the phone's name. Text only,
+up to 1 MiB, never cut; pictures and files copied (`kdeconnect.clipboard.file`) are not shared.
+
+Android 10 and later let only the application in front read the clipboard: a text copied on the
+phone reaches the computer when KDE Connect is opened, or through its persistent notification's
+« send clipboard » button and its quick setting tile, as with kdeconnectd.
+
+**Tests**: `tests/clipboard.rs` of the service (the fake phone, a fake desktop clipboard): the
+clipboard at the link with its time, a copy each way with the phone's name, no echo, the link's
+older, unknown or newer clipboard, too long or not text dropped, the switch off both ways. The
+compositor's `tests/clipboard.rs` tests the other half against the real compositor.
+
+## The desktop's players on the phone (lot AN-07b)
+
+As KDE Connect's multimedia control: every MPRIS player of the session (a browser, Rhythmbox,
+Spotify, mpv…) is listed in the phone's KDE Connect, which shows the title, artist, album, cover,
+position and volume, and drives it; the phone also shows it in its own media notification and
+lock screen. The `players` plugin, KDE Connect's packets (kdeconnect-kde
+`plugins/mpriscontrol/mpriscontrolplugin.cpp`, kdeconnect-android `plugins/mpris/MprisPlugin.kt`):
+
+| From the phone, `kdeconnect.mpris.request` | On the desktop |
+| --- | --- |
+| `requestPlayerList` | `playerList` (by identity, « Rhythmbox [2] » for a second one), `supportAlbumArtPayload` |
+| `requestNowPlaying`, `requestVolume` | `title`, `artist`, `album`, `albumArtUrl`, `url`, `length` and `pos` (ms), `isPlaying`, `can…`, `loopStatus`, `shuffle`, `volume` |
+| `action` | `Play`, `Pause`, `PlayPause`, `Stop`, `Next`, `Previous` only (kdeconnect-kde calls any method the phone names) |
+| `Seek` (µs), `SetPosition` (ms), `setVolume` (0–100), `setLoopStatus`, `setShuffle` | The player's `Seek` and properties, bounded |
+| `albumArtUrl` | The cover as a payload, only the player's own `mpris:artUrl`, a local regular file of 8 MiB at most, to the phone's address with its pin |
+
+A player's changes (`PropertiesChanged`, `Seeked`) are sent at once, its position with them; a
+player that comes or goes sends the list again. The phone's own players, which AN-07 puts on the
+session, are not sent back to it, nor playerctld.
+
+**Tests**: `tests/players.rs`: fake players on a private bus, the phone's own left out, what
+plays as the phone asks, its buttons, an action that is not one refused, the volume bounded,
+`Seek` and `SetPosition`, a pause reaching the phone, a cover not the player's refused and its own
+fetched over TLS, a second player with the same name, then gone.
 
 ## Messages (lot AN-08)
 
