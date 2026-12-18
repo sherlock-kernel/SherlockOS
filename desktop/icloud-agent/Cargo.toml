@@ -1,0 +1,38 @@
+[package]
+name = "icloud-agent"
+description = "sherlockos-icloud, the session service of iCloud (ADR 0077): the account, the session in the keyring, org.sherlockos.ICloud1"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "sherlockos-icloud"
+path = "src/main.rs"
+
+[dependencies]
+# The client of iCloud.com's web services (workspace crate).
+icloud = { path = "../icloud" }
+# The session bus, the keyring (Secret Service) and logind's sleep: the version and features the
+# session services pin (blocking API, its own small executor, no tokio).
+zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
+# The notification a click on which opens Control Room (workspace crate).
+system-services = { path = "../system-services" }
+# The texts of the notification and the keyring's label (workspace crate), without iced.
+sherlock-ui = { path = "../sherlock-ui", default-features = false }
+# The password wiped when dropped.
+zeroize = { version = "=1.9.1", default-features = false, features = ["alloc"] }
+tracing = "=0.1.44"
+# The service's log on its error output, which sherlockos-session writes to the session log.
+tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
+    "env-filter",
+    "fmt",
+] }
+
+[dev-dependencies]
+# The tests run against the fake iCloud server.
+icloud = { path = "../icloud", features = ["fake"] }
+
+[lints]
+workspace = true

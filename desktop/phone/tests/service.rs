@@ -25,15 +25,18 @@ fn start(bus: &Bus, settings: PathBuf) {
             let connect = || async {
                 zbus::connection::Builder::address(address.as_str())
                     .unwrap()
+                    .method_timeout(std::time::Duration::from_secs(20))
                     .build()
                     .await
                     .unwrap()
             };
             let system = connect().await;
             let session = connect().await;
-            phone::service::serve(system, session, Some(settings))
-                .await
-                .unwrap();
+            let paths = phone::service::Paths {
+                settings: Some(settings),
+                folder: None,
+            };
+            phone::service::serve(system, session, paths).await.unwrap();
         })
     });
 }

@@ -88,6 +88,70 @@ subscriptions in Apple's order, a message shown with its button, the button sent
 application listed and not shown, a removal closing, « Tout effacer »; an unpaired iPhone asked
 to pair once and not listened to; nothing advertised nor listened to with notifications off.
 
+## Messages (MAP through obexd, lot PL-04)
+
+1. While the phone is connected, paired and messages are on, a MAP session with it, on a
+   thread: `org.bluez.obex.Client1.CreateSession(address, {Target: map})`, then
+   `SetFolder("telecom/msg")`. obexd registers for the phone's events itself. Failed, it is
+   tried again after 15 s; the phone gone, the session is removed.
+2. A message obexd announces under the session (`InterfacesAdded`, `Message1`) in a folder of
+   `inbox` or `sent` is fetched with `Get` into a new file of
+   `$XDG_RUNTIME_DIR/sherlockos-phone` (0700; emptied when the service starts); when its
+   transfer is `complete`, the file is read (64 KiB at most) and removed at once, then parsed
+   (`bmessage`) and filed in its conversation (`messages`), with the computer's time.
+3. **Shown**: a message of the inbox gets a notification, « Messages », the correspondent's
+   name or number, the text, « Répondre » (a click on the bubble too), which starts
+   « Téléphone » on the conversation (`sherlockos-phone-app --conversation <key>`, beside the
+   session's programs). While ANCS is up, the iPhone's own notification of Messages is the one
+   shown, with « Répondre » added before its buttons; MAP's is then not shown, so nothing comes
+   twice. A message of `sent` (typed on the iPhone) is filed as sent, without a notification.
+4. **A reply** (`Send(number, text)`, checked at once: a number that can be written to, a text of
+   1 byte to 4 KiB): filed « sending », its bMessage written to a file of the runtime folder
+   (0600), pushed with `PushMessage(file, "outbox", {Charset: utf8})`, the file removed when the
+   transfer ends; « sent » or « failed », and `Retry(id)` sends a failed one again.
+
+**Kept in memory only** (`messages::Store`): 200 messages per conversation, 2 000 in all, 500
+conversations, the oldest dropped; filed by number compared on its last nine digits, so that a
+reply and the answer to it meet. `ClearAll` empties it and closes its notifications.
+
+`org.sherlockos.Phone1` gains:
+
+| Member | What |
+| --- | --- |
+| `Messages` | `off`, `waiting` (no MAP session yet), `on`, `unavailable` (no runtime folder or no adapter) |
+| `Conversations()` | The most recent first: key, number, title (the contact's name or the number), last time (seconds since the epoch), last text, whether it went out, unread count |
+| `MessagesOf(key)` | The oldest first: id, time, whether it went out, text, status (`received`, `sending`, `sent`, `failed`) |
+| `Send(number, text)` | A reply through the phone; `InvalidArgs` when it cannot be written |
+| `Retry(id)`, `MarkRead(key)` | A failed reply sent again; a conversation read |
+
+**Tests**: `tests/messages.rs` (the store: filed by number, bounded, cleaned) and `tests/map.rs`
+on a private bus with a fake obexd (sessions, new messages, transfers that end 50 ms after they
+start, pushes that can fail): a message fetched, shown with « Répondre », its file removed;
+« Répondre » starting a fake « Téléphone » with the conversation's key; a reply pushed to the
+outbox then sent; a refused one failed then sent again; a message typed on the iPhone filed as
+sent; « Tout effacer ».
+
+## Contacts (PBAP through obexd, lot PL-05)
+
+1. Once per connection of the phone (paired, connected, contacts on), on a thread:
+   `CreateSession(address, {Target: pbap})`, `Select("int", "pb")`, then
+   `PullAll(file, {Format: vcard30, Fields: [VERSION, FN, N, TEL]})`: names and numbers only.
+2. When the transfer is `complete`, the file (8 MiB at most) is read and removed at once, the
+   session removed, the vCards parsed (`vcard`, 5 000 contacts at most) **into memory only**.
+   The conversations take their names (`messages::Store::name_with`), and so will the calls.
+3. Failed, it is tried again after 60 s. obexd's `Forbidden` (« Synchroniser les contacts »
+   off in the iPhone's Bluetooth settings for this computer) makes the state `refused`, which
+   Control Room explains (lot PL-08).
+4. The switch off, or « Tout effacer », forgets them; they come back at the next connection.
+
+`org.sherlockos.Phone1` gains `Contacts` (`off`, `waiting`, `on`, `refused`, `unavailable`),
+`ContactsCount`, `SearchContacts(query)` (name holding the query, case ignored, or number holding
+its digits, by name, at most 50 lines of name and number) and `ContactName(number)`.
+
+**Tests**: `tests/map.rs`, `contacts_are_read_once_named_and_forgotten`: the book pulled once,
+its file and session removed, the search by name and by digits, a number named in another form,
+« Tout effacer » forgetting them without reading them again.
+
 ## Privacy
 
 - The conversations, the calls and the contacts are kept **in memory only**, by the session

@@ -497,6 +497,22 @@ mod tests {
         assert_eq!(s.out("phone").trim(), "started", "{log}");
     }
 
+    /// Lot IC-04: the iCloud service starts with the desktop session, when it is installed.
+    #[test]
+    fn the_icloud_service_starts_with_the_session() {
+        let s = Session::new("icloud");
+        let o = s.dir.join("out");
+        write(
+            &s.dir.join("bin/sherlockos-icloud"),
+            &format!(
+                "#!/bin/sh\necho started > '{}/icloud'\nsleep 3\n",
+                o.display()
+            ),
+        );
+        let log = s.run(&[]);
+        assert_eq!(s.out("icloud").trim(), "started", "{log}");
+    }
+
     /// Lot UX-01: the password is asked by SherlockOS's own sheet. `sherlockos-auth`, next to
     /// the script, comes before any other agent installed on the system.
     #[test]
