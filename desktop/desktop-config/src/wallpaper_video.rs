@@ -147,12 +147,14 @@ pub fn make(cache: &Path, video: &Path) -> Result<Stills, Error> {
     let work = dir.with_extension("making");
     let _ = fs::remove_dir_all(&work);
     fs::create_dir_all(work.join("preview"))?;
-    let first = run(&mpv, video, &work, &["--frames=1"]);
+    let made = work.join("00000001.png");
+    // A second try: a loaded machine's mpv failing once must not make a video unreadable
+    // (a download said unreadable is removed).
+    let first = (0..2).any(|_| run(&mpv, video, &work, &["--frames=1"]) && made.is_file());
     let filter = format!("--vf=fps={PREVIEW_FPS},scale={PREVIEW_WIDTH}:-2");
     let frames = format!("--frames={PREVIEW_FRAMES}");
     let preview = run(&mpv, video, &work.join("preview"), &[&frames, &filter]);
-    let made = work.join("00000001.png");
-    if !(first && made.is_file()) {
+    if !first {
         let _ = fs::remove_dir_all(&work);
         return Err(Error::NotAVideo);
     }
