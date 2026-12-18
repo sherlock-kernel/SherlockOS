@@ -1,0 +1,98 @@
+# iCloud
+
+iCloud Drive and iCloud Photos in Evidence, signed in from Control Room's « Compte Apple ». The
+decisions are ADR 0077; the threat model is `docs/icloud-threat-model.md`; the lots are IC-01 to
+IC-13 (`ROADMAP.md`). iCloud, iCloud Drive, Apple and iPhone are trademarks of Apple Inc.;
+SherlockOS is not affiliated with Apple, and names iCloud only to say what it works with.
+
+## The pieces
+
+| Piece | Where | What it does | Lot |
+| --- | --- | --- | --- |
+| `icloud` | `desktop/icloud` | The client of iCloud.com's web services: the sign-in (SRP, the second factor, the trust), Drive's and Photos' calls, the errors; no interface, no thread of its own | IC-02, IC-03, IC-08 |
+| The fake iCloud server | `desktop/icloud/src/fake.rs` (feature `fake`) | Apple's side for the tests, on `127.0.0.1`: accounts, codes, ADP, refusals; a drive and a library with their lots | IC-02 onwards |
+| `sherlockos-icloud` | `desktop/icloud-agent` | The session service: `org.sherlockos.ICloud1` on the session bus, the session in the keyring, the FUSE file system, the cache, the uploads | IC-04, IC-06, IC-09 |
+| Control Room | « Appareils Apple » › « Compte Apple » | Sign in, the code, the errors, « Se déconnecter » | IC-05 |
+| Evidence | The « iCloud » section of the sidebar | « iCloud Drive » and « Photos iCloud », the state of each file, the menu, the onboarding card | IC-07, IC-09 |
+
+## The sign-in, step by step
+
+1. Control Room's form takes the Apple ID and the password and calls `SignIn`.
+2. The service signs in with SRP (`signin/init`, `signin/complete`), with the trust token it
+   kept, if any.
+3. When Apple wants a second factor (409), the service asks the trusted devices for a code (`PUT
+   verify/trusteddevice/securitycode`) and the state becomes `needs-code`, with the phone
+   numbers Apple gives (partly hidden). The form shows six boxes, « Recevoir un SMS » under them.
+4. `SendCode` sends the code (`verify/trusteddevice/securitycode` or `verify/phone/securitycode`),
+   then `2sv/trust` gives the trust token.
+5. `accountLogin` gives the cookies and the services' addresses; `requestWebAccessState` says
+   whether the web access is allowed and whether ADP is on.
+6. The session goes in the keyring; the state becomes `ready`; Evidence's places appear.
+
+The errors and what each says are in ADR 0077, « Errors ».
+
+## `icloud`, the client
+
+A library without an interface or a thread (lot IC-02); every call blocks and the service runs
+it off its bus's thread.
+
+**SRP** (`srp.rs`). RFC 5054's 2048-bit group and SHA-256, in crypto-bigint's constant-time
+arithmetic. The password's key is `PBKDF2-HMAC-SHA-256(SHA-256(password), salt, iterations)`,
+the hash taken as bytes (`s2k`) or as lower-case hexadecimal text (`s2k_fo`); more than
+1,000,000 rounds are refused. `x = H(salt | H(":" | key))` holds no account name;
+`M1 = H(H(N) ^ H(g) | H(I) | salt | A | B | K)` and `M2 = H(A | M1 | K)`, every number padded
+to 256 bytes, `I` the Apple ID in lower case. `B` outside 1..N-1, or a zero `u`, is refused.
+The secrets (`a`, the key, `S`, `K`) are wiped when dropped. The tests check PBKDF2 against
+RFC 7914's vector and the proofs against values computed in Python from rclone's `srp.go`.
+
+**HTTPS** (`http.rs`). reqwest, blocking, over rustls on aws-lc-rs with the system's roots,
+`https` only, no redirect followed, 15 s to connect and 30 s a call, every answer read within a
+bound (1 MiB for the sign-in). `Endpoints::apple()` names Apple's three fixed hosts; a service's
+address from `accountLogin` is kept only in `https` on `.icloud.com`, `.icloud-content.com`,
+`.apple.com` or their `.cn` twins. The cookies are a jar of ours, by side: what Apple's sign-in
+sets goes back to it only, what iCloud sets to iCloud only, nothing to a download's host. A
+cookie with a control character, a `;` or past 8 KiB is dropped; a jar holds 128 at most.
+
+**The steps** (`auth.rs`). `Client::sign_in` runs `authorize/signin`, `federate`,
+`signin/init` (once more after Apple's transient `-900007`) and `signin/complete` with the trust
+token kept, if any. A 409 asks for a second factor: `GET appleauth/auth` gives the phone
+numbers (as Apple hides them, cleaned), then the trusted devices are asked for a code (`PUT
+verify/trusteddevice/securitycode`), or, for an account without trusted devices and one
+number, the text message is sent at once. `Client::send_code` sends six digits to the device's
+or the phone's endpoint; a good code answered with a 409 and `securityCode.valid` or the
+session's token is taken (Apple since mid-2026). `2sv/trust` gives the trust token,
+`accountLogin` the cookies and the services, `requestWebAccessState` the web access and ADP.
+`Client::resume` comes back to a kept session with `validate`, then `accountLogin` with its
+tokens; `Client::sign_out` calls `logout` and forgets everything. The headers are the sign-in
+page's, `X-Apple-Frame-Id` included (Apple answers 503 without it since December 2026).
+
+**The session** (`session.rs`). `SessionData`: the Apple ID, the step values echoed to Apple
+(`scnt`, `X-Apple-ID-Session-Id`, `X-Apple-Auth-Attributes`), the session and trust tokens,
+the country, the jar, the `dsid` and the services' addresses, as one JSON document of 256 KiB at
+most for the keyring. Its `Debug`, the jar's and the client's print no secret.
+
+**The errors** (`error.rs`). One case per thing the user must hear (ADR 0077's table), read from
+the status, `serviceErrors`' codes (`-20101`, `-20751`, `-20209`, `-21669`) and the code's flags
+(`securityCodeLocked`, `tooManyCodesSent`, `tooManyCodesValidated`). A wrong code more than 10
+minutes after it was asked, or a 401 on the code's step, is « expired ». `Error::pause` says
+which ones leave Apple alone for a while; `Error::id` names each case on the bus. Anything else
+is `Unexpected`: the step, the status and Apple's code, cleaned, for the log.
+
+## Tests
+
+No test contacts Apple. The fake server (`icloud::fake`, feature `fake`) listens on
+`127.0.0.1` in plain HTTP, which only `Endpoints::local` accepts, and answers the calls the
+client makes with the shapes rclone, pyicloud and icloudpd document. It keeps the password's
+SRP value, never the password, checks the proofs, echoes the step's `scnt` and session, and
+answers 503 without `X-Apple-Frame-Id`. It plays every case a test sets: a good and a wrong
+password, an unknown account, the two SRP protocols, an account with and without a second
+factor, trusted devices or a text message only, a good, a wrong and an expired code, a good one
+answered with a 409, too many tries, a locked account, a security key only, new terms, ADP, the
+web access off, Apple refusing, a web session and tokens that expire. It records every request.
+
+`desktop/icloud/tests/sign_in.rs` runs each case end to end, and checks what must never
+travel: the password in any request, Apple's sign-in cookies sent to iCloud, iCloud's sent to
+the sign-in.
+
+What only a real account can confirm is in `docs/icloud-test-plan.md` (lot IC-13), the owner's
+steps.
