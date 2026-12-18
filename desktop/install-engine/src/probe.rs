@@ -234,17 +234,25 @@ pub fn windows_range(
     sherlockos_least: u64,
     free: u64,
 ) -> Option<(u64, u64, u64)> {
+    shrink_range(windows.bytes, windows.minimum?, sherlockos_least, free)
+}
+
+/// As [`windows_range`], for any system's partition of `bytes` whose files need `needs` bytes:
+/// Windows, or another Linux system's ext4 or btrfs (lot S-41c).
+pub fn shrink_range(
+    bytes: u64,
+    needs: u64,
+    sherlockos_least: u64,
+    free: u64,
+) -> Option<(u64, u64, u64)> {
     const GIB: u64 = 1 << 30;
-    let needs = windows.minimum?;
-    // Windows keeps a tenth more than its files and 8 GiB for its updates.
+    // The system keeps a tenth more than its files and 8 GiB for its updates.
     let least = (needs + needs / 10 + 8 * GIB).max(crate::plan::SHRINK_MIN_BYTES);
-    let most = windows.bytes.checked_sub(sherlockos_least)?;
+    let most = bytes.checked_sub(sherlockos_least)?;
     if least > most {
         return None;
     }
-    let advised = (windows.bytes + free)
-        .saturating_sub(64 * GIB)
-        .clamp(least, most);
+    let advised = (bytes + free).saturating_sub(64 * GIB).clamp(least, most);
     Some((least, most, advised))
 }
 

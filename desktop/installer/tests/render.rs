@@ -250,13 +250,15 @@ mod tests {
                 state,
                 minimum: (state == WindowsState::Ready).then_some(180 * GIB),
             }],
+            gpt: true,
             ..Probe::empty(PathBuf::from("/dev/nvme0n1"))
         };
+        let device = || PathBuf::from("/dev/nvme0n1");
         let mut installer = installer();
         installer.show(Page::Disk);
         let _ = installer.update(Message::Mode(DiskMode::Beside));
-        let _ = installer.update(Message::Probed(Ok(probe(WindowsState::Ready))));
-        assert!(installer.choices.windows.is_some());
+        let _ = installer.update(Message::Probed(device(), Ok(probe(WindowsState::Ready))));
+        assert!(installer.choices.shrink.is_some());
         assert!(installer.can_go_forward());
         snapshot(&installer, (1920.0, 1080.0), "disk-beside-fr-dark");
         installer.show(Page::Summary);
@@ -267,8 +269,8 @@ mod tests {
             (WindowsState::Unclean, "unclean"),
         ] {
             installer.show(Page::Disk);
-            let _ = installer.update(Message::Probed(Ok(probe(state))));
-            assert!(installer.choices.windows.is_none());
+            let _ = installer.update(Message::Probed(device(), Ok(probe(state))));
+            assert!(installer.choices.shrink.is_none());
             // Nothing to choose: « Suivant » does not act.
             assert!(!installer.can_go_forward());
             snapshot(
@@ -277,6 +279,126 @@ mod tests {
                 &format!("disk-beside-{name}-fr-dark"),
             );
         }
+        i18n::set_thread_language(None);
+    }
+
+    /// Pop!_OS alone on its disk (lot S-41c): read as the disk is chosen, kept by default
+    /// beside SherlockOS under its own name, the slider at the advised size; the free space;
+    /// each refusal said in plain words; a stale answer for another disk left aside.
+    #[test]
+    fn beside_linux() {
+        use install_engine::disks::{Disk, Kind, Partition};
+        use install_engine::others::{Layout, Linux, Loader, LoaderKind, State};
+        use install_engine::probe::Probe;
+        use installer::model::DiskMode;
+        i18n::set_thread_language(Some(i18n::Language::French));
+        let part = |n: u8, bytes: u64, fstype: &str, kind: Kind| Partition {
+            path: PathBuf::from(format!("/dev/nvme0n1p{n}")),
+            bytes,
+            fstype: Some(fstype.into()),
+            label: None,
+            kind,
+        };
+        let pop_disk = Disk {
+            path: PathBuf::from("/dev/nvme0n1"),
+            model: "SSD NVMe".into(),
+            bytes: 500 * GIB,
+            removable: false,
+            partitions: vec![
+                part(1, GIB, "vfat", Kind::Efi),
+                part(2, 4 * GIB, "vfat", Kind::Other),
+                part(3, 427 * GIB, "ext4", Kind::Linux),
+                part(4, 4 * GIB, "swap", Kind::Swap),
+            ],
+        };
+        let pop = |layout, state, minimum| Linux {
+            name: "Pop!_OS".into(),
+            pretty_name: "Pop!_OS 24.04 LTS".into(),
+            id: "pop".into(),
+            id_like: vec!["ubuntu".into(), "debian".into()],
+            partition: PathBuf::from("/dev/nvme0n1p3"),
+            bytes: 427 * GIB,
+            layout,
+            state,
+            minimum,
+            loader: Some(Loader {
+                efi: PathBuf::from("/dev/nvme0n1p1"),
+                path: "/EFI/systemd/systemd-bootx64.efi".into(),
+                kind: LoaderKind::SystemdBoot,
+                name: "Pop!_OS".into(),
+                uuids: Vec::new(),
+            }),
+        };
+        let probe = |linux: Linux, free: u64| Probe {
+            linux: vec![linux],
+            free,
+            gpt: true,
+            ..Probe::empty(PathBuf::from("/dev/nvme0n1"))
+        };
+        let device = || PathBuf::from("/dev/nvme0n1");
+        let mut installer = Installer::new(vec![pop_disk.clone()], 10 * GIB, Link::Offline);
+        let _ = installer.update(Message::Disks(vec![pop_disk.clone()], false));
+        let _ = installer.update(Message::FullName("Alex Martin".into()));
+        installer.show(Page::Disk);
+        // The only disk is chosen, and read: Pop!_OS kept by default.
+        let ready = probe(pop(Layout::Ext4, State::Ready, Some(40 * GIB)), 64 * GIB);
+        let _ = installer.update(Message::Probed(device(), Ok(ready.clone())));
+        assert_eq!(installer.choices.mode, DiskMode::Beside);
+        let (partition, kept) = installer.choices.shrink.clone().unwrap();
+        assert_eq!(partition, PathBuf::from("/dev/nvme0n1p3"));
+        assert!(kept < 427 * GIB);
+        assert!(installer.can_go_forward());
+        snapshot(&installer, (1920.0, 1080.0), "disk-beside-linux-fr-dark");
+        // The slider at its least keeps what Pop!_OS's files need, and a margin.
+        let _ = installer.update(Message::Share(0));
+        assert_eq!(installer.choices.shrink.as_ref().unwrap().1, 52 * GIB);
+        installer.show(Page::Summary);
+        snapshot(&installer, (1920.0, 1080.0), "summary-beside-linux-fr-dark");
+        // An answer for a disk chosen before is left aside.
+        installer.show(Page::Disk);
+        let _ = installer.update(Message::Probed(
+            PathBuf::from("/dev/sda"),
+            Ok(probe(pop(Layout::Luks, State::Ready, None), 0)),
+        ));
+        assert!(installer.choices.shrink.is_some());
+        // Each refusal: nothing to choose, « Suivant » does not act.
+        for (layout, state, name) in [
+            (Layout::Luks, State::Ready, "encrypted"),
+            (Layout::Lvm, State::Ready, "lvm"),
+            (Layout::Xfs, State::Ready, "xfs"),
+            (Layout::Ext4, State::Hibernated, "hibernated"),
+            (Layout::Btrfs, State::Unclean, "unclean"),
+        ] {
+            let _ = installer.update(Message::Mode(DiskMode::Beside));
+            let _ = installer.update(Message::Probed(
+                device(),
+                Ok(probe(pop(layout, state, None), 0)),
+            ));
+            assert!(installer.choices.shrink.is_none());
+            assert!(!installer.can_go_forward(), "{name}");
+            snapshot(
+                &installer,
+                (1920.0, 1080.0),
+                &format!("disk-beside-linux-{name}-fr-dark"),
+            );
+        }
+        // Encrypted, with room left free beside it: the free space is the way.
+        let _ = installer.update(Message::Disk(0));
+        let _ = installer.update(Message::Probed(
+            device(),
+            Ok(probe(pop(Layout::Luks, State::Ready, None), 64 * GIB)),
+        ));
+        assert_eq!(installer.choices.mode, DiskMode::Free);
+        assert!(installer.can_go_forward());
+        snapshot(&installer, (1920.0, 1080.0), "disk-free-fr-dark");
+        // Too little free space: said, with what is needed.
+        let _ = installer.update(Message::Mode(DiskMode::Free));
+        let _ = installer.update(Message::Probed(
+            device(),
+            Ok(probe(pop(Layout::Luks, State::Ready, None), 2 * GIB)),
+        ));
+        assert!(!installer.can_go_forward());
+        snapshot(&installer, (1920.0, 1080.0), "disk-free-small-fr-dark");
         i18n::set_thread_language(None);
     }
 
