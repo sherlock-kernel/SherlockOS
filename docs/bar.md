@@ -146,6 +146,15 @@ nothing.
   (`app::earbuds::watch`, a first read at the start), no longer only while the control centre
   is open.
 
+**Every device's battery (lot PH-02).** The popup is « Batteries », as iOS's widget: one line
+per device that gives a level (`docs/batteries.md`), its type's glyph, its name, and its gauge
+and level, or for earbuds « G », « D » and « Boîtier » each with its own; a bolt while it
+charges, amber at 20 % and under when it does not. The phone first, then earbuds and headsets,
+mice, keyboards, controllers and pens. Without earbuds, the device with the lowest level shows
+in the bar in their place, with its glyph (`app::batteries::lowest`); hovering it opens the
+same popup. The bar reads the list at the start and again 300 ms after each burst of changes of
+its sources (`app::batteries::watch`).
+
 **Benchmark.**
 - An iPhone shows the AirPods' levels only in its Batteries widget and when the case opens.
 - macOS shows them in the Bluetooth menu and Control Centre, not in the menu bar.
@@ -167,7 +176,10 @@ hours. It goes as soon as they disconnect, and can be hidden.
   - one earbud in the case;
   - the case alone or nothing showing nothing;
   - the setting hiding it, with the popup going too;
-  - no popup without a surface or over the menu.
+  - no popup without a surface or over the menu;
+  - without earbuds, the lowest device shows, with its glyph; earbuds come first (PH-02);
+  - the popup's size for every device and part.
+- `app::batteries`: earbuds by part, the others by their level, the lowest device.
 - `tests/render.rs`:
   - the six captures;
   - a click opens the Bluetooth devices, not the indicators' panel;
