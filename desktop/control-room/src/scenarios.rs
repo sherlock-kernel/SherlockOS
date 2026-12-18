@@ -659,7 +659,7 @@ fn the_sidebar_shows_its_sections_and_tab_follows_them() {
     use sherlock_ui::i18n::{Language, set_thread_language};
     let _theme = in_theme(Theme::Dark);
     // Tall enough for the whole sidebar.
-    let tall = (cr::WINDOW.0, 1160.0);
+    let tall = (cr::WINDOW.0, 1210.0);
     for (language, code, connections, system) in [
         (Language::French, "fr", "CONNEXIONS", "SYSTÈME"),
         (Language::English, "en", "CONNECTIONS", "SYSTEM"),
@@ -691,7 +691,7 @@ fn the_sidebar_shows_its_sections_and_tab_follows_them() {
             // « Éclairage du clavier » waits for a lit device (lot H-10): scenarios/keylight.rs.
             let shown: Vec<Page> = Page::ALL
                 .into_iter()
-                .filter(|page| !matches!(page, Page::KeyLight | Page::Fans | Page::Apple))
+                .filter(|page| !matches!(page, Page::KeyLight | Page::Fans))
                 .collect();
             assert_eq!(entries.len(), shown.len(), "one entry per page shown");
             assert!(
@@ -762,7 +762,7 @@ fn in_theme(which: Theme) -> MutexGuard<'static, ()> {
 fn shown_pages() -> Vec<Page> {
     Page::ALL
         .into_iter()
-        .filter(|page| !matches!(page, Page::KeyLight | Page::Fans | Page::Apple))
+        .filter(|page| !matches!(page, Page::KeyLight | Page::Fans))
         .collect()
 }
 
@@ -794,6 +794,66 @@ fn capture(app: &App, name: &str, size: (f32, f32)) -> PathBuf {
 /// The two sizes of every capture: a window maximized on a 1920 by 1080 screen, under the
 /// bar, and a narrow one, where the sidebar folds.
 const SIZES: [((f32, f32), &str); 2] = [((1920.0, 1032.0), "wide"), ((520.0, 760.0), "narrow")];
+
+/// « Compte Apple » on « Appareils Apple » (lot IC-05) as the iCloud service would say it:
+/// signed out with the form, a code awaited from the iPhone, signed in, and ADP on;
+/// `apple-account-<state>-wide-dark`. The page is in the sidebar without the sharing card.
+#[test]
+fn captures_of_the_apple_account() {
+    use crate::icloud::{Msg, Read};
+    let _theme = in_theme(Theme::Dark);
+    let (_tmp, mut app) = bench("capture-apple-account", Vec::new());
+    assert!(app.page_shown(Page::Apple));
+    let _ = app.update(Message::Go(Page::Apple));
+    let read = |state: &str, error: &str| Read {
+        state: state.to_owned(),
+        apple_id: String::from("ada@example.org"),
+        name: String::from("Ada Lovelace"),
+        error: error.to_owned(),
+        phones: vec![(1, String::from("+33 •• •• •• 42"))],
+        code_sent: String::new(),
+        kept: true,
+    };
+    let signed_out = Read {
+        apple_id: String::new(),
+        name: String::new(),
+        phones: Vec::new(),
+        ..read("signed-out", "wrong-password")
+    };
+    let _ = app.update(Message::Icloud(Msg::Read(Some(signed_out))));
+    let _ = app.update(Message::Icloud(Msg::AppleId(String::from(
+        "ada@example.org",
+    ))));
+    let _ = app.update(Message::Icloud(Msg::Password(String::from("secret"))));
+    assert!(app.icloud.ready());
+    app.settle();
+    assert!(capture(&app, "apple-account-signed-out-wide-dark", SIZES[0].0).exists());
+
+    let code = Read {
+        code_sent: String::from("device"),
+        ..read("needs-code", "")
+    };
+    let _ = app.update(Message::Icloud(Msg::Read(Some(code))));
+    let _ = app.update(Message::Icloud(Msg::Code(String::from("123"))));
+    assert_eq!(app.icloud.sms_labels.len(), 1);
+    app.settle();
+    assert!(capture(&app, "apple-account-code-wide-dark", SIZES[0].0).exists());
+
+    let _ = app.update(Message::Icloud(Msg::Read(Some(read("ready", "")))));
+    assert!(app.icloud.code.is_empty() && app.icloud.password.is_empty());
+    app.settle();
+    assert!(capture(&app, "apple-account-ready-wide-dark", SIZES[0].0).exists());
+    let _ = app.update(Message::Icloud(Msg::AskSignOut));
+    assert!(app.icloud.asking_sign_out);
+    let _ = app.update(Message::Icloud(Msg::SignOut(false)));
+    assert!(!app.icloud.asking_sign_out);
+
+    let _ = app.update(Message::Icloud(Msg::Read(Some(read("blocked", "adp")))));
+    app.settle();
+    assert!(capture(&app, "apple-account-adp-wide-dark", SIZES[0].0).exists());
+    // In the narrow window too: the steps on the iPhone wrap.
+    assert!(capture(&app, "apple-account-adp-narrow-dark", SIZES[1].0).exists());
+}
 
 /// The Bluetooth page (lot D-26o) with what BlueZ would give: a headset connected at 80 %, a
 /// mouse paired, a speaker around while the scan runs; then the question of a pairing. Both

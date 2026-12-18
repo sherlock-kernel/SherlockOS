@@ -328,6 +328,8 @@ pub enum Setting {
     FanSpeed,
     FanProfile,
     FanCurve,
+    /// « Compte Apple » (lot IC-05).
+    AppleAccount,
     AppleReceive,
     AppleName,
     AppleWho,
@@ -528,7 +530,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 211] = [
+    pub const ALL: [Self; 212] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -550,6 +552,7 @@ impl Setting {
         Self::FanSpeed,
         Self::FanProfile,
         Self::FanCurve,
+        Self::AppleAccount,
         Self::AppleReceive,
         Self::AppleName,
         Self::AppleWho,
@@ -775,6 +778,11 @@ impl Setting {
             Self::FanSpeed => (Fans, t::FAN_SPEED.get(), t::FANS_WORDS.get()),
             Self::FanProfile => (Fans, t::FAN_PROFILE.get(), t::FANS_WORDS.get()),
             Self::FanCurve => (Fans, t::FAN_CURVE.get(), t::FANS_WORDS.get()),
+            Self::AppleAccount => (
+                Apple,
+                sherlock_ui::icloud::ACCOUNT.get(),
+                sherlock_ui::icloud::ACCOUNT_WORDS.get(),
+            ),
             Self::AppleReceive => (Apple, t::APPLE_RECEIVE.get(), t::APPLE_WORDS.get()),
             Self::AppleName => (Apple, t::APPLE_NAME.get(), t::APPLE_WORDS.get()),
             Self::AppleWho => (Apple, t::APPLE_WHO.get(), t::APPLE_WORDS.get()),
