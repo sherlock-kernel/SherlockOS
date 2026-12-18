@@ -937,7 +937,7 @@ screen's copy read and never written, the handing through a fake `pkexec`),
 | Backend | Modes | Rotation | Off |
 | --- | --- | --- | --- |
 | Real session | Every mode of the connector | Yes | Yes |
-| `--headless`, tests | Its size, 1280 × 800, 1440 × 900, 1920 × 1080, 2560 × 1440 | Yes | Yes |
+| `--headless`, tests | Its size, 1024 × 768 (a classroom's projector, 4:3), 1280 × 800, 1440 × 900, 1920 × 1080, 2560 × 1440 | Yes | Yes |
 | `--nested` | The slice of the window only | No | No |
 
 **Saved per screen.** In the real session, every screen is named by its EDID (`src/edid.rs`:
@@ -993,13 +993,24 @@ the windows it had come back to the laptop's screen on their spring.
   second is the first other one. A choice is a whole configuration of the screens, checked and
   applied as one (`apply_screens`, "Changing the screens" above): the laptop's at the origin;
   « Étendre » puts the second to its right; « Écran externe seulement » and « Écran du portable seulement »
-  switch the other off. **« Dupliquer »** puts both over the same place: when the sizes differ,
-  the second is scaled (in quarters, from 0.5) so that its size in points covers the whole of the
-  laptop's screen, and centred on it (a 1920 × 1080 projector beside a 1920 × 1200 screen: 0.75,
-  2560 × 1440 points, from (−320, −120)).
+  switch the other off. **« Dupliquer »** puts both over the same place, the second centred on
+  the laptop's, each at its own scale; the smaller of the two in points is the desktop both show,
+  the other mirrors it (see "« Dupliquer » is a mirror" below, lot Q-322).
+- **Each screen at its own scale** (lot Q-322). Every choice gives each screen its own scale,
+  never one made for another choice: the laptop's keeps its scale; a screen other than the
+  laptop's keeps its own, and **never goes under 1** (`projection::own_scale`). Without a scale of
+  its own (plugged in for the first time, or a scale under 1 saved before lot Q-322), it takes its
+  natural one (`projection::natural_scale`): about 110 dots per inch per point from its pixels
+  and its size in millimetres (its EDID), in quarters, from 1 to 3, never so large that it would
+  show less than 1280 × 720 points; an EDID without a size (a projector says so) gives 1. A
+  24-inch 1080p screen or a 1024 × 768 projector: 1; a 27-inch 4K screen: 1.5. `--scale` still
+  forces it.
 - **Remembered per screen.** The choice is saved with the second screen (its EDID names) in
   `displays.conf` (`projection = duplicate`), with its mode, scale and place; when it is plugged
-  in again, it is projected on the same way without a key.
+  in again, it is projected on the same way without a key. A « Dupliquer » saved otherwise than
+  it would be laid out now (the projector at 0.5 of before lot Q-322) is laid out again. No
+  scale under 1 is ever saved for a screen other than the laptop's, nor taken from the file, nor
+  accepted from a client (`Refused::ExternalScale`).
 - **Never black.** When the last screen lit is unplugged while the laptop's is off (« Second écran
   seul »), the laptop's lights again.
 - **Notifications on the laptop's screen** (lot D-39b). While a presentation runs (« Dupliquer »
@@ -3442,7 +3453,30 @@ kernel's (`journalctl -k -b -1 | grep -i nvidia`).
 
 ### « Dupliquer » is a mirror (lot Q-82)
 
-With « Dupliquer », the second screen is a true mirror of the laptop's (`State::mirror_of`):
+With « Dupliquer », one screen is a true mirror of the other (`State::mirror_of`). **Which one**
+(lot Q-322, `projection::duplicate`), as Windows' « Dupliquer », macOS's mirroring, GNOME and
+KDE do it: the smaller of the two in points is the desktop both show, at its own scale; the
+other mirrors it, scaled up to fill its frame, black bars where the shapes differ
+(`projection::fitted`). Neither changes its scale.
+
+| Laptop | Second screen | Desktop shown | The mirror draws it |
+| --- | --- | --- | --- |
+| 1920 × 1080 at 1 | Projector 1024 × 768 at 1 | The projector's, 1024 × 768 points, at (448, 156) | The laptop's at 1.406, 1440 × 1080, bars of 240 on the sides |
+| 2560 × 1600 at 1.5 | Projector 1280 × 800 at 1 | The projector's, 1280 × 800 | The laptop's at 2, no bars |
+| 1366 × 768 at 1 | Television 1920 × 1080 at 1 | The laptop's, 1366 × 768 | The television at 1.406, 1920 × 1079 |
+
+Before lot Q-322 the laptop's was always the desktop: the classroom's NEC projector (1024 × 768,
+4:3) beside the author's 1920 × 1080 laptop got a scale of 0.5 (0.533 rounded down to the
+quarter) and showed the laptop's desktop shrunk into 960 × 540, its text 6 or 7 pixels high and
+blurred; « Étendre » afterwards kept the 0.5, and `displays.conf` brought it back at each
+plugging. Now the projector shows its desktop pixel for pixel. When the laptop's screen is the
+mirror, the screen it shows takes its place everywhere a screen is picked: the main screen
+(`main_screen`: the bar, the dock, the notifications, the pointer's start), the presentation's
+(`presentation_screen`), the chooser's (`projection_main`), and a window's (`window_output` never
+gives a mirror). As « Dupliquer » applies, the pointer and the windows the laptop's screen alone
+showed come onto the shared desktop, centred, on their spring; maximized and snapped ones are
+fitted to it (`gather_on_desktop`, `« Dupliquer »: the laptop's screen mirrors the smaller one`
+in the log).
 
 - **It draws the laptop's scene**, its anchored surfaces included (the bar, the dock, the
   notifications, which the shell anchors to the laptop's screen only), fitted into its own
@@ -3456,7 +3490,12 @@ With « Dupliquer », the second screen is a true mirror of the laptop's (`State
 - Surfaces a client anchors to the mirror still get their frame callbacks with its frames,
   though they do not show.
 
-Test: `tests/session_lock.rs`, `duplicated_the_second_screen_mirrors_the_first_and_the_bar_keeps_its_input`.
+Tests: `tests/session_lock.rs`, `duplicated_the_second_screen_mirrors_the_first_and_the_bar_keeps_its_input`;
+`tests/projection.rs` on a virtual projector of 1024 × 768 beside a 1920 × 1080 laptop
+(`duplicated_on_the_classrooms_projector_the_projector_is_the_sharp_desktop`,
+`extend_after_duplicate_does_not_inherit_the_scale`,
+`displays_conf_never_keeps_a_scale_under_1_for_another_screen`); the three pairs of the table and
+the natural scale in `projection::tests`.
 
 ### Frames of each screen in the log (lot Q-68)
 
