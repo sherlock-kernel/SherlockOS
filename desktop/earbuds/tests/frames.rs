@@ -2,8 +2,8 @@
 //! stretched and made of noise. Nothing may panic, nothing malformed may change the state, and no
 //! level above 100 may come out.
 
-use earbuds::aap::{self, Change, Malformed, Tracker};
-use earbuds::{Battery, Mode, Placement, Wear};
+use earbuds::aap::{self, Change, Frame, Malformed, Tracker};
+use earbuds::{Battery, HoldAction, Mode, ModeSet, Placement, Setting, Step, Wear};
 
 /// The frames of the session, with who sent them.
 fn session() -> Vec<(char, Vec<u8>)> {
@@ -32,6 +32,15 @@ fn the_computer_sends_the_documented_frames() {
     assert_eq!(sent[1], aap::CAPABILITIES.to_vec());
     assert_eq!(sent[2], aap::NOTIFICATIONS.to_vec());
     assert_eq!(sent[3], aap::mode_frame(Mode::NoiseCancellation).to_vec());
+    // Lot PH-04d: the settings set by the computer.
+    assert_eq!(
+        sent[4],
+        aap::setting_frame(Setting::EarDetection(false)).to_vec()
+    );
+    assert_eq!(
+        sent[5],
+        aap::setting_frame(Setting::PressSpeed(Step::Most)).to_vec()
+    );
 }
 
 #[test]
@@ -41,6 +50,12 @@ fn a_recorded_session_gives_the_state_of_the_earbuds() {
     for (who, frame) in session() {
         match who {
             '<' => changes.push(tracker.take(&frame).unwrap()),
+            // A setting the computer sends is taken as the current one (lot PH-04d).
+            '>' => {
+                if let Ok(Frame::Setting(setting)) = aap::parse(&frame) {
+                    tracker.sent(setting);
+                }
+            }
             '!' => {
                 let before = tracker.state.clone();
                 assert!(tracker.take(&frame).is_err(), "{frame:02x?}");
@@ -81,6 +96,24 @@ fn a_recorded_session_gives_the_state_of_the_earbuds() {
     assert_eq!(state.batteries.right, Battery::new(77, true));
     assert_eq!(state.batteries.case, Battery::new(60, true));
     assert_eq!(state.wear.map(|w| w.in_ears()), Some(0));
+    // AirPods' own settings (lot PH-04d): reported, set by the computer, reported again.
+    let settings = state.settings;
+    assert_eq!(settings.ear_detection, Some(false));
+    assert_eq!(settings.conversation_awareness, Some(true));
+    assert_eq!(settings.press_speed, Some(Step::Most));
+    assert_eq!(settings.hold_duration, Some(Step::Default));
+    assert_eq!(
+        settings.long_press,
+        Some(ModeSet::of(&[Mode::NoiseCancellation, Mode::Transparency]))
+    );
+    assert_eq!(
+        settings.hold_actions,
+        Some((HoldAction::NoiseControl, HoldAction::NoiseControl))
+    );
+    assert_eq!(
+        changes.iter().filter(|c| **c == Change::Settings).count(),
+        7
+    );
 }
 
 /// Every prefix of every frame of the session: refused or understood, never a panic.
@@ -143,6 +176,10 @@ fn noise_never_breaks_the_parser() {
             frame[..4].copy_from_slice(&[0x04, 0x00, 0x04, 0x00]);
             frame[4] = [0x04, 0x06, 0x09, 0x31, 0x2b][usize::from(next()) % 5];
             frame[5] = 0;
+            // AirPods' own settings and the mode among the control commands (lot PH-04d).
+            if frame[4] == 0x09 && frame.len() >= 7 {
+                frame[6] = [0x0d, 0x0a, 0x16, 0x17, 0x18, 0x1a, 0x28][usize::from(next()) % 7];
+            }
         }
         let _ = tracker.take(&frame);
         let b = tracker.state.batteries;

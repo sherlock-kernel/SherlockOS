@@ -14,6 +14,32 @@ pub const HEADSET: Tr = Tr("earbuds-headset");
 pub const LISTENING_MODE: Tr = Tr("earbuds-listening-mode");
 /// What a mode that could not be set says, on the device's line.
 pub const MODE_FAILED: Tr = Tr("earbuds-mode-failed");
+/// AirPods' own settings (lot PH-04d), on Control Room's Bluetooth page: each label, its help
+/// line, the names of the steps of the press speed and of the hold duration, and what a setting
+/// that could not be changed says.
+pub const EAR_DETECTION: Tr = Tr("earbuds-ear-detection");
+pub const EAR_DETECTION_HELP: Tr = Tr("earbuds-ear-detection-help");
+pub const CONVERSATION: Tr = Tr("earbuds-conversation");
+pub const CONVERSATION_HELP: Tr = Tr("earbuds-conversation-help");
+pub const LONG_PRESS: Tr = Tr("earbuds-long-press");
+pub const LONG_PRESS_HELP: Tr = Tr("earbuds-long-press-help");
+pub const PRESS_SPEED: Tr = Tr("earbuds-press-speed");
+pub const PRESS_SPEED_HELP: Tr = Tr("earbuds-press-speed-help");
+/// « Par défaut », « Lente », « La plus lente »: AAP's values 0, 1, 2.
+pub const PRESS_SPEED_STEPS: [Tr; 3] = [
+    Tr("earbuds-press-speed-default"),
+    Tr("earbuds-press-speed-slower"),
+    Tr("earbuds-press-speed-slowest"),
+];
+pub const HOLD_DURATION: Tr = Tr("earbuds-hold-duration");
+pub const HOLD_DURATION_HELP: Tr = Tr("earbuds-hold-duration-help");
+/// « Par défaut », « Plus courte », « La plus courte »: AAP's values 0, 1, 2.
+pub const HOLD_DURATION_STEPS: [Tr; 3] = [
+    Tr("earbuds-hold-duration-default"),
+    Tr("earbuds-hold-duration-shorter"),
+    Tr("earbuds-hold-duration-shortest"),
+];
+pub const SETTING_FAILED: Tr = Tr("earbuds-setting-failed");
 /// The case opening's notification (lot EB-07b).
 pub const CASE_OPEN: Tr = Tr("earbuds-case-open");
 pub const CONNECT: Tr = Tr("earbuds-connect");
@@ -306,6 +332,27 @@ mod tests {
             set_thread_language(Some(language));
             for part in [Part::Left, Part::Right, Part::Case, Part::Headset] {
                 assert!(!part.label().starts_with("earbuds-"), "{part:?}");
+            }
+            // AirPods' own settings (lot PH-04d).
+            let settings = [
+                EAR_DETECTION,
+                EAR_DETECTION_HELP,
+                CONVERSATION,
+                CONVERSATION_HELP,
+                LONG_PRESS,
+                LONG_PRESS_HELP,
+                PRESS_SPEED,
+                PRESS_SPEED_HELP,
+                HOLD_DURATION,
+                HOLD_DURATION_HELP,
+                SETTING_FAILED,
+            ];
+            for text in settings
+                .iter()
+                .chain(&PRESS_SPEED_STEPS)
+                .chain(&HOLD_DURATION_STEPS)
+            {
+                assert!(!text.get().starts_with("earbuds-"), "{}", text.key());
             }
             for mode in Mode::ALL {
                 assert_eq!(Mode::from_id(mode.id()), Some(mode));

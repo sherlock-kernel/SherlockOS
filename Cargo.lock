@@ -103,6 +103,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "android-link"
+version = "2027.0.0"
+dependencies = [
+ "futures-lite",
+ "kdeconnect",
+ "libc",
+ "serde",
+ "serde_json",
+ "sherlock-ui",
+ "system-services",
+ "tracing",
+ "tracing-subscriber",
+ "zbus",
+ "zeroize",
+]
+
+[[package]]
 name = "android-properties"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
