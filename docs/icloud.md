@@ -71,6 +71,26 @@ page's, `X-Apple-Frame-Id` included (Apple answers 503 without it since December
 the country, the jar, the `dsid` and the services' addresses, as one JSON document of 256 KiB at
 most for the keyring. Its `Debug`, the jar's and the client's print no secret.
 
+**iCloud Drive** (`drive.rs`, lot IC-03). `Client::list` reads a folder
+(`drivews/retrieveItemDetailsInFolders`, 4 MiB at most, 100,000 items kept); `Client::download`
+asks `docws/ws/<zone>/download/by_id` for the file's address, checks it, follows Apple's 330 or
+another redirect at most 3 times, sends no cookie there, and writes at most the size the listing
+gave: a longer or a shorter answer is an error. `Client::upload` makes the three steps:
+`upload/web` (with the token of the `X-APPLE-WEBAUTH-VALIDATE` cookie, as pyicloud), the bytes
+streamed as a form with one file, `update/documents` with Apple's checksums and the date in
+milliseconds; a file of the same name is kept beside (Apple adds « 2 »), and `replace` writes a
+document again. `create_folder`, `rename`, `move_to` and `trash` (iCloud's « Suppressions
+récentes ») call `createFolders`, `renameItems`, `moveItems` and `moveItemsToTrash` with the
+item's etag; a stale etag is `Conflict`. A transfer's time limit is its size at 32 KiB/s, two
+minutes at least.
+
+An item (`Item`) keeps Apple's identifiers only when they are plain ASCII without `/`
+(`clean::identifier`), its name only when it can be a file name (`clean::file_name`: NFC, no
+control or invisible character, `/` shown as « ∕ », not `.` nor `..`, 255 bytes with the
+extension kept), its size bounded by 50 GB, its date between 1970 and 9999. An answer about
+the PCS cookies is `Adp` (ADP's approval missing); a 401, 421, 423 or 450 is `Expired`: the
+service renews the session with `resume` and calls again.
+
 **The errors** (`error.rs`). One case per thing the user must hear (ADR 0077's table), read from
 the status, `serviceErrors`' codes (`-20101`, `-20751`, `-20209`, `-21669`) and the code's flags
 (`securityCodeLocked`, `tooManyCodesSent`, `tooManyCodesValidated`). A wrong code more than 10
@@ -89,6 +109,12 @@ password, an unknown account, the two SRP protocols, an account with and without
 factor, trusted devices or a text message only, a good, a wrong and an expired code, a good one
 answered with a 409, too many tries, a locked account, a security key only, new terms, ADP, the
 web access off, Apple refusing, a web session and tokens that expire. It records every request.
+
+The fake drive (`fake_drive.rs`) holds a tree in memory (« Documents/Notes.txt », and
+« Café.txt » named in NFD), answers the listing, the download's address and bytes, the three
+steps of an upload (with the form's bytes checked), and the folder, rename, move and trash
+calls with etags; it can flood a listing, send a download longer than announced and answer as
+without ADP's approval. `tests/drive.rs` covers each.
 
 `desktop/icloud/tests/sign_in.rs` runs each case end to end, and checks what must never
 travel: the password in any request, Apple's sign-in cookies sent to iCloud, iCloud's sent to
