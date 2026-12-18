@@ -73,12 +73,15 @@ source
 org.sherlockos.BatterySource.PhoneLink /org/sherlockos/BatterySource
 org.sherlockos.BatterySource1 Devices` shows what a program gives.
 
+<<<<<<< HEAD
 ## In the bar (lot PH-02)
 
 The earbuds' battery of EB-10 grows into the devices' (`docs/bar.md`, « The earbuds' battery »):
 its popup lists every device, and without earbuds the device with the lowest level shows in
 their place. `sherlock_ui::earbuds::devices` draws the list, for Control Room too.
 
+=======
+>>>>>>> origin/main
 ## Tests
 
 `system_services::batteries`: addresses read from a BlueZ path, a kernel supply and an address;
