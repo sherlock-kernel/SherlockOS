@@ -3497,6 +3497,42 @@ Tests: `tests/session_lock.rs`, `duplicated_the_second_screen_mirrors_the_first_
 `displays_conf_never_keeps_a_scale_under_1_for_another_screen`); the three pairs of the table and
 the natural scale in `projection::tests`.
 
+### The edges of televisions and projectors (lot Q-323)
+
+A television, and many projectors, crop the borders of what HDMI brings them (overscan): on the
+classroom's NEC projector the bar and the dock ran off the wall. The compositor deals with it by
+itself, as Windows does with an AMD card (`src/overscan.rs`):
+
+- **The card says the picture is a computer's.** Every connector that offers the `content type`
+  property (HDMI on amdgpu and i915) is set to `Graphics` when its screen is plugged in, before
+  it is lit: the HDMI « IT content » flag, for which most televisions and projectors stop cropping
+  (`content type: Graphics` in the log).
+- **A television or a projector is underscanned by the card.** `overscan::sink` reads the EDID:
+  a CEA-861 extension, and its video capability block saying computers' formats are always
+  cropped, or, without a word from that block nor the extension's « underscans by default » bit,
+  a size of 0 (how an EDID says « a projector ») or a diagonal of 32 inches or more. Where the
+  connector offers `underscan`, `underscan hborder` and `underscan vborder` (amdgpu, nouveau),
+  the card shrinks the picture by `AUTO_EDGES`, 2.5 % of the width and of the height on each side
+  (51 × 38 pixels in all on 1024 × 768), inside black borders (`underscan` in the log). It is
+  set again at each new mode, the borders being counted in pixels.
+- **Only when the connector offers neither** (NVIDIA's driver), the compositor draws that
+  screen inset by as much (`State::shown_as`: the frame shrunk around its centre, the scale with
+  it; the pointer follows). A connector that offers `content type` alone is not inset: the
+  television was told.
+- **« Ajuster les bords »**, in Control Room › Écrans, is the last resort, as on Windows and in
+  AMD Software: `screen-edges.conf` in the configuration folder (`desktop_config::screen_edges`)
+  keeps, per screen (its EDID names), the edges chosen by hand, 0 to 10 % on each side by halves;
+  the compositor looks at it every half second and applies it at once, the card's underscan where
+  it can, the inset elsewhere; 0 leaves the picture whole, a screen not listed is left to the
+  compositor. The login screen reads its own (none) and adjusts by itself.
+
+Log: `screen edges` with the EDID's verdict and the connector's offers when a screen is plugged
+in, then the edges made. Tests: `overscan::tests` (EDIDs of a projector, a television, a monitor,
+a video capability block's three answers, none; the plan for amdgpu, `content type` alone and
+neither; the borders), `desktop_config::screen_edges::tests`, and
+`tests/projection.rs`, `the_projectors_edges_are_kept_on_the_wall` (the virtual projector of
+1024 × 768: inset, told, underscanned through a fake card, then chosen by hand in the file).
+
 ### Frames of each screen in the log (lot Q-68)
 
 While there are several screens, each one's frames since the last report go to the log every
