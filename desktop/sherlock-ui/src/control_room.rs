@@ -488,6 +488,11 @@ pub mod texts {
     pub const MAIN_DISPLAY_HELP: Tr = Tr("cr-main-display-help");
     pub const MAKE_MAIN: Tr = Tr("cr-make-main");
     pub const IS_MAIN: Tr = Tr("cr-is-main");
+    // « Ajuster les bords » (lot Q-324).
+    pub const EDGES: Tr = Tr("cr-edges");
+    pub const EDGES_HELP: Tr = Tr("cr-edges-help");
+    pub const EDGES_AUTO: Tr = Tr("cr-edges-auto");
+    pub const EDGES_WORDS: Tr = Tr("cr-edges-words");
     pub const DISPLAY_ON: Tr = Tr("cr-display-on");
     pub const DISPLAY_ON_HELP: Tr = Tr("cr-display-on-help");
     pub const GRAPHICS_CARD: Tr = Tr("cr-graphics-card");
@@ -536,6 +541,17 @@ pub mod texts {
         Tr("cr-scale-labels-3"),
         Tr("cr-scale-labels-4"),
     ];
+
+    /// The edges of a screen, percent on each side, by halves: « 2,5 % ».
+    pub fn edges(percent: f64) -> String {
+        let digits = if (percent * 2.0).round() % 2.0 == 0.0 {
+            0
+        } else {
+            1
+        };
+        let value = crate::i18n::Region::current().number(percent, digits);
+        crate::t!("cr-edges-percent", value = value)
+    }
 
     /// A scale as a percentage: « 125 % ».
     pub fn percent(scale: f64) -> String {
@@ -641,6 +657,22 @@ pub mod texts {
     pub const VIDEO_FPS_HELP: Tr = Tr("cr-video-fps-help");
     pub const VIDEO_FPS_WORDS: Tr = Tr("cr-video-fps-words");
     pub const VIDEO_FPS_NATIVE: Tr = Tr("cr-video-fps-native");
+    /// A video from a link, downloaded with yt-dlp (lot PZ-16).
+    pub const ADD_LINK: Tr = Tr("cr-add-link");
+    pub const LINK_PLACEHOLDER: Tr = Tr("cr-link-placeholder");
+    pub const LINK_DOWNLOAD: Tr = Tr("cr-link-download");
+    pub const LINK_CANCEL: Tr = Tr("cr-link-cancel");
+    pub const LINK_STARTING: Tr = Tr("cr-link-starting");
+    pub const LINK_NOT_A_LINK: Tr = Tr("cr-link-not-a-link");
+    pub const LINK_NO_DOWNLOADER: Tr = Tr("cr-link-no-downloader");
+    pub const LINK_UNAVAILABLE: Tr = Tr("cr-link-unavailable");
+    pub const LINK_NETWORK: Tr = Tr("cr-link-network");
+    pub const LINK_TOO_BIG: Tr = Tr("cr-link-too-big");
+    pub const LINK_NOT_A_VIDEO: Tr = Tr("cr-link-not-a-video");
+    pub const LINK_FAILED: Tr = Tr("cr-link-failed");
+    pub const DOWNLOADS: Tr = Tr("cr-downloads");
+    pub const DOWNLOADS_WORDS: Tr = Tr("cr-downloads-words");
+    pub const DOWNLOADS_REMOVE: Tr = Tr("cr-downloads-remove");
     pub const FIT: Tr = Tr("cr-fit");
     pub const FIT_HELP: Tr = Tr("cr-fit-help");
     pub const FIT_WORDS: Tr = Tr("cr-fit-words");
@@ -2220,6 +2252,16 @@ pub mod texts {
     /// A video wallpaper on battery (lot PZ-15): paused below `percent`.
     pub fn video_battery_below(percent: u8) -> String {
         crate::t!("cr-video-battery-below", percent = percent)
+    }
+
+    /// A download's progress (lot PZ-16): « Téléchargement… 42 % ».
+    pub fn link_progress(percent: u8) -> String {
+        crate::t!("cr-link-progress", percent = percent)
+    }
+
+    /// What the videos downloaded take (lot PZ-16): « 120 Mo dans le cache de cet ordinateur. ».
+    pub fn downloads_help(bytes: u64) -> String {
+        crate::t!("cr-downloads-help", size = crate::texts::size(bytes))
     }
 
     /// A video's frame rate at most (lot PZ-15): « 30 i/s ».

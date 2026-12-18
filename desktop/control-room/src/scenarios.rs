@@ -659,7 +659,7 @@ fn the_sidebar_shows_its_sections_and_tab_follows_them() {
     use sherlock_ui::i18n::{Language, set_thread_language};
     let _theme = in_theme(Theme::Dark);
     // Tall enough for the whole sidebar.
-    let tall = (cr::WINDOW.0, 1160.0);
+    let tall = (cr::WINDOW.0, 1210.0);
     for (language, code, connections, system) in [
         (Language::French, "fr", "CONNEXIONS", "SYSTÈME"),
         (Language::English, "en", "CONNECTIONS", "SYSTEM"),
@@ -691,7 +691,7 @@ fn the_sidebar_shows_its_sections_and_tab_follows_them() {
             // « Éclairage du clavier » waits for a lit device (lot H-10): scenarios/keylight.rs.
             let shown: Vec<Page> = Page::ALL
                 .into_iter()
-                .filter(|page| !matches!(page, Page::KeyLight | Page::Fans | Page::Apple))
+                .filter(|page| !matches!(page, Page::KeyLight | Page::Fans))
                 .collect();
             assert_eq!(entries.len(), shown.len(), "one entry per page shown");
             assert!(
@@ -762,7 +762,7 @@ fn in_theme(which: Theme) -> MutexGuard<'static, ()> {
 fn shown_pages() -> Vec<Page> {
     Page::ALL
         .into_iter()
-        .filter(|page| !matches!(page, Page::KeyLight | Page::Fans | Page::Apple))
+        .filter(|page| !matches!(page, Page::KeyLight | Page::Fans))
         .collect()
 }
 
@@ -794,6 +794,66 @@ fn capture(app: &App, name: &str, size: (f32, f32)) -> PathBuf {
 /// The two sizes of every capture: a window maximized on a 1920 by 1080 screen, under the
 /// bar, and a narrow one, where the sidebar folds.
 const SIZES: [((f32, f32), &str); 2] = [((1920.0, 1032.0), "wide"), ((520.0, 760.0), "narrow")];
+
+/// « Compte Apple » on « Appareils Apple » (lot IC-05) as the iCloud service would say it:
+/// signed out with the form, a code awaited from the iPhone, signed in, and ADP on;
+/// `apple-account-<state>-wide-dark`. The page is in the sidebar without the sharing card.
+#[test]
+fn captures_of_the_apple_account() {
+    use crate::icloud::{Msg, Read};
+    let _theme = in_theme(Theme::Dark);
+    let (_tmp, mut app) = bench("capture-apple-account", Vec::new());
+    assert!(app.page_shown(Page::Apple));
+    let _ = app.update(Message::Go(Page::Apple));
+    let read = |state: &str, error: &str| Read {
+        state: state.to_owned(),
+        apple_id: String::from("ada@example.org"),
+        name: String::from("Ada Lovelace"),
+        error: error.to_owned(),
+        phones: vec![(1, String::from("+33 •• •• •• 42"))],
+        code_sent: String::new(),
+        kept: true,
+    };
+    let signed_out = Read {
+        apple_id: String::new(),
+        name: String::new(),
+        phones: Vec::new(),
+        ..read("signed-out", "wrong-password")
+    };
+    let _ = app.update(Message::Icloud(Msg::Read(Some(signed_out))));
+    let _ = app.update(Message::Icloud(Msg::AppleId(String::from(
+        "ada@example.org",
+    ))));
+    let _ = app.update(Message::Icloud(Msg::Password(String::from("secret"))));
+    assert!(app.icloud.ready());
+    app.settle();
+    assert!(capture(&app, "apple-account-signed-out-wide-dark", SIZES[0].0).exists());
+
+    let code = Read {
+        code_sent: String::from("device"),
+        ..read("needs-code", "")
+    };
+    let _ = app.update(Message::Icloud(Msg::Read(Some(code))));
+    let _ = app.update(Message::Icloud(Msg::Code(String::from("123"))));
+    assert_eq!(app.icloud.sms_labels.len(), 1);
+    app.settle();
+    assert!(capture(&app, "apple-account-code-wide-dark", SIZES[0].0).exists());
+
+    let _ = app.update(Message::Icloud(Msg::Read(Some(read("ready", "")))));
+    assert!(app.icloud.code.is_empty() && app.icloud.password.is_empty());
+    app.settle();
+    assert!(capture(&app, "apple-account-ready-wide-dark", SIZES[0].0).exists());
+    let _ = app.update(Message::Icloud(Msg::AskSignOut));
+    assert!(app.icloud.asking_sign_out);
+    let _ = app.update(Message::Icloud(Msg::SignOut(false)));
+    assert!(!app.icloud.asking_sign_out);
+
+    let _ = app.update(Message::Icloud(Msg::Read(Some(read("blocked", "adp")))));
+    app.settle();
+    assert!(capture(&app, "apple-account-adp-wide-dark", SIZES[0].0).exists());
+    // In the narrow window too: the steps on the iPhone wrap.
+    assert!(capture(&app, "apple-account-adp-narrow-dark", SIZES[1].0).exists());
+}
 
 /// The Bluetooth page (lot D-26o) with what BlueZ would give: a headset connected at 80 %, a
 /// mouse paired, a speaker around while the scan runs; then the question of a pairing. Both
@@ -1398,6 +1458,7 @@ fn two_screens() -> Vec<crate::displays::Screen> {
             name: "eDP-1".into(),
             make: "BOE".into(),
             model: "Écran intégré".into(),
+            serial: String::new(),
             on: Some(Lit {
                 mode: laptop[0],
                 position: (0, 0),
@@ -1410,6 +1471,7 @@ fn two_screens() -> Vec<crate::displays::Screen> {
             name: "DP-1".into(),
             make: "DEL".into(),
             model: "Moniteur 27 pouces".into(),
+            serial: "ABC123".into(),
             on: Some(Lit {
                 mode: monitor[0],
                 position: (1280, 0),
@@ -1484,6 +1546,52 @@ fn a_screen_change_waits_for_keep_and_comes_back_without_it() {
             .position
     };
     assert_eq!((at("DP-1"), at("eDP-1")), ((0, 0), (-1280, 0)));
+}
+
+/// Lot Q-324: « Ajuster les bords » on the monitor, never on the laptop's own screen. The slider
+/// writes `screen-edges.conf` off the interface thread, by halves of a percent, under the
+/// screen's EDID names; « Automatique » gives it back to the compositor. The capture
+/// `displays-edges-wide-dark`, 3 % chosen.
+#[test]
+fn the_edges_of_a_screen_are_chosen_by_hand() {
+    use crate::displays::Event;
+    use crate::pages::displays::Change as Screens;
+    use desktop_config::screen_edges::{Config, Identity};
+    let _theme = in_theme(Theme::Dark);
+    let (_tmp, mut app) = bench("edges", Vec::new());
+    let _ = app.update(Message::Go(Page::Displays));
+    let (sender, _requests) = std::sync::mpsc::channel();
+    let event = |e| Message::Displays(Screens::Event(e));
+    let _ = app.update(event(Event::Ready(sender)));
+    let _ = app.update(event(Event::Screens(two_screens())));
+    let _ = app.update(Message::Displays(Screens::EdgesRead(Config::default())));
+    let file = app.paths.screen_edges.clone();
+    let monitor = Identity::new("DEL", "Moniteur 27 pouces", "ABC123");
+    let read = |wanted: Option<f64>| {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let found = Config::read(&file)
+                .map(|(c, _)| c.get(&monitor))
+                .ok()
+                .flatten();
+            if found == wanted || std::time::Instant::now() > until {
+                return found;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    };
+    // The laptop's own screen, shown first: no slider, nothing written.
+    let _ = app.update(Message::Displays(Screens::Edges(30)));
+    assert!(!file.exists());
+    let _ = app.update(Message::Displays(Screens::Select("DP-1".into())));
+    let _ = app.update(Message::Displays(Screens::Edges(23)));
+    assert_eq!(read(Some(2.5)), Some(2.5), "by halves");
+    let _ = app.update(Message::Displays(Screens::Edges(30)));
+    assert_eq!(read(Some(3.0)), Some(3.0));
+    app.settle();
+    capture(&app, "displays-edges-wide-dark", SIZES[0].0);
+    let _ = app.update(Message::Displays(Screens::EdgesAuto));
+    assert_eq!(read(None), None, "back to the compositor");
 }
 
 #[test]
@@ -3699,6 +3807,115 @@ fn own_videos_their_stills_their_preview_and_their_power() {
         ("gif", Setting::OwnVideos),
         ("batterie video", Setting::VideoOnBattery),
         ("images par seconde", Setting::VideoFps),
+    ] {
+        let hits = crate::search::search(query);
+        assert!(hits.iter().any(|h| h.setting == setting), "{query}");
+    }
+}
+
+/// Lot PZ-16: « Ajouter depuis un lien… »: a link that is not a web one refused, the
+/// download's progress, its failure said, the video downloaded made the wallpaper, what the
+/// downloads take and « Supprimer ». The download itself is `wallpaper_link`'s, tested there
+/// with a fake yt-dlp: no network here.
+#[test]
+fn a_video_from_a_link() {
+    use crate::app::{LinkMsg, PictureFor};
+    use desktop_config::{wallpaper_link as link, wallpaper_video};
+    let (tmp, mut app) = bench("video-link", Vec::new());
+    let size = (cr::WINDOW.0, 1600.0);
+    let messages: Vec<Message> = {
+        let mut ui = simulator(&app, size);
+        ui.click(t::ADD_LINK.get()).expect("add from a link");
+        ui.into_messages().collect()
+    };
+    assert!(matches!(
+        messages.as_slice(),
+        [Message::Link(LinkMsg::Open)]
+    ));
+    let _ = app.update(Message::Link(LinkMsg::Open));
+    // Not a web link: said, nothing downloaded.
+    let _ = app.update(Message::Link(LinkMsg::Edit("file:///etc/passwd".into())));
+    let _ = app.update(Message::Link(LinkMsg::Start));
+    assert!(app.link.as_ref().is_some_and(|l| l.downloading.is_none()));
+    assert!(simulator(&app, size).find(t::LINK_NOT_A_LINK.get()).is_ok());
+    // A web link: its progress, then the network's failure.
+    let _ = app.update(Message::Link(LinkMsg::Edit(
+        " https://example.org/v ".into(),
+    )));
+    let _ = app.update(Message::Link(LinkMsg::Start));
+    let downloading = app.link.as_ref().and_then(|l| l.downloading.clone());
+    assert_eq!(
+        downloading,
+        Some(("https://example.org/v".to_owned(), None))
+    );
+    assert!(simulator(&app, size).find(t::LINK_STARTING.get()).is_ok());
+    let _ = app.update(Message::Link(LinkMsg::Progress(Some(42))));
+    assert!(simulator(&app, size).find(t::link_progress(42)).is_ok());
+    let _ = app.update(Message::Link(LinkMsg::Done(Err(link::LinkError::Network))));
+    assert!(simulator(&app, size).find(t::LINK_NETWORK.get()).is_ok());
+    // Cancelled: nothing said.
+    let _ = app.update(Message::Link(LinkMsg::Start));
+    let _ = app.update(Message::Link(LinkMsg::Done(Err(
+        link::LinkError::Cancelled,
+    ))));
+    assert!(
+        app.link
+            .as_ref()
+            .is_some_and(|l| l.error.is_none() && l.downloading.is_none())
+    );
+    // Downloaded: in the cache, made the wallpaper as a file chosen.
+    let downloads = link::downloads_dir(&app.paths.video_cache);
+    fs::create_dir_all(&downloads).expect("downloads");
+    let video = downloads.join("abc.webm");
+    let made = std::process::Command::new("ffmpeg")
+        .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi"])
+        .args(["-i", "testsrc2=size=320x180:rate=25:duration=2"])
+        .args(["-c:v", "libvpx-vp9", "-b:v", "300k", "-an"])
+        .arg(&video)
+        .status()
+        .is_ok_and(|s| s.success());
+    if !made {
+        assert!(std::env::var_os("CI").is_none(), "the CI installs ffmpeg");
+        return;
+    }
+    let _ = app.update(Message::Link(LinkMsg::Start));
+    let _ = app.update(Message::Link(LinkMsg::Done(Ok(video.clone()))));
+    assert!(app.link.is_none());
+    assert_eq!(app.video_status, crate::app::VideoStatus::Preparing);
+    let stills = wallpaper_video::make(&app.paths.video_cache, &video).expect("stills");
+    let _ = app.update(Message::VideoReady(video.clone(), Ok(stills)));
+    assert_eq!(
+        app.settings.wallpaper.video.as_deref(),
+        Some(video.as_path())
+    );
+    let bytes = link::downloads_size(&app.paths.video_cache);
+    assert!(bytes > 0);
+    let _ = app.update(Message::Link(LinkMsg::Size(bytes)));
+    {
+        let mut ui = simulator(&app, size);
+        assert!(ui.find(t::downloads_help(bytes)).is_ok());
+        ui.click(t::DOWNLOADS_REMOVE.get()).expect("remove");
+        for message in ui.into_messages().collect::<Vec<_>>() {
+            let _ = app.update(message);
+        }
+    }
+    assert!(!video.exists());
+    assert_eq!(app.settings.wallpaper.video, None);
+    assert!(app.settings.wallpaper.videos.is_empty());
+    // A download that is not a video is not kept.
+    let bad = downloads.join("bad.webm");
+    fs::write(&bad, b"not a video").expect("bad");
+    let _ = app.update(Message::Chosen(PictureFor::Video, Some(bad.clone())));
+    let _ = app.update(Message::VideoReady(
+        bad.clone(),
+        Err(crate::app::VideoStatus::Unreadable),
+    ));
+    assert!(!bad.exists());
+    let _ = tmp;
+    for (query, setting) in [
+        ("youtube", Setting::OwnVideos),
+        ("lien video", Setting::OwnVideos),
+        ("videos telechargees", Setting::VideoDownloads),
     ] {
         let hits = crate::search::search(query);
         assert!(hits.iter().any(|h| h.setting == setting), "{query}");
