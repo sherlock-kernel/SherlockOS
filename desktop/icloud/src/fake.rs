@@ -120,6 +120,8 @@ pub struct Fake {
     pub pushes: u32,
     /// `logout` was called.
     pub logged_out: bool,
+    /// iCloud Drive (lot IC-03).
+    pub drive: crate::fake_drive::FakeDrive,
     base: String,
     counter: u64,
     pending: Option<Pending>,
@@ -149,6 +151,7 @@ impl Fake {
             sms: Vec::new(),
             pushes: 0,
             logged_out: false,
+            drive: crate::fake_drive::FakeDrive::sample(),
             base: String::new(),
             counter: 0,
             pending: None,
@@ -389,6 +392,9 @@ pub fn web_account(fake: &Fake, request: &Recorded) -> Option<String> {
 }
 
 fn route(fake: &mut Fake, request: &Recorded) -> Reply {
+    if let Some(reply) = crate::fake_drive::route(fake, request) {
+        return reply;
+    }
     let path = request.path.as_str();
     if let Some(step) = path.strip_prefix("/appleauth/auth") {
         // Every step after the first echoes the step's session.

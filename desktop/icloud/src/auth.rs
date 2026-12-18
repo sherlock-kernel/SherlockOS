@@ -79,9 +79,9 @@ pub enum Step {
 
 /// One account's client.
 pub struct Client {
-    endpoints: Endpoints,
-    http: Http,
-    data: SessionData,
+    pub(crate) endpoints: Endpoints,
+    pub(crate) http: Http,
+    pub(crate) data: SessionData,
     /// When the last code was asked, for `CodeExpired`.
     asked: Option<Instant>,
     /// A sign-in waits for its code.

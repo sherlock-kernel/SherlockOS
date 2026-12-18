@@ -43,6 +43,21 @@ pub enum Error {
     /// The kept session cannot be renewed: the password must be typed again.
     #[error("password needed")]
     NeedsPassword,
+    /// The web session must be renewed (`Client::resume`), then the call made again.
+    #[error("session to renew")]
+    Expired,
+    /// The account has no iCloud Drive or no iCloud Photos.
+    #[error("no such service")]
+    NoService,
+    /// The item is not there anymore.
+    #[error("gone")]
+    Gone,
+    /// The item changed on iCloud meanwhile (its etag).
+    #[error("changed meanwhile")]
+    Conflict,
+    /// An item of that name is there already.
+    #[error("name taken")]
+    Exists,
     /// The step was asked out of order (a code with no sign-in under way).
     #[error("no sign-in under way")]
     NotSigningIn,
@@ -104,6 +119,11 @@ impl Error {
             Self::Offline => "offline",
             Self::NeedsPassword => "needs-password",
             Self::NotSigningIn => "not-signing-in",
+            Self::Expired => "expired",
+            Self::NoService => "no-service",
+            Self::Gone => "gone",
+            Self::Conflict => "conflict",
+            Self::Exists => "exists",
             Self::Unexpected(_) => "unexpected",
         }
     }
@@ -124,6 +144,11 @@ impl Error {
             "offline" => Self::Offline,
             "needs-password" => Self::NeedsPassword,
             "not-signing-in" => Self::NotSigningIn,
+            "expired" => Self::Expired,
+            "no-service" => Self::NoService,
+            "gone" => Self::Gone,
+            "conflict" => Self::Conflict,
+            "exists" => Self::Exists,
             "unexpected" => Self::unexpected("bus", 0, ""),
             _ => return None,
         })
@@ -150,6 +175,11 @@ mod tests {
             Error::Offline,
             Error::NeedsPassword,
             Error::NotSigningIn,
+            Error::Expired,
+            Error::NoService,
+            Error::Gone,
+            Error::Conflict,
+            Error::Exists,
         ] {
             assert_eq!(Error::from_id(error.id()), Some(error.clone()));
         }

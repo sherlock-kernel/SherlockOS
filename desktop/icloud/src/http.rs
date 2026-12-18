@@ -104,6 +104,21 @@ impl Endpoints {
     }
 }
 
+impl Endpoints {
+    /// Whether `url` is on an iCloud host, which gets iCloud's cookies (an upload's address on
+    /// `*.icloud.com` does; a download's on `*.icloud-content.com` does not).
+    pub fn icloud_host(&self, url: &str) -> bool {
+        if self.local {
+            return self.allows(url);
+        }
+        self.allows(url) && {
+            let rest = url.trim_start_matches("https://");
+            let host = rest.split(['/', '?', '#', ':']).next().unwrap_or("");
+            host.ends_with(".icloud.com") || host.ends_with(".icloud.com.cn")
+        }
+    }
+}
+
 /// Which side of Apple a cookie belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Scope {
@@ -148,6 +163,14 @@ impl Jar {
             .collect::<Vec<_>>()
             .join("; ");
         (!text.is_empty()).then_some(text)
+    }
+
+    /// The value of the cookie `name` of `scope`.
+    pub fn value(&self, scope: Scope, name: &str) -> Option<&str> {
+        self.cookies
+            .iter()
+            .find(|c| c.scope == scope && c.name == name)
+            .map(|c| c.value.as_str())
     }
 
     /// Whether `scope` has the cookie `name`.
@@ -228,6 +251,9 @@ pub(crate) struct Call<'a> {
     pub jar: &'a mut Jar,
 }
 
+/// A body to stream: the body, its content type, the side whose cookies go with it, the jar.
+pub(crate) type Streamed<'a> = (reqwest::blocking::Body, String, Scope, &'a Jar);
+
 /// An answer, read whole within its bound.
 pub(crate) struct Answer {
     pub status: u16,
@@ -278,6 +304,33 @@ impl Http {
             .build()
             .map_err(|_| Error::unexpected("http", 0, "client"))?;
         Ok(Self { client })
+    }
+
+    /// A transfer: `url` called with `body`, if any, within `time`; the answer is read by the
+    /// caller. Download hosts get no cookie (`body` names the side for an upload).
+    pub fn stream(
+        &self,
+        method: Method,
+        url: &str,
+        body: Option<Streamed<'_>>,
+        time: Duration,
+    ) -> Result<reqwest::blocking::Response, Error> {
+        let mut request = match method {
+            Method::Get => self.client.get(url),
+            Method::Post => self.client.post(url),
+            Method::Put => self.client.put(url),
+        }
+        .timeout(time);
+        if let Some((body, content_type, scope, jar)) = body {
+            if let Some(cookies) = jar.header(scope) {
+                request = request.header("Cookie", cookies);
+            }
+            request = request.header("Content-Type", content_type).body(body);
+        }
+        request.send().map_err(|error| {
+            tracing::info!(timeout = error.is_timeout(), "transfer: no answer");
+            Error::Offline
+        })
     }
 
     /// Sends `call`, its cookies with it; takes the cookies of the answer, and reads it within

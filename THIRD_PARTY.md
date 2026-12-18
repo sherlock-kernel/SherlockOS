@@ -84,6 +84,7 @@ The main ones:
 | `x11rb` | XWayland window manager, X11 clipboard | MIT OR Apache-2.0 |
 | `calloop`, `drm`, `gbm`, `input`, `libseat`, `xkbcommon`, `wayland-protocols` | Real session: event loop, KMS, input, seats, keymaps | MIT |
 | `tokio`, `tracing`, `serde`, `serde_json` | Runtime, logs, data | MIT, or MIT OR Apache-2.0 |
+| `unicode-normalization` | iCloud Drive's names, which Apple sends decomposed, made composed (ADR 0077) | (MIT OR Apache-2.0) AND Unicode-3.0 |
 | `quick-xml`, `flate2` | The store's AppStream catalogs: XML read as a stream, gzip | MIT; MIT OR Apache-2.0 |
 | `hayro-jpeg2000`, `moxcms`, `pxfm` | The preview of a request from an Apple device (JPEG 2000) and its colors (ADR 0072) | MIT OR Apache-2.0; BSD-3-Clause OR Apache-2.0 |
 | `crypto-bigint`, `hkdf`, `aes`, `cbc`, `hmac` | The secret exchange of the keyring's prompter (RustCrypto); `aes` also resolves the private address of the earbuds' case opening with the pair's key (ADR 0073); `crypto-bigint` and `hmac` make iCloud's SRP sign-in and its PBKDF2 (ADR 0077) | MIT OR Apache-2.0 |
