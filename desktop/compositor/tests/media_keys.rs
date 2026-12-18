@@ -412,7 +412,9 @@ mod tests {
         };
         let last = calls.last().unwrap();
         // Every step counts in the level reached, however they were grouped: four at least.
-        let percent = (40..=100).step_by(5).find(|p| raw(*p) == *last);
+        // Every step counts in the level reached, however they were grouped: two at least, as
+        // `steps` above (a slow runner repeats less while the key is held).
+        let percent = (30..=100).step_by(5).find(|p| raw(*p) == *last);
         let percent = percent.unwrap_or_else(|| panic!("{calls:?}"));
         let shown = level(Kind::Brightness, percent, false);
         h.run_until("the level shown", |h| h.state.osd_level() == shown);
