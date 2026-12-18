@@ -60,6 +60,9 @@ pub enum Failure {
     },
     /// Too many pixels differ.
     Pixels(Difference),
+    /// A test wrote this capture, but no reference names it nor `unreferenced.txt`: a new
+    /// picture nobody looked at yet (lot PH-04a).
+    Unreferenced,
     /// A picture could not be read or written.
     Image(PathBuf, image::ImageError),
 }
@@ -68,6 +71,7 @@ impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Failure::Missing => write!(f, "no capture written"),
+            Failure::Unreferenced => write!(f, "a capture without a reference"),
             Failure::Size { reference, capture } => write!(
                 f,
                 "size {}x{}, the reference is {}x{}",
@@ -168,6 +172,53 @@ pub fn references(folder: &Path) -> std::io::Result<Vec<String>> {
     }
     names.sort();
     Ok(names)
+}
+
+/// The captures of `folders`, by name: each `<name>-tiny-skia.png`, sorted, each name once.
+pub fn captures(folders: &[PathBuf]) -> Vec<String> {
+    let mut names: Vec<String> = folders
+        .iter()
+        .filter_map(|folder| std::fs::read_dir(folder).ok())
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.ok()?.file_name();
+            name.to_str()?.strip_suffix(SUFFIX).map(str::to_owned)
+        })
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// The captures that need no reference: `unreferenced.txt` of the references' folder, one name
+/// per line, `#` for comments, the reason said in one. A name ending in `*` stands for every
+/// capture it begins.
+pub fn unreferenced(folder: &Path) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(folder.join("unreferenced.txt")) else {
+        return Vec::new();
+    };
+    text.lines()
+        .filter_map(|line| line.split('#').next()?.split_whitespace().next())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Whether `name` is among `listed`, as `unreferenced` reads them.
+pub fn listed(listed: &[String], name: &str) -> bool {
+    listed.iter().any(|entry| match entry.strip_suffix('*') {
+        Some(start) => name.starts_with(start),
+        None => entry == name,
+    })
+}
+
+/// A capture with no reference, kept in `out` as `check` keeps a failing one, so that the CI's
+/// artifact shows it and `accept` may take it.
+pub fn keep_unreferenced(capture: &Path, name: &str, out: &Path) -> Result<(), Failure> {
+    let kept = out.join(format!("{name}{SUFFIX}"));
+    std::fs::create_dir_all(out)
+        .and_then(|()| std::fs::copy(capture, &kept))
+        .map(drop)
+        .map_err(|error| Failure::Image(kept, error.into()))
 }
 
 /// The capture of `name`: the most recent `<name>-tiny-skia.png` of `folders`, as two target
@@ -356,6 +407,38 @@ mod tests {
         assert_eq!(tolerance(&root, "bar"), Ok(TOLERANCE));
         assert_eq!(tolerance(&root, "dock"), Ok(TOLERANCE));
         assert!(tolerance(&root, "big").is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_capture_without_a_reference_is_found_unless_listed() {
+        let root = folder("unreferenced");
+        let (one, two, out) = (root.join("one"), root.join("two"), root.join("out"));
+        std::fs::create_dir_all(&one).unwrap();
+        std::fs::create_dir_all(&two).unwrap();
+        for name in ["bar", "store-page", "new"] {
+            plain(4, 4, 1)
+                .save(one.join(format!("{name}{SUFFIX}")))
+                .unwrap();
+        }
+        plain(4, 4, 1).save(two.join("bar-tiny-skia.png")).unwrap();
+        plain(4, 4, 1).save(two.join("notes.png")).unwrap();
+        let folders = vec![one.clone(), two, root.join("none")];
+        assert_eq!(
+            captures(&folders),
+            ["bar", "new", "store-page"].map(String::from)
+        );
+        assert!(unreferenced(&root).is_empty());
+        let text = "# the docs' pictures\nstore-* # the catalog's\nbar\n\n";
+        std::fs::write(root.join("unreferenced.txt"), text).unwrap();
+        let list = unreferenced(&root);
+        assert_eq!(list, ["store-*", "bar"].map(String::from));
+        assert!(listed(&list, "store-page"));
+        assert!(listed(&list, "bar"));
+        assert!(!listed(&list, "bar-light"));
+        assert!(!listed(&list, "new"));
+        keep_unreferenced(&one.join("new-tiny-skia.png"), "new", &out).unwrap();
+        assert!(out.join("new-tiny-skia.png").exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 

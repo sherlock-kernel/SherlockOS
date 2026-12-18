@@ -13,7 +13,7 @@ fn device(path: &str, name: &str, paired: bool) -> Device {
     Device {
         path: path.to_owned(),
         name: name.to_owned(),
-        kind: Kind::Audio,
+        kind: Kind::Headphones,
         paired,
         connected: false,
         battery: None,

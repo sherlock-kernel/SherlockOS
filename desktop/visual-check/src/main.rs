@@ -2,7 +2,9 @@
 //!
 //! - `visual-check check`: compares each picture of `references/` with the capture the tests
 //!   wrote; a capture that differs beyond the tolerance, has another size or is missing fails,
-//!   and the capture and the picture of the difference go to `target/visual-check/`.
+//!   and the capture and the picture of the difference go to `target/visual-check/`. A capture
+//!   no reference names fails too, unless `references/unreferenced.txt` lists it, and goes there
+//!   as well: a new picture is looked at before it is accepted.
 //! - `visual-check accept [NAME...]`: the current captures become the references: every
 //!   reference without a name, or those named, which also adds a new one.
 //! - `--captures DIR`, repeated: where the captures are, instead of the target's `tmp` folders
@@ -101,7 +103,30 @@ fn check(options: &Options, out: &mut impl std::io::Write) -> Result<bool> {
             }
         }
     }
-    writeln!(out, "{} references, {} failed", names.len(), failed.len())?;
+    // The captures no reference names: new ones, unless listed as needing none.
+    let listed = visual_check::unreferenced(&options.references);
+    let mut unreferenced = Vec::new();
+    for name in visual_check::captures(&options.captures) {
+        if names.contains(&name) || visual_check::listed(&listed, &name) {
+            continue;
+        }
+        let Some(capture) = visual_check::find(&options.captures, &name) else {
+            continue;
+        };
+        let failure = match visual_check::keep_unreferenced(&capture, &name, &options.out) {
+            Ok(()) => Failure::Unreferenced,
+            Err(failure) => failure,
+        };
+        writeln!(out, "NEW   {name}: {failure}")?;
+        unreferenced.push(name);
+    }
+    writeln!(
+        out,
+        "{} references, {} failed, {} captures without a reference",
+        names.len(),
+        failed.len(),
+        unreferenced.len()
+    )?;
     if !failed.is_empty() {
         writeln!(
             out,
@@ -115,7 +140,15 @@ fn check(options: &Options, out: &mut impl std::io::Write) -> Result<bool> {
             "A capture is missing: run its test first (just test-visual), or remove its reference"
         )?;
     }
-    Ok(failed.is_empty())
+    if !unreferenced.is_empty() {
+        writeln!(
+            out,
+            "A capture has no reference. Look at it in {} (the CI's artifact screenshots-diff), then: just accept-screenshots <name>; or, for a capture nobody needs to compare, list it in {} with the reason",
+            options.out.display(),
+            options.references.join("unreferenced.txt").display()
+        )?;
+    }
+    Ok(failed.is_empty() && unreferenced.is_empty())
 }
 
 fn accept(options: &Options, out: &mut impl std::io::Write) -> Result<bool> {

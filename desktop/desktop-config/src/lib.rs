@@ -21,6 +21,7 @@ pub mod graphics;
 pub mod keyboard;
 pub mod locale;
 pub mod lock;
+pub mod phone;
 pub mod pointer;
 pub mod power;
 pub mod recent_apps;
