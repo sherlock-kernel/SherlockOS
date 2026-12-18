@@ -89,6 +89,12 @@ pub struct State {
     pub setting_failed: Option<String>,
     /// Every device's battery (lot PH-03), read when the page opens and at each change.
     pub batteries: Vec<system_services::batteries::Device>,
+    /// How sound goes to each headset (lot PH-04c), read when the page opens, at each change of
+    /// BlueZ and of the sound devices: WirePlumber switches to the call profile while an
+    /// application uses the microphone.
+    pub links: Vec<system_services::audio::Link>,
+    /// `pactl`, or the tests' stand-in, for the links.
+    pub pactl: system_services::audio::Pactl,
     /// The paired devices and those around, as rows that arrive and leave (lot UX-12): a
     /// device found opens its place, one that is gone closes it.
     pub mine: Rows,
@@ -136,6 +142,9 @@ pub enum Msg {
     /// A source of the devices' batteries changed: read them again (lot PH-03).
     BatteriesChanged,
     Batteries(Vec<system_services::batteries::Device>),
+    /// The sound devices changed (`pactl subscribe`): read the headsets' links again.
+    LinksChanged,
+    Links(Vec<system_services::audio::Link>),
 }
 
 /// Runs `call` on the system bus for actions; its result comes back as `Msg::Done`.
@@ -221,6 +230,19 @@ pub fn read_batteries() -> Task<Msg> {
             system_services::batteries::read(&system, &session).await
         },
         Msg::Batteries,
+    )
+}
+
+/// Reads how sound goes to each headset (lot PH-04c); nothing when `pactl` does not answer.
+pub fn read_links(pactl: system_services::audio::Pactl) -> Task<Msg> {
+    Task::perform(
+        async move {
+            pactl.bluetooth_links().unwrap_or_else(|problem| {
+                tracing::debug!(%problem, "the headsets' links not read");
+                Vec::new()
+            })
+        },
+        Msg::Links,
     )
 }
 
@@ -371,7 +393,13 @@ impl State {
         self.failure = None;
         self.mode_failed = None;
         self.setting_failed = None;
-        Task::batch([read(), read_earbuds(), read_settings(), read_batteries()])
+        Task::batch([
+            read(),
+            read_earbuds(),
+            read_settings(),
+            read_batteries(),
+            read_links(self.pactl.clone()),
+        ])
     }
 
     /// The earbuds read: a mode asked is forgotten once the earbuds confirm it, report
@@ -555,6 +583,8 @@ impl State {
             Msg::EarbudsChanged => return Task::batch([read_earbuds(), read_settings()]),
             Msg::BatteriesChanged => return read_batteries(),
             Msg::Batteries(devices) => self.batteries = devices,
+            Msg::LinksChanged => return read_links(self.pactl.clone()),
+            Msg::Links(links) => self.links = links,
             Msg::Earbuds(entries) => self.earbuds_read(entries),
             Msg::Mode(path, mode) => return self.choose_mode(path, mode),
             Msg::ModeAsked(_, Ok(())) => {}

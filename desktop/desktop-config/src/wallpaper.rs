@@ -21,6 +21,9 @@
 //! interval = 30
 //! # true: in a shuffled order; false (default): in the order of their names.
 //! shuffle = false
+//! # A video of the user's, played in a loop without sound over `path`, its still frame (lot
+//! # PZ-13): it comes before the slideshow.
+//! video = /home/me/.cache/sherlockos/wallpaper-videos/waves.webm
 //! ```
 
 use sherlock_ui::wallpapers::{self, ThemeVariant};
@@ -106,6 +109,10 @@ pub struct Config {
     pub slideshow: Slideshow,
     pub interval: Interval,
     pub shuffle: bool,
+    /// A video played in a loop, without sound, over `path`, its still frame (lot PZ-13): the
+    /// compositor shows the still first, then the video once its first frame is there. Every
+    /// other reader (the lock screen, the backdrops, the accent) takes the still.
+    pub video: Option<PathBuf>,
 }
 
 /// Where the pictures of a slideshow come from (lot PZ-04).
@@ -291,6 +298,7 @@ impl Default for Config {
             slideshow: Slideshow::Off,
             interval: Interval::default(),
             shuffle: false,
+            video: None,
         }
     }
 }
@@ -352,8 +360,12 @@ impl Config {
     }
 
     /// What shows in the theme `variant` at the `slot` of the slideshow (`slot`): its picture
-    /// of the moment, or `choice` without a slideshow or when it has no picture.
+    /// of the moment, or `choice` without a slideshow or when it has no picture. With a video
+    /// (lot PZ-13), its still: the video comes before the slideshow.
     pub fn shown(&self, variant: ThemeVariant, dirs: &[PathBuf], slot: u64) -> Choice {
+        if self.video.is_some() {
+            return self.choice(variant);
+        }
         let mut slides = self.slides(variant, dirs);
         if slides.is_empty() {
             return self.choice(variant);
@@ -439,6 +451,9 @@ impl Config {
                     .parse()
                     .map_err(|_| format!("expected true or false, not {value:?}"))?;
             }
+            "video" if value.is_empty() => self.video = None,
+            "video" if value.starts_with('/') => self.video = Some(value.into()),
+            "video" => return Err(format!("expected a video from /, not {value:?}")),
             key => return Err(format!("unknown key {key:?}")),
         }
         Ok(())
@@ -465,10 +480,11 @@ impl Config {
     }
 
     /// Each key and its value as written in the file; an absent one is an empty value.
-    fn values(&self) -> [(&'static str, String); 9] {
+    fn values(&self) -> [(&'static str, String); 10] {
         let path = self.path.as_ref().map(|p| p.display().to_string());
         let own: Vec<String> = self.own.iter().map(|p| p.display().to_string()).collect();
         let light = self.path_light.as_ref().map(|p| p.display().to_string());
+        let video = self.video.as_ref().map(|p| p.display().to_string());
         let slideshow = match &self.slideshow {
             Slideshow::Off => String::new(),
             Slideshow::Collection => String::from("collection"),
@@ -484,6 +500,7 @@ impl Config {
             ("slideshow", slideshow),
             ("interval", self.interval.to_string()),
             ("shuffle", self.shuffle.to_string()),
+            ("video", video.unwrap_or_default()),
         ]
     }
 
@@ -905,6 +922,31 @@ mod tests {
         // Relative paths in the file are left out.
         let read = Config::parse("own = walls/x.png;/walls/y.png").unwrap();
         assert_eq!(read.own, [PathBuf::from("/walls/y.png")]);
+    }
+
+    /// Lot PZ-13: a video, read and written back; its still shows, before any slideshow.
+    #[test]
+    fn a_video_comes_before_the_slideshow_with_its_still() {
+        let text = "video = /cache/waves.webm\npath = /cache/waves.png\nslideshow = collection\n";
+        let config = Config::parse(text).unwrap();
+        assert_eq!(
+            config.video.as_deref(),
+            Some(Path::new("/cache/waves.webm"))
+        );
+        assert_eq!(Config::parse(&config.write_into("")).unwrap(), config);
+        let still = Choice::Path("/cache/waves.png".into());
+        assert_eq!(config.shown(ThemeVariant::Dark, &[], 3), still);
+        // Taken away: the slideshow again; a relative video is refused.
+        let mut off = config.clone();
+        off.video = None;
+        let written = Config::parse(&off.write_into(text)).unwrap();
+        assert_eq!(written.video, None);
+        assert!(matches!(
+            written.shown(ThemeVariant::Dark, &[], 0),
+            Choice::Installed(_)
+        ));
+        assert!(Config::parse("video = waves.webm").is_err());
+        assert_eq!(Config::default().video, None);
     }
 
     /// Lot PZ-04: the slideshow's keys, read and written back.

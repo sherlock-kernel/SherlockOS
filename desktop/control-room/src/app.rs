@@ -961,6 +961,7 @@ impl App {
         let pactl = app.pactl();
         let audio = Task::perform(async move { sound::read(&pactl) }, Message::Audio);
         let catalog = app.load_catalog();
+        app.bluetooth.pactl = app.pactl();
         let bluetooth = match app.page {
             Page::Bluetooth => app.bluetooth.open().map(Message::Bluetooth),
             Page::Lock => app.dynamic_lock.open().map(Message::DynamicLock),
@@ -1183,7 +1184,13 @@ impl App {
             false => Subscription::none(),
         };
         let bluetooth = if self.page == Page::Bluetooth {
-            Subscription::run(crate::bluetooth::changes).map(Message::Bluetooth)
+            // The headsets' links follow the sound devices (lot PH-04c).
+            let links = Subscription::run_with(self.paths.pactl.clone(), crate::follow::sound)
+                .map(|()| Message::Bluetooth(crate::bluetooth::Msg::LinksChanged));
+            Subscription::batch([
+                Subscription::run(crate::bluetooth::changes).map(Message::Bluetooth),
+                links,
+            ])
         } else if self.page == Page::Lock {
             Subscription::run(crate::dynamic_lock::follow).map(Message::DynamicLock)
         } else {
