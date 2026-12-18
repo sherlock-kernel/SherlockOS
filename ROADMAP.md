@@ -693,6 +693,7 @@ The AUR packages the user installed himself, updated after he read what changed 
 | - | Dual-boot install, updates, hardware tests | In progress (beta 1) |
 | S-19 | Boot menu theme: SherlockOS's GRUB theme at two scales, the other systems, the firmware's settings, the menu hidden after a good boot | Done (#561) |
 | S-31b | GRUB's theme on machines without a serial port | Done (#714) |
+| S-42 | The boot menu's countdown bar: thin, in a band of its own under the entries, never over the countdown's text; the compact theme read again by GRUB; the layout checked at the build on 18 screens in both languages | In review |
 | S-20 | Boot splash: SherlockOS's on two-step, the maker's logo kept, from the boot to the login screen and at shutdown | Done (#563) |
 | S-21 | Installer: the engine and its automated install, tested in the CI (S-21a, S-21b); the window, beside Windows, LUKS2, Wi-Fi, keyboard, English first (S-21c to S-21m, S-21s, S-21x) | Done |
 | S-28, S-29 | The install key opens the installer without a login; the encrypted volume closed whatever held it | Done (#679, #684) |
