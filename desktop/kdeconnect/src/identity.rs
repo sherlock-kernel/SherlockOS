@@ -26,7 +26,8 @@ pub const PROTOCOL_VERSION: i64 = 8;
 /// The UDP port of the broadcasts.
 pub const UDP_PORT: u16 = 1716;
 /// The TCP ports a device listens on: the first free from 1716. A port announced outside them
-/// is ignored, as KDE Connect does.
+/// is not connected to, as KDE Connect does (`Hello::tcp_port` is the announced one; the daemon
+/// checks it against these, the tests' loopback against theirs).
 pub const MIN_TCP_PORT: u16 = 1716;
 pub const MAX_TCP_PORT: u16 = 1764;
 
@@ -145,7 +146,7 @@ fn protocol(body: Body<'_>) -> Result<i64, Invalid> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hello {
     pub device_id: String,
-    /// The TCP port it listens on (a broadcast's), within 1716 to 1764.
+    /// The TCP port it says it listens on (a broadcast's).
     pub tcp_port: Option<u16>,
     /// The device this hello is meant for (on a TCP socket).
     pub target: Option<String>,
@@ -162,7 +163,7 @@ impl Hello {
         let tcp_port = body
             .i64("tcpPort")
             .and_then(|port| u16::try_from(port).ok())
-            .filter(|port| (MIN_TCP_PORT..=MAX_TCP_PORT).contains(port));
+            .filter(|port| *port != 0);
         Ok(Hello {
             device_id,
             tcp_port,
@@ -298,9 +299,9 @@ mod tests {
             Ok(())
         );
         assert_eq!(hello.check_target(&new_device_id()), Err(Invalid::Target));
-        let far = br#"{"type":"kdeconnect.identity","body":{"deviceId":"740bd4b9b4184ee497d6caf1da8151be","protocolVersion":8,"tcpPort":22}}"#;
+        let zero = br#"{"type":"kdeconnect.identity","body":{"deviceId":"740bd4b9b4184ee497d6caf1da8151be","protocolVersion":8,"tcpPort":0}}"#;
         assert_eq!(
-            Hello::from_packet(&Packet::parse(far).unwrap())
+            Hello::from_packet(&Packet::parse(zero).unwrap())
                 .unwrap()
                 .tcp_port,
             None
