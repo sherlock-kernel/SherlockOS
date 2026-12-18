@@ -23,8 +23,16 @@ fn main() -> ExitCode {
 }
 
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let system = zbus::Connection::system().await?;
-    let session = zbus::Connection::session().await?;
+    // No call waits forever on a peer: a stuck obexd, BlueZ or PipeWire costs one reply, not
+    // the service. Long enough for a pairing the user confirms on the phone.
+    let system = zbus::connection::Builder::system()?
+        .method_timeout(phone::service::CALL_TIMEOUT)
+        .build()
+        .await?;
+    let session = zbus::connection::Builder::session()?
+        .method_timeout(phone::service::CALL_TIMEOUT)
+        .build()
+        .await?;
     let var = |key: &str| std::env::var_os(key);
     let paths = phone::service::Paths {
         settings: desktop_config::phone::config_file(var),

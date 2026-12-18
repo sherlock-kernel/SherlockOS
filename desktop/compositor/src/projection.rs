@@ -164,6 +164,102 @@ fn logical(mode: Mode, scale: f64) -> Size<f64, Logical> {
         .into()
 }
 
+/// The dots per inch a point is given on a screen other than the laptop's, for its own scale
+/// (lot Q-322): a 27-inch 4K screen (163 dots per inch) gets 1.5, a 24-inch 1080p one 1.
+const DOTS_PER_POINT: f64 = 110.0;
+/// The smallest size in points a screen's own scale leaves it.
+const ROOM: (f64, f64) = (1280.0, 720.0);
+
+/// The scale a screen other than the laptop's gets of its own when nothing was chosen for it
+/// (lot Q-322): from its size in pixels and in millimetres (its EDID), about `DOTS_PER_POINT`
+/// dots per inch per point, in quarters, from 1 to 3, and never so large that it would show
+/// less than `ROOM` points. A size of 0 is how an EDID says « a projector » (or a size it does
+/// not know): 1. Never under 1, as on Windows, macOS, GNOME and KDE.
+pub fn natural_scale(pixels: (i32, i32), millimetres: (i32, i32)) -> f64 {
+    if pixels.0 <= 0 || pixels.1 <= 0 || millimetres.0 <= 0 || millimetres.1 <= 0 {
+        return 1.0;
+    }
+    let dpi = f64::from(pixels.0) / (f64::from(millimetres.0) / 25.4);
+    let wanted = (dpi / DOTS_PER_POINT * 4.0).round() / 4.0;
+    let room = (f64::from(pixels.0) / ROOM.0).min(f64::from(pixels.1) / ROOM.1);
+    let room = (room * 4.0).floor() / 4.0;
+    wanted.min(room).clamp(1.0, 3.0)
+}
+
+/// The scale a screen keeps of its own, from its scale `now` (lot Q-322): the laptop's keeps
+/// whatever it has; another screen never goes under 1 (a 0.5 left by the « Dupliquer » of
+/// before, or saved so in `displays.conf`), and takes its `natural` scale instead.
+pub fn own_scale(internal: bool, now: f64, natural: f64) -> f64 {
+    if internal || now >= 1.0 {
+        now
+    } else {
+        natural.max(1.0)
+    }
+}
+
+/// `area` points fitted into a frame of `pixels`, centred (lot Q-322): the scale they are drawn
+/// at, and the rectangle of the frame they fill, `(x, y, width, height)`; the rest stays black.
+pub fn fitted(pixels: (i32, i32), area: (i32, i32)) -> (f64, (i32, i32, i32, i32)) {
+    let fit = (f64::from(pixels.0) / f64::from(area.0.max(1)))
+        .min(f64::from(pixels.1) / f64::from(area.1.max(1)));
+    let size = (
+        (f64::from(area.0) * fit).round() as i32,
+        (f64::from(area.1) * fit).round() as i32,
+    );
+    let at = ((pixels.0 - size.0) / 2, (pixels.1 - size.1) / 2);
+    (fit, (at.0, at.1, size.0, size.1))
+}
+
+/// « Dupliquer » for two screens, each given by its mode in pixels and its own scale (lot
+/// Q-322), as Windows, macOS, GNOME and KDE do it: the shared desktop is the smaller of the two,
+/// at its own scale (a projector of 1024 × 768 at 1, sharp); the other screen mirrors it, scaled
+/// up to fill its frame, with black bars where the shapes differ. Neither screen changes its
+/// scale: the « Étendre » that follows finds each at its own.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Duplicated {
+    /// Where the second screen goes in the space, the laptop's at the origin: centred on it.
+    pub second_at: (i32, i32),
+    /// The second screen is the shared desktop, and the laptop's mirrors it; else the reverse.
+    pub second_shown: bool,
+    /// The shared desktop, in points.
+    pub desktop: (i32, i32),
+    /// The scale the mirror draws the desktop at, and the rectangle of its frame it fills.
+    pub fit: f64,
+    pub frame: (i32, i32, i32, i32),
+}
+
+/// The size in points of a screen of `pixels` at `scale`, rounded as the space does it.
+fn points(pixels: (i32, i32), scale: f64) -> (i32, i32) {
+    (
+        (f64::from(pixels.0) / scale).round() as i32,
+        (f64::from(pixels.1) / scale).round() as i32,
+    )
+}
+
+/// Which of two screens of `laptop` and `second` points is the shared desktop of « Dupliquer »:
+/// the second when it is the smaller (`Duplicated`).
+pub fn second_shown(laptop: (i32, i32), second: (i32, i32)) -> bool {
+    let area = |(w, h): (i32, i32)| i64::from(w) * i64::from(h);
+    area(second) < area(laptop)
+}
+
+/// « Dupliquer » for a laptop's screen of `laptop` pixels at its scale and a second screen of
+/// `second` pixels at its own (`Duplicated`).
+pub fn duplicate(laptop: ((i32, i32), f64), second: ((i32, i32), f64)) -> Duplicated {
+    let (l, s) = (points(laptop.0, laptop.1), points(second.0, second.1));
+    let shown = second_shown(l, s);
+    let (desktop, mirror) = if shown { (s, laptop.0) } else { (l, second.0) };
+    let (fit, frame) = fitted(mirror, desktop);
+    let centred = |a: i32, b: i32| (f64::from(a - b) / 2.0).round() as i32;
+    Duplicated {
+        second_at: (centred(l.0, s.0), centred(l.1, s.1)),
+        second_shown: shown,
+        desktop,
+        fit,
+        frame,
+    }
+}
+
 impl State {
     /// Where Do not disturb is switched for a projection (`notifications.conf`).
     pub fn set_projection_notifications(&mut self, path: Option<PathBuf>) {
@@ -202,7 +298,8 @@ impl State {
     }
 
     /// The main screen among the lit ones (`main_index`): where the pointer starts, the bar,
-    /// the dock and the notifications show, and the game mode opens (lot G-04).
+    /// the dock and the notifications show, and the game mode opens (lot G-04). When it mirrors
+    /// a smaller screen (« Dupliquer » on a projector, lot Q-322), the screen it shows.
     pub fn main_screen(&self) -> Option<Output> {
         let places: Vec<(bool, Option<(i32, i32)>)> = self
             .screens
@@ -215,7 +312,8 @@ impl State {
                 (internal(&s.output), at)
             })
             .collect();
-        Some(self.screens.get(main_index(&places)?)?.output.clone())
+        let main = self.screens.get(main_index(&places)?)?.output.clone();
+        Some(self.mirror_of(&main).unwrap_or(main))
     }
 
     /// How the screens are projected now, as far as one of the four says it.
@@ -464,6 +562,9 @@ impl State {
                 }
                 self.projection.presenting =
                     matches!(choice, Projection::Duplicate | Projection::Extend);
+                if choice == Projection::Duplicate {
+                    self.gather_on_desktop();
+                }
                 if let Some((_, second)) = self.projection_screens() {
                     self.remember_projection(&second, choice);
                 }
@@ -473,8 +574,25 @@ impl State {
         }
     }
 
+    /// The scale `output` keeps of its own (`own_scale`, lot Q-322): what it has, except under 1
+    /// on a screen other than the laptop's, which takes its natural scale (`natural_scale`).
+    pub fn own_scale_of(&self, output: &Output) -> f64 {
+        let now = output.current_scale().fractional_scale();
+        let pixels = output
+            .current_mode()
+            .map_or((0, 0), |m| (m.size.w, m.size.h));
+        let size = output.physical_properties().size;
+        own_scale(
+            internal(output),
+            now,
+            natural_scale(pixels, (size.w, size.h)),
+        )
+    }
+
     /// The configuration of `choice`: each screen at its current mode (its preferred one when
-    /// it is off) and scale, the laptop's at the origin.
+    /// it is off) and its own scale (`own_scale_of`), the laptop's at the origin. « Dupliquer »
+    /// centres the second on the laptop's (`duplicate`): the smaller of the two is the desktop
+    /// both show, the other mirrors it (`State::mirror_of`).
     pub fn projection_wanted(&self, choice: Projection) -> Option<Vec<Wanted>> {
         let (laptop, second) = self.projection_screens()?;
         let heads = self.heads();
@@ -484,7 +602,6 @@ impl State {
                 .or_else(|| screen.details.modes.first().copied())
                 .or_else(|| o.current_mode())
         };
-        let scale_of = |o: &Output| o.current_scale().fractional_scale();
         let (laptop_mode, second_mode) = (mode_of(&laptop)?, mode_of(&second)?);
         let at = |output: &Output, mode: Mode, x: i32, y: i32, scale: f64| Wanted {
             output: output.clone(),
@@ -499,14 +616,12 @@ impl State {
             output: output.clone(),
             on: None,
         };
-        let laptop_scale = scale_of(&laptop);
+        let laptop_scale = self.own_scale_of(&laptop);
+        let second_scale = self.own_scale_of(&second);
         let laptop_size = logical(laptop_mode, laptop_scale);
         let mut wanted = match choice {
             Projection::Laptop => vec![at(&laptop, laptop_mode, 0, 0, laptop_scale), off(&second)],
-            Projection::Second => vec![
-                off(&laptop),
-                at(&second, second_mode, 0, 0, scale_of(&second)),
-            ],
+            Projection::Second => vec![off(&laptop), at(&second, second_mode, 0, 0, second_scale)],
             Projection::Extend => vec![
                 at(&laptop, laptop_mode, 0, 0, laptop_scale),
                 at(
@@ -514,28 +629,47 @@ impl State {
                     second_mode,
                     laptop_size.w.round() as i32,
                     0,
-                    scale_of(&second),
+                    second_scale,
                 ),
             ],
             Projection::Duplicate => {
-                // The second shows the whole of the laptop's screen: its size in points covers
-                // it, centred on it.
-                let (w, h) = (f64::from(second_mode.size.w), f64::from(second_mode.size.h));
-                let fit = (w / laptop_size.w).min(h / laptop_size.h);
-                let scale = (fit * 4.0).floor().max(2.0) / 4.0;
-                let scale = scale.clamp(0.5, 4.0);
-                let size = logical(second_mode, scale);
-                let x = ((laptop_size.w - size.w) / 2.0).round() as i32;
-                let y = ((laptop_size.h - size.h) / 2.0).round() as i32;
+                let pixels = |m: Mode| (m.size.w, m.size.h);
+                let duplicated = duplicate(
+                    (pixels(laptop_mode), laptop_scale),
+                    (pixels(second_mode), second_scale),
+                );
+                let (x, y) = duplicated.second_at;
                 vec![
                     at(&laptop, laptop_mode, 0, 0, laptop_scale),
-                    at(&second, second_mode, x, y, scale),
+                    at(&second, second_mode, x, y, second_scale),
                 ]
             }
         };
         // Any other screen stays as it is.
         wanted.retain(|w| w.output == laptop || w.output == second);
         Some(wanted)
+    }
+
+    /// The screens are as `choice` would put them: places and scales.
+    fn projected_as_wanted(&self, choice: Projection) -> bool {
+        let Some(wanted) = self.projection_wanted(choice) else {
+            return false;
+        };
+        let heads = self.heads();
+        wanted.iter().all(|w| {
+            let lit = heads
+                .iter()
+                .find(|(s, _)| s.output == w.output)
+                .and_then(|(_, lit)| *lit);
+            match (&w.on, lit) {
+                (None, None) => true,
+                (Some(setting), Some(lit)) => {
+                    setting.position.is_none_or(|p| p == lit.position)
+                        && setting.scale.is_none_or(|s| (s - lit.scale).abs() < 1e-6)
+                }
+                _ => false,
+            }
+        })
     }
 
     /// Switches Do not disturb on for a projection, or back off once it ends if a projection
@@ -589,7 +723,14 @@ impl State {
             // Already as last time (the screens placed from displays.conf): nothing to do. The
             // projection lays its screens out again, the main one at the origin and the other on
             // its right, which undid an arrangement made in Control Room at each start (lot G-02).
-            if let Some(choice) = saved.filter(|c| state.projection_now() != Some(*c)) {
+            // « Dupliquer » is laid out again unless it already is as it would be: a projector
+            // saved at 0.5 by the « Dupliquer » of before lot Q-322 comes back at its own scale,
+            // centred, and the laptop's screen mirrors it.
+            let again = |c: &Projection| {
+                state.projection_now() != Some(*c)
+                    || (*c == Projection::Duplicate && !state.projected_as_wanted(*c))
+            };
+            if let Some(choice) = saved.filter(again) {
                 tracing::info!(
                     screen = output.name(),
                     choice = choice.as_str(),
@@ -655,13 +796,78 @@ impl State {
     }
 
     /// The laptop's screen while a presentation runs (« Dupliquer » or « Étendre » chosen with
-    /// Super + P, both screens still there): where notifications go (lot D-39b).
+    /// Super + P, both screens still there): where notifications go (lot D-39b). When it
+    /// mirrors a smaller screen, the screen it shows, which both screens show (lot Q-322).
     pub fn presentation_screen(&self) -> Option<Output> {
         if !self.projection.presenting {
             return None;
         }
         let (laptop, _) = self.projection_screens()?;
-        self.space.outputs().any(|o| *o == laptop).then_some(laptop)
+        if !self.space.outputs().any(|o| *o == laptop) {
+            return None;
+        }
+        Some(self.mirror_of(&laptop).unwrap_or(laptop))
+    }
+
+    /// « Dupliquer » made the laptop's screen a mirror of a smaller one (lot Q-322): the
+    /// windows and the pointer that only the laptop's showed come onto the shared desktop,
+    /// on their spring; maximized and snapped ones are fitted to it.
+    fn gather_on_desktop(&mut self) {
+        let Some((laptop, _)) = self.projection_screens() else {
+            return;
+        };
+        let Some(desktop) = self.mirror_of(&laptop) else {
+            return;
+        };
+        let Some(area) = self.space.output_geometry(&desktop) else {
+            return;
+        };
+        let middle =
+            |r: Rectangle<i32, Logical>| r.loc.to_f64() + r.size.to_f64().downscale(2.0).to_point();
+        if let Some(pointer) = self.seat.get_pointer()
+            && !area.to_f64().contains(pointer.current_location())
+        {
+            self.pointer_motion(middle(area), 0);
+        }
+        self.reflow(&desktop);
+        let Some(work) = self.work_area(&desktop) else {
+            return;
+        };
+        // Whole windows (their title bar included) not inside the desktop's work area come in:
+        // pushed in from the side they stick out of, at its top left corner when larger.
+        let inside = |window: &smithay::desktop::Window,
+                      loc: Point<i32, Logical>,
+                      size: Size<i32, Logical>| {
+            let inset = crate::decorations::inset(window);
+            let whole: Size<i32, Logical> = Size::from((size.w, size.h + inset));
+            let top = loc.y - inset;
+            let clamp =
+                |at: i32, len: i32, from: i32, room: i32| at.min(from + room - len).max(from);
+            Point::from((
+                clamp(loc.x, whole.w, work.loc.x, work.size.w),
+                clamp(top, whole.h, work.loc.y, work.size.h) + inset,
+            ))
+        };
+        let windows: Vec<smithay::desktop::Window> = self.space.elements().cloned().collect();
+        for window in windows {
+            let Some(geometry) = self.space.element_geometry(&window) else {
+                continue;
+            };
+            let loc = inside(&window, geometry.loc, geometry.size);
+            if loc == geometry.loc {
+                continue;
+            }
+            crate::window_data(&window)
+                .motion
+                .borrow_mut()
+                .animate_next_change();
+            self.move_window(&window, loc, false);
+        }
+        tracing::info!(
+            desktop = desktop.name(),
+            mirror = laptop.name(),
+            "« Dupliquer »: the laptop's screen mirrors the smaller one"
+        );
     }
 
     /// The screen of a new anchored surface that names none: the main screen for the bar, the
@@ -677,12 +883,13 @@ impl State {
         self.pointer_output()
     }
 
-    /// The screen the panel and the bubble show on: the laptop's when lit, else the other.
+    /// The screen the panel and the bubble show on: the laptop's when lit, else the other; the
+    /// one the laptop's shows when it mirrors it (lot Q-322).
     pub fn projection_main(&self) -> Option<Output> {
         let (laptop, second) = self.projection_screens()?;
         let lit = |o: &Output| self.space.outputs().any(|x| x == o);
         if lit(&laptop) {
-            Some(laptop)
+            Some(self.mirror_of(&laptop).unwrap_or(laptop))
         } else {
             lit(&second).then_some(second)
         }
@@ -1032,6 +1239,67 @@ mod tests {
     }
 
     use super::*;
+
+    /// Lot Q-322: the author's laptop (1920 × 1080) and the classroom's NEC projector (1024 ×
+    /// 768, 4:3). The projector is the desktop at scale 1, sharp; the laptop's screen mirrors it,
+    /// scaled up to its height, black bars on the sides. Before, the projector was put at 0.5
+    /// and showed the laptop's 1920 × 1080 shrunk into 960 × 540.
+    #[test]
+    fn duplicated_on_a_projector_the_projector_is_the_desktop_at_scale_1() {
+        let d = duplicate(((1920, 1080), 1.0), ((1024, 768), 1.0));
+        assert!(d.second_shown);
+        assert_eq!(d.desktop, (1024, 768));
+        assert_eq!(d.second_at, (448, 156));
+        assert!((d.fit - 1.406_25).abs() < 1e-9, "{}", d.fit);
+        assert_eq!(d.frame, (240, 0, 1440, 1080));
+    }
+
+    /// Lot Q-322: a 2560 × 1600 laptop at 1.5 and a 1280 × 800 projector: the projector is the
+    /// desktop, and the laptop's screen shows it at exactly 2, without bars.
+    #[test]
+    fn duplicated_on_a_projector_of_half_the_pixels_the_laptop_doubles_it() {
+        let d = duplicate(((2560, 1600), 1.5), ((1280, 800), 1.0));
+        assert!(d.second_shown);
+        assert_eq!(d.desktop, (1280, 800));
+        assert_eq!(d.fit, 2.0);
+        assert_eq!(d.frame, (0, 0, 2560, 1600));
+        assert_eq!(d.second_at, (214, 134));
+    }
+
+    /// Lot Q-322: a 1366 × 768 laptop and a 1920 × 1080 television: the laptop's screen is the
+    /// desktop, and the television mirrors it, scaled up; its own scale stays 1.
+    #[test]
+    fn duplicated_on_a_larger_television_the_television_mirrors_the_laptop() {
+        let d = duplicate(((1366, 768), 1.0), ((1920, 1080), 1.0));
+        assert!(!d.second_shown);
+        assert_eq!(d.desktop, (1366, 768));
+        assert!(d.fit > 1.4 && d.fit < 1.41, "{}", d.fit);
+        assert_eq!(d.frame, (0, 0, 1920, 1079));
+        assert_eq!(d.second_at, (-277, -156));
+        // The same size: the laptop's is the desktop, as before.
+        assert!(!duplicate(((1920, 1080), 1.0), ((1920, 1080), 1.0)).second_shown);
+    }
+
+    /// Lot Q-322: a screen other than the laptop's never goes under 1: the 0.5 left by the
+    /// « Dupliquer » of before gives way to its natural scale, from its size and pixels.
+    #[test]
+    fn a_screen_other_than_the_laptops_never_scales_under_1() {
+        // The projector: its EDID gives no size.
+        assert_eq!(natural_scale((1024, 768), (0, 0)), 1.0);
+        // Even with a made-up small size, never under 1 nor below 1280 × 720 points.
+        assert_eq!(natural_scale((1024, 768), (100, 75)), 1.0);
+        // A 24-inch 1080p screen, a 27-inch 1440p one: 1; a 27-inch 4K one: 1.5.
+        assert_eq!(natural_scale((1920, 1080), (531, 299)), 1.0);
+        assert_eq!(natural_scale((2560, 1440), (597, 336)), 1.0);
+        assert_eq!(natural_scale((3840, 2160), (597, 336)), 1.5);
+        // A television of 1.4 m: 1.
+        assert_eq!(natural_scale((3840, 2160), (1430, 800)), 1.0);
+        assert_eq!(own_scale(false, 0.5, 1.0), 1.0);
+        assert_eq!(own_scale(false, 0.5, 1.5), 1.5);
+        assert_eq!(own_scale(false, 1.25, 1.0), 1.25);
+        // The laptop's keeps what it has.
+        assert_eq!(own_scale(true, 0.75, 1.0), 0.75);
+    }
 
     #[test]
     fn the_panel_appears_and_the_highlight_slides() {

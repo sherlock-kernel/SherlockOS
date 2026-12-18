@@ -91,10 +91,44 @@ extension kept), its size bounded by 50 GB, its date between 1970 and 9999. An a
 the PCS cookies is `Adp` (ADP's approval missing); a 401, 421, 423 or 450 is `Expired`: the
 service renews the session with `resume` and calls again.
 
+**iCloud Photos** (`photos.rs`, lot IC-08). CloudKit's `ckdatabasews`, database
+`com.apple.photos.cloud`, zone `PrimarySync`, private database, as pyicloud and icloudpd call it
+(`remapEnums` and iCloud.com's query). `Client::photo_albums` first asks `CheckIndexingState`
+(three times: Apple may say `RUNNING` once for a ready library); a library still indexing is
+`Indexing`. It then gives the smart albums (`AlbumKind`: the library, « Favoris », « Vidéos »,
+« Live Photos », « Captures d'écran », panoramas, slow motion, time-lapse, bursts; not the
+hidden photos, locked on the iPhone, nor the recently deleted) and the user's albums
+(`CPLAlbumByPositionLive`, page after page by `continuationMarker`, folders walked and their
+albums listed with the others, a folder not listed itself), each counted by
+`HyperionIndexCountLookup` (`internal/records/query/batch`, 20 albums a batch).
+`Client::photos` gives a page of an album, newest first: the library's list
+(`CPLAssetAndMasterByAssetDateWithoutHiddenOrDeleted`), a smart album's
+(`CPLAssetAndMasterInSmartAlbumByAssetDate` and its `smartAlbum`) or an album's
+(`CPLContainerRelationLiveByAssetDate` and its `parentId`). Apple's lists go from the oldest by
+rank (`startRank`, `ASCENDING`): the page is asked from the other end with the album's count, and
+turned around; 100 photos a page at most.
+
+A photo (`Photo`) is a master (the original: its name, its type, its resources) and an asset
+(the dates, the favourite, the edit). Its name is the master's `filenameEnc` (Base64 of UTF-8),
+cleaned like Drive's (`IMG_0042.HEIC`); without one, the identifier and the type's extension.
+Its resources (`Resource`): the original, a Live Photo's video (`resOriginalVidCompl`, named
+`IMG_0042.MOV`), the edited rendering (`resJPEGFull`, the asset's), and Apple's JPEG renderings,
+medium (`resJPEGMed`) and thumbnail (`resJPEGThumb`). Each keeps its size (50 GB at most), its
+type, its dimensions and its download address, only on Apple's hosts in `https`; `Debug` does
+not print the address, which opens the file to whoever has it. A hidden or deleted photo, one
+without an original or with a bad identifier, is left out. The dates are kept from 1900 to 9999.
+`Client::download_resource` downloads as Drive's files do (the same code, `web.rs`): no cookie,
+3 redirects at most, Apple's size exactly. The addresses expire: a refused one is `Gone`, and
+`Client::photo` reads the photo again (`records/lookup` of its asset and master) with fresh
+ones, or says `Gone` when it was deleted. An answer is read within 4 MiB; ADP's refusal
+(« private db access disabled », a missing PCS cookie) is `Adp`, an expired web session
+`Expired`, as for Drive.
+
 **The errors** (`error.rs`). One case per thing the user must hear (ADR 0077's table), read from
 the status, `serviceErrors`' codes (`-20101`, `-20751`, `-20209`, `-21669`) and the code's flags
 (`securityCodeLocked`, `tooManyCodesSent`, `tooManyCodesValidated`). A wrong code more than 10
-minutes after it was asked, or a 401 on the code's step, is « expired ». `Error::pause` says
+minutes after it was asked, or a 401 on the code's step, is « expired ». A library of Photos still
+indexing is `Indexing`: its photos come later, without anything to do. `Error::pause` says
 which ones leave Apple alone for a while; `Error::id` names each case on the bus. Anything else
 is `Unexpected`: the step, the status and Apple's code, cleaned, for the log.
 
@@ -215,6 +249,17 @@ The fake drive (`fake_drive.rs`) holds a tree in memory (« Documents/Notes.txt 
 steps of an upload (with the form's bytes checked), and the folder, rename, move and trash
 calls with etags; it can flood a listing, send a download longer than announced and answer as
 without ADP's approval. `tests/drive.rs` covers each.
+
+The fake library (`fake_photos.rs`) holds five photos, newest first: « IMG_0044.PNG », a
+screenshot; « IMG_0043.MOV », a video; « IMG_0042.HEIC », a favourite Live Photo with its video;
+« Café/Plage.JPG », named in NFD with a `/`, edited; and a photo without a name. Their masters
+are `MASTER-0042` to `MASTER-0046` and their assets `ASSET-0042` to `ASSET-0046`, after the
+photos' numbers (« Café/Plage.JPG » is 0045, the unnamed one 0046). The album « Été 2026 »
+(`ALBUM-1`, NFD) in the folder « Voyages » holds the Live Photo and « Café/Plage.JPG »;
+« Famille » (`ALBUM-2`) holds the video; « Ancien » is deleted. It answers the indexing state,
+the albums by pages, the lists by rank, the counts, the lookups and the resources' bytes at
+addresses that end with Apple's `${f}`; it can say the library is still indexing, refuse as with
+ADP, expire the addresses given and delete a photo. `tests/photos.rs` covers each.
 
 `desktop/icloud-agent/tests/agent.rs` runs the service's states against the fake server with
 the keyring in memory (a code, a text message, a wrong password, Apple refusing and the pause,

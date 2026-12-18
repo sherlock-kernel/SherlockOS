@@ -65,18 +65,24 @@ async fn transfer(
         )
         .await?;
     let iface = server.interface::<_, Transfer>(path.as_str()).await?;
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(50));
-        zbus::block_on(async {
-            iface.get_mut().await.status = if ok { "complete" } else { "error" }.into();
-            iface
-                .get()
-                .await
-                .status_changed(iface.signal_emitter())
-                .await
-                .unwrap();
-        });
-    });
+    // Ended a moment later, as obexd's do; on the connection's executor, as a service's task.
+    let connection = iface.signal_emitter().connection().clone();
+    connection
+        .executor()
+        .spawn(
+            async move {
+                async_io::Timer::after(Duration::from_millis(50)).await;
+                iface.get_mut().await.status = if ok { "complete" } else { "error" }.into();
+                iface
+                    .get()
+                    .await
+                    .status_changed(iface.signal_emitter())
+                    .await
+                    .unwrap();
+            },
+            "transfer",
+        )
+        .detach();
     let mut properties = HashMap::new();
     properties.insert(
         "Status".to_owned(),

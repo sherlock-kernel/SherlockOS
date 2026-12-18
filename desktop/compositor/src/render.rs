@@ -314,6 +314,7 @@ impl Scene {
     ) -> (Vec<Vec<SceneElement>>, bool) {
         let mut animating = state.tick_theme();
         textures.update(renderer, &mut state.wallpaper);
+        textures.update_video(renderer, state.video.surface());
         state.curtain_frame(now);
         self.curtain.borrow_mut().update(renderer, state);
         let mut screens = Vec::new();

@@ -189,6 +189,58 @@ its tones sent, its audio brought here, hung up with the microphone given back; 
 dialled, a hidden number refused; with ANCS up, one notification for one call and its
 « Accepter » through HFP, nothing written to ANCS.
 
+## « Téléphone » (the application, lot PL-07)
+
+`sherlockos-phone-app` (crate `desktop/phone-app`), the desktop entry `phone.desktop` (« Téléphone »,
+app id `phone`), in `sherlockos-shell` with a link in `/usr/bin`. A window of its own, as the Lab's
+(an `xdg_toplevel` with its title bar), at Phone Link's level: everything is on and shown, nothing
+to set. **It keeps nothing**: it reads `org.sherlockos.Phone1` whole when it starts and at each
+`Changed` (and when the service's name changes owner), off the interface thread, and asks the
+service for everything it does.
+
+| Part | What it shows and does |
+| --- | --- |
+| The column | The phone's card: its name and « Connecté » or « Non connecté » (its battery is the desktop's « Batteries », lot PL-09); « Messages » with the unread count, « Appels » with the calls under way, « Contacts » with their count (Ctrl + 1 to 3); « Réglages du téléphone » at the foot, Control Room's page |
+| « Messages » | The conversations, the most recent first: avatar, name or number, the last text on one line (« Toi : » before a reply), its time (the hour today, « Hier », the weekday this week, the date before), the unread count; « Nouveau message » (Ctrl + N). A conversation: its bubbles (received on the left, sent on the right with « Envoi… », « Envoyé » or « Échec » and « Réessayer », `Retry`), a time over the messages after a quarter of an hour without one, « Appeler », the reply field and « Envoyer » (`Send`). Opened, it is marked read (`MarkRead`); a message arriving while it is on screen too. « Nouveau message »: « À » searches the contacts (`SearchContacts`) or takes a number typed; once sent, its conversation opens when the service files it |
+| iOS' limits | Said where they matter, in the words of the table above: over the list (« Seuls les messages reçus pendant que l'iPhone est connecté s'affichent. »), in full when no conversation is open (no history, no group conversation, no photo, video or voice message), at the top of a conversation, under « Nouveau message » (one recipient; iMessage or SMS is the iPhone's choice) |
+| « Appels » | The keypad: the number, the contacts it matches from two digits, the twelve keys with their letters, « Appeler » (`Dial`); under it, « Pas d'historique d'appels : iOS ne le partage pas avec l'ordinateur. ». The call under way replaces it: the name, the number, its state (« Appel… », « Sonnerie… », the duration once active, « En attente »), « Muet » (`SetMuted`), « Clavier » (`SendTones`, a key at a time), « Audio sur l'ordinateur » while the iPhone keeps it (`MoveAudioHere`), « Raccrocher » (`Hangup`); a call that rings: « Répondre » and « Refuser » (`Answer`, `Hangup`); a second call below the first |
+| A call elsewhere | Over « Messages » and « Contacts », a strip: « Répondre » and « Refuser » while it rings, « Afficher l'appel » and « Raccrocher » once under way |
+| « Contacts » | Their count, the search by name or number (`SearchContacts`), each with « Message » (its conversation, or a new message to it) and « Appeler »; « read from the iPhone at each connection and kept in memory only » said above them |
+| States | Each said with what to do, never an empty list: the service not answering; no iPhone chosen; the iPhone not connected (the conversations of the session stay shown, sending and calls wait, a line says so); a part `off`, `unavailable`, `refused` (« Synchroniser les contacts ») or `waiting` (« Afficher les notifications » for messages). Where the answer is in the settings, « Ouvrir les réglages du téléphone » runs `control-room --page phone` (the page is lot PL-08) |
+
+**Arguments.** `--conversation <key>` opens a conversation (the service's « Répondre »),
+`--messages` the conversations, `--call` the call (a call answered from its notification). One
+window at a time: the first owns `org.sherlockos.PhoneApp` on the session bus; a second one calls
+its `org.sherlockos.PhoneApp1.Open(args)` at `/org/sherlockos/PhoneApp` and leaves, and the first
+shows what was asked. The toolkit cannot raise its own window yet (no `xdg_activation` from a
+toplevel of `iced_exwlshell`): the window changes its page, the compositor keeps the focus where
+it is.
+
+**Tests** (`cargo test -p phone-app`): the state without a bus (`src/app/tests.rs`: a reply given
+back when refused, nothing sent while the phone is away, a new message's conversation opened once
+filed, the keypad's characters, the call shown and its duration, a message on screen marked read
+once); `tests/bus.rs` on a private bus against a fake `Phone1`, the buttons pressed in iced's
+headless simulator: `--conversation` opening and marking read, a reply sent and a failed one sent
+again, a new message to a contact, a number dialled, a call answered from the strip, muted, its
+tones, its audio brought here, hung up, a second one declined, the contacts searched, called and
+written to, the service away then back through its signals, a second window handing its
+arguments to the first. `tests/captures.rs` writes the references `phone-<screen>-<theme>`:
+`conversation`, `messages`, `new-message`, `keypad`, `call`, `incoming`, `incoming-strip`,
+`contacts`, `not-connected`, dark and light.
+
+## Battery (lot PL-09)
+
+The iPhone's level goes to the desktop's « Batteries » (`docs/batteries.md`), with no display of
+its own: the service serves `org.sherlockos.BatterySource1` as
+`org.sherlockos.BatterySource.PhoneLink` and gives one device, `iphone`, kind `phone`, named as
+the phone is, with the phone's Bluetooth address so that it is one entry with BlueZ's view of
+it. The level is BlueZ's `Battery1` of the phone while connected (HFP's `battchg` indicator,
+which PipeWire's hands-free role reports, in steps of 20 %), else of its LE side, which has an
+address of its own (the Battery Service). iOS gives the charging over neither link: it is given
+as not charging. The phone away, the list is empty.
+
+**Test**: `tests/service.rs`, `the_iphones_battery_goes_to_the_desktops_batteries`.
+
 ## Privacy
 
 - The conversations, the calls and the contacts are kept **in memory only**, by the session
