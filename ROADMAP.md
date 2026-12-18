@@ -741,8 +741,8 @@ come from Phone Link (PL-*) and KDE Connect (AN-*) through the interface of PH-0
 | ID | Item | State |
 | --- | --- | --- |
 | PH-01 | The devices' batteries, one source: `system_services::batteries` reads UPower's devices (mice, keyboards, controllers, pens, headsets, BlueZ's batteries among them), BlueZ's `Battery1` where UPower lacks one, the earbuds' service (left, right, case), and the programs that give a phone's level through `org.sherlockos.BatterySource1`; one entry per device, by its address; the interface documented for the phones' agents (`docs/batteries.md`); tested on private buses with a fake UPower, BlueZ, earbuds' service and source | Done (#1368) |
-| PH-02 | « Batteries » in the bar: the earbuds' battery of EB-10 becomes the devices' one, and its popup lists every device with its type's icon, its gauge, its level and its charging, AirPods as left, right and case | In review (#1369) |
-| PH-03 | A device's battery running low: a notification at 20 % and at 10 %, once each on the way down, never while it charges; « Batteries » in Control Room › Bluetooth with every device and « Prévenir quand un appareil est presque vide » | In review (#1373) |
+| PH-02 | « Batteries » in the bar: the earbuds' battery of EB-10 becomes the devices' one, and its popup lists every device with its type's icon, its gauge, its level and its charging, AirPods as left, right and case | Done (#1369) |
+| PH-03 | A device's battery running low: a notification at 20 % and at 10 %, once each on the way down, never while it charges; « Batteries » in Control Room › Bluetooth with every device and « Prévenir quand un appareil est presque vide » | Done (#1373) |
 | PH-04 | Peripherals at the level of Windows 11 and macOS: the type's icon of each device in the bar's and Control Room's lists, connect and disconnect from the bar, a headset's codec and profile (« Haute qualité (AAC) », « Appel (mSBC) » while its microphone is used), AirPods' own settings over AAP (wear detection, press speed and hold duration, the modes of the long press) | Planned |
 
 ## Files with Apple devices
@@ -774,8 +774,8 @@ FUSE, the state of each file, a fake iCloud server for every test.
 | ID | Item | State |
 | --- | --- | --- |
 | IC-01 | ADR 0077: a client of our own in a session service, not rclone; the FUSE file system outside the home; the session in the keyring, the password never kept; ADP and the web access; the errors; the threat model; the lots | Done (#1362) |
-| IC-02 | The `icloud` crate: the sign-in (SRP `s2k` and `s2k_fo`, the code of a device or a text message, the trust, `accountLogin`, `validate`, the web access and ADP read), the session and its cookies, the errors; the fake iCloud server and the tests of every case | Planned |
-| IC-03 | iCloud Drive's calls: folders listed, a file downloaded with a bound, sent in three steps, folders created, items renamed, moved and put in the trash; names cleaned; against the fake server | Planned |
+| IC-02 | The `icloud` crate: the sign-in (SRP `s2k` and `s2k_fo`, the code of a device or a text message, the trust, `accountLogin`, `validate`, the web access and ADP read), the session and its cookies, the errors; the fake iCloud server and the tests of every case | Done (#1367) |
+| IC-03 | iCloud Drive's calls: folders listed, a file downloaded with a bound, sent in three steps, folders created, items renamed, moved and put in the trash; names cleaned; against the fake server | Done (#1370) |
 | IC-04 | `sherlockos-icloud`: `org.sherlockos.ICloud1` on the session bus, the session in the Secret Service keyring, renewed at the start, after a sleep and every 6 hours, « Se déconnecter » that wipes everything, the pause after Apple refuses; the session and the package | Planned |
 | IC-05 | Control Room: « Compte Apple » first on « Appareils Apple » (shown always): the form, the six boxes of the code, « Recevoir un SMS », the errors in French, the account once signed in, « Se déconnecter » | Planned |
 | IC-06 | The FUSE file system of iCloud Drive: the tree from the cache, a file downloaded when opened, sent when closed, the state of each file as an extended attribute, the cache's room, offline | Planned |
@@ -807,6 +807,33 @@ group conversation, no media.
 | PL-07 | « Téléphone », the application: conversations and replies with iOS' limits said, calls and the dial pad, the call window; captures | Planned |
 | PL-08 | Control Room › « Téléphone »: the guided set-up (pairing, the iPhone's « Afficher les notifications » and « Synchroniser les contacts »), the state and switch of each part, the iPhone's applications each with « Muet », « Tout effacer »; the owner's test plan | Done |
 | PL-09 | The iPhone's battery (BlueZ's `Battery1`: HFP's `battchg`, or the BLE Battery Service; charging unknown) fed into the desktop's shared « Batteries » surface once it lands | Planned |
+
+## Android phones
+
+An Android phone as the iPhone is (ADR 0079, `docs/android.md`): KDE Connect's protocol spoken
+by a session service of ours, with the free KDE Connect application on the phone; every
+notification with its reply, the SMS history, the battery, the clipboard, the music, files,
+ringing the phone, the phone as a touchpad; in the same « Téléphone » application and Control
+Room page as the iPhone's (ADR 0078). Quick Share for files with Android phones, beside AirDrop.
+
+| ID | Item | State |
+| --- | --- | --- |
+| AN-01 | ADR 0079 and the benchmark (Phone Link, Samsung Flow, KDE Connect, GSConnect, Valent, Quick Share for Windows, rquickshare, Packet, NearDrop): KDE Connect natively rather than kdeconnectd or Valent, the keys in the keyring, the ports and trusted networks, one phone experience, Quick Share beside AirDrop, Samsung's possible and impossible, the lots | Done |
+| AN-02 | The `kdeconnect` library: packets, the hello and the identity of protocol 8, the computer's certificate, TLS pinned, links both ways, pairing and its verification key (Android's vectors), payloads, UDP hellos; tested against a fake phone (TLS 1.2, P-384) on the loopback | Planned |
+| AN-03 | `sherlockos-android`: the computer's key and the phones' pins in the keyring, listening and announcing on private networks only, links kept and tried again, pairing with its sheet, `org.sherlockos.Android1`; tested on a private bus with a fake keyring and a fake phone | Planned |
+| AN-04 | Notifications: every one of the phone's, no application filtered, « Répondre » and the phone's actions, dismissed both ways, « Muet » per application in `phone.conf`; not twice with the Bluetooth path | Planned |
+| AN-05 | Control Room › « Téléphone », Android: the set-up in French (the QR code to KDE Connect, the same Wi-Fi, the eight characters), the phones nearby, « Ajouter par adresse IP », the paired phone's state and parts, « Oublier ce téléphone » | Planned |
+| AN-06 | The battery with its charging fed into the shared « Batteries » surface; « Faire sonner »; the phone's signal | Planned |
+| AN-07 | The clipboard both ways (a switch, on); the phone's music on the desktop and the desktop's on the phone, through MPRIS | Planned |
+| AN-08 | Messages: the SMS and MMS history and sending, in « Téléphone » as a backend beside MAP (after PL-04, PL-07) | Planned |
+| AN-09 | Calls: ringing, missed, the caller's name, « Couper la sonnerie »; answering stays HFP's (after PL-06) | Planned |
+| AN-10 | Files over KDE Connect: received into « Téléchargements », sent from Evidence, the launcher and the Dock | Planned |
+| AN-11 | The phone as touchpad and keyboard through the compositor; the commands the phone may run, listed by the user | Planned |
+| AN-12 | The `quick-share` library: the mDNS service and endpoint, UKEY2, the secure channel, the frames, the four-digit code; tested against a fake peer | Planned |
+| AN-13 | Quick Share receiving in `sherlockos-share`: the same « Recevoir » window as AirDrop's, the BLE advertisement for its length only, the request's sheet with the code | Planned |
+| AN-14 | Quick Share sending: Android devices beside Apple ones in the same picker, from Evidence, the launcher and the Dock | Planned |
+| AN-15 | Quick Share with Galaxy phones: the QR code | Planned |
+| AN-16 | Samsung's extras (`scrcpy`, the set-up's advice for One UI), what is not possible said, the owner's test plan with an Android phone and a Galaxy | Planned |
 
 ## Interface and experience
 

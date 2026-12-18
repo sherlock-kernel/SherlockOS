@@ -1,0 +1,83 @@
+# Android phones
+
+An Android phone linked to SherlockOS as an iPhone is (ADR 0079): its notifications with their
+replies, its SMS history, its battery, its clipboard, its music, files both ways, ringing it,
+the phone as a touchpad, in the same « Téléphone » application and Control Room page as the
+iPhone's (ADR 0078). Through KDE Connect's protocol, implemented here, with the free KDE Connect
+application on the phone; and Quick Share for files, beside AirDrop. This page grows with the
+lots AN-02 to AN-16; the owner's test plan with a real phone is at its end.
+
+« Android » and « Samsung » are trademarks of their owners; SherlockOS is not affiliated with
+them. KDE Connect is KDE's.
+
+## What others do (December 2026)
+
+Read in their sources, documentation and issue trackers on 18 December 2026.
+
+### Microsoft Phone Link and Link to Windows
+
+Messages, calls with their sound, notifications, the recent photos; the applications and the
+screen mirrored on select Samsung, HONOR, OPPO, ASUS and Xiaomi phones, where Link to Windows
+comes preinstalled. Since July 2026 a phone flyout in Windows 11's Start menu: do not disturb,
+find my phone, messages previewed and answered. Same Wi-Fi, a Microsoft account.
+<https://support.microsoft.com/en-US/phone-link>,
+<https://www.androidauthority.com/windows-11-phone-integration-messaging-controls-3724205/>
+
+### Samsung Flow
+
+Proprietary, Windows and Galaxy only: notifications, files, the clipboard, unlocking a PC.
+Nothing of it is documented or reachable from Linux. <https://www.samsung.com/sk/apps/samsung-flow/>
+
+### KDE Connect, GSConnect, Valent
+
+KDE Connect (KDE, GPL) has a desktop daemon, `kdeconnectd` (v26.12.0, December 2026; Qt 6.9 and
+KDE Frameworks 6), and the Android application (1.37.6). GSConnect (v74, October 2026) is the same
+protocol inside GNOME Shell. Valent (1.0.0.alpha.49) is a GTK 4 one, in alpha, its API unstable.
+Features: pairing, notifications with reply and actions, SMS history and sending, ringing calls
+and muting them, the clipboard, files and links, the music both ways, the battery, ringing the
+phone, the phone as touchpad and keyboard, commands the phone may run, the phone's files
+(SFTP), contacts.
+
+The protocol (`kdeconnect-meta/protocol.md`,
+<https://invent.kde.org/network/kdeconnect-meta/-/blob/master/protocol.md>), version 8:
+
+| Step | What happens |
+| --- | --- |
+| Discovery | UDP broadcast on 1716: `deviceId`, `protocolVersion`, `tcpPort`; mDNS `_kdeconnect._udp`, TXT `id`, `protocol` |
+| Link | The device that heard opens TCP to the port (1716 to 1764), sends a hello in clear with `targetDeviceId`, and is TLS's **server**; the other is TLS's client |
+| Certificates | Self-signed, common name the device id, O « KDE », OU « KDE Connect »; pinned at pairing, taken on first use before. Android: P-384 with SHA-512 (older: RSA 2048); desktop: P-384 or RSA; Valent: P-256 |
+| TLS | Android pins TLS 1.2 |
+| Identity | Inside TLS, both: id, protocol, name (1 to 32 characters, without `"',;:.!?()[]<>`), type, the packets received and sent. A change of id or protocol aborts |
+| Pairing | `pair: true` with `timestamp` (seconds), refused 30 minutes off the clock; answered within 30 s; the eight characters both show: SHA-256 of both `SubjectPublicKeyInfo`, the larger first, and the timestamp in decimal, in capitals |
+| Packets | One JSON object a line; 32 MiB at most when paired, 64 KiB before; `id` deprecated (0) |
+| Payloads | The sender listens on 1739 to 1764, TLS's server; the receiver connects |
+
+### Quick Share (formerly Nearby Share)
+
+Google's and Samsung's (unified in 2024) file sharing between Android phones, Chromebooks and
+Windows. Google's Windows application needs Wi-Fi **and** Bluetooth, the same network, the
+devices within about 5 metres (<https://www.android.com/quick-share/with-windows-pc/>).
+
+| Implementation | State | Notes |
+| --- | --- | --- |
+| rquickshare (Martichou, GPL) | v0.11.5, February 2025; the maintainer inactive (issue 392, January 2026), forks taking over | Core `rqs_lib`, git only; tokio multi-threaded; a fork of `mdns-sd` from git; BLE only to wake phones. Wi-Fi LAN only |
+| Packet (nozwock, GPL, GTK 4) | 0.7.3, October 2026 | On a fork of `rqs_lib`. Galaxy phones (One UI 8.5): phone to Linux mostly works, Linux to Galaxy often fails (issue 103), better with « Partager avec des appareils Apple » off |
+| NearDrop (grishka, Unlicense, macOS) | 2.2.2, September 2026 | `PROTOCOL.md`: mDNS `_FC9F5ED42C8A._tcp`, the endpoint's name and information, UKEY2, AES-256-CBC with HMAC-SHA256, the four-digit code. To a Galaxy, the QR code is the only way |
+
+## Decisions
+
+ADR 0079: KDE Connect's protocol written in Rust (`desktop/kdeconnect`) in a session service of
+ours (`sherlockos-android`), not kdeconnectd nor Valent; the keys in the keyring; KDE Connect's
+ports only, unpaired devices on private networks only; the Android phone in « Téléphone » as a
+backend beside the iPhone's; Quick Share written in Rust too and put beside AirDrop in the same
+sharing surfaces.
+
+## Not possible
+
+- **Samsung Flow**: proprietary, Windows and Galaxy only.
+- **Link to Windows' application mirroring**: Microsoft's and the makers', closed.
+- **DeX for PC**: discontinued by Samsung.
+- **Samsung Notes, Samsung Cloud, Google's cross-device services**: accounts and closed
+  services; nothing to speak with from Linux.
+- **Answering a call through KDE Connect**: the protocol has no packet for it; answering is
+  HFP's, over Bluetooth (ADR 0078).

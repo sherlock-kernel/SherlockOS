@@ -44,7 +44,7 @@ fn the_bar_page_writes_what_the_bar_shows_beside_its_icons() {
         Setting::BarSeconds
     );
     assert_eq!(
-        crate::search::search("afficher la batterie des écouteurs")[0].setting,
+        crate::search::search("afficher la batterie des appareils")[0].setting,
         Setting::BarEarbuds
     );
     assert!(text.contains("EarbudsBattery=false\n"), "{text}");

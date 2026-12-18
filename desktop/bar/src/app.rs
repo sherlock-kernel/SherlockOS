@@ -26,6 +26,7 @@ use sherlock_ui::surface::{self, Elevation};
 use sherlock_ui::theme::BarLook;
 use sherlock_ui::{metrics, panels, screen_share, strings, typography};
 
+pub mod batteries;
 pub mod earbuds;
 mod global;
 mod layouts;
@@ -189,6 +190,10 @@ pub struct Bar {
     pub earbuds_tip: Option<Id>,
     /// The room around its glass, for the renderer it opened with.
     earbuds_margins: Padding,
+    /// Every device's battery, for the popup and the bar without earbuds (lot PH-02).
+    pub batteries: Vec<system_services::batteries::Device>,
+    /// The low batteries already warned of (lot PH-03).
+    warned: batteries::Warned,
 }
 
 /// An indicator of the bar. Together they make one button, which opens the control centre.
@@ -341,6 +346,8 @@ pub enum Message {
     EarbudsHover(bool),
     /// Where the earbuds' battery is drawn in the bar.
     EarbudsButton(iced::Rectangle),
+    /// The devices' batteries, read again (lot PH-02).
+    Batteries(Vec<system_services::batteries::Device>),
     /// « En cours de lecture » (lot D-79).
     Media(card::Message),
     /// A button of the mouse on the icon of this key.
@@ -517,6 +524,8 @@ impl Bar {
             // The earbuds' batteries, for the bar too, open or not (lot EB-10).
             Subscription::run(earbuds::watch)
                 .map(|()| Message::Quick(quick::Message::Earbuds(quick::earbuds::Event::Changed))),
+            // Every device's battery, for the same item and its popup (lot PH-02).
+            Subscription::run(batteries::watch).map(Message::Batteries),
             Subscription::run(|| watch(NetworkManager::default(), "network")).map(Message::Network),
             Subscription::run(|| watch(Pactl::default(), "sound")).map(Message::Sound),
             Subscription::run(live::link).map(Message::Link),
@@ -568,6 +577,20 @@ impl Bar {
             Message::OpenEarbuds => return self.open_earbuds(),
             Message::EarbudsHover(on) => return self.earbuds_hover(on),
             Message::EarbudsButton(bounds) => self.earbuds_button_at(bounds),
+            Message::Batteries(devices) => {
+                let warnings = self.warned.check(&devices);
+                self.batteries = devices;
+                let notified = if self.settings.low_battery {
+                    Task::batch(
+                        warnings
+                            .into_iter()
+                            .map(|warning| Task::future(batteries::notify(warning)).discard()),
+                    )
+                } else {
+                    Task::none()
+                };
+                return self.settle_earbuds().chain(notified);
+            }
             Message::ToggleKeyboardMenu => return self.toggle_keyboard_menu(),
             Message::TrayClick(key, click) => return self.tray_click(&key, click),
             Message::TrayScroll(key, delta) => return self.tray_scroll(&key, delta),
