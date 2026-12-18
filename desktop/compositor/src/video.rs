@@ -93,8 +93,9 @@ pub fn mpv_arguments(video: &Path, ipc: i32, largest: (i32, i32), paused: bool) 
         "--loop-file=inf",
         "--hwdec=auto-safe",
         "--vo=gpu-next,gpu,wlshm",
-        // Wayland only: never the screens themselves (DRM) nor X11.
-        "--gpu-context=waylandvk,wayland",
+        // Wayland's EGL only: never the screens themselves (DRM) nor X11. One context: mpv
+        // 0.37 (Ubuntu 24.04's) takes no list here.
+        "--gpu-context=wayland",
         "--msg-level=all=error",
     ]
     .into_iter()
