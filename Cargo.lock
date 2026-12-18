@@ -3944,6 +3944,7 @@ dependencies = [
  "desktop-config",
  "futures",
  "sherlock-ui",
+ "system-services",
  "tracing",
  "tracing-subscriber",
  "zbus",
