@@ -8,6 +8,7 @@ use sherlock_ui::control_room::texts as t;
 use sherlock_ui::dock::text as dock;
 use sherlock_ui::dynamic_lock as dl;
 use sherlock_ui::icon::Icon;
+use sherlock_ui::phone_settings as ps;
 
 use crate::apps::Kind;
 use crate::modules::Module;
@@ -61,6 +62,8 @@ pub enum Page {
     Bluetooth,
     Network,
     Apple,
+    /// « Téléphone », Phone Link (lot PL-08).
+    Phone,
     Energy,
     Fans,
     Appearance,
@@ -90,9 +93,10 @@ impl Page {
     /// Every page, in the sidebar's order: section by section (`Section::ALL`), and in each
     /// section the order its pages are shown in. A new page takes its place here and its
     /// section in `section`.
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 29] = [
         Self::Network,
         Self::Bluetooth,
+        Self::Phone,
         Self::Apple,
         Self::Displays,
         Self::Sound,
@@ -124,7 +128,7 @@ impl Page {
     /// The section of the sidebar it is shown in (lot D-26t).
     pub fn section(self) -> Section {
         match self {
-            Self::Network | Self::Bluetooth | Self::Apple => Section::Connections,
+            Self::Network | Self::Bluetooth | Self::Phone | Self::Apple => Section::Connections,
             Self::Displays | Self::Sound => Section::DisplaysAndSound,
             Self::Appearance | Self::Desktop | Self::Dock | Self::Bar => Section::Personalization,
             Self::Keyboard
@@ -167,6 +171,7 @@ impl Page {
             Self::Sound => t::SOUND.get(),
             Self::Bluetooth => t::BLUETOOTH.get(),
             Self::Apple => t::APPLE.get(),
+            Self::Phone => ps::PAGE.get(),
             Self::Network => t::NETWORK.get(),
             Self::Energy => t::ENERGY.get(),
             Self::Fans => t::FANS.get(),
@@ -201,6 +206,7 @@ impl Page {
             Self::Sound => t::SOUND_ABOUT.get(),
             Self::Bluetooth => t::BLUETOOTH_ABOUT.get(),
             Self::Apple => t::APPLE_ABOUT.get(),
+            Self::Phone => ps::PAGE_ABOUT.get(),
             Self::Network => t::NETWORK_ABOUT.get(),
             Self::Energy => t::ENERGY_ABOUT.get(),
             Self::Fans => t::FANS_ABOUT.get(),
@@ -235,6 +241,7 @@ impl Page {
             Self::Sound => "sound",
             Self::Bluetooth => "bluetooth",
             Self::Apple => "apple",
+            Self::Phone => "phone",
             Self::Network => "network",
             Self::Energy => "energy",
             Self::Fans => "fans",
@@ -272,6 +279,8 @@ impl Page {
             Self::Sound => Icon::Sound,
             Self::Bluetooth => Icon::Bluetooth,
             Self::Apple => Icon::Download,
+            // Drawn for the page (lot PL-08).
+            Self::Phone => Icon::Smartphone,
             Self::Network => Icon::Network,
             Self::Energy => Icon::Battery,
             Self::Fans => Icon::Fan,
@@ -335,6 +344,15 @@ pub enum Setting {
     AppleName,
     AppleWho,
     AppleFolder,
+    /// « Téléphone » (lot PL-08): the iPhone, each part's switch, the iPhone's applications,
+    /// « Tout effacer ».
+    PhoneChoice,
+    PhoneNotifications,
+    PhoneMessages,
+    PhoneCalls,
+    PhoneContacts,
+    PhoneApps,
+    PhoneClear,
     ScreenOff,
     PowerProfile,
     Theme,
@@ -533,7 +551,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 214] = [
+    pub const ALL: [Self; 221] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -561,6 +579,13 @@ impl Setting {
         Self::AppleName,
         Self::AppleWho,
         Self::AppleFolder,
+        Self::PhoneChoice,
+        Self::PhoneNotifications,
+        Self::PhoneMessages,
+        Self::PhoneCalls,
+        Self::PhoneContacts,
+        Self::PhoneApps,
+        Self::PhoneClear,
         Self::ScreenOff,
         Self::PowerProfile,
         Self::Theme,
@@ -793,6 +818,13 @@ impl Setting {
             Self::AppleName => (Apple, t::APPLE_NAME.get(), t::APPLE_WORDS.get()),
             Self::AppleWho => (Apple, t::APPLE_WHO.get(), t::APPLE_WORDS.get()),
             Self::AppleFolder => (Apple, t::APPLE_FOLDER.get(), t::APPLE_WORDS.get()),
+            Self::PhoneChoice => (Phone, ps::PHONE.get(), ps::WORDS.get()),
+            Self::PhoneNotifications => (Phone, ps::NOTIFICATIONS_SEARCH.get(), ps::WORDS.get()),
+            Self::PhoneMessages => (Phone, ps::MESSAGES_SEARCH.get(), ps::WORDS.get()),
+            Self::PhoneCalls => (Phone, ps::CALLS_SEARCH.get(), ps::WORDS.get()),
+            Self::PhoneContacts => (Phone, ps::CONTACTS_SEARCH.get(), ps::WORDS.get()),
+            Self::PhoneApps => (Phone, ps::APPS.get(), ps::WORDS.get()),
+            Self::PhoneClear => (Phone, ps::DATA.get(), ps::WORDS.get()),
             Self::ScreenOff => (Energy, t::SCREEN_OFF.get(), t::SCREEN_OFF_WORDS.get()),
             Self::PowerProfile => (Energy, t::POWER_PROFILE.get(), t::PROFILE_WORDS.get()),
             Self::Theme => (Appearance, t::THEME.get(), t::THEME_WORDS.get()),
@@ -1241,6 +1273,11 @@ impl Setting {
                 Self::GamesOnDesktop => File::Games,
                 _ => return None,
             },
+            // `phone.conf` (lot PL-08); « Tout effacer » asks the service.
+            Page::Phone => match self {
+                Self::PhoneClear => return None,
+                _ => File::Phone,
+            },
             Page::Bluetooth => match self {
                 Self::PauseOnRemoval => File::Earbuds,
                 Self::LowBattery => File::Bar,
@@ -1357,7 +1394,7 @@ mod tests {
         use Page::*;
         let sections = Page::sections();
         let expected = [
-            (Section::Connections, vec![Network, Bluetooth, Apple]),
+            (Section::Connections, vec![Network, Bluetooth, Phone, Apple]),
             (Section::DisplaysAndSound, vec![Displays, Sound]),
             (
                 Section::Personalization,
