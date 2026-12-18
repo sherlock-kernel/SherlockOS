@@ -2,7 +2,7 @@
 
 Earbuds as on a Mac, AirPods first (ADR 0073): the battery of each earbud and of the case, the
 listening mode, wear detection that pauses and resumes the playback, « Connecter » when the case
-opens, and calls in listening quality. This page grows with the lots EB-02 to EB-08; the manual
+opens, calls in listening quality, and the buttons. This page grows with the lots EB-02 to EB-11; the manual
 test plan for the reference laptop is at its end.
 
 ## The library (`desktop/earbuds`, lot EB-02)
@@ -445,6 +445,67 @@ AirPods without the adaptive mode (handshake, notifications, keys, no `0x4D`) an
 **Not tried for real.** The fallback and the minimum handshake on the owner's AirPods; whether
 they pause by themselves again with it.
 
+## The headphones' buttons (lot EB-11)
+
+The owner, 18 December: « les raccourcis AirPods genre skip music marchent pas ». A double press
+of AirPods did not go to the next track, a triple press not back.
+
+**Why.** A headset's buttons are AVRCP « pass-through » commands (`PLAY`, `PAUSE`, `FORWARD`,
+`BACKWARD`, `STOP`) sent to the computer's AVRCP target, BlueZ. BlueZ 5.88
+(`profiles/audio/avrcp.c`, `avctp.c`) gives them to a media player registered with it
+(`org.bluez.Media1.RegisterPlayer`); only without one does it make them keys of an input device
+of its own, « AirPods (AVRCP) » through `uinput`, which the compositor takes as media keys. On
+SherlockOS no player was ever registered: PipeWire 1.6's stand-in, `bluez5.dummy-avrcp-player`,
+is off by default and WirePlumber 0.5's configuration does not turn it on, and no `mpris-proxy`
+runs. BlueZ's target then has no playback status to give, and AirPods send no `FORWARD` nor
+`BACKWARD` at all, nor the `PAUSE` of their own wear detection: LibrePods' notes name the same
+cause and the same cure. So the keys never reached the compositor, whose mapping was right
+(`XF86AudioPlay`, `XF86AudioPause`, `XF86AudioNext`, `XF86AudioPrev` to MPRIS, lot D-35). Owly
+and the AAP channel take no part in it: AAP gives the presses to the host only once asked with
+the « raw gestures » command (`0x39`), which the service never sends, so AirPods keep sending
+AVRCP.
+
+**What the service does** (`earbuds::remote`). It serves a player on the system bus,
+`/org/sherlockos/earbuds/player`, `org.mpris.MediaPlayer2.Player`, and registers it with every
+adapter offering `org.bluez.Media1`, as « SherlockOS ». BlueZ calls it for every headset:
+
+| Button | AirPods | BlueZ calls | Sent to the session's player (MPRIS) |
+| --- | --- | --- | --- |
+| `PLAY` | a press while paused | `Play` | `Play` |
+| `PAUSE` | a press while playing, an earbud out | `Pause` | `Pause` |
+| `FORWARD` | a double press | `Next` | `Next` |
+| `BACKWARD` | a triple press | `Previous` | `Previous` |
+| `STOP` | | `Stop` | `Pause`, so that the music can go on |
+
+The player that gets it is the one the media keys choose (`system_services::mpris::send`): the
+one that plays, else one that is paused, else the first by name. Its properties are that
+player's: `PlaybackStatus`, so that the earbuds send « pause » while it plays and « play » while
+it is paused, and `Metadata` (title, artists, album, length), which some headsets and cars show;
+it can always play, pause, go next and back, so that BlueZ always gives the button to it rather
+than to `uinput`. They follow the session's players (their `PropertiesChanged`, a player arriving
+or leaving), 150 ms after the first signal of a burst. BlueZ restarted, or an adapter plugged in,
+the player is registered again. Each button is a line in `session.log` (« a headphone button »,
+the button and the player).
+
+**Beside it.** The other buttons (volume, numbers) still go through `uinput` to the compositor.
+A player registered by someone else (PipeWire's stand-in turned on by hand, `mpris-proxy`) comes
+after ours or before it: BlueZ uses the first; turning them on again is not needed and not
+advised. The buttons act on a locked session too, as on a phone; in the game mode, where the
+service does not run, BlueZ's `uinput` keys and the compositor take them again. Wear detection
+(EB-05) and the earbuds' own pause now both pause when an earbud comes out: the second finds
+nothing playing and does nothing.
+
+**Tests.** `remote`: a player's metadata read and given back, what does not fit left out, `Stop`
+as `Pause`, what BlueZ is told the player can do. `tests/remote.rs`, a fake BlueZ and a fake
+player on a private bus: the player registered with the adapter with the status and title of
+what plays; `Next`, `Previous`, `Pause`, `Play`, `PlayPause` and `Stop` as BlueZ sends them
+reaching the player (`Stop` as `Pause`); the player paused, the status BlueZ reads follows;
+BlueZ started again, the player registered again; with no player, a button answered and lost.
+
+**Not tried for real.** No real AirPods nor headset pressed: whether AirPods send `FORWARD` and
+`BACKWARD` once a player is registered (LibrePods' users say so), how fast, and whether their own
+pause on an earbud out now comes. The owner's steps below.
+
 ## Manual test plan (reference laptop)
 
 To be run by the owner, with AirPods paired, as each lot lands. Each line says what to do and
@@ -583,3 +644,19 @@ what must be seen.
   4. Put one earbud in the case and use the other until they are 20 points apart: « G … D … ».
   5. Control Room › « Barre », « Afficher la batterie des écouteurs » off: it goes at once; on: it
      comes back.
+- EB-11, the buttons (AirPods, then any Bluetooth headset with buttons):
+  1. Install the update, log out and in, connect the AirPods. `grep 'headphones' ~/.local/state/sherlockos/session.log`
+     says « the headphones' buttons go to the session's player » for the adapter.
+  2. Play an album in a player (Spotify, mpv, a YouTube playlist in the browser) with the
+     AirPods as the output.
+  3. Double press a stem: the next track within a second. Triple press: the previous one (or the
+     start of the track, as the player decides). A single press pauses; again, it plays.
+     `grep 'a headphone button' ~/.local/state/sherlockos/session.log`: one line per press, the
+     button (`Next`, `Previous`, `Pause`, `Play`) and the player.
+  4. Take an earbud out: the music pauses (the earbuds' own pause and the service's). Put it
+     back: it plays again.
+  5. Pause in the player itself, then press the stem once: it plays (the earbuds knew it was
+     paused).
+  6. `pkill -f sherlockos-earbuds`, press the stem while the session starts it again: the
+     buttons come back within a few seconds.
+  7. A headset of another maker with play and next buttons: the same steps 3 and 5.
