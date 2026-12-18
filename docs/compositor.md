@@ -2599,10 +2599,10 @@ before a slideshow (`Config::shown`).
   for it (`mpv_arguments`): no configuration, script, `yt-dlp`, reference nor playlist entry
   followed, no sound (`--audio=no --ao=null`), no subtitles, no screensaver held, looped
   (`--loop-file=inf`), decoded on the GPU when it can (`--hwdec=auto-safe`: VA-API on AMD and
-  Intel, NVDEC on NVIDIA, the processor otherwise), drawn by libplacebo on Vulkan or OpenGL,
-  else into shared memory (`--vo=gpu-next,gpu,wlshm`), on Wayland only
-  (`--gpu-context=waylandvk,wayland`: never the screens themselves through DRM, which mpv tries
-  last by default). The video is the last argument, after `--`. Its window is no larger than the
+  Intel, NVDEC on NVIDIA, the processor otherwise), drawn by libplacebo on OpenGL, else into
+  shared memory (`--vo=gpu-next,gpu,wlshm`), on Wayland's EGL only (`--gpu-context=wayland`:
+  never the screens themselves through DRM, which mpv tries last by default; one context, as
+  mpv 0.37 takes no list there). The video is the last argument, after `--`. Its window is no larger than the
   largest screen (`--autofit-larger`): a 4K video on a 1080p screen is scaled down once, by mpv.
 - **Its sandbox.** With bubblewrap installed (a dependency of the package), mpv runs in it
   (`sandbox_arguments`): the system read only, `/dev` for the GPU, a `/tmp` of its own, no

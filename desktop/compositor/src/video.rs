@@ -94,8 +94,9 @@ pub fn mpv_arguments(video: &Path, ipc: i32, largest: (i32, i32), paused: bool) 
         "--loop-file=inf",
         "--hwdec=auto-safe",
         "--vo=gpu-next,gpu,wlshm",
-        // Wayland only: never the screens themselves (DRM) nor X11.
-        "--gpu-context=waylandvk,wayland",
+        // Wayland's EGL only: never the screens themselves (DRM) nor X11. One context: mpv
+        // 0.37 (Ubuntu 24.04's) takes no list here.
+        "--gpu-context=wayland",
         "--msg-level=all=error,vd=info",
     ]
     .into_iter()
@@ -112,10 +113,12 @@ pub fn mpv_arguments(video: &Path, ipc: i32, largest: (i32, i32), paused: bool) 
     arguments
 }
 
-/// bubblewrap's options around the player: the system read only, `/dev` for the GPU, a `/tmp`
-/// of its own, no network, its own processes, gone with the compositor.
-pub fn sandbox_arguments() -> Vec<OsString> {
-    [
+/// bubblewrap's options around the player of `video`: the system read only, `/dev` for the GPU,
+/// a `/tmp` of its own (the video still seen, read only, if it lies there), no network, its own
+/// processes, gone with the compositor.
+pub fn sandbox_arguments(video: &Path) -> Vec<OsString> {
+    let video = video.as_os_str().to_owned();
+    let mut arguments: Vec<OsString> = [
         "--ro-bind",
         "/",
         "/",
@@ -126,17 +129,25 @@ pub fn sandbox_arguments() -> Vec<OsString> {
         "/proc",
         "--tmpfs",
         "/tmp",
-        "--unshare-net",
-        "--unshare-ipc",
-        "--unshare-pid",
-        "--unshare-uts",
-        "--die-with-parent",
-        "--new-session",
-        "--",
     ]
     .into_iter()
     .map(OsString::from)
-    .collect()
+    .collect();
+    arguments.extend([OsString::from("--ro-bind-try"), video.clone(), video]);
+    arguments.extend(
+        [
+            "--unshare-net",
+            "--unshare-ipc",
+            "--unshare-pid",
+            "--unshare-uts",
+            "--die-with-parent",
+            "--new-session",
+            "--",
+        ]
+        .into_iter()
+        .map(OsString::from),
+    );
+    arguments
 }
 
 /// A Wayland socket for the player, `wayland` in a folder of its own of the runtime folder,
@@ -410,7 +421,7 @@ impl State {
         let mut command = match which(SANDBOX) {
             Some(bwrap) => {
                 let mut command = Command::new(bwrap);
-                command.args(sandbox_arguments()).arg(mpv);
+                command.args(sandbox_arguments(video)).arg(mpv);
                 command
             }
             None => {
@@ -715,10 +726,14 @@ mod tests {
 
     #[test]
     fn the_sandbox_has_no_network_and_dies_with_the_compositor() {
-        let sandbox = sandbox_arguments();
+        let sandbox = sandbox_arguments(Path::new("/tmp/clip.webm"));
         for wanted in ["--unshare-net", "--die-with-parent", "--ro-bind"] {
             assert!(sandbox.iter().any(|a| a == wanted), "{wanted}");
         }
+        // A video in `/tmp`, hidden by the sandbox's own, is still seen.
+        let tmp = sandbox.iter().position(|a| a == "/tmp").unwrap();
+        let video = sandbox.iter().position(|a| a == "/tmp/clip.webm").unwrap();
+        assert!(video > tmp);
         assert_eq!(sandbox.last().map(|a| a.as_os_str()), Some("--".as_ref()));
     }
 
