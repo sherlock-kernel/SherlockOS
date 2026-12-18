@@ -774,7 +774,7 @@ jobs:
         run: just test-install-beside "$(ls distro/output/image/*.iso)"
 
       # Beside a fake Pop!_OS (lot S-41): its ext4 root shrunk, SherlockOS started, then Pop!_OS
-      # from the disk's fallback path, its files checked.
+      # from the disk's fallback path and from GRUB's menu, its files checked.
       - name: just test-install-beside-linux
         run: just test-install-beside-linux "$(ls distro/output/image/*.iso)"
 
