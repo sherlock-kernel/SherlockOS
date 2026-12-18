@@ -15,6 +15,8 @@ programs="compositor bar dock desktop-icons launcher sherlockos-apps sherlockos-
 programs="$programs sherlockos-dynamic-lock"
 # The earbuds' service (ADR 0073).
 programs="$programs sherlockos-earbuds"
+# Android phones through KDE Connect (ADR 0079).
+programs="$programs sherlockos-android"
 
 icons=/usr/local/share/icons
 themes="sherlockos sherlockos-light"
