@@ -405,6 +405,8 @@ pub enum Command {
     ICloud(crate::icloud::Ask),
     /// Control Room's « Compte Apple », to sign in or see why iCloud refuses.
     ICloudAccount,
+    /// « Copier dans Images »: photos of Photos iCloud copied into the Pictures folder (IC-09).
+    CopyToPictures,
 }
 
 /// What the menu's row of tags does.
@@ -894,6 +896,8 @@ pub struct App {
     /// its section (always with the live sources; the tests that show it say so).
     pub(crate) icloud: crate::icloud::Account,
     pub(crate) icloud_section: bool,
+    /// Where the photo library stands, read with each listing of Photos iCloud (lot IC-09).
+    pub(crate) photos_library: crate::icloud::Library,
     /// The tabs of the window (lot D-27b).
     pub(crate) tabs: tabs::Tabs,
     /// The program a tab moved to a new window runs: Evidence itself, in the application
@@ -1079,6 +1083,7 @@ impl App {
             volumes: Vec::new(),
             icloud: crate::icloud::Account::default(),
             icloud_section,
+            photos_library: crate::icloud::Library::default(),
             tabs: tabs::Tabs::default(),
             evidence_program: crate::menubar::enabled()
                 .then(|| std::env::current_exe().ok())
@@ -1390,9 +1395,12 @@ impl App {
         match location {
             Location::Trash => texts::TRASH.into(),
             Location::Folder(dir) if *dir == self.config.home => texts::HOME.into(),
-            // iCloud Drive at its root, by its name (lot IC-07).
+            // iCloud Drive at its root, by its name (lot IC-07), and Photos iCloud (IC-09).
             Location::Folder(dir) if crate::icloud::root().as_ref() == Some(dir) => {
                 texts::ICLOUD_DRIVE.into()
+            }
+            Location::Folder(dir) if crate::icloud::photos_root().as_ref() == Some(dir) => {
+                texts::ICLOUD_PHOTOS.into()
             }
             // A server's folder at its root: the server's name (lot E-34).
             Location::Folder(dir)
@@ -2471,6 +2479,11 @@ impl App {
 
     /// The content of the location has arrived.
     fn loaded(&mut self, result: Result<Vec<Entry>, ()>) -> Task<Message> {
+        // Where the photo library stands, for its banner (lot IC-09): the mount's own
+        // attribute, answered without Apple.
+        if self.in_photos() {
+            self.photos_library = crate::icloud::library();
+        }
         match result {
             Ok(entries) => self.all = entries,
             // iCloud Drive without an account is not mounted: its card says why (IC-07).
@@ -2970,17 +2983,25 @@ impl App {
                         .unwrap_or(items.len());
                     items.splice(at..at, here);
                 }
+                // Photos iCloud is read only (lot IC-09).
+                if self.in_photos() {
+                    return self.photos_menu(items);
+                }
                 items
             }
             (Location::Folder(_), false) => [
-                vec![
-                    MenuItem::action(
-                        texts::NEW_FOLDER.get(),
-                        Some(texts::KEY_NEW_FOLDER.get()),
-                        Command::NewFolder,
-                    ),
-                    paste,
-                ],
+                // Nothing is made in Photos iCloud, which is read only (lot IC-09).
+                match self.in_photos() {
+                    true => Vec::new(),
+                    false => vec![
+                        MenuItem::action(
+                            texts::NEW_FOLDER.get(),
+                            Some(texts::KEY_NEW_FOLDER.get()),
+                            Command::NewFolder,
+                        ),
+                        paste,
+                    ],
+                },
                 // The folder shown, on a server: its bookmark, a terminal there (lot E-41).
                 self.here_items(),
                 vec![
@@ -3693,6 +3714,9 @@ impl App {
     }
 
     fn run(&mut self, command: Command) -> Task<Message> {
+        if self.refused_in_photos(&command) {
+            return Task::none();
+        }
         let selected = self.selected_paths();
         let in_trash = self.location == Location::Trash;
         match command {
@@ -3723,6 +3747,7 @@ impl App {
                     |()| Message::ICloudAsked,
                 );
             }
+            Command::CopyToPictures => return self.copy_to_pictures(selected),
             Command::ICloudAccount => {
                 let mut settings = Process::new("control-room");
                 settings.arg("--page").arg("apple");
@@ -4257,12 +4282,16 @@ impl App {
             Location::Folder(dir) => dir,
         };
         let home = &self.config.home;
-        // A folder of iCloud Drive starts at « iCloud Drive » (lot IC-07).
-        if let Some(root) = crate::icloud::root().filter(|root| dir.starts_with(root)) {
-            let mut crumbs = vec![(
-                texts::ICLOUD_DRIVE.get().to_owned(),
-                Location::Folder(root.clone()),
-            )];
+        // A folder of iCloud Drive starts at « iCloud Drive » (lot IC-07), one of Photos iCloud
+        // at « Photos iCloud » (lot IC-09).
+        let icloud = [
+            (crate::icloud::root(), texts::ICLOUD_DRIVE),
+            (crate::icloud::photos_root(), texts::ICLOUD_PHOTOS),
+        ]
+        .into_iter()
+        .find_map(|(root, name)| Some((root.filter(|root| dir.starts_with(root))?, name)));
+        if let Some((root, name)) = icloud {
+            let mut crumbs = vec![(name.get().to_owned(), Location::Folder(root.clone()))];
             let mut path = root.clone();
             for part in dir.strip_prefix(&root).unwrap_or(Path::new("")).iter() {
                 path.push(part);

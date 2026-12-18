@@ -50,7 +50,7 @@ impl App {
     }
 
     /// The view remembered for the folder just opened, else the list (the columns while
-    /// browsing in them).
+    /// browsing in them, the grid in Photos iCloud).
     pub(super) fn recall_view(&mut self) {
         // The columns are a way of browsing: they stay while one goes down and up in them,
         // unless the folder has its own view (lot E-13b).
@@ -58,6 +58,8 @@ impl App {
         let mode = match &self.location {
             Location::Folder(dir) => match self.view_memory.get(dir) {
                 Some(mode) => mode,
+                // Photos iCloud shows its photos as a grid of thumbnails, as Photos does (IC-09).
+                None if crate::icloud::is_photos(dir) => ViewMode::Icons,
                 None if browsing => ViewMode::Columns,
                 None => ViewMode::List,
             },

@@ -1,12 +1,13 @@
 //! `sherlockos-icloud`, the session service of iCloud (ADR 0077): the Apple account, its
 //! session kept in the keyring and renewed, `org.sherlockos.ICloud1` on the session bus, iCloud
-//! Drive's file system. See `docs/icloud.md` and `docs/icloud-threat-model.md`.
+//! Drive's file system and iCloud Photos', read only. See `docs/icloud.md` and `docs/icloud-threat-model.md`.
 
 pub mod agent;
 pub mod bus;
 pub mod drive;
 pub mod drives;
 pub mod fuse;
+pub mod photos;
 pub mod status;
 pub mod vault;
 
