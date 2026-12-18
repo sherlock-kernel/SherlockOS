@@ -376,7 +376,7 @@ and a missing mpv says so; nothing changes. Its tile, marked « Vidéo », plays
 the pointer stays over it (the frames of the window, only then). « Retirer de la liste » takes
 the one shown out, the collection's coming back; a picture of the collection, an image of the
 user's or a slideshow chosen stops the video. « Vidéo sur batterie » writes `video-on-battery`
-(« Toujours en pause », the default, « En pause sous 50 % », « En pause sous 20 % »,
+(« Toujours en pause », the default, « En pause sous 50 % », « En pause sous 20 % »,
 « Jamais en pause ») and « Fluidité de la vidéo » `video-fps` (« Celle de la vidéo », « 30 i/s »,
 « 15 i/s »); both wait for a video. The search finds them (« vidéo », « fond animé », « gif »,
 « batterie vidéo », « images par seconde »).

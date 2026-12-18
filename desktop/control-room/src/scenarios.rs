@@ -3535,7 +3535,7 @@ fn own_videos_their_stills_their_preview_and_their_power() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].preview.len(), wallpaper_video::PREVIEW_FRAMES);
     let _ = app.update(Message::VideoTiles(Arc::new(found)));
-    let own = thumbnails::own(&[stills.still.clone()]);
+    let own = thumbnails::own(std::slice::from_ref(&stills.still));
     let _ = app.update(Message::OwnThumbnails(Arc::new(own)));
     app.finish_writes();
     let text = fs::read_to_string(&app.paths.wallpaper).expect("file");
