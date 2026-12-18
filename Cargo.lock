@@ -3900,6 +3900,7 @@ dependencies = [
  "async-io",
  "desktop-config",
  "futures",
+ "sherlock-ui",
  "tracing",
  "tracing-subscriber",
  "zbus",
