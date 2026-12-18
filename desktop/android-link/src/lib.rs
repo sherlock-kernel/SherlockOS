@@ -10,6 +10,7 @@
 //! `serve` puts them together on a session bus; the tests give their own bus, vault and
 //! surroundings.
 
+pub mod battery;
 pub mod bus;
 pub mod network;
 pub mod notice;
