@@ -703,6 +703,10 @@ The AUR packages the user installed himself, updated after he read what changed 
 | S-21n to S-21v | One install key per release, from the network, in one file: the installer alone in kiosk mode, GRUB in SherlockOS's theme, a key under 2 GiB (ADR 0055) | Done (#744) |
 | - | Secure Boot with the machine's own keys (`sbctl`), the encrypted disk unlocked by the TPM2 | Done (#715, #765, #769) |
 | S-30 | A base and modules (Office, Gaming, Development, Creation), chosen at the installation and changed in Control Room (ADR 0060) | Done (#712, #683, #768) |
+| S-41a | Beside another Linux system, the probe: Pop!_OS, Ubuntu, Fedora, Mint… found by their `os-release` (each file system mounted read-only, nothing replayed), their layout (ext4, btrfs and its subvolumes, LUKS, LVM, XFS, swap, Pop!_OS's recovery), their least size, what starts them (systemd-boot, shim and GRUB), a hibernated or unclean system, the disk's free space, Secure Boot; tested on disk images | In review |
+| S-41b | Beside another Linux system, the engine: ext4 shrunk (`e2fsck -f`, `resize2fs`, then the partition), btrfs shrunk mounted (`btrfs filesystem resize`), LUKS, LVM and XFS refused; SherlockOS in the free space; the CI's installation beside a Pop!_OS disk | Planned |
+| S-41c | Beside another Linux system, the window: « À côté de Pop!_OS » (its real name) with the slider, « Dans l'espace libre », the refusals in plain words, the Secure Boot warning on the summary | Planned |
+| S-41d | Beside another Linux system, the boot: the EFI partition shared or SherlockOS's own, an entry of GRUB's menu for each system found (its loader chainloaded, systemd-boot included), the fallback path and the firmware's entries kept | Planned |
 
 ## Wireless earbuds
 
@@ -831,8 +835,8 @@ Room page as the iPhone's (ADR 0078). Quick Share for files with Android phones,
 | AN-03 | `sherlockos-android`: the computer's key and the phones' pins in the keyring, listening and announcing on private networks only, links kept and tried again, pairing asked in a notification with the eight characters, `org.sherlockos.Android1`, started by the session; tested on the loopback against a fake phone, with a keyring in memory, and on a private bus | Done |
 | AN-04 | Notifications: every one of the phone's, no application filtered, with its picture; the phone's buttons, dismissed both ways, those already there at the link quiet; muted per application by `phone.conf`'s `muted` (the iPhone's list, by Android package); the plugins of `sherlockos-android` | Done |
 | AN-04b | « Répondre » from the notification: an inline reply in the desktop's notifications (Plasma's `inline-reply` action and `NotificationReplied` signal), sent to the phone with `kdeconnect.notification.reply`; the per-application « Muet » switches in AN-05's page | Planned |
-| AN-05 | Control Room › « Téléphone », Android: the set-up in French (the QR code to KDE Connect, the same Wi-Fi, the eight characters), the phones nearby, « Ajouter par adresse IP », the paired phone's state and parts, « Oublier ce téléphone » | Planned |
-| AN-06 | The battery with its charging fed into the shared « Batteries » surface; « Faire sonner »; the phone's signal | Planned |
+| AN-05 | Control Room › « Téléphone », Android: the set-up in French (the QR code to KDE Connect, the same Wi-Fi, the eight characters), the phones nearby, « Ajouter par adresse IP », the paired phone's state and parts, « Faire sonner », the applications muted, « Oublier ce téléphone »; the phone's signal (`kdeconnect.connectivity_report`) | Planned |
+| AN-06 | The battery with its charging fed into the shared « Batteries » surface (`org.sherlockos.BatterySource.KdeConnect`, PH-01), listed while the phone is linked; « Faire sonner » (`Ring` on `org.sherlockos.Android1`, the button in AN-05's page) | Done |
 | AN-07 | The clipboard both ways (a switch, on); the phone's music on the desktop and the desktop's on the phone, through MPRIS | Planned |
 | AN-08 | Messages: the SMS and MMS history and sending, in « Téléphone » as a backend beside MAP (after PL-04, PL-07) | Planned |
 | AN-09 | Calls: ringing, missed, the caller's name, « Couper la sonnerie »; answering stays HFP's (after PL-06) | Planned |

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
+use android_link::battery::Battery;
 use android_link::notifications::{self, Notifications};
 use android_link::service::{Config, Plugin};
 use android_link::{bus, network, vault};
@@ -60,11 +61,11 @@ fn main() {
         .map(|dir| dir.join(notifications::SETTINGS));
     let pictures = notifications::pictures_dir()
         .unwrap_or_else(|| std::env::temp_dir().join("sherlockos-android"));
-    let plugins: Vec<Box<dyn Plugin>> = vec![Box::new(Notifications::new(
-        session.clone(),
-        settings,
-        pictures,
-    ))];
+    let plugins: Vec<Box<dyn Plugin>> = vec![
+        Box::new(Notifications::new(session.clone(), settings, pictures)),
+        // The phone's level and charging, in the desktop's « Batteries ».
+        Box::new(Battery::new(session.clone())),
+    ];
     let (events, receiver) = channel();
     if let Err(error) =
         android_link::serve(session, config, Arc::new(vault), events, receiver, plugins)

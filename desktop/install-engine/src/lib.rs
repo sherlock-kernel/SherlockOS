@@ -5,6 +5,7 @@
 pub mod controllers;
 pub mod disks;
 pub mod keylog;
+pub mod others;
 pub mod plan;
 pub mod probe;
 pub mod run;

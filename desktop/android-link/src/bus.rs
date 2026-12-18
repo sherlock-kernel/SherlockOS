@@ -102,6 +102,11 @@ impl Android {
         self.device(id, Command::Unpair);
     }
 
+    /// « Faire sonner »: the paired phone rings, even silenced.
+    fn ring(&self, id: String) {
+        self.device(id, Command::Ring);
+    }
+
     fn hello(&self, address: String) -> zbus::fdo::Result<()> {
         let ip: IpAddr = address
             .trim()

@@ -27,7 +27,8 @@ Prerequisites, on Arch Linux:
 sudo pacman -S --needed rustup just python base-devel git \
   libxkbcommon wayland systemd-libs libinput seatd mesa libdrm \
   xorg-xwayland dbus vulkan-icd-loader vulkan-swrast bubblewrap libarchive \
-  gvfs gvfs-dnssd rclone python-pyftpdlib openssh libheif libpng mpv ffmpeg
+  gvfs gvfs-dnssd rclone python-pyftpdlib openssh libheif libpng mpv ffmpeg \
+  btrfs-progs cryptsetup dosfstools
 ```
 
 The Rust version comes from
