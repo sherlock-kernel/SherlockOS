@@ -63,6 +63,8 @@ impl Bus {
     pub fn connect_blocking(&self) -> zbus::blocking::Connection {
         zbus::blocking::connection::Builder::address(self.address.as_str())
             .unwrap()
+            // A service that never answers fails the test instead of hanging it.
+            .method_timeout(std::time::Duration::from_secs(20))
             .build()
             .unwrap()
     }
@@ -79,6 +81,7 @@ impl Drop for Bus {
 
 pub mod bluez;
 pub mod notifications;
+pub mod obexd;
 
 /// Waits up to 10 s for `done`.
 pub fn wait_for(what: &str, mut done: impl FnMut() -> bool) {

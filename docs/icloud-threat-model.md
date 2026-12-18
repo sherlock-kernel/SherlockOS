@@ -42,8 +42,9 @@ of the desktop (`docs/sherlock-capabilities.md`).
 
 | Defence | Lot |
 | --- | --- |
-| The password crosses the session bus once (`SignIn`), lives in a zeroed buffer (`system_services::secret::Secret`), is dropped once SRP's proof is computed, and is never kept | IC-02, IC-04 |
-| The session lives in the Secret Service keyring only, one item of schema `org.sherlockos.ICloud`; without an unlocked keyring it lives in the service's memory and dies with it | IC-04 |
+| The password crosses the session bus once (`SignIn`), lives in a buffer zeroed when dropped (`Zeroizing`), is dropped once Apple answered, and is never kept | IC-02, IC-04 |
+| The session lives in the Secret Service keyring only, one item of schema `org.sherlockos.ICloud`; without an unlocked keyring it lives in the service's memory and dies with it (a locked keyring is never asked to open) | IC-04 |
+| The service's log is checked by a test (`desktop/icloud-agent/tests/log.rs`) for the password, the code, the Apple ID and every token the fake server gave | IC-04 |
 | The trust token, session token and cookies never appear in a log, a `Debug` output, an error message or a D-Bus property: their types print `[redacted]` | IC-02 |
 | The code is sent once, never logged, and the field is emptied after | IC-02, IC-05 |
 | Logs name the step and Apple's error code, never a header value, a cookie, a body or the Apple ID (the account is « the account ») | IC-02 |

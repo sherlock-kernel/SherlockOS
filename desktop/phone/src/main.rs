@@ -6,6 +6,8 @@ use std::process::ExitCode;
 use tracing_subscriber::EnvFilter;
 
 fn main() -> ExitCode {
+    // The session's language, for the notifications' texts.
+    sherlock_ui::i18n::init();
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     tracing_subscriber::fmt()
         .with_env_filter(filter)
@@ -21,9 +23,21 @@ fn main() -> ExitCode {
 }
 
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let system = zbus::Connection::system().await?;
-    let session = zbus::Connection::session().await?;
-    let settings = desktop_config::phone::config_file(|key| std::env::var_os(key));
-    phone::service::serve(system, session, settings).await?;
+    // No call waits forever on a peer: a stuck obexd, BlueZ or PipeWire costs one reply, not
+    // the service. Long enough for a pairing the user confirms on the phone.
+    let system = zbus::connection::Builder::system()?
+        .method_timeout(phone::service::CALL_TIMEOUT)
+        .build()
+        .await?;
+    let session = zbus::connection::Builder::session()?
+        .method_timeout(phone::service::CALL_TIMEOUT)
+        .build()
+        .await?;
+    let var = |key: &str| std::env::var_os(key);
+    let paths = phone::service::Paths {
+        settings: desktop_config::phone::config_file(var),
+        folder: phone::obex::Folder::session(var),
+    };
+    phone::service::serve(system, session, paths).await?;
     Ok(())
 }
