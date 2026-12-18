@@ -184,14 +184,21 @@ its pinned certificate, kept only if it is a PNG, in `$XDG_RUNTIME_DIR/sherlocko
 (mode 700) named by its hash. An Android phone has no ANCS, so the Bluetooth path of ADR 0078
 never shows the same notification twice.
 
-**Not yet**: « Répondre » (`requestReplyId`) needs a text field in the desktop's notifications
-(AN-04b).
+**« Répondre »** (lot AN-04b): a notification the phone can answer (`requestReplyId`, the
+messaging applications') gets the desktop's reply field first, before the phone's own buttons,
+when the daemon has `inline-reply` (ours does, `docs/notifications.md`). The text typed goes back
+as `kdeconnect.notification.reply` (`requestReplyId`, `message`, cleaned, 4 KiB at most); the
+phone's application sends it as if typed on the phone. The desktop's notification then closes,
+the phone's stays: the plugin forgets it before the dismissal comes. As Phone Link's toasts on
+Windows, the text is typed in place, no window opens.
 
 **Tests** (`tests/notifications.rs`): the fake phone paired with the service, a fake notification
 daemon on a private bus: the request for all at the link, a message shown with its text cleaned
 and escaped, its button sent back with the phone's key, the same key replacing, `isCancel`
 closing, a dismissal sent back, a quiet one, an application muted in `phone.conf` while the others
-still show, a picture fetched over TLS and kept by its hash, everything closed at the unpairing.
+still show, a picture fetched over TLS and kept by its hash, a reply typed on the desktop sent
+with the phone's reply id and the phone's notification left alone, everything closed at the
+unpairing.
 
 ## The battery and « Faire sonner » (lot AN-06)
 

@@ -1015,4 +1015,67 @@ mod tests {
         let list = history(&bus.connect());
         assert!(list.iter().all(|entry| entry.1 == "Discord"));
     }
+
+    /// Lot AN-04b: KDE's `inline-reply`. The server says it can; the text typed in the bubble
+    /// goes back to the application in `NotificationReplied`, cleaned and bounded, then the
+    /// notification closes as after a button. Nothing is sent without the action, nor an empty
+    /// text; the centre, which has no field, does not list the action.
+    #[test]
+    fn a_reply_typed_in_the_bubble_goes_back_to_the_application() {
+        let bus = Bus::start("reply");
+        let (core, _events, _) = bus.serve();
+        let client = bus.connect();
+        let signals = signals(&client);
+        let reply = client
+            .call_method(Some(NAME), PATH, Some(INTERFACE), "GetCapabilities", &())
+            .unwrap();
+        let capabilities: Vec<String> = reply.body().deserialize().unwrap();
+        assert!(capabilities.iter().any(|c| c == "inline-reply"));
+        let hints = HashMap::from([(
+            "x-kde-reply-placeholder-text",
+            Value::from("Répondre à Maman…"),
+        )]);
+        let id = notify(
+            &client,
+            0,
+            "Maman",
+            &["action-0", "Marquer comme lu", "inline-reply", "Répondre"],
+            hints,
+            0,
+        );
+        let note = core.open(id).unwrap();
+        let texts = note.reply.as_ref().expect("a reply field");
+        assert_eq!(
+            (texts.label.as_str(), texts.placeholder.as_str()),
+            ("Répondre", "Répondre à Maman…")
+        );
+        let listed = history(&client);
+        assert!(listed[0].4.iter().all(|(key, _)| key != "inline-reply"));
+        assert!(listed[0].4.iter().any(|(key, _)| key == "action-0"));
+        assert!(!core.reply(id, "  \n "), "nothing to send");
+        assert!(core.reply(id, " J'arrive\u{7} dans 10 min "));
+        assert_eq!(
+            next(&signals),
+            (
+                String::from("NotificationReplied"),
+                id,
+                String::from("J'arrive dans 10 min")
+            )
+        );
+        assert_eq!(
+            next(&signals),
+            (String::from("NotificationClosed"), id, String::from("2"))
+        );
+        assert!(core.open(id).is_none());
+        // Without the action, nothing: no field, no signal.
+        let other = notify(&client, 0, "Sans réponse", &[], HashMap::new(), 0);
+        assert!(core.open(other).unwrap().reply.is_none());
+        assert!(!core.reply(other, "non"));
+        // A long reply is cut on a character.
+        let long = notify(&client, 0, "Long", &["inline-reply", ""], HashMap::new(), 0);
+        assert!(core.reply(long, &"é".repeat(5000)));
+        let (member, _, text) = next(&signals);
+        assert_eq!(member, "NotificationReplied");
+        assert!(text.len() <= notifications::model::MAX_REPLY_BYTES && text.starts_with('é'));
+    }
 }
