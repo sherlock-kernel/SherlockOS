@@ -1,0 +1,49 @@
+[package]
+name = "android-link"
+description = "The session service of Android phones (ADR 0079): KDE Connect's links, pairing and keys, on the session bus"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "sherlockos-android"
+path = "src/main.rs"
+
+[dependencies]
+# KDE Connect's protocol (workspace crate).
+kdeconnect = { path = "../kdeconnect" }
+# org.sherlockos.Android1 on the session bus, the keyring and NetworkManager: the version and
+# features the other session services pin (blocking API, its own small executor, no tokio).
+zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
+# The entries on the bus, as zvariant's types: the version the workspace pins.
+serde = { version = "=1.0.229", features = ["derive"] }
+# How a Wi-Fi is protected, the notifications (workspace crate).
+system-services = { path = "../system-services" }
+# The texts of the notifications and of the keyring's items (workspace crate).
+sherlock-ui = { path = "../sherlock-ui", default-features = false }
+# The keys while they pass through the service (the version the workspace pins).
+zeroize = "=1.9.1"
+# The desktop's settings folder, where phone.conf is (workspace crate).
+desktop-config = { path = "../desktop-config" }
+# The packets of the plugins: the version the workspace pins.
+serde_json = "=1.0.154"
+# The networks' broadcast addresses (getifaddrs), the computer's name: the version the
+# workspace pins.
+libc = "=0.2.191"
+# The signals of the notifications, read as a stream: the version system-services pins.
+futures-lite = { version = "=2.6.1", default-features = false, features = ["std"] }
+tracing = "=0.1.44"
+tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
+    "env-filter",
+    "fmt",
+] }
+
+
+[dev-dependencies]
+# The fake phone's packets (the version the workspace pins).
+serde_json = "=1.0.154"
+
+[lints]
+workspace = true
