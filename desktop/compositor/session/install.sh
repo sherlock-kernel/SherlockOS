@@ -19,6 +19,8 @@ programs="$programs sherlockos-earbuds"
 programs="$programs sherlockos-phone"
 # The Phone application (lot PL-07).
 programs="$programs sherlockos-phone-app"
+# The iCloud service (ADR 0077).
+programs="$programs sherlockos-icloud"
 
 icons=/usr/local/share/icons
 themes="sherlockos sherlockos-light"

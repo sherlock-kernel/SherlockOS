@@ -439,6 +439,10 @@ keep "$0/sherlockos-apps" --resident &
 # Phone Link (ADR 0078): the iPhone paired over Bluetooth, its notifications on the desktop, its
 # messages and calls for the Telephone application. A second one finds the first and stops.
 [ -x "$0/sherlockos-phone" ] && keep "$0/sherlockos-phone" &
+# iCloud (ADR 0077): the Apple account signed in from Control Room, its session kept in the
+# keyring and renewed, on the session bus for Control Room and Evidence. Signed out, it asks
+# nothing of Apple. A second one finds the first and stops.
+[ -x "$0/sherlockos-icloud" ] && keep "$0/sherlockos-icloud" &
 fi
 # The polkit agent, started again like the shell programs, and kwalletd6 without
 # gnome-keyring-daemon (lot D-35b). In the game mode, the Games interface is the agent: its
