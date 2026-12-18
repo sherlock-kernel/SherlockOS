@@ -1,6 +1,13 @@
-//! `sherlockos-phone` as « Téléphone » sees it: `org.sherlockos.Phone1` on the session bus
-//! (`docs/phone.md`), read whole at start and at each `Changed`, its methods called off the
-//! interface thread. Nothing is kept here: what the service says is shown, then read again.
+//! The phones as « Téléphone » sees them: `sherlockos-phone`'s `org.sherlockos.Phone1` (the
+//! iPhone over Bluetooth, `docs/phone.md`) and `sherlockos-android`'s
+//! `org.sherlockos.Android1.Phone` (an Android phone through KDE Connect, `docs/android.md`,
+//! lot AN-08), both on the session bus, read whole at start and at each `Changed`, their
+//! methods called off the interface thread. Nothing is kept here: what the services say is
+//! shown, then read again.
+//!
+//! Both give the same shapes (conversations, messages, contacts), so that the window shows
+//! either phone with the same screens. The calls are HFP's (`Phone1`) whichever phone is
+//! shown: KDE Connect cannot dial nor answer.
 
 use iced::futures::StreamExt;
 use iced::futures::stream::{self, BoxStream};
@@ -25,6 +32,67 @@ impl Link {
             }
         }
     }
+}
+
+/// Which phone a snapshot is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Kind {
+    /// `sherlockos-phone`'s: the iPhone, or any phone over Bluetooth.
+    #[default]
+    Iphone,
+    /// `sherlockos-android`'s: an Android phone through KDE Connect.
+    Android,
+}
+
+impl Kind {
+    /// The phone a conversation's key belongs to: the Android phone's start with `android:`.
+    pub fn of_key(key: &str) -> Kind {
+        if key.starts_with(android::KEY_PREFIX) {
+            Kind::Android
+        } else {
+            Kind::Iphone
+        }
+    }
+}
+
+/// `sherlockos-android`'s name, object and interfaces (`docs/android.md`).
+pub mod android {
+    pub const NAME: &str = "org.sherlockos.Android1";
+    pub const PATH: &str = "/org/sherlockos/Android1";
+    /// `Devices()`: the phones heard and paired.
+    pub const MAIN: &str = "org.sherlockos.Android1";
+    /// The phone's messages and contacts (lot AN-08).
+    pub const INTERFACE: &str = "org.sherlockos.Android1.Phone";
+    /// The prefix of its conversations' keys.
+    pub const KEY_PREFIX: &str = "android:";
+}
+
+/// A message of `MessagesOf` on the Android phone: with its MMS's attachments.
+type AndroidLine = (u64, i64, bool, String, String, Vec<(i64, String, Vec<u8>)>);
+
+#[zbus::proxy(
+    interface = "org.sherlockos.Android1.Phone",
+    default_service = "org.sherlockos.Android1",
+    default_path = "/org/sherlockos/Android1",
+    gen_blocking = false
+)]
+pub trait AndroidPhone {
+    #[zbus(property)]
+    fn device(&self) -> zbus::Result<String>;
+    #[zbus(property)]
+    fn messages(&self) -> zbus::Result<String>;
+    #[zbus(property)]
+    fn contacts(&self) -> zbus::Result<String>;
+    #[zbus(property)]
+    fn contacts_count(&self) -> zbus::Result<u32>;
+    #[allow(clippy::type_complexity)]
+    fn conversations(&self) -> zbus::Result<Vec<(String, String, String, i64, String, bool, u32)>>;
+    fn messages_of(&self, key: &str) -> zbus::Result<Vec<AndroidLine>>;
+    fn send(&self, number: &str, text: &str) -> zbus::Result<()>;
+    fn retry(&self, id: u64) -> zbus::Result<()>;
+    fn mark_read(&self, key: &str) -> zbus::Result<()>;
+    fn save_attachment(&self, id: u64, part: i64) -> zbus::Result<()>;
+    fn search_contacts(&self, query: &str) -> zbus::Result<Vec<(String, String)>>;
 }
 
 #[zbus::proxy(
@@ -111,6 +179,50 @@ impl Status {
     }
 }
 
+/// An MMS's file (the Android phone's): its part, its type, the phone's small picture of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attachment {
+    pub part: i64,
+    pub mime: String,
+    pub thumbnail: Option<iced::widget::image::Handle>,
+}
+
+/// The longest side of a thumbnail decoded, and its largest file: the phone sends 100 × 100.
+const THUMBNAIL_SIDE: u32 = 512;
+const THUMBNAIL_BYTES: usize = 64 * 1024;
+
+impl Attachment {
+    /// The phone's thumbnail decoded (a PNG or a JPEG), off the interface thread.
+    fn decode(part: i64, mime: String, bytes: &[u8]) -> Attachment {
+        Attachment {
+            part,
+            mime,
+            thumbnail: thumbnail(bytes),
+        }
+    }
+}
+
+fn thumbnail(bytes: &[u8]) -> Option<iced::widget::image::Handle> {
+    if bytes.is_empty() || bytes.len() > THUMBNAIL_BYTES {
+        return None;
+    }
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(THUMBNAIL_SIDE);
+    limits.max_image_height = Some(THUMBNAIL_SIDE);
+    limits.max_alloc = Some(4 * 1024 * 1024);
+    reader.limits(limits);
+    let rgba = reader.decode().ok()?.to_rgba8();
+    let (width, height) = rgba.dimensions();
+    Some(iced::widget::image::Handle::from_rgba(
+        width,
+        height,
+        rgba.into_raw(),
+    ))
+}
+
 /// A message of a conversation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Text {
@@ -119,6 +231,8 @@ pub struct Text {
     pub outgoing: bool,
     pub text: String,
     pub status: Status,
+    /// An MMS's files: the Android phone's only.
+    pub attachments: Vec<Attachment>,
 }
 
 /// What a call is doing, as PipeWire's telephony says it.
@@ -180,6 +294,8 @@ pub struct Snapshot {
     /// The most recent first.
     pub conversations: Vec<Conversation>,
     pub call_list: Vec<Call>,
+    /// Which phone this is.
+    pub kind: Kind,
 }
 
 impl Snapshot {
@@ -204,6 +320,52 @@ impl Snapshot {
     pub fn unread(&self) -> u32 {
         self.conversations.iter().map(|c| c.unread).sum()
     }
+
+    /// The phone's name, else its address.
+    pub fn name(&self) -> &str {
+        if self.phone.is_empty() {
+            &self.address
+        } else {
+            &self.phone
+        }
+    }
+}
+
+/// Whether `sherlockos-phone`'s phone over Bluetooth is the Android phone of KDE Connect: an
+/// Android phone gives its name to both (Settings › About › Device name), and no address is
+/// shared between the two links. Then the window shows one phone: KDE Connect's messages, HFP's
+/// calls.
+pub fn same_phone(bluetooth: &Snapshot, android: &Snapshot) -> bool {
+    let name = |s: &Snapshot| -> String {
+        s.phone
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let a = name(bluetooth);
+    !a.is_empty() && a == name(android)
+}
+
+/// The Android phone as the window shows it: its messages and contacts, and the calls of HFP
+/// (`sherlockos-phone`), which dial and answer whichever phone is shown; dialling is offered
+/// only when HFP's phone is this one.
+pub fn combine(bluetooth: Option<&Snapshot>, android: &Snapshot) -> Snapshot {
+    let mut shown = android.clone();
+    match bluetooth {
+        Some(b) => {
+            shown.calls = if same_phone(b, android) {
+                b.calls
+            } else {
+                Part::Off
+            };
+            shown.muted = b.muted;
+            shown.audio_here = b.audio_here;
+            shown.call_list.clone_from(&b.call_list);
+        }
+        None => shown.calls = Part::Off,
+    }
+    shown
 }
 
 /// Why the service could not be read.
@@ -276,21 +438,7 @@ pub async fn read(bus: &Connection) -> Result<Snapshot, Unread> {
         calls: Part::from_key(&text("Calls")),
         muted: flag("Muted"),
         audio_here: flag("AudioHere"),
-        conversations: conversations
-            .into_iter()
-            .take(MAX_CONVERSATIONS)
-            .map(
-                |(key, number, title, time, last, outgoing, unread)| Conversation {
-                    key,
-                    number,
-                    title,
-                    time,
-                    last,
-                    outgoing,
-                    unread,
-                },
-            )
-            .collect(),
+        conversations: conversations_of(conversations),
         call_list: calls
             .into_iter()
             .take(MAX_CALLS)
@@ -301,11 +449,102 @@ pub async fn read(bus: &Connection) -> Result<Snapshot, Unread> {
                 state: CallState::from_key(&state),
             })
             .collect(),
+        kind: Kind::Iphone,
     })
 }
 
-/// The messages of the conversation `key`, the oldest first.
+type ConversationLine = (String, String, String, i64, String, bool, u32);
+
+fn conversations_of(lines: Vec<ConversationLine>) -> Vec<Conversation> {
+    lines
+        .into_iter()
+        .take(MAX_CONVERSATIONS)
+        .map(
+            |(key, number, title, time, last, outgoing, unread)| Conversation {
+                key,
+                number,
+                title,
+                time,
+                last,
+                outgoing,
+                unread,
+            },
+        )
+        .collect()
+}
+
+/// A line of `org.sherlockos.Android1`'s `Devices()`: id, name, type, state, linked, key.
+type DeviceLine = (String, String, String, String, bool, String);
+
+/// The Android phone, when `sherlockos-android` runs and a phone is paired: its name and
+/// whether it is linked (`Devices`), its conversations and contacts (`Phone`). The calls are
+/// left to `combine`.
+pub async fn read_android(bus: &Connection) -> Option<Snapshot> {
+    let dbus = zbus::fdo::DBusProxy::new(bus).await.ok()?;
+    let name = zbus::names::BusName::try_from(android::NAME).ok()?;
+    if !dbus.name_has_owner(name).await.unwrap_or(false) {
+        return None;
+    }
+    let devices: Vec<DeviceLine> = bus
+        .call_method(
+            Some(android::NAME),
+            android::PATH,
+            Some(android::MAIN),
+            "Devices",
+            &(),
+        )
+        .await
+        .ok()?
+        .body()
+        .deserialize()
+        .ok()?;
+    let p = AndroidPhoneProxy::builder(bus)
+        .cache_properties(zbus::proxy::CacheProperties::No)
+        .build()
+        .await
+        .ok()?;
+    // Without the interface (an older service), the phone shows without its messages.
+    let held = p.device().await.unwrap_or_default();
+    let paired: Vec<&DeviceLine> = devices.iter().filter(|d| d.3 == "paired").collect();
+    let phone = paired
+        .iter()
+        .find(|d| !held.is_empty() && d.0 == held)
+        .or_else(|| paired.iter().find(|d| d.4))
+        .or_else(|| paired.first())?;
+    let holds = !held.is_empty() && phone.0 == held;
+    let part = |key: zbus::Result<String>| match key {
+        Ok(key) if holds => Part::from_key(&key),
+        _ => Part::Waiting,
+    };
+    let conversations = match holds {
+        true => p.conversations().await.unwrap_or_default(),
+        false => Vec::new(),
+    };
+    Some(Snapshot {
+        phone: phone.1.clone(),
+        address: phone.0.clone(),
+        connected: phone.4,
+        notifications: Part::On,
+        messages: part(p.messages().await),
+        contacts: part(p.contacts().await),
+        contacts_count: match holds {
+            true => p.contacts_count().await.unwrap_or(0),
+            false => 0,
+        },
+        calls: Part::Off,
+        muted: false,
+        audio_here: true,
+        conversations: conversations_of(conversations),
+        call_list: Vec::new(),
+        kind: Kind::Android,
+    })
+}
+
+/// The messages of the conversation `key`, the oldest first, of the phone it belongs to.
 pub async fn messages_of(bus: &Connection, key: &str) -> Result<Vec<Text>, String> {
+    if Kind::of_key(key) == Kind::Android {
+        return android_messages_of(bus, key).await;
+    }
     let p = proxy(bus).await.map_err(|e| e.to_string())?;
     let messages = p.messages_of(key).await.map_err(|e| e.to_string())?;
     let skip = messages.len().saturating_sub(MAX_MESSAGES);
@@ -318,14 +557,60 @@ pub async fn messages_of(bus: &Connection, key: &str) -> Result<Vec<Text>, Strin
             outgoing,
             text,
             status: Status::from_key(&status),
+            attachments: Vec::new(),
         })
         .collect())
 }
 
-/// The contacts matching `query`: name and number.
-pub async fn search(bus: &Connection, query: &str) -> Result<Vec<(String, String)>, String> {
-    let p = proxy(bus).await.map_err(|e| e.to_string())?;
-    let mut found = p.search_contacts(query).await.map_err(|e| e.to_string())?;
+/// The longest attachments a message keeps.
+const MAX_ATTACHMENTS: usize = 8;
+
+async fn android_messages_of(bus: &Connection, key: &str) -> Result<Vec<Text>, String> {
+    let p = android_proxy(bus).await.map_err(|e| e.to_string())?;
+    let messages = p.messages_of(key).await.map_err(|e| e.to_string())?;
+    let skip = messages.len().saturating_sub(MAX_MESSAGES);
+    Ok(messages
+        .into_iter()
+        .skip(skip)
+        .map(|(id, time, outgoing, text, status, attachments)| Text {
+            id,
+            time,
+            outgoing,
+            text,
+            status: Status::from_key(&status),
+            attachments: attachments
+                .into_iter()
+                .take(MAX_ATTACHMENTS)
+                .map(|(part, mime, bytes)| Attachment::decode(part, mime, &bytes))
+                .collect(),
+        })
+        .collect())
+}
+
+async fn android_proxy(bus: &Connection) -> zbus::Result<AndroidPhoneProxy<'static>> {
+    AndroidPhoneProxy::builder(bus)
+        .cache_properties(zbus::proxy::CacheProperties::No)
+        .build()
+        .await
+}
+
+/// The contacts of the phone `kind` matching `query`: name and number.
+pub async fn search(
+    bus: &Connection,
+    kind: Kind,
+    query: &str,
+) -> Result<Vec<(String, String)>, String> {
+    let mut found = match kind {
+        Kind::Iphone => {
+            let p = proxy(bus).await.map_err(|e| e.to_string())?;
+            p.search_contacts(query).await
+        }
+        Kind::Android => {
+            let p = android_proxy(bus).await.map_err(|e| e.to_string())?;
+            p.search_contacts(query).await
+        }
+    }
+    .map_err(|e| e.to_string())?;
     found.truncate(MAX_CONTACTS);
     Ok(found)
 }
@@ -333,7 +618,10 @@ pub async fn search(bus: &Connection, query: &str) -> Result<Vec<(String, String
 /// What « Téléphone » asks of the service.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ask {
-    Send { number: String, text: String },
+    Send {
+        number: String,
+        text: String,
+    },
     Retry(u64),
     MarkRead(String),
     Dial(String),
@@ -342,6 +630,24 @@ pub enum Ask {
     Tones(String),
     Mute(bool),
     AudioHere,
+    /// An MMS's file into « Téléchargements »: the message, the part (the Android phone's).
+    SaveAttachment {
+        id: u64,
+        part: i64,
+    },
+}
+
+impl Ask {
+    /// The phone that answers: the messages' requests the phone shown (`shown`), a
+    /// conversation's its key's, the calls HFP's.
+    pub fn target(&self, shown: Kind) -> Kind {
+        match self {
+            Ask::Send { .. } | Ask::Retry(_) => shown,
+            Ask::MarkRead(key) => Kind::of_key(key),
+            Ask::SaveAttachment { .. } => Kind::Android,
+            _ => Kind::Iphone,
+        }
+    }
 }
 
 /// Why a request failed.
@@ -353,11 +659,40 @@ pub enum Refusal {
     Silent,
 }
 
-/// Asks the service; its answer is only whether it took the request: what follows comes with
-/// `Changed`.
-pub async fn ask(bus: &Connection, ask: &Ask) -> Result<(), Refusal> {
+/// Asks the service of `kind`; its answer is only whether it took the request: what follows
+/// comes with `Changed`.
+pub async fn ask(bus: &Connection, kind: Kind, ask: &Ask) -> Result<(), Refusal> {
+    let done = match kind {
+        Kind::Iphone => ask_iphone(bus, ask).await?,
+        Kind::Android => ask_android(bus, ask).await?,
+    };
+    done.map_err(|error| match error {
+        zbus::Error::FDO(e) if matches!(*e, zbus::fdo::Error::InvalidArgs(_)) => Refusal::Invalid,
+        zbus::Error::MethodError(name, _, _) if name.as_str().ends_with(".InvalidArgs") => {
+            Refusal::Invalid
+        }
+        error => {
+            tracing::warn!(%error, ?ask, ?kind, "the phone's service refused");
+            Refusal::Silent
+        }
+    })
+}
+
+async fn ask_android(bus: &Connection, ask: &Ask) -> Result<zbus::Result<()>, Refusal> {
+    let p = android_proxy(bus).await.map_err(|_| Refusal::Silent)?;
+    Ok(match ask {
+        Ask::Send { number, text } => p.send(number, text).await,
+        Ask::Retry(id) => p.retry(*id).await,
+        Ask::MarkRead(key) => p.mark_read(key).await,
+        Ask::SaveAttachment { id, part } => p.save_attachment(*id, *part).await,
+        // The calls are HFP's.
+        _ => Err(zbus::Error::Unsupported),
+    })
+}
+
+async fn ask_iphone(bus: &Connection, ask: &Ask) -> Result<zbus::Result<()>, Refusal> {
     let p = proxy(bus).await.map_err(|_| Refusal::Silent)?;
-    let done = match ask {
+    Ok(match ask {
         Ask::Send { number, text } => p.send(number, text).await,
         Ask::Retry(id) => p.retry(*id).await,
         Ask::MarkRead(key) => p.mark_read(key).await,
@@ -367,37 +702,38 @@ pub async fn ask(bus: &Connection, ask: &Ask) -> Result<(), Refusal> {
         Ask::Tones(tones) => p.send_tones(tones).await,
         Ask::Mute(muted) => p.set_muted(*muted).await,
         Ask::AudioHere => p.move_audio_here().await,
-    };
-    done.map_err(|error| match error {
-        zbus::Error::FDO(e) if matches!(*e, zbus::fdo::Error::InvalidArgs(_)) => Refusal::Invalid,
-        zbus::Error::MethodError(name, _, _) if name.as_str().ends_with(".InvalidArgs") => {
-            Refusal::Invalid
-        }
-        error => {
-            tracing::warn!(%error, ?ask, "the phone's service refused");
-            Refusal::Silent
-        }
+        Ask::SaveAttachment { .. } => Err(zbus::Error::Unsupported),
     })
 }
 
-/// A tick each time the service says something changed, comes or goes.
+/// A tick each time a service says something changed (`Phone1`'s, `Android1`'s and its
+/// phone's `Changed`), comes or goes.
 async fn changes(bus: &Connection) -> zbus::Result<BoxStream<'static, ()>> {
-    let changed = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .interface(INTERFACE)?
-        .member("Changed")?
-        .path(PATH)?
-        .build();
-    let owner = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .sender("org.freedesktop.DBus")?
-        .interface("org.freedesktop.DBus")?
-        .member("NameOwnerChanged")?
-        .arg(0, NAME)?
-        .build();
-    let changed = zbus::MessageStream::for_match_rule(changed, bus, None).await?;
-    let owner = zbus::MessageStream::for_match_rule(owner, bus, None).await?;
-    Ok(stream::select(changed, owner).map(|_| ()).boxed())
+    let mut all = Vec::new();
+    for (interface, path) in [
+        (INTERFACE, PATH),
+        (android::MAIN, android::PATH),
+        (android::INTERFACE, android::PATH),
+    ] {
+        let changed = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .interface(interface)?
+            .member("Changed")?
+            .path(path)?
+            .build();
+        all.push(zbus::MessageStream::for_match_rule(changed, bus, None).await?);
+    }
+    for name in [NAME, android::NAME] {
+        let owner = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .sender("org.freedesktop.DBus")?
+            .interface("org.freedesktop.DBus")?
+            .member("NameOwnerChanged")?
+            .arg(0, name)?
+            .build();
+        all.push(zbus::MessageStream::for_match_rule(owner, bus, None).await?);
+    }
+    Ok(stream::select_all(all).map(|_| ()).boxed())
 }
 
 /// The service's changes, for an iced subscription: nothing when the bus cannot be reached.
