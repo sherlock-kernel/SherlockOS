@@ -1,9 +1,12 @@
 //! The session service `sherlockos-phone` (ADR 0078): one loop that follows BlueZ, the
 //! desktop's notifications, the setting and the readers' requests, and keeps the phone's parts
-//! running. Lot PL-03: the notifications (ANCS).
+//! running. Lot PL-03: the notifications (ANCS); lot PL-04: the messages (MAP, `messaging`).
 //!
-//! `serve` takes the system and session connections and the setting's path, so that the tests
-//! give it a private bus with a fake BlueZ and a fake notification daemon.
+//! `serve` takes the system and session connections and the paths it uses (`Paths`), so that
+//! the tests give it a private bus with a fake BlueZ, a fake obexd and a fake notification
+//! daemon.
+
+mod messaging;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -21,6 +24,9 @@ use crate::bluez::{self, Ancs, View};
 use crate::bus::{self, Part, Request, State};
 use crate::center::{Center, Effect};
 use crate::desktop::{self, Said};
+use crate::messages::Store;
+use crate::number::Book;
+use crate::obex;
 use crate::{advertising, ancs};
 
 /// How often the loop looks at time, the setting and BlueZ's changes.
@@ -36,6 +42,18 @@ enum Input {
     Request(Request),
     /// A thread subscribed to the ANCS characteristics of a device, or failed to.
     Subscribed(String, Result<(), String>),
+    Obex(zbus::Message),
+    /// A thread opened a MAP session with the phone at this address, or failed to.
+    MapSession(String, Result<String, String>),
+}
+
+/// The files the service uses.
+#[derive(Debug, Clone, Default)]
+pub struct Paths {
+    /// `phone.conf`.
+    pub settings: Option<PathBuf>,
+    /// The folder of the files exchanged with obexd; without one, no messages nor contacts.
+    pub folder: Option<obex::Folder>,
 }
 
 /// The ANCS link in use.
@@ -78,7 +96,7 @@ impl From<zbus::fdo::Error> for Stopped {
 struct Service {
     system: Connection,
     session: Connection,
-    settings: Option<PathBuf>,
+    paths: Paths,
     config: Config,
     read_at: Option<SystemTime>,
     center: Center,
@@ -91,6 +109,10 @@ struct Service {
     advertise_failed: Option<Instant>,
     state: Arc<Mutex<State>>,
     inputs: mpsc::UnboundedSender<Input>,
+    messaging: messaging::Messaging,
+    store: Arc<Mutex<Store>>,
+    /// The contacts' names, in memory (lot PL-05).
+    book: Book,
 }
 
 /// BlueZ's signals: properties under `/org/bluez`, objects added and removed.
@@ -120,13 +142,36 @@ async fn bluez_signals(system: &Connection) -> zbus::Result<BoxStream<'static, I
     Ok(stream::select_all(streams).boxed())
 }
 
+/// obexd's signals: objects added (new messages), transfers' properties.
+async fn obex_signals(session: &Connection) -> zbus::Result<BoxStream<'static, Input>> {
+    let properties = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender(obex::SERVICE)?
+        .interface("org.freedesktop.DBus.Properties")?
+        .member("PropertiesChanged")?
+        .path_namespace(obex::CLIENT_PATH)?
+        .build();
+    let objects = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender(obex::SERVICE)?
+        .interface("org.freedesktop.DBus.ObjectManager")?
+        .member("InterfacesAdded")?
+        .build();
+    let mut streams = Vec::new();
+    for rule in [properties, objects] {
+        let messages = zbus::MessageStream::for_match_rule(rule, session, Some(256)).await?;
+        streams.push(
+            messages
+                .filter_map(|m| async move { m.ok().map(Input::Obex) })
+                .boxed(),
+        );
+    }
+    Ok(stream::select_all(streams).boxed())
+}
+
 /// Serves `org.sherlockos.Phone1` on `session` and runs Phone Link until the session ends.
 /// When another service holds the name already, returns at once.
-pub async fn serve(
-    system: Connection,
-    session: Connection,
-    settings: Option<PathBuf>,
-) -> Result<(), Stopped> {
+pub async fn serve(system: Connection, session: Connection, paths: Paths) -> Result<(), Stopped> {
     let dbus = zbus::fdo::DBusProxy::new(&session).await?;
     let reply = dbus
         .request_name(
@@ -141,12 +186,19 @@ pub async fn serve(
     let (inputs, requests) = mpsc::unbounded::<Input>();
     let (asked, asks) = mpsc::unbounded::<Request>();
     let state = Arc::new(Mutex::new(State::default()));
+    let store = Arc::new(Mutex::new(Store::default()));
+    if let Some(folder) = &paths.folder
+        && let Err(error) = folder.prepare()
+    {
+        tracing::warn!(%error, "the runtime folder not made: no messages nor contacts");
+    }
     session
         .object_server()
         .at(
             bus::PATH,
             bus::Phone {
                 state: state.clone(),
+                store: store.clone(),
                 requests: asked,
             },
         )
@@ -162,9 +214,17 @@ pub async fn serve(
             stream::pending().boxed()
         }
     };
+    let obexd = match obex_signals(&session).await {
+        Ok(obexd) => obexd,
+        Err(error) => {
+            tracing::warn!(%error, "obexd not followed");
+            stream::pending().boxed()
+        }
+    };
     let ticks = async_io::Timer::interval(TICK).map(|_| Input::Tick).boxed();
     let mut all = stream::select_all([
         signals,
+        obexd,
         said,
         ticks,
         requests.boxed(),
@@ -173,7 +233,7 @@ pub async fn serve(
     let mut service = Service {
         system,
         session,
-        settings,
+        paths,
         config: Config::default(),
         read_at: None,
         center: Center::default(),
@@ -186,6 +246,9 @@ pub async fn serve(
         advertise_failed: None,
         state,
         inputs,
+        messaging: messaging::Messaging::default(),
+        store,
+        book: Book::default(),
     };
     service.read_settings();
     while let Some(input) = all.next().await {
@@ -200,15 +263,35 @@ impl Service {
         match input {
             Input::Bluez(message) => self.bluez(message).await,
             Input::Desktop(Said::Action(id, key)) => {
+                if self.opened(id, &key) {
+                    return;
+                }
                 if let Some(command) = self.center.action(id, &key) {
                     self.write(&command).await;
                 }
             }
-            Input::Desktop(Said::Closed(id)) => self.center.closed(id),
+            Input::Desktop(Said::Closed(id)) => {
+                self.center.closed(id);
+                self.messaging.notes.remove(&id);
+            }
+            Input::Obex(message) => self.obex(message).await,
+            Input::MapSession(address, created) => self.map_session(address, created).await,
+            Input::Request(Request::Send { number, text }) => self.send(&number, &text, None).await,
+            Input::Request(Request::Retry(id)) => self.retry(id).await,
+            Input::Request(Request::MarkRead(key)) => {
+                self.store
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .mark_read(&key);
+                self.changed().await;
+            }
             Input::Tick => {
                 let now = Instant::now();
                 let due =
                     |at: Option<Instant>| at.is_some_and(|at| now.duration_since(at) >= RETRY);
+                if self.messaging.due(now) {
+                    self.dirty = true;
+                }
                 if due(self.failed.as_ref().map(|f| f.1)) || due(self.advertise_failed) {
                     self.failed = None;
                     self.advertise_failed = None;
@@ -230,6 +313,13 @@ impl Service {
             Input::Request(Request::ClearAll) => {
                 let effects = self.center.clear();
                 self.apply(effects).await;
+                self.store
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clear();
+                for id in std::mem::take(&mut self.messaging.notes).into_keys() {
+                    let _ = desktop::close(&self.session, id).await;
+                }
                 tracing::info!("everything of the phone forgotten");
                 self.publish().await;
             }
@@ -256,7 +346,7 @@ impl Service {
 
     /// Reads `phone.conf` again when it changed: whether it did.
     fn read_settings(&mut self) -> bool {
-        let Some(path) = &self.settings else {
+        let Some(path) = &self.paths.settings else {
             return false;
         };
         let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
@@ -396,6 +486,7 @@ impl Service {
             self.pair(&ancs.device);
         }
         self.advertise(now).await;
+        self.reconcile_messages().await;
         self.publish().await;
     }
 
@@ -528,9 +619,28 @@ impl Service {
             match effect {
                 Effect::Write(command) => self.write(&command).await,
                 Effect::Show(shown) => {
-                    let spec = desktop::spec_of(&shown, &self.phone_name());
+                    let mut spec = desktop::spec_of(&shown, &self.phone_name());
+                    // A message of the iPhone's Messages: « Répondre » opens its conversation.
+                    let reply = shown.app == messaging::SMS_APP && self.messaging.up();
+                    if reply {
+                        spec.actions.insert(
+                            0,
+                            (
+                                messaging::REPLY.to_owned(),
+                                sherlock_ui::phone::REPLY.get().to_owned(),
+                            ),
+                        );
+                    }
                     match desktop::notify(&self.session, &spec).await {
-                        Ok(id) => self.center.shown(shown.uid, id),
+                        Ok(id) => {
+                            self.center.shown(shown.uid, id);
+                            if reply {
+                                let title = shown.notification.title.clone();
+                                self.messaging
+                                    .notes
+                                    .insert(id, messaging::Opens::Titled(title));
+                            }
+                        }
                         Err(error) => {
                             tracing::warn!(%error, "a notification of the phone not shown")
                         }
@@ -576,6 +686,7 @@ impl Service {
             connected: phone.is_some_and(|p| p.connected)
                 || self.link.as_ref().is_some_and(|l| l.subscribed),
             notifications,
+            messages: self.messages_part(),
             battery: phone
                 .and_then(|p| p.battery)
                 .or_else(|| self.view.ancs.as_ref().and_then(|a| a.battery)),
@@ -606,6 +717,9 @@ impl Service {
     }
 
     async fn stop(&mut self) {
+        self.config.messages = false;
+        self.view.phone = None;
+        self.reconcile_messages().await;
         if let Some(adapter) = self.advertised.take() {
             let _ = advertising::unregister(&self.system, &adapter).await;
         }
