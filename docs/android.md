@@ -519,3 +519,31 @@ written, keyed by name; a command run in the home folder with its output and err
 packets of 5, an exit code of 3, a name not listed and a command line not run, a long command
 stopped by the phone (`SIGTERM`, exit code 143). The compositor's own test covers the input
 path (`docs/compositor.md`).
+
+## Quick Share: the library (`desktop/quick-share`, lot AN-12)
+
+Quick Share over Wi-Fi LAN, written from NearDrop's `PROTOCOL.md` and Google's protocol buffers
+(ADR 0079), as `kdeconnect` is: standard library threads, no runtime, each call bounded.
+The messages are Rust structures with prost's derive (`proto.rs`, only the fields used, no
+`protoc`); P-256 on aws-lc-rs, the rest on RustCrypto's crates the workspace already builds.
+
+| Module | What it does |
+| --- | --- |
+| `endpoint` | The service `_FC9F5ED42C8A._tcp` (SHA-256 of « NearbySharing »); the instance name, URL-safe base64 of `23`, the four-character endpoint id, `FC 9F 5E`, two zeros; the endpoint info (a byte of version, « hidden » and kind, sixteen random bytes, the name's length and the name) and its TXT record `n`. A peer's info read with bounds, its name cleaned and cut to 64 bytes |
+| `ukey2` | The handshake, both sides: `ClientInit` (version 1, 32 random bytes, the SHA-512 commitment of `ClientFinished`, `AES_256_CBC-HMAC_SHA256`), `ServerInit`, `ClientFinished` checked against its commitment; a refusal goes as a `Ukey2Alert`. The shared secret (the point's x, 32 bytes) hashed with SHA-256, then HKDF-SHA256 with the two first messages: the authentication string (« UKEY2 v1 auth ») and the next secret (« UKEY2 v1 next »). Public keys in two's complement (a zero before a coordinate whose high bit is set); a peer that drops leading zeros is read too. The four digits: each byte, signed, times 31 to its place, modulo 9973 |
+| `secure` | The keys (HKDF-SHA256, salts SHA-256(« D2D ») then SHA-256(« SecureMessage »), « client » and « server », « ENC:2 » and « SIG:1 »); each `SecureMessage` an AES-256-CBC body with a random IV and an HMAC-SHA256 over the header and the body; each direction numbered from 1, a message replayed or out of order refused |
+| `wire` | Frames with their length on four bytes, refused from 5 MiB; a reading thread four frames ahead at most; the keep-alives answered and sent after 10 s of silence; bytes payloads put back together, 1 MiB at most, 16 at once |
+| `receive` | The computer as receiver: the connection request (who sends), UKEY2, the connection responses, the paired keys (random, then « unable »: no contacts), the introduction. The offer (sender, kind, four digits, files and texts) goes to the program, which answers within its time: accepted, refused, or « not enough room ». Files are written only then, each as a hidden `.part` renamed once whole beside the others (`photo (2).jpg`); a chunk out of place, a file larger or shorter than offered, a payload not offered end it and remove what was written. A Wi-Fi network's password or an application alone is answered « unsupported » and never shown |
+| `send` | The computer as sender: the same steps as the client, then the introduction (name, size, MIME type and kind of each file), the answer awaited, the files in chunks of 512 KiB, each ended by an empty last chunk; the receiver's cancel and keep-alives read between chunks |
+
+**Tests.** The unit tests check the service against SHA-256(« NearbySharing »), the salts against
+their hashes, the four digits and the HKDF chains against values worked apart in Python, the
+two's complement coordinates, UKEY2 both ways and its refusals (another key than the committed
+one, no P-256, another next protocol, another version, a short random), the secure channel
+(a replay, a changed byte, the other side's keys). `tests/loopback.rs` runs the sender against
+the receiver on the loopback (1.3 MiB and an empty file, a name already taken, the same four
+digits on both sides, the progress; a refusal, a full disk and no answer said to the sender; the
+sender stopping while waiting), then a fake phone written from the pieces: a link received as
+text, its control characters gone; a chunk past the file's size, a file not offered, a file that
+ends short, each refused with nothing left; a Wi-Fi password alone answered « unsupported »; a
+frame announced at 5 MiB; a `ClientInit` without P-256 answered by an alert.
