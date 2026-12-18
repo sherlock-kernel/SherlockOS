@@ -1590,6 +1590,23 @@ the Super + V panel of the shell (ADR 0030 for pasting).
   panel opens its layer-shell surface on the shell socket (lot Q-287):
   `tests/shell_program_globals.rs` presses Super + V on a session's sockets and checks that the
   program started finds `zwlr_layer_shell_v1` and the history through `shell_protocol::connect`.
+- **The text copied, for a service of the session** (version 2, lot AN-07b): the clipboard
+  shared with a paired Android phone (`sherlockos-android`, `docs/android.md`). A client of the
+  shell socket asks `follow_text`; it gets `text` with the clipboard's text if it is one, then
+  each new text copied, whole (up to 1 MiB) in a sealed memfd with its time, outside the
+  history's batches. The same rules as the history's: nothing while locked, never a secret (the
+  marks above, a password manager), a text only (a picture or files are not followed). It is
+  followed whether the history is on or not: the history's switch is the panel's, the phone's
+  is `phone.conf`'s `clipboard`. `set_text(fd, size, app)` makes a text the clipboard, offered
+  as text to Wayland and X11 and kept in the history from `app` (the phone's name, shown by the
+  panel as the application); the fd must be a regular file in memory (tmpfs, as a memfd), never
+  a pipe or a file a FUSE or network file system could hold, so that the loop never waits;
+  refused while locked, above 1 MiB, empty or not UTF-8. The text given is not sent back to the
+  client that gave it; the others that follow get it. An item put back from the panel is
+  followed too. `shell_protocol::clipboard_text` is the client side; `tests/clipboard.rs`
+  checks it against the compositor: a long text whole, a secret never, the history off still
+  followed, a text given pasted by an application and kept, the last text to a late follower,
+  nothing while locked, and no application's client sees the global.
 
 ## GPU buffers (linux-dmabuf)
 

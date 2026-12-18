@@ -13,6 +13,9 @@
 
 use std::path::{Path, PathBuf};
 
+/// The text copied, followed and given by a service of the session (lot AN-07b).
+#[cfg(feature = "clipboard-text")]
+pub mod clipboard_text;
 /// The pointer and the keyboard driven for a paired phone, the client side (lot AN-11).
 #[cfg(feature = "remote-input")]
 pub mod remote;

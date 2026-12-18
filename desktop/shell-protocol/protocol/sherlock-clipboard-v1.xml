@@ -8,12 +8,16 @@
 
     Putting an item back makes it the clipboard again; the user then pastes it (ADR 0030).
 
+    Version 2 (lot AN-07b) lets a service of the session follow the text copied, whole, and
+    give one: the clipboard shared with a paired phone (ADR 0079). The same rules hold: nothing
+    while the session is locked, never a secret.
+
     Versioning follows sherlock_shell_v1: a backward compatible change adds requests, events
     or enum entries and bumps the version; an incompatible one renames the interface with a new
     suffix.
   </description>
 
-  <interface name="sherlock_clipboard_history_v1" version="1">
+  <interface name="sherlock_clipboard_history_v1" version="2">
     <description summary="the items copied">
       Once bound, the compositor sends the state event, an item event for every item kept,
       each followed by its thumbnail when it has one, then done. After that, it sends the
@@ -61,6 +65,31 @@
       <description summary="forget every item but the pinned ones"/>
     </request>
 
+    <request name="follow_text" since="2">
+      <description summary="receive the text copied, whole">
+        From now on, the compositor sends the text event with the clipboard's text, if it is
+        one, then again each time a text is copied, in Wayland and X11 applications or by
+        another client's set_text. It never sends: anything while the session is locked, a
+        secret a password manager copies (the same rule as the history's), a text longer than
+        the history keeps (1 MiB), the text this client gave itself. It follows the copies
+        whether or not the history is on: the history's switch is the panel's, a service that
+        follows has its own.
+      </description>
+    </request>
+
+    <request name="set_text" since="2">
+      <description summary="make a text the clipboard">
+        The text of size bytes, UTF-8, from the start of fd (a regular file, a memfd), becomes
+        the clipboard, offered to Wayland and X11 applications as text, and is kept in the
+        history like a copy (if it is on), app being where it came from. Refused, and nothing
+        happens: a locked session, a file that is not a regular file, a size above 1 MiB, an
+        empty text or one that is not UTF-8.
+      </description>
+      <arg name="fd" type="fd"/>
+      <arg name="size" type="uint"/>
+      <arg name="app" type="string"/>
+    </request>
+
     <event name="state">
       <description summary="whether the history keeps the copies">
         1 when the history is on, 0 when the user turned it off in Control Room: then the
@@ -101,6 +130,17 @@
 
     <event name="done">
       <description summary="end of a batch of changes"/>
+    </event>
+
+    <event name="text" since="2">
+      <description summary="the text copied">
+        Sent to the clients that asked with follow_text, outside the batches ended by done. The
+        text is size bytes of UTF-8 from the start of a read-only file; time is when it was
+        copied, in seconds since the Unix epoch.
+      </description>
+      <arg name="fd" type="fd"/>
+      <arg name="size" type="uint"/>
+      <arg name="time" type="uint"/>
     </event>
   </interface>
 </protocol>

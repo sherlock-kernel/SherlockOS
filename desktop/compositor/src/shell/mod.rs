@@ -70,6 +70,10 @@ pub(crate) struct Shell {
     clipboards: Vec<
         shell_protocol::clipboard::server::sherlock_clipboard_history_v1::SherlockClipboardHistoryV1,
     >,
+    /// Those of them that follow the text copied (version 2, lot AN-07b).
+    text_followers: Vec<
+        shell_protocol::clipboard::server::sherlock_clipboard_history_v1::SherlockClipboardHistoryV1,
+    >,
     /// The processes whose windows are dialogs of an application (lot Q-316).
     claims: dialogs::Claims,
 }

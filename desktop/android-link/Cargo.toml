@@ -25,9 +25,6 @@ system-services = { path = "../system-services" }
 sherlock-ui = { path = "../sherlock-ui", default-features = false }
 # The keys while they pass through the service (the version the workspace pins).
 zeroize = "=1.9.1"
-# The pointer and the keyboard driven through the compositor, for the phone's touchpad and
-# keyboard (workspace crate).
-shell-protocol = { path = "../shell-protocol", features = ["remote-input"] }
 # The desktop's settings folder, where phone.conf is (workspace crate).
 desktop-config = { path = "../desktop-config" }
 # The packets of the plugins: the version the workspace pins.
@@ -35,6 +32,9 @@ serde_json = "=1.0.154"
 # The networks' broadcast addresses (getifaddrs), the computer's name: the version the
 # workspace pins.
 libc = "=0.2.191"
+# The text copied, followed and given, and the pointer and the keyboard driven for the phone's
+# touchpad, through the compositor's shell socket (workspace crate).
+shell-protocol = { path = "../shell-protocol", features = ["clipboard-text", "remote-input"] }
 # The signals of the notifications, read as a stream: the version system-services pins.
 futures-lite = { version = "=2.6.1", default-features = false, features = ["std"] }
 tracing = "=0.1.44"

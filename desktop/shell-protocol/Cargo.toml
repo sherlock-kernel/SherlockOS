@@ -12,6 +12,8 @@ publish.workspace = true
 # take `client`.
 client = ["dep:wayland-client"]
 server = ["dep:wayland-server"]
+# `clipboard_text`: the text copied followed and given by a service of the session (lot AN-07b).
+clipboard-text = ["client", "dep:rustix"]
 # `remote`: the pointer and the keyboard driven for a paired phone (lot AN-11).
 remote-input = ["client"]
 
@@ -22,6 +24,9 @@ wayland-scanner = "=0.31.11"
 wayland-backend = "=0.3.17"
 wayland-client = { version = "=0.31.15", optional = true }
 wayland-server = { version = "=0.31.14", optional = true }
+# The text in a file in memory, and the wait for the compositor (memfd_create, poll): the
+# version the workspace already builds through wayland and calloop.
+rustix = { version = "=1.1.6", optional = true, default-features = false, features = ["std", "fs", "event"] }
 
 [lints]
 workspace = true
