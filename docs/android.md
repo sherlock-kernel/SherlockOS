@@ -192,3 +192,23 @@ daemon on a private bus: the request for all at the link, a message shown with i
 and escaped, its button sent back with the phone's key, the same key replacing, `isCancel`
 closing, a dismissal sent back, a quiet one, an application muted in `phone.conf` while the others
 still show, a picture fetched over TLS and kept by its hash, everything closed at the unpairing.
+
+## The battery and « Faire sonner » (lot AN-06)
+
+The phone's battery is not shown by a surface of ours: the `battery` plugin gives it to the
+desktop's shared « Batteries » (`docs/batteries.md`) as `org.sherlockos.BatterySource.KdeConnect`.
+The bar, the notifications at 20 % and 10 % and Control Room then show it with the other
+devices. From `kdeconnect.battery`, which the phone sends at the link and at each change:
+`currentCharge` (0 to 100; `-1`, no battery, and anything else is not listed) and `isCharging`.
+The device's kind is the phone's identity's (`phone`, `tablet`). A phone is listed while it is
+linked: out of reach or unpaired, it leaves the list. KDE Connect gives no Bluetooth address, so a
+phone also connected over Bluetooth (BlueZ's `Battery1`) can be listed twice; KDE Connect's level
+is the one with the charging state.
+
+« Faire sonner »: `Ring(id)` on `org.sherlockos.Android1` sends `kdeconnect.findmyphone.request`;
+the phone rings at full volume, even silenced, until it is touched. The button is in Control
+Room's page (AN-05).
+
+**Tests** (`tests/battery.rs`): the fake phone paired, its level and charging given on a private
+bus as the surface reads them, a change, a level of -1 left out, the ring received by the phone,
+the phone gone from the list when its link ends.

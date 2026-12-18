@@ -54,6 +54,8 @@ pub enum Command {
     Hello(IpAddr),
     /// Send a packet to a paired phone (the plugins).
     Send(String, Packet),
+    /// « Faire sonner »: the phone rings at full volume, even silenced, until it is touched.
+    Ring(String),
     /// Stop the loop (the tests).
     Quit,
 }
@@ -140,6 +142,7 @@ pub trait Observer: Send {
 pub struct Peer {
     pub id: String,
     pub name: String,
+    pub kind: DeviceType,
     /// Where its files are fetched from.
     pub ip: IpAddr,
     /// Its pinned certificate.
@@ -156,17 +159,23 @@ pub trait Plugin: Send {
     /// Once, when the keys are there: the computer's key (to fetch files) and the loop.
     fn start(&mut self, own: Arc<Own>, events: Sender<Event>);
     /// A paired phone is linked.
-    fn linked(&mut self, peer: &Peer);
+    fn linked(&mut self, _peer: &Peer) {}
     /// A packet of a paired phone, of one of the kinds it receives.
     fn packet(&mut self, peer: &Peer, packet: Packet);
+    /// A paired phone's link is over (out of reach, Wi-Fi off).
+    fn unlinked(&mut self, _device_id: &str) {}
     /// A phone is unpaired: what it showed goes.
-    fn unpaired(&mut self, device_id: &str);
+    fn unpaired(&mut self, _device_id: &str) {}
 }
 
-/// The packets this computer says it receives and sends: ping, and the plugins'.
+/// KDE Connect's « find my phone »: the phone rings.
+pub const RING: &str = "kdeconnect.findmyphone.request";
+
+/// The packets this computer says it receives and sends: ping, ringing the phone, and the
+/// plugins'.
 pub fn capabilities(plugins: &[Box<dyn Plugin>]) -> (Vec<String>, Vec<String>) {
     let mut incoming = vec!["kdeconnect.ping".to_owned()];
-    let mut outgoing = vec!["kdeconnect.ping".to_owned()];
+    let mut outgoing = vec!["kdeconnect.ping".to_owned(), RING.to_owned()];
     for plugin in plugins {
         incoming.extend(plugin.incoming().iter().map(|k| (*k).to_owned()));
         outgoing.extend(plugin.outgoing().iter().map(|k| (*k).to_owned()));
@@ -580,6 +589,7 @@ impl State {
         Some(Peer {
             id: id.to_owned(),
             name: device.name.clone(),
+            kind: device.kind,
             ip: link.address.ip(),
             pin: device.pin.clone()?,
         })
@@ -633,7 +643,11 @@ impl State {
         }
         device.link = None;
         tracing::info!(device = %id, "link over");
-        if device.pin.is_none() {
+        if device.pin.is_some() {
+            for plugin in &mut self.plugins {
+                plugin.unlinked(id);
+            }
+        } else {
             let asked = matches!(device.pairing.state, pair::State::RequestedByPeer { .. });
             self.devices.remove(id);
             if asked {
@@ -720,6 +734,12 @@ impl State {
             Command::Send(id, packet) => {
                 if self.devices.get(id).is_some_and(|d| d.pin.is_some()) {
                     self.send(id, packet.clone());
+                }
+                return;
+            }
+            Command::Ring(id) => {
+                if self.devices.get(id).is_some_and(|d| d.pin.is_some()) {
+                    self.send(id, Packet::new(RING, serde_json::Map::new()));
                 }
                 return;
             }
