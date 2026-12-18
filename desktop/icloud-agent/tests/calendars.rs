@@ -1,4 +1,4 @@
-//! The calendars' worker (lot IC-11) against the fake iCloud server: connecting with the
+//! The calendars' and contacts' worker (lots IC-11, IC-12) against the fake iCloud server: connecting with the
 //! app-specific password, the window's events, the cache, offline, a password revoked, « Se
 //! déconnecter ». The keyring is in memory; nothing here contacts Apple.
 
@@ -268,5 +268,56 @@ mod tests {
         assert!(!next.connected());
         assert!(setup.vault.load().is_none());
         assert_eq!(next.data().state, State::Off);
+    }
+
+    #[test]
+    fn the_contacts_come_with_the_calendars_and_again_when_their_tag_changes() {
+        let setup = Setup::new("contacts");
+        let mut worker = setup.worker();
+        ask(&mut worker, Ask::Account(signed_in()));
+        connect(&mut worker, APP_PASSWORD);
+        let names = |w: &Worker<Arc<Memory>>| -> Vec<String> {
+            w.data().contacts.iter().map(|c| c.name.clone()).collect()
+        };
+        // By name; Apple's group « Famille » is not a contact.
+        assert_eq!(
+            names(&worker),
+            ["Grace Hopper", "Léa Martin", "Marc Dubois"]
+        );
+        assert_eq!(worker.data().contacts[1].phones, ["+33 6 12 34 56 78"]);
+        let text = std::fs::read_to_string(setup.cache.join(CACHE_FILE)).unwrap();
+        assert!(text.contains("lea.martin@example.org"));
+
+        let multigets = |s: &Setup| {
+            s.server
+                .state()
+                .requests
+                .iter()
+                .filter(|r| r.method == "REPORT" && r.path.contains("carddav"))
+                .count()
+        };
+        let before = multigets(&setup);
+        ask(&mut worker, Ask::Refresh);
+        // The same tag: the cards are not read again.
+        assert_eq!(multigets(&setup), before);
+        {
+            let mut state = setup.server.state();
+            state.dav.cards_ctag += 1;
+            state.dav.cards.push((
+                "ada.vcf".to_owned(),
+                "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Ada Lovelace\r\nEMAIL:ada@example.org\r\n\
+                 UID:ADA-1\r\nEND:VCARD\r\n"
+                    .to_owned(),
+            ));
+        }
+        ask(&mut worker, Ask::Refresh);
+        assert_eq!(multigets(&setup), before + 1);
+        assert_eq!(
+            names(&worker),
+            ["Ada Lovelace", "Grace Hopper", "Léa Martin", "Marc Dubois"]
+        );
+        // « Déconnecter » forgets them with the events.
+        ask(&mut worker, Ask::Disconnect);
+        assert!(worker.data().contacts.is_empty());
     }
 }

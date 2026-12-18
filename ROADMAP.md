@@ -796,7 +796,7 @@ FUSE, the state of each file, a fake iCloud server for every test.
 | IC-09 | « Photos iCloud » in the file system and Evidence: « Photothèque » by month, « Favoris », « Vidéos », the albums, thumbnails from Apple's renderings, HEIC and Live Photos | Planned |
 | IC-10 | Advanced Data Protection: the approval on a trusted device (`enableDeviceConsentForPCS`, `requestPCS`), asked again when it expires | Planned |
 | IC-11 | Calendars: CalDAV with an app-specific password, the events in the bar's calendar panel | Done (#PR) |
-| IC-12 | Contacts: CardDAV with the same password, in the launcher's search | Planned |
+| IC-12 | Contacts: CardDAV with the same password, in the launcher's search | Done (#PR) |
 | IC-13 | The owner's test plan on his account (`docs/icloud-test-plan.md`) | Planned |
 
 ## Phone Link

@@ -251,6 +251,25 @@ pub mod text {
     pub const WINDOWS: Tr = Tr("launcher-windows");
     pub const CLIPBOARD: Tr = Tr("launcher-clipboard");
     pub const EMOJI: Tr = Tr("launcher-emoji");
+    /// The iCloud contacts (lot IC-12) and their actions.
+    pub const CONTACTS: Tr = Tr("launcher-contacts");
+
+    /// « Écrire à lea@example.org ».
+    pub fn contact_write(email: &str) -> String {
+        crate::t!("launcher-contact-write", email = email)
+    }
+    /// « Copier l'adresse lea@example.org ».
+    pub fn contact_copy_email(email: &str) -> String {
+        crate::t!("launcher-contact-copy-email", email = email)
+    }
+    /// « Appeler le +33 6 12 34 56 78 ».
+    pub fn contact_call(phone: &str) -> String {
+        crate::t!("launcher-contact-call", phone = phone)
+    }
+    /// « Copier le numéro +33 6 12 34 56 78 ».
+    pub fn contact_copy_phone(phone: &str) -> String {
+        crate::t!("launcher-contact-copy-phone", phone = phone)
+    }
     /// The line under an item of the clipboard's history, without and with its application.
     pub const CLIP_LINE: Tr = Tr("launcher-clip-line");
 
@@ -330,10 +349,14 @@ pub enum Glyph {
     /// A result's actions (lot A-46): two sheets, copy; a pin, the dock.
     Copy,
     Pin,
+    /// A contact, an address to write to, a number to call (lot IC-12).
+    Person,
+    Mail,
+    Phone,
 }
 
 impl Glyph {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 14] = [
         Self::Calculator,
         Self::Lock,
         Self::LogOut,
@@ -345,6 +368,9 @@ impl Glyph {
         Self::Settings,
         Self::Copy,
         Self::Pin,
+        Self::Person,
+        Self::Mail,
+        Self::Phone,
     ];
 
     /// Path on the 24 grid.
@@ -364,6 +390,11 @@ impl Glyph {
             Self::Settings => crate::icon::Icon::Arrange.path(),
             Self::Copy => "M9 9h10v11H9zM15 9V4H5v11h4",
             Self::Pin => "M12 16v5M8 4h8M9 4l-1 7-3 5h14l-3-5-1-7",
+            Self::Person => crate::icon::Icon::Person.path(),
+            Self::Mail => "M3 6h18v12H3zM3 7l9 6 9-6",
+            Self::Phone => {
+                "M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"
+            }
         }
     }
 

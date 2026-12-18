@@ -883,6 +883,10 @@ fn captures_of_the_apple_calendars() {
                 (String::from("Anniversaires"), String::from("#8E8E93")),
             ],
         },
+        contacts: match state {
+            "off" => 0,
+            _ => 214,
+        },
     };
     let _ = app.update(Message::Icloud(Msg::Calendars(Some(calendars(
         "off",
