@@ -131,6 +131,27 @@ start, pushes that can fail): a message fetched, shown with « Répondre », its
 outbox then sent; a refused one failed then sent again; a message typed on the iPhone filed as
 sent; « Tout effacer ».
 
+## Contacts (PBAP through obexd, lot PL-05)
+
+1. Once per connection of the phone (paired, connected, contacts on), on a thread:
+   `CreateSession(address, {Target: pbap})`, `Select("int", "pb")`, then
+   `PullAll(file, {Format: vcard30, Fields: [VERSION, FN, N, TEL]})`: names and numbers only.
+2. When the transfer is `complete`, the file (8 MiB at most) is read and removed at once, the
+   session removed, the vCards parsed (`vcard`, 5 000 contacts at most) **into memory only**.
+   The conversations take their names (`messages::Store::name_with`), and so will the calls.
+3. Failed, it is tried again after 60 s. obexd's `Forbidden` (« Synchroniser les contacts »
+   off in the iPhone's Bluetooth settings for this computer) makes the state `refused`, which
+   Control Room explains (lot PL-08).
+4. The switch off, or « Tout effacer », forgets them; they come back at the next connection.
+
+`org.sherlockos.Phone1` gains `Contacts` (`off`, `waiting`, `on`, `refused`, `unavailable`),
+`ContactsCount`, `SearchContacts(query)` (name holding the query, case ignored, or number holding
+its digits, by name, at most 50 lines of name and number) and `ContactName(number)`.
+
+**Tests**: `tests/map.rs`, `contacts_are_read_once_named_and_forgotten`: the book pulled once,
+its file and session removed, the search by name and by digits, a number named in another form,
+« Tout effacer » forgetting them without reading them again.
+
 ## Privacy
 
 - The conversations, the calls and the contacts are kept **in memory only**, by the session
