@@ -3556,7 +3556,6 @@ fn own_videos_their_stills_their_preview_and_their_power() {
         // The still is not an image of the user's list.
         assert!(ui.find(t::FORGET_IMAGE.get()).is_ok());
     }
-    capture(&app, "appearance-own-videos", (cr::WINDOW.0, 1400.0));
     // On hover the preview plays; it stops when the pointer leaves.
     let _ = app.update(Message::VideoHover(Some(video.clone())));
     assert!(app.video_hover.is_some());
