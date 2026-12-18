@@ -2616,6 +2616,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "icloud-agent"
+version = "2027.0.0"
+dependencies = [
+ "icloud",
+ "sherlock-ui",
+ "system-services",
+ "tracing",
+ "tracing-subscriber",
+ "zbus",
+ "zeroize",
+]
+
+[[package]]
 name = "icon-theme"
 version = "2027.0.0"
 dependencies = [
@@ -3901,6 +3914,7 @@ dependencies = [
  "desktop-config",
  "futures",
  "sherlock-ui",
+ "system-services",
  "tracing",
  "tracing-subscriber",
  "zbus",

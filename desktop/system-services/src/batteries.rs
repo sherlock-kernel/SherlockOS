@@ -131,19 +131,23 @@ impl Kind {
         }
     }
 
-    /// From BlueZ's `Icon`, a freedesktop icon name.
-    pub fn of_icon(icon: &str) -> Self {
-        match icon {
-            "phone" => Self::Phone,
-            "audio-headset" => Self::Headset,
-            "audio-headphones" => Self::Headphones,
-            "audio-card" | "multimedia-player" => Self::Speaker,
-            "input-mouse" => Self::Mouse,
-            "input-keyboard" => Self::Keyboard,
-            "input-gaming" => Self::Gamepad,
-            "input-tablet" => Self::Pen,
-            "computer" => Self::Computer,
-            _ => Self::Other,
+    /// From BlueZ's kind of the device, its icon made precise (`bluetooth::Kind::refined`).
+    pub fn of_bluetooth(kind: crate::bluetooth::Kind) -> Self {
+        use crate::bluetooth::Kind as Bluez;
+        match kind {
+            Bluez::Earbuds => Self::Earbuds,
+            Bluez::Headphones => Self::Headphones,
+            Bluez::Headset => Self::Headset,
+            Bluez::Speaker => Self::Speaker,
+            Bluez::Mouse => Self::Mouse,
+            Bluez::Keyboard => Self::Keyboard,
+            Bluez::Phone => Self::Phone,
+            Bluez::Tablet => Self::Tablet,
+            Bluez::Watch => Self::Watch,
+            Bluez::Computer => Self::Computer,
+            Bluez::Gamepad => Self::Gamepad,
+            Bluez::Pen => Self::Pen,
+            Bluez::Other => Self::Other,
         }
     }
 }
@@ -431,7 +435,7 @@ pub fn of_bluez(objects: &HashMap<OwnedObjectPath, Interfaces>) -> Vec<Seen> {
             Some(Seen {
                 key: format!("bt:{address}"),
                 name: text("Alias"),
-                kind: Kind::of_icon(&text("Icon")),
+                kind: Kind::of_bluetooth(crate::bluetooth::kind_of(device)),
                 levels,
                 origin: Origin::Bluez,
                 bluez: Some(path.to_string()),
@@ -934,7 +938,9 @@ mod tests {
         assert_eq!(Kind::from_id("toaster"), Kind::Other);
         assert_eq!(Kind::of_upower(12), Kind::Gamepad);
         assert_eq!(Kind::of_upower(13), Kind::Pen);
-        assert_eq!(Kind::of_icon("audio-headphones"), Kind::Headphones);
-        assert_eq!(Kind::of_icon("input-gaming"), Kind::Gamepad);
+        use crate::bluetooth::Kind as Bluez;
+        assert_eq!(Kind::of_bluetooth(Bluez::Headphones), Kind::Headphones);
+        assert_eq!(Kind::of_bluetooth(Bluez::Gamepad), Kind::Gamepad);
+        assert_eq!(Kind::of_bluetooth(Bluez::Watch), Kind::Watch);
     }
 }

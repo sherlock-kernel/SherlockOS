@@ -9,3 +9,12 @@ pub const MESSAGES: Tr = Tr("phone-messages");
 pub const REPLY: Tr = Tr("phone-reply");
 /// A message without a number.
 pub const UNKNOWN: Tr = Tr("phone-unknown");
+/// The application named by a call's notification.
+pub const PHONE: Tr = Tr("phone-app");
+/// A ringing call's notification.
+pub const INCOMING_CALL: Tr = Tr("phone-incoming-call");
+/// Its buttons.
+pub const ANSWER: Tr = Tr("phone-answer");
+pub const DECLINE: Tr = Tr("phone-decline");
+/// A call without a number.
+pub const HIDDEN_NUMBER: Tr = Tr("phone-hidden-number");

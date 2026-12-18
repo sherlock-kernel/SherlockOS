@@ -24,6 +24,9 @@ futures = { version = "=0.3.34", default-features = false, features = ["std", "a
 async-io = "=2.6.0"
 # `phone.conf` (workspace crate).
 desktop-config = { path = "../desktop-config" }
+# The desktop's « Batteries » (docs/batteries.md): the iPhone's level given through
+# `org.sherlockos.BatterySource1` (lot PL-09; workspace crate).
+system-services = { path = "../system-services" }
 # The texts of the notifications (workspace crate), without iced.
 sherlock-ui = { path = "../sherlock-ui", default-features = false }
 tracing = "=0.1.44"
