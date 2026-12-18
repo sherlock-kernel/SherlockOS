@@ -5,6 +5,9 @@
 //! control centre on its Bluetooth devices, where the earbuds' line has everything. Shown while
 //! the earbuds' service (`sherlockos-earbuds`) reports a battery, unless `EarbudsBattery=false`
 //! in `bar.conf` (Control Room › « Barre »).
+//!
+//! Lot PH-02: the popup is « Batteries », every device's (`super::batteries`), and without
+//! earbuds the device with the lowest level shows here with its glyph.
 
 use iced::futures::StreamExt;
 use iced::futures::stream::{self, BoxStream};
@@ -16,7 +19,7 @@ use iced_exwlshell::reexport::{
     PixelSize, PopupAnchor, PopupConstraintAdjustment, PopupGravity, Position,
 };
 use sherlock_ui::component::{self as ui};
-use sherlock_ui::earbuds::{self as look, Part};
+use sherlock_ui::earbuds::{self as look, DeviceRow, Part};
 use sherlock_ui::surface;
 use sherlock_ui::{color, metrics, panels, strings};
 
@@ -27,10 +30,13 @@ use crate::quick;
 
 /// Points between the two earbuds from which each shows its own level.
 pub const APART: u8 = 20;
-/// The width of a part's column in the popup, gauge and name.
-const TIP_COLUMN: f32 = 64.0;
-/// The height of the popup's content: the gauges and the names under them.
-const TIP_CONTENT: f32 = 40.0;
+/// The width of a device's name in the popup.
+const TIP_NAME: f32 = 150.0;
+/// The width of a part in the popup: its initial, its gauge, its level.
+const TIP_PART: f32 = 92.0;
+/// The height of the popup's title, and of a line.
+const TIP_TITLE: f32 = 20.0;
+const TIP_LINE: f32 = 22.0;
 
 /// The level the bar shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,9 +47,11 @@ pub enum Level {
     Apart { left: u8, right: u8 },
 }
 
-/// What the bar shows of the earbuds.
+/// What the bar shows of the earbuds, or of the lowest device without them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shown {
+    /// The earbuds', or the device's kind's.
+    pub glyph: panels::Glyph,
     pub level: Level,
     /// The lowest earbud is at `look::LOW` or under and does not charge: amber.
     pub low: bool,
@@ -75,6 +83,7 @@ pub fn shown(entries: &[(String, earbuds::State)]) -> Option<Shown> {
             _ => Level::One(lowest),
         };
         Some(Shown {
+            glyph: panels::Glyph::Earbuds,
             level,
             low: lowest <= look::LOW && !charging,
             parts,
@@ -82,13 +91,22 @@ pub fn shown(entries: &[(String, earbuds::State)]) -> Option<Shown> {
     })
 }
 
-/// The size of the popup's glass for `count` parts, its border included.
-pub fn tip_size(count: usize) -> (f32, f32) {
-    let count = count.max(1) as f32;
+/// The size of the popup's glass for `rows`, its border included.
+pub fn tip_size(rows: &[DeviceRow]) -> (f32, f32) {
+    let lines = rows.len().max(1) as f32;
+    let parts = rows.iter().map(|r| r.parts.len()).max().unwrap_or(1).max(1) as f32;
     let inset = 2.0 * (panels::PADDING + metrics::BORDER_WIDTH);
     (
-        TIP_COLUMN * count + metrics::GAP_INLINE * (count - 1.0) + inset,
-        TIP_CONTENT + inset,
+        inset
+            + metrics::STATUS_ICON
+            + metrics::GAP_INLINE
+            + TIP_NAME
+            + parts * (metrics::GAP_INLINE + TIP_PART),
+        inset
+            + TIP_TITLE
+            + metrics::GAP_INLINE
+            + lines * TIP_LINE
+            + (lines - 1.0) * metrics::GAP_INLINE,
     )
 }
 
@@ -100,12 +118,37 @@ pub fn watch() -> BoxStream<'static, ()> {
 }
 
 impl Bar {
-    /// What the bar shows of the earbuds, unless `bar.conf` hides it.
+    /// What the bar shows of the earbuds, else of the device with the lowest level, unless
+    /// `bar.conf` hides it.
     pub fn earbuds_shown(&self) -> Option<Shown> {
         if !self.settings.earbuds_battery {
             return None;
         }
-        shown(&self.quick.earbuds.entries)
+        shown(&self.quick.earbuds.entries).or_else(|| {
+            let (glyph, level, charging) = super::batteries::lowest(&self.batteries)?;
+            Some(Shown {
+                glyph,
+                level: Level::One(level),
+                low: level <= look::LOW && !charging,
+                parts: Vec::new(),
+            })
+        })
+    }
+
+    /// The popup's lines: every device's, or the earbuds' alone while the list is not read.
+    pub fn tip_rows(&self) -> Vec<DeviceRow> {
+        if !self.batteries.is_empty() {
+            return self.batteries.iter().map(super::batteries::row).collect();
+        }
+        let parts = self
+            .earbuds_shown()
+            .map(|shown| shown.parts)
+            .unwrap_or_default();
+        vec![DeviceRow {
+            glyph: panels::Glyph::Earbuds,
+            name: String::new(),
+            parts: parts.into_iter().map(|(p, l, c)| (Some(p), l, c)).collect(),
+        }]
     }
 
     /// The glyph and the level, as a button that opens the earbuds' settings in the control
@@ -118,7 +161,7 @@ impl Bar {
         } else {
             p.text_secondary
         };
-        let glyph = ui::live_icon(vec![panels::Glyph::Earbuds.svg()], tint);
+        let glyph = ui::live_icon(vec![shown.glyph.svg()], tint);
         let figure = |words: String| ui::body(words).color(tint);
         let mut line = row![glyph]
             .spacing(metrics::STATUS_ICON_GAP)
@@ -167,7 +210,7 @@ impl Bar {
             || self.menu.is_some()
             || self.tray.popup.is_some()
             || !self.global.levels.is_empty();
-        let (None, false, Some(surface), Some(button), Some(shown)) = (
+        let (None, false, Some(surface), Some(button), Some(_)) = (
             self.earbuds_tip,
             busy,
             self.surface,
@@ -177,7 +220,7 @@ impl Bar {
             return Task::none();
         };
         let margins = panel::margins(surface::gpu_drawn() == Some(true));
-        let (width, height) = tip_size(shown.parts.len());
+        let (width, height) = tip_size(&self.tip_rows());
         let size = PixelSize::px(
             (width + margins.left + margins.right).ceil() as u32,
             (height + margins.top + margins.bottom).ceil() as u32,
@@ -226,17 +269,16 @@ impl Bar {
         self.earbuds_button = Some(bounds);
     }
 
-    /// The popup: each part's gauge and name on the panels' glass.
+    /// The popup, « Batteries »: each device's line on the panels' glass.
     pub fn view_earbuds_tip(&self) -> Element<'_, Message> {
-        let parts = self
-            .earbuds_shown()
-            .map(|shown| shown.parts)
-            .unwrap_or_default();
-        let (width, height) = tip_size(parts.len());
-        panel::frame(
-            panel::glass(look::batteries(&parts), width, height),
-            self.earbuds_margins,
-        )
+        let rows = self.tip_rows();
+        let (width, height) = tip_size(&rows);
+        let content = iced::widget::column![
+            ui::section_label(look::BATTERIES.get()),
+            look::devices(&rows)
+        ]
+        .spacing(metrics::GAP_INLINE);
+        panel::frame(panel::glass(content, width, height), self.earbuds_margins)
     }
 }
 
@@ -326,10 +368,42 @@ mod tests {
     }
 
     #[test]
-    fn the_popup_holds_every_part() {
-        let (one, _) = tip_size(1);
-        let (three, height) = tip_size(3);
-        assert!(three > 3.0 * TIP_COLUMN && three > one);
-        assert!(height > TIP_CONTENT);
+    fn the_popup_holds_every_device_and_part() {
+        let line = |parts: usize| DeviceRow {
+            glyph: panels::Glyph::Mouse,
+            name: String::from("MX"),
+            parts: vec![(None, 50, false); parts],
+        };
+        let (one, short) = tip_size(&[line(1)]);
+        let (three, tall) = tip_size(&[line(1), line(3), line(1)]);
+        assert!(three > one + 2.0 * TIP_PART);
+        assert!(tall > short + 2.0 * TIP_LINE);
+    }
+
+    #[test]
+    fn without_earbuds_the_lowest_device_shows() {
+        use system_services::batteries::{Device, Kind, Level as L, Origin, Part as P};
+        let mut bar = Bar::default();
+        assert!(bar.earbuds_shown().is_none());
+        bar.batteries = vec![Device {
+            id: String::from("m"),
+            name: String::from("MX Master 3"),
+            kind: Kind::Mouse,
+            levels: vec![L {
+                part: P::Main,
+                percent: 12,
+                charging: false,
+            }],
+            origin: Origin::UPower,
+            bluez: None,
+        }];
+        let shown = bar.earbuds_shown().unwrap();
+        assert_eq!(shown.glyph, panels::Glyph::Mouse);
+        assert_eq!(shown.level, Level::One(12));
+        assert!(shown.low);
+        assert_eq!(bar.tip_rows()[0].name, "MX Master 3");
+        // Earbuds come first in the bar.
+        bar.quick.earbuds.entries = vec![entry(Some(70), Some(72), None)];
+        assert_eq!(bar.earbuds_shown().unwrap().glyph, panels::Glyph::Earbuds);
     }
 }

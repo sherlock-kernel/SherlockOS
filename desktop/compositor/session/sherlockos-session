@@ -436,6 +436,9 @@ keep "$0/sherlockos-apps" --resident &
 # Wireless earbuds (ADR 0073): the battery, the listening mode and wear of AirPods, published on
 # the session bus for the bar and Control Room. A second one finds the first and stops.
 [ -x "$0/sherlockos-earbuds" ] && keep "$0/sherlockos-earbuds" &
+# Phone Link (ADR 0078): the iPhone paired over Bluetooth, its notifications on the desktop, its
+# messages and calls for the Telephone application. A second one finds the first and stops.
+[ -x "$0/sherlockos-phone" ] && keep "$0/sherlockos-phone" &
 # Android phones through KDE Connect (ADR 0079): pairing, the keys in the keyring, visible on
 # private networks only. A second one finds the first and stops.
 [ -x "$0/sherlockos-android" ] && keep "$0/sherlockos-android" &
