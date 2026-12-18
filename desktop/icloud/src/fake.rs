@@ -4,7 +4,8 @@
 //! good and a wrong password, SRP's two protocols, an account with and without a second factor,
 //! trusted devices or a text message only, a good, a wrong and an expired code, too many tries,
 //! a locked account, a security key, new terms, ADP, the web access off, Apple refusing, a session
-//! that expires. Every request is recorded, so that tests can look for a secret in them.
+//! that expires; a drive (`fake_drive`) and a photo library (`fake_photos`). Every request is
+//! recorded, so that tests can look for a secret in them.
 //!
 //! The accounts, passwords and codes are made up. Nothing here contacts Apple.
 
@@ -122,6 +123,8 @@ pub struct Fake {
     pub logged_out: bool,
     /// iCloud Drive (lot IC-03).
     pub drive: crate::fake_drive::FakeDrive,
+    /// iCloud Photos (lot IC-08).
+    pub photos: crate::fake_photos::FakePhotos,
     base: String,
     counter: u64,
     pending: Option<Pending>,
@@ -152,6 +155,7 @@ impl Fake {
             pushes: 0,
             logged_out: false,
             drive: crate::fake_drive::FakeDrive::sample(),
+            photos: crate::fake_photos::FakePhotos::sample(),
             base: String::new(),
             counter: 0,
             pending: None,
@@ -393,6 +397,9 @@ pub fn web_account(fake: &Fake, request: &Recorded) -> Option<String> {
 
 fn route(fake: &mut Fake, request: &Recorded) -> Reply {
     if let Some(reply) = crate::fake_drive::route(fake, request) {
+        return reply;
+    }
+    if let Some(reply) = crate::fake_photos::route(fake, request) {
         return reply;
     }
     let path = request.path.as_str();
