@@ -196,12 +196,17 @@ impl Rule {
             let mut days = match self.freq {
                 Freq::Daily => self.daily(first_day + step),
                 Freq::Weekly => {
-                    let week = first_day - i64::from((weekday(first_day) + 7 - self.week_start) % 7);
+                    let week =
+                        first_day - i64::from((weekday(first_day) + 7 - self.week_start) % 7);
                     self.weekly(week + step * 7, first_day)
                 }
                 Freq::Monthly => {
                     let index = year * 12 + i64::from(month - 1) + step;
-                    self.monthly(index.div_euclid(12), (index.rem_euclid(12) + 1) as u32, first_day)
+                    self.monthly(
+                        index.div_euclid(12),
+                        (index.rem_euclid(12) + 1) as u32,
+                        first_day,
+                    )
                 }
                 Freq::Yearly => self.yearly(year + step, first_day),
             };
@@ -388,7 +393,10 @@ mod tests {
     }
 
     fn dates(found: &[i64]) -> Vec<(i64, u32, u32)> {
-        found.iter().map(|t| civil_from_days(t.div_euclid(DAY))).collect()
+        found
+            .iter()
+            .map(|t| civil_from_days(t.div_euclid(DAY)))
+            .collect()
     }
 
     fn rule(text: &str) -> Rule {
@@ -418,7 +426,10 @@ mod tests {
     #[test]
     fn the_calendar_s_arithmetic() {
         assert_eq!(days_from_civil(1970, 1, 1), 0);
-        assert_eq!(civil_from_days(days_from_civil(2026, 12, 18)), (2026, 12, 18));
+        assert_eq!(
+            civil_from_days(days_from_civil(2026, 12, 18)),
+            (2026, 12, 18)
+        );
         assert_eq!(weekday(days_from_civil(2026, 12, 18)), 5);
         assert_eq!(weekday(days_from_civil(1970, 1, 1)), 4);
         assert_eq!(civil_from_days(days_from_civil(2028, 2, 29)), (2028, 2, 29));
@@ -429,16 +440,37 @@ mod tests {
         let start = at(2026, 12, 1, 9);
         let end = at(2027, 1, 1, 0);
         assert_eq!(expand("FREQ=DAILY;COUNT=3", start, end).len(), 3);
-        assert_eq!(expand("FREQ=DAILY;INTERVAL=10", start, end), [(2026, 12, 1), (2026, 12, 11), (2026, 12, 21), (2026, 12, 31)]);
+        assert_eq!(
+            expand("FREQ=DAILY;INTERVAL=10", start, end),
+            [
+                (2026, 12, 1),
+                (2026, 12, 11),
+                (2026, 12, 21),
+                (2026, 12, 31)
+            ]
+        );
         // Tuesday 1 December: Tuesdays and Thursdays, every other week.
         assert_eq!(
             expand("FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH", start, end),
-            [(2026, 12, 1), (2026, 12, 3), (2026, 12, 15), (2026, 12, 17), (2026, 12, 29), (2026, 12, 31)]
+            [
+                (2026, 12, 1),
+                (2026, 12, 3),
+                (2026, 12, 15),
+                (2026, 12, 17),
+                (2026, 12, 29),
+                (2026, 12, 31)
+            ]
         );
         // Without BYDAY: the start's weekday.
-        assert_eq!(expand("FREQ=WEEKLY;UNTIL=20261215", start, end), [(2026, 12, 1), (2026, 12, 8), (2026, 12, 15)]);
+        assert_eq!(
+            expand("FREQ=WEEKLY;UNTIL=20261215", start, end),
+            [(2026, 12, 1), (2026, 12, 8), (2026, 12, 15)]
+        );
         // The working days.
-        assert_eq!(expand("FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;COUNT=6", start, end).last(), Some(&(2026, 12, 8)));
+        assert_eq!(
+            expand("FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;COUNT=6", start, end).last(),
+            Some(&(2026, 12, 8))
+        );
     }
 
     #[test]
@@ -456,20 +488,48 @@ mod tests {
         let friday = expand("FREQ=MONTHLY;BYDAY=-1FR;COUNT=2", at(2026, 1, 30, 9), end);
         assert_eq!(friday, [(2026, 1, 30), (2026, 2, 27)]);
         // The last working day: BYSETPOS.
-        let working = expand("FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1;COUNT=3", at(2026, 1, 30, 9), end);
+        let working = expand(
+            "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1;COUNT=3",
+            at(2026, 1, 30, 9),
+            end,
+        );
         assert_eq!(working, [(2026, 1, 30), (2026, 2, 27), (2026, 3, 31)]);
     }
 
     #[test]
     fn yearly_birthdays_and_rules_of_a_zone() {
-        let birthday = expand("FREQ=YEARLY", days_from_civil(2000, 2, 29) * DAY, at(2030, 1, 1, 0));
-        assert_eq!(birthday, [(2000, 2, 29), (2004, 2, 29), (2008, 2, 29), (2012, 2, 29), (2016, 2, 29), (2020, 2, 29), (2024, 2, 29), (2028, 2, 29)]);
+        let birthday = expand(
+            "FREQ=YEARLY",
+            days_from_civil(2000, 2, 29) * DAY,
+            at(2030, 1, 1, 0),
+        );
+        assert_eq!(
+            birthday,
+            [
+                (2000, 2, 29),
+                (2004, 2, 29),
+                (2008, 2, 29),
+                (2012, 2, 29),
+                (2016, 2, 29),
+                (2020, 2, 29),
+                (2024, 2, 29),
+                (2028, 2, 29)
+            ]
+        );
         // Europe's summer time: the last Sunday of March.
-        let summer = expand("FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU", at(1996, 3, 31, 2), at(2028, 1, 1, 0));
+        let summer = expand(
+            "FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU",
+            at(1996, 3, 31, 2),
+            at(2028, 1, 1, 0),
+        );
         assert_eq!(summer.last(), Some(&(2027, 3, 28)));
         assert!(summer.contains(&(2026, 3, 29)));
         // The fourth Thursday of November.
-        let thanks = expand("FREQ=YEARLY;BYMONTH=11;BYDAY=4TH;COUNT=2", at(2026, 11, 26, 0), at(2030, 1, 1, 0));
+        let thanks = expand(
+            "FREQ=YEARLY;BYMONTH=11;BYDAY=4TH;COUNT=2",
+            at(2026, 11, 26, 0),
+            at(2030, 1, 1, 0),
+        );
         assert_eq!(thanks, [(2026, 11, 26), (2027, 11, 25)]);
     }
 
@@ -478,10 +538,23 @@ mod tests {
         assert!(Rule::parse("FREQ=SECONDLY", |_| None).is_none());
         assert!(Rule::parse("INTERVAL=2", |_| None).is_none());
         // A part not followed: the first occurrence only.
-        assert_eq!(expand("FREQ=DAILY;BYHOUR=9,17", at(2026, 1, 1, 0), at(2027, 1, 1, 0)).len(), 1);
+        assert_eq!(
+            expand(
+                "FREQ=DAILY;BYHOUR=9,17",
+                at(2026, 1, 1, 0),
+                at(2027, 1, 1, 0)
+            )
+            .len(),
+            1
+        );
         // Huge counts and intervals are bounded; a far start does not run forever.
         let many = rule("FREQ=DAILY;COUNT=99999999").expand(0, None, i64::MAX / 4);
         assert_eq!(many.len(), MAX_OCCURRENCES);
-        assert!(rule("FREQ=MONTHLY;BYMONTHDAY=31;BYMONTH=2").expand(0, None, at(2030, 1, 1, 0)).len() == 1);
+        assert!(
+            rule("FREQ=MONTHLY;BYMONTHDAY=31;BYMONTH=2")
+                .expand(0, None, at(2030, 1, 1, 0))
+                .len()
+                == 1
+        );
     }
 }

@@ -188,7 +188,12 @@ impl Dav {
 
     /// The principal's address under `root` (`caldav.icloud.com` or `contacts.icloud.com`).
     pub(crate) fn principal(&self, step: &'static str, root: &str) -> Result<String, Error> {
-        let found = self.propfind(step, &format!("{root}/"), "0", "<d:current-user-principal/>")?;
+        let found = self.propfind(
+            step,
+            &format!("{root}/"),
+            "0",
+            "<d:current-user-principal/>",
+        )?;
         found
             .into_iter()
             .find_map(|r| r.principal)
@@ -197,7 +202,12 @@ impl Dav {
 
     /// The answer of a `PROPFIND` or `REPORT` read: each resource with its address made absolute
     /// against `url` and checked; a resource on another host than Apple's is left out.
-    fn multistatus(&self, step: &'static str, url: &str, body: &[u8]) -> Result<Vec<Resource>, Error> {
+    fn multistatus(
+        &self,
+        step: &'static str,
+        url: &str,
+        body: &[u8],
+    ) -> Result<Vec<Resource>, Error> {
         let text = std::str::from_utf8(body).map_err(|_| Error::unexpected(step, 207, "utf-8"))?;
         let found = parse_multistatus(text).ok_or_else(|| Error::unexpected(step, 207, "xml"))?;
         let checked = |href: String| {
@@ -233,7 +243,10 @@ pub(crate) fn absolute(base: &str, href: &str) -> String {
     if href.starts_with('/') {
         return format!("{}{href}", &base[..origin_end]);
     }
-    let folder_end = base.rfind('/').filter(|i| *i >= origin_end).map_or(base.len(), |i| i + 1);
+    let folder_end = base
+        .rfind('/')
+        .filter(|i| *i >= origin_end)
+        .map_or(base.len(), |i| i + 1);
     let mut joined = base[..folder_end].to_owned();
     if !joined.ends_with('/') {
         joined.push('/');
@@ -352,14 +365,24 @@ mod tests {
     #[test]
     fn an_app_specific_password_is_four_groups_of_four_letters() {
         assert_eq!(
-            app_password("abcd-efgh-ijkl-mnop").as_deref().map(String::as_str),
+            app_password("abcd-efgh-ijkl-mnop")
+                .as_deref()
+                .map(String::as_str),
             Some("abcd-efgh-ijkl-mnop")
         );
         assert_eq!(
-            app_password(" ABCD efgh ijklmnop ").as_deref().map(String::as_str),
+            app_password(" ABCD efgh ijklmnop ")
+                .as_deref()
+                .map(String::as_str),
             Some("abcd-efgh-ijkl-mnop")
         );
-        for bad in ["", "abcd-efgh-ijkl", "abcd-efgh-ijkl-mno1", "abcd-efgh-ijkl-mnop-q", "é".repeat(16).as_str()] {
+        for bad in [
+            "",
+            "abcd-efgh-ijkl",
+            "abcd-efgh-ijkl-mno1",
+            "abcd-efgh-ijkl-mnop-q",
+            "é".repeat(16).as_str(),
+        ] {
             assert!(app_password(bad).is_none(), "{bad}");
         }
     }
@@ -376,10 +399,16 @@ mod tests {
             "https://p42-caldav.icloud.com:443/123/calendars/"
         );
         assert_eq!(
-            absolute("https://p42-caldav.icloud.com/123/calendars/home/", "event.ics"),
+            absolute(
+                "https://p42-caldav.icloud.com/123/calendars/home/",
+                "event.ics"
+            ),
             "https://p42-caldav.icloud.com/123/calendars/home/event.ics"
         );
-        assert_eq!(absolute("http://127.0.0.1:4000", "/caldav/"), "http://127.0.0.1:4000/caldav/");
+        assert_eq!(
+            absolute("http://127.0.0.1:4000", "/caldav/"),
+            "http://127.0.0.1:4000/caldav/"
+        );
     }
 
     #[test]
@@ -416,7 +445,12 @@ mod tests {
 
     #[test]
     fn the_password_is_never_printed() {
-        let dav = Dav::new(Endpoints::local("http://127.0.0.1:1"), "ada@example.org", "abcd-efgh-ijkl-mnop").unwrap();
+        let dav = Dav::new(
+            Endpoints::local("http://127.0.0.1:1"),
+            "ada@example.org",
+            "abcd-efgh-ijkl-mnop",
+        )
+        .unwrap();
         let printed = format!("{dav:?}");
         assert!(!printed.contains("abcd") && printed.contains("redacted"));
         assert!(!printed.contains(&B64.encode("ada@example.org:abcd-efgh-ijkl-mnop")));

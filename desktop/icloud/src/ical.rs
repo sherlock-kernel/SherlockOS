@@ -129,11 +129,11 @@ fn unfold(text: &str) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     for raw in text.split('\n') {
         let raw = raw.strip_suffix('\r').unwrap_or(raw);
-        if let Some(rest) = raw.strip_prefix([' ', '\t']) {
-            if let Some(last) = lines.last_mut() {
-                last.push_str(rest);
-                continue;
-            }
+        if let Some(rest) = raw.strip_prefix([' ', '\t'])
+            && let Some(last) = lines.last_mut()
+        {
+            last.push_str(rest);
+            continue;
         }
         if !raw.is_empty() {
             lines.push(raw.to_owned());
@@ -158,7 +158,12 @@ fn parse_line(line: &str) -> Option<Line<'_>> {
     let name = parts.next()?.trim().to_ascii_uppercase();
     let params = parts
         .filter_map(|p| p.split_once('='))
-        .map(|(k, v)| (k.trim().to_ascii_uppercase(), v.trim().trim_matches('"').to_owned()))
+        .map(|(k, v)| {
+            (
+                k.trim().to_ascii_uppercase(),
+                v.trim().trim_matches('"').to_owned(),
+            )
+        })
         .collect();
     Some(Line {
         name,
@@ -197,7 +202,11 @@ fn digits(text: &str, at: usize, len: usize) -> Option<i64> {
 
 /// `YYYYMMDD`, in days.
 fn date(text: &str) -> Option<i64> {
-    let (year, month, day) = (digits(text, 0, 4)?, digits(text, 4, 2)?, digits(text, 6, 2)?);
+    let (year, month, day) = (
+        digits(text, 0, 4)?,
+        digits(text, 4, 2)?,
+        digits(text, 6, 2)?,
+    );
     if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
         return None;
     }
@@ -213,7 +222,11 @@ fn date_time(text: &str) -> Option<(i64, bool)> {
     if text.as_bytes().get(8) != Some(&b'T') {
         return None;
     }
-    let (hour, minute, second) = (digits(text, 9, 2)?, digits(text, 11, 2)?, digits(text, 13, 2)?);
+    let (hour, minute, second) = (
+        digits(text, 9, 2)?,
+        digits(text, 11, 2)?,
+        digits(text, 13, 2)?,
+    );
     if hour > 23 || minute > 59 || second > 60 {
         return None;
     }
@@ -321,27 +334,25 @@ impl Object {
                         return object;
                     }
                 }
-                "END" => {
-                    match stack.pop().as_deref() {
-                        Some("VEVENT") => {
-                            if let Some(found) = event.take().and_then(|l| read_event(&l))
-                                && object.events.len() < MAX_EVENTS
-                            {
-                                object.events.push(found);
-                            }
+                "END" => match stack.pop().as_deref() {
+                    Some("VEVENT") => {
+                        if let Some(found) = event.take().and_then(|l| read_event(&l))
+                            && object.events.len() < MAX_EVENTS
+                        {
+                            object.events.push(found);
                         }
-                        Some("STANDARD" | "DAYLIGHT") => {
-                            if let (Some(id), Some(found)) = (
-                                zone_id.as_ref(),
-                                observance.take().and_then(|l| read_observance(&l)),
-                            ) {
-                                object.zones.entry(id.clone()).or_default().push(found);
-                            }
-                        }
-                        Some("VTIMEZONE") => zone_id = None,
-                        _ => {}
                     }
-                }
+                    Some("STANDARD" | "DAYLIGHT") => {
+                        if let (Some(id), Some(found)) = (
+                            zone_id.as_ref(),
+                            observance.take().and_then(|l| read_observance(&l)),
+                        ) {
+                            object.zones.entry(id.clone()).or_default().push(found);
+                        }
+                    }
+                    Some("VTIMEZONE") => zone_id = None,
+                    _ => {}
+                },
                 _ => {
                     let inside = stack.last().map(String::as_str);
                     if let (Some("VEVENT"), Some(lines)) = (inside, event.as_mut()) {
@@ -371,7 +382,11 @@ impl Object {
                 return Some(first);
             }
             let third = offset(naive - i64::from(second))?;
-            Some(if third == second { second } else { first.max(second) })
+            Some(if third == second {
+                second
+            } else {
+                first.max(second)
+            })
         };
         match zone {
             Zone::Utc => 0,
@@ -512,7 +527,8 @@ impl Object {
         } else {
             (begin, finish)
         };
-        let meets = meets_from < to && (meets_to > from || (meets_to == meets_from && meets_from >= from));
+        let meets =
+            meets_from < to && (meets_to > from || (meets_to == meets_from && meets_from >= from));
         meets.then(|| Occurrence {
             uid: event.uid.clone(),
             summary: event.summary.clone(),
@@ -666,7 +682,11 @@ mod tests {
         };
         let begins = last_sunday(3) * DAY + 3600;
         let ends = last_sunday(10) * DAY + 3600;
-        if (begins..ends).contains(&unix) { 7200 } else { 3600 }
+        if (begins..ends).contains(&unix) {
+            7200
+        } else {
+            3600
+        }
     }
 
     impl Zones for Paris {
@@ -687,7 +707,8 @@ mod tests {
         days_from_civil(year, month, day) * DAY + hour * 3600 + minute * 60
     }
 
-    const WRAP: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Apple Inc.//iPhone OS 26.1//EN\r\n";
+    const WRAP: &str =
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Apple Inc.//iPhone OS 26.1//EN\r\n";
 
     fn object(events: &str) -> Object {
         Object::parse(&format!("{WRAP}{events}END:VCALENDAR\r\n"))
@@ -706,7 +727,10 @@ mod tests {
         assert_eq!(event.summary, "Réunion, budget");
         assert_eq!(event.location, "Salle 2 3e étage");
         // 14:00 in Paris in winter is 13:00 UTC.
-        assert_eq!((event.start, event.end), (unix(2026, 12, 18, 13, 0), unix(2026, 12, 18, 14, 30)));
+        assert_eq!(
+            (event.start, event.end),
+            (unix(2026, 12, 18, 13, 0), unix(2026, 12, 18, 14, 30))
+        );
         assert!(!event.all_day);
     }
 
@@ -768,12 +792,22 @@ mod tests {
         let found = object.occurrences(unix(2026, 12, 1, 0, 0), unix(2027, 2, 1, 0, 0), &Paris);
         let leave = found.iter().find(|o| o.uid == "D").unwrap();
         assert!(leave.all_day);
-        assert_eq!((leave.start, leave.end), (days_from_civil(2026, 12, 24) * DAY, days_from_civil(2026, 12, 27) * DAY));
+        assert_eq!(
+            (leave.start, leave.end),
+            (
+                days_from_civil(2026, 12, 24) * DAY,
+                days_from_civil(2026, 12, 27) * DAY
+            )
+        );
         let birthday: Vec<_> = found.iter().filter(|o| o.uid == "B").collect();
         assert_eq!(birthday.len(), 1);
         assert_eq!(birthday[0].start, days_from_civil(2027, 1, 5) * DAY);
         // The window ends at 23:30 UTC on the 23rd, which is already the 24th in Paris.
-        let late = object.occurrences(unix(2026, 12, 23, 12, 0), unix(2026, 12, 23, 23, 30), &Paris);
+        let late = object.occurrences(
+            unix(2026, 12, 23, 12, 0),
+            unix(2026, 12, 23, 23, 30),
+            &Paris,
+        );
         assert_eq!(late.len(), 1);
     }
 
@@ -805,7 +839,12 @@ mod tests {
             "BEGIN:VEVENT\r\nDTSTART:20261218T100000Z\r\nEND:VEVENT\r\n",
             ":::;;;\r\n\\",
         ] {
-            assert!(Object::parse(bad).occurrences(i64::MIN / 4, i64::MAX / 4, &Utc).is_empty(), "{bad:?}");
+            assert!(
+                Object::parse(bad)
+                    .occurrences(i64::MIN / 4, i64::MAX / 4, &Utc)
+                    .is_empty(),
+                "{bad:?}"
+            );
         }
         assert_eq!(duration("P1DT2H"), Some(DAY + 7200));
         assert_eq!(duration("-PT15M"), Some(-900));

@@ -293,7 +293,10 @@ impl<V: Vault> Worker<V> {
                 self.password = Some(password);
                 self.data = data;
                 self.write_cache(&account);
-                tracing::info!(calendars = self.data.calendars.len(), "icloud: calendars connected");
+                tracing::info!(
+                    calendars = self.data.calendars.len(),
+                    "icloud: calendars connected"
+                );
             }
             Err(error) => {
                 tracing::info!(error = error.id(), "icloud: calendars not connected");
@@ -313,7 +316,8 @@ impl<V: Vault> Worker<V> {
         }
         match self.read(&account, &password, now) {
             Ok(data) => {
-                let changed = data.calendars != self.data.calendars || data.events != self.data.events;
+                let changed =
+                    data.calendars != self.data.calendars || data.events != self.data.events;
                 self.data = data;
                 if changed {
                     self.write_cache(&account);
@@ -332,7 +336,8 @@ impl<V: Vault> Worker<V> {
             Err(error) => {
                 tracing::info!(error = error.id(), "icloud: calendars");
                 if error == Error::Refused {
-                    self.paused_until = now + i64::try_from(crate::agent::PAUSE.as_secs()).unwrap_or(900);
+                    self.paused_until =
+                        now + i64::try_from(crate::agent::PAUSE.as_secs()).unwrap_or(900);
                 }
                 self.data.state = State::Offline;
                 self.data.error = error.id().to_owned();
@@ -349,17 +354,19 @@ impl<V: Vault> Worker<V> {
         let to = now.div_euclid(DAY) * DAY + AFTER;
         let mut events = Vec::new();
         for calendar in &calendars {
-            let before = self
-                .data
-                .calendars
-                .iter()
-                .find(|c| c.id == calendar.id);
+            let before = self.data.calendars.iter().find(|c| c.id == calendar.id);
             let same = before.is_some_and(|c| !c.ctag.is_empty() && c.ctag == calendar.ctag)
                 && self.data.from == from
                 && self.data.to == to
                 && self.data.state != State::Off;
             if same {
-                events.extend(self.data.events.iter().filter(|e| e.calendar == calendar.id).cloned());
+                events.extend(
+                    self.data
+                        .events
+                        .iter()
+                        .filter(|e| e.calendar == calendar.id)
+                        .cloned(),
+                );
                 continue;
             }
             for text in dav.calendar_objects(&calendar.id, from, to)? {
@@ -489,11 +496,7 @@ impl Shared {
 
 /// Serves the asks until every sender is gone: reads again every `REFRESH_EVERY` while
 /// connected, every `RETRY_EVERY` while offline. `publish` hears each data with the one before.
-pub fn run<V: Vault>(
-    worker: &mut Worker<V>,
-    asks: &Receiver<Ask>,
-    publish: &mut dyn FnMut(&Data),
-) {
+pub fn run<V: Vault>(worker: &mut Worker<V>, asks: &Receiver<Ask>, publish: &mut dyn FnMut(&Data)) {
     let mut last = std::time::Instant::now();
     loop {
         let every = match worker.data().state {

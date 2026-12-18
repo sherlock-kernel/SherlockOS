@@ -2,6 +2,7 @@
 //! layer-shell (ADR 0005), written with iced 0.14 and software rendering (ADR 0014). See
 //! `docs/bar.md`.
 
+pub mod agenda;
 pub mod app;
 pub mod apple;
 pub mod bus;

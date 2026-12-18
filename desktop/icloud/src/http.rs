@@ -250,7 +250,11 @@ pub(crate) enum Method {
 }
 
 impl Method {
-    fn of(self, client: &reqwest::blocking::Client, url: &str) -> reqwest::blocking::RequestBuilder {
+    fn of(
+        self,
+        client: &reqwest::blocking::Client,
+        url: &str,
+    ) -> reqwest::blocking::RequestBuilder {
         match self {
             Self::Get => client.get(url),
             Self::Post => client.post(url),

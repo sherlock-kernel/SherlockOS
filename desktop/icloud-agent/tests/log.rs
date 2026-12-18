@@ -113,7 +113,11 @@ mod tests {
             };
             worker.handle(Ask::Account(status), now, &mut |_| {});
             for typed in ["abcd-efgh-ijkl-mnoq", app] {
-                worker.handle(Ask::Connect(Zeroizing::new(typed.to_owned())), now, &mut |_| {});
+                worker.handle(
+                    Ask::Connect(Zeroizing::new(typed.to_owned())),
+                    now,
+                    &mut |_| {},
+                );
             }
             server.state().dav.password = "wxyz-wxyz-wxyz-wxyz".to_owned();
             worker.handle(Ask::Refresh, now, &mut |_| {});

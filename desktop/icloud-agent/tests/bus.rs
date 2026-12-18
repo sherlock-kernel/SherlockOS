@@ -29,10 +29,8 @@ mod tests {
             // One folder per bus: the tests run side by side.
             static BUSES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
             let n = BUSES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            let dir = std::env::temp_dir().join(format!(
-                "icloud-agent-bus-{}-{n}",
-                std::process::id()
-            ));
+            let dir =
+                std::env::temp_dir().join(format!("icloud-agent-bus-{}-{n}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             let config = dir.join("bus.conf");
@@ -218,9 +216,13 @@ mod tests {
         let proxy = Proxy::new(&client, NAME, PATH, INTERFACE).unwrap();
         wait_for(&proxy, "State", "off");
         // The account's password is not an app-specific one.
-        let _: () = proxy.call("Connect", &("correct horse battery staple",)).unwrap();
+        let _: () = proxy
+            .call("Connect", &("correct horse battery staple",))
+            .unwrap();
         wait_for(&proxy, "Error", "wrong-password");
-        let _: () = proxy.call("Connect", &(icloud::fake_dav::APP_PASSWORD,)).unwrap();
+        let _: () = proxy
+            .call("Connect", &(icloud::fake_dav::APP_PASSWORD,))
+            .unwrap();
         wait_for(&proxy, "State", "ready");
         assert!(proxy.get_property::<u64>("Updated").unwrap() > 0);
         let calendars: Vec<(String, String, String)> = proxy.call("Calendars", &()).unwrap();
@@ -234,7 +236,13 @@ mod tests {
         let titles: Vec<&str> = events.iter().map(|e| e.2.as_str()).collect();
         assert_eq!(
             titles,
-            ["Dîner chez Léa", "Revue du budget", "Point d'équipe", "Congés", "Point d'équipe"]
+            [
+                "Dîner chez Léa",
+                "Revue du budget",
+                "Point d'équipe",
+                "Congés",
+                "Point d'équipe"
+            ]
         );
         assert!(events[3].6, "Congés is a day's event");
         assert_eq!(events[0].0, calendars[0].0);

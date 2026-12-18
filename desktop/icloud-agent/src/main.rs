@@ -117,12 +117,18 @@ fn calendars(bus: &zbus::blocking::Connection) -> zbus::Result<Sender<Ask>> {
         });
     });
     // NetworkManager connected again (`StateChanged` to 70, « global »), the computer awake.
-    on_system_signal(sender.clone(), "org.freedesktop.NetworkManager", "StateChanged", |m| {
-        m.body().deserialize::<u32>().is_ok_and(|state| state == 70)
-    });
-    on_system_signal(sender.clone(), "org.freedesktop.login1", "PrepareForSleep", |m| {
-        m.body().deserialize::<bool>().is_ok_and(|going| !going)
-    });
+    on_system_signal(
+        sender.clone(),
+        "org.freedesktop.NetworkManager",
+        "StateChanged",
+        |m| m.body().deserialize::<u32>().is_ok_and(|state| state == 70),
+    );
+    on_system_signal(
+        sender.clone(),
+        "org.freedesktop.login1",
+        "PrepareForSleep",
+        |m| m.body().deserialize::<bool>().is_ok_and(|going| !going),
+    );
     Ok(sender)
 }
 

@@ -30,9 +30,9 @@ mod session;
 pub mod srp;
 mod web;
 
+pub use auth::{Account, Challenge, Client, MAX_APPLE_ID, MAX_PASSWORD, Phone, Step};
 pub use caldav::Calendar;
 pub use dav::{Dav, MAX_APP_PASSWORD, app_password};
-pub use auth::{Account, Challenge, Client, MAX_APPLE_ID, MAX_PASSWORD, Phone, Step};
 pub use drive::{Item, Kind, Listing};
 pub use error::{Error, Unexpected};
 pub use http::{Endpoints, Jar, Scope};

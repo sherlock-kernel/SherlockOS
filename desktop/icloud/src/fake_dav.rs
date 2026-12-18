@@ -70,6 +70,7 @@ impl FakeDav {
                 "leave.ics".to_owned(),
                 event(
                     "LEAVE-1",
+                    // check-language: allow-next-line: an event of the fake account
                     "DTSTART;VALUE=DATE:20261224\r\nDTEND;VALUE=DATE:20261227\r\nSUMMARY:Congés\r\n",
                 ),
             ),
@@ -151,7 +152,9 @@ fn multistatus(responses: &str) -> Reply {
 }
 
 fn response(href: &str, props: &str) -> String {
-    format!("<response><href>{href}</href><propstat><prop>{props}</prop>{STATUS_OK}</propstat></response>")
+    format!(
+        "<response><href>{href}</href><propstat><prop>{props}</prop>{STATUS_OK}</propstat></response>"
+    )
 }
 
 /// CalDAV's paths: `/caldav/` (the principal's discovery) and `/caldav-p42/` (the home).
@@ -186,9 +189,18 @@ pub fn route(fake: &mut Fake, request: &Recorded) -> Option<Reply> {
         ("PROPFIND", p) if p == home => {
             let mut all = response(&home, "<resourcetype><collection/></resourcetype>");
             for (slug, kind) in [
-                ("inbox", "<schedule-inbox xmlns=\"urn:ietf:params:xml:ns:caldav\"/>"),
-                ("outbox", "<schedule-outbox xmlns=\"urn:ietf:params:xml:ns:caldav\"/>"),
-                ("notification", "<notification xmlns=\"http://calendarserver.org/ns/\"/>"),
+                (
+                    "inbox",
+                    "<schedule-inbox xmlns=\"urn:ietf:params:xml:ns:caldav\"/>",
+                ),
+                (
+                    "outbox",
+                    "<schedule-outbox xmlns=\"urn:ietf:params:xml:ns:caldav\"/>",
+                ),
+                (
+                    "notification",
+                    "<notification xmlns=\"http://calendarserver.org/ns/\"/>",
+                ),
             ] {
                 all.push_str(&response(
                     &format!("{home}{slug}/"),

@@ -45,3 +45,22 @@ icloud-error-web-access-off = L'accès aux données iCloud sur le Web est désac
 icloud-error-adp = La Protection avancée des données est activée sur ce compte : iCloud Drive et Photos iCloud ne sont lisibles que sur tes appareils Apple. Pour les retrouver ici, désactive-la sur ton iPhone (Réglages › ton nom › iCloud › Protection avancée des données), puis touche « Réessayer ».
 icloud-error-not-signing-in = La connexion a été interrompue. Recommence-la.
 icloud-error-unexpected = iCloud a répondu de façon inattendue. Réessaie plus tard.
+
+# Control Room › Appareils Apple › « Compte Apple » › « Calendriers et contacts » (lot IC-11).
+icloud-calendars = Calendriers et contacts
+icloud-calendars-words = calendrier calendriers agenda événements rendez-vous contacts caldav carddav mot de passe pour app
+icloud-calendars-about = Apple n'ouvre tes calendriers et tes contacts qu'avec un mot de passe pour app : crée-le sur ton compte Apple, puis colle-le ici. Ton mot de passe Apple ne sert pas ici.
+icloud-calendars-create = Créer un mot de passe pour app
+icloud-calendars-field = Mot de passe pour app (xxxx-xxxx-xxxx-xxxx)
+icloud-calendars-connect = Connecter
+icloud-calendars-connecting = Connexion aux calendriers…
+icloud-calendars-count = { $count ->
+    [0] Connecté, aucun calendrier
+    [one] Connecté, 1 calendrier
+   *[other] Connecté, { $count } calendriers
+}
+icloud-calendars-ready = Tes événements apparaissent sous le calendrier de la barre, en lecture seule. Le mot de passe pour app est gardé dans le trousseau.
+icloud-calendars-offline = Pas de connexion à Internet : la barre montre les événements gardés sur cet ordinateur.
+icloud-calendars-disconnect = Déconnecter
+icloud-calendars-error-wrong-password = Apple n'accepte pas ce mot de passe pour app. Vérifie-le ou crées-en un nouveau.
+icloud-calendars-error-revoked = Ce mot de passe pour app a été révoqué. Crées-en un nouveau, puis colle-le ici.

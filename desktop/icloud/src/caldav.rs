@@ -94,7 +94,12 @@ impl Dav {
 
     /// The calendar objects of `calendar` with an event in `[from, to)`: their iCalendar text,
     /// each with every occurrence of its event (the server's choice of what meets the window).
-    pub fn calendar_objects(&self, calendar: &str, from: i64, to: i64) -> Result<Vec<String>, Error> {
+    pub fn calendar_objects(
+        &self,
+        calendar: &str,
+        from: i64,
+        to: i64,
+    ) -> Result<Vec<String>, Error> {
         let body = format!(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\
              <c:calendar-query xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\">\

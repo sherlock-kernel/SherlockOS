@@ -74,7 +74,11 @@ impl DavObject {
         self.shared.read(|d| {
             d.events_between(from, to, zones.as_ref())
                 .into_iter()
-                .map(|e| (e.calendar, e.uid, e.title, e.location, e.start, e.end, e.all_day))
+                .map(|e| {
+                    (
+                        e.calendar, e.uid, e.title, e.location, e.start, e.end, e.all_day,
+                    )
+                })
                 .collect()
         })
     }
@@ -99,7 +103,11 @@ impl DavObject {
 }
 
 /// Serves `DavObject` at `crate::bus::PATH` on `bus`.
-pub fn serve(bus: &zbus::blocking::Connection, asks: Sender<Ask>, shared: Shared) -> zbus::Result<()> {
+pub fn serve(
+    bus: &zbus::blocking::Connection,
+    asks: Sender<Ask>,
+    shared: Shared,
+) -> zbus::Result<()> {
     bus.object_server()
         .at(crate::bus::PATH, DavObject::new(asks, shared))?;
     Ok(())

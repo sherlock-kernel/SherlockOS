@@ -30,16 +30,15 @@ mod tests {
         assert_eq!(calendars[0].color, "#34AADC");
         assert_eq!(calendars[1].color, "#FF2968");
         // The home is on the shard's host Apple named.
-        assert!(calendars[0].id.ends_with("/caldav-p42/1234567890/calendars/home/"));
+        assert!(
+            calendars[0]
+                .id
+                .ends_with("/caldav-p42/1234567890/calendars/home/")
+        );
         // Every request carried the app-specific password, and nothing else of the account.
         let state = server.state();
         assert!(state.requests.iter().all(|r| state.dav.opens(r)));
-        assert!(
-            state
-                .requests
-                .iter()
-                .all(|r| r.header("Cookie").is_none())
-        );
+        assert!(state.requests.iter().all(|r| r.header("Cookie").is_none()));
     }
 
     #[test]
