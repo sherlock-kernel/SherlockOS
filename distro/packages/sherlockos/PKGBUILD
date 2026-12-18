@@ -262,9 +262,11 @@ package_sherlockos-control-room() {
   # hwdata: the names of the graphics cards on the About page of Control Room (pci.ids, lot D-26e).
   # openssl hashes the password of an account the Users page gives, shadow's passwd changes the
   # user's own (lot D-26r); AccountsService itself comes with sherlockos-desktop.
-  # mpv makes the still and the preview of a video wallpaper, in bubblewrap's sandbox (PZ-15).
+  # mpv makes the still and the preview of a video wallpaper, in bubblewrap's sandbox (PZ-15);
+  # yt-dlp downloads one from a link, and YouTube's pages need its JavaScript runtime, deno
+  # (PZ-16).
   depends=(libgcc glibc wayland libxkbcommon vulkan-icd-loader mesa hwdata openssl shadow mpv
-    bubblewrap)
+    bubblewrap yt-dlp deno)
   cd "sherlockos-$pkgver"
   _install_programs control-room
   # In the PATH, as Evidence: its desktop entry runs `control-room` (Q-105).

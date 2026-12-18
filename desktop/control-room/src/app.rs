@@ -416,6 +416,29 @@ pub enum VideoStatus {
     NoPlayer,
 }
 
+/// « Ajouter depuis un lien… » open (lot PZ-16): the link typed, the download running and its
+/// progress, or why the last one gave no video.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Link {
+    pub text: String,
+    pub downloading: Option<(String, Option<u8>)>,
+    pub error: Option<desktop_config::wallpaper_link::LinkError>,
+}
+
+/// What happens to « Ajouter depuis un lien… » (lot PZ-16).
+#[derive(Debug, Clone)]
+pub enum LinkMsg {
+    Open,
+    Close,
+    Edit(String),
+    Start,
+    Progress(Option<u8>),
+    Done(Result<std::path::PathBuf, desktop_config::wallpaper_link::LinkError>),
+    /// What the downloads take, read off the interface thread; all removed.
+    Size(u64),
+    RemoveAll,
+}
+
 /// A video of the user's in the picker (lot PZ-15): its still's thumbnail, its preview.
 #[derive(Debug, Clone)]
 pub struct VideoTile {
@@ -641,6 +664,8 @@ pub enum Message {
     /// The tiles of the user's videos, and the one the pointer is over.
     VideoTiles(Arc<Vec<thumbnails::Video>>),
     VideoHover(Option<std::path::PathBuf>),
+    /// A video from a link (lot PZ-16).
+    Link(LinkMsg),
     /// The changes written, from off the interface thread.
     Written(Arc<Written>),
     Set(Change),
@@ -804,6 +829,9 @@ pub struct App {
     pub(crate) video_tiles: HashMap<std::path::PathBuf, VideoTile>,
     pub(crate) video_hover: Option<(std::path::PathBuf, Duration)>,
     pub(crate) video_status: VideoStatus,
+    /// « Ajouter depuis un lien… » (lot PZ-16), and what the downloads take.
+    pub(crate) link: Option<Link>,
+    pub(crate) downloads_size: u64,
     /// The installed wallpapers, once found off the interface thread.
     pub(crate) installed: Option<Vec<&'static wallpapers::Wallpaper>>,
     pub(crate) sound: Sound,
@@ -943,6 +971,8 @@ impl App {
             video_tiles: HashMap::new(),
             video_hover: None,
             video_status: VideoStatus::Idle,
+            link: None,
+            downloads_size: 0,
             installed: None,
             sound: Sound::Loading,
             bluetooth: crate::bluetooth::State::default(),
@@ -996,7 +1026,12 @@ impl App {
         let load = Task::perform(async move { thumbnails::load(&dirs) }, |found| {
             Message::Thumbnails(Arc::new(found))
         });
-        let load = Task::batch([load, app.load_own(), app.load_videos()]);
+        let load = Task::batch([
+            load,
+            app.load_own(),
+            app.load_videos(),
+            app.load_downloads_size(),
+        ]);
         app.microphone_guard = guard::enabled(&app.guard_file());
         let pactl = app.pactl();
         let audio = Task::perform(async move { sound::read(&pactl) }, Message::Audio);
@@ -1215,6 +1250,14 @@ impl App {
                 .map(|e| Message::Displays(DisplayChange::Event(e))),
             false => Subscription::none(),
         };
+        // A video downloaded from a link (lot PZ-16): stopped with its subscription.
+        let download = match self.link.as_ref().and_then(|l| l.downloading.as_ref()) {
+            Some((url, _)) => {
+                let key = (url.clone(), self.paths.video_cache.clone());
+                Subscription::run_with(key, link_download).map(Message::Link)
+            }
+            None => Subscription::none(),
+        };
         // Changes made elsewhere: the files, and the sound while its page is open.
         let files = Subscription::run_with(self.followed_files(), crate::follow::files)
             .map(|()| Message::FilesChanged);
@@ -1284,7 +1327,7 @@ impl App {
         let closed = window::close_events().map(Message::WindowClosed);
         Subscription::batch([
             frames, tab, keys, appearance, screens, files, sound, bluetooth, network, energy, fans,
-            apple, updates, containers, graphics, modules, asked, closed,
+            apple, updates, containers, graphics, modules, asked, closed, download,
         ])
     }
 
@@ -1626,7 +1669,15 @@ impl App {
             Message::VideoReady(video, Err(status)) => {
                 tracing::warn!(video = %video.display(), ?status, "the video chosen cannot play");
                 self.video_status = status;
+                // A download that is not a video is not kept (lot PZ-16).
+                let downloads =
+                    desktop_config::wallpaper_link::downloads_dir(&self.paths.video_cache);
+                if video.starts_with(&downloads) {
+                    let _ = std::fs::remove_file(&video);
+                    return self.load_downloads_size();
+                }
             }
+            Message::Link(msg) => return self.link_update(msg),
             Message::VideoTiles(found) => {
                 self.video_tiles = found
                     .iter()
@@ -2466,6 +2517,67 @@ impl App {
         }
     }
 
+    /// « Ajouter depuis un lien… » (lot PZ-16): the link checked, downloaded by the
+    /// subscription (`link_download`), then made a video wallpaper as a file chosen.
+    fn link_update(&mut self, msg: LinkMsg) -> Task<Message> {
+        use desktop_config::wallpaper_link::{self as link, LinkError};
+        match msg {
+            LinkMsg::Open => self.link = Some(Link::default()),
+            LinkMsg::Close => self.link = None,
+            LinkMsg::Edit(text) => {
+                if let Some(open) = self.link.as_mut().filter(|l| l.downloading.is_none()) {
+                    open.text = text;
+                    open.error = None;
+                }
+            }
+            LinkMsg::Start => {
+                if let Some(open) = self.link.as_mut().filter(|l| l.downloading.is_none()) {
+                    match link::check(&open.text) {
+                        Ok(url) => open.downloading = Some((url, None)),
+                        Err(error) => open.error = Some(error),
+                    }
+                }
+            }
+            LinkMsg::Progress(percent) => {
+                if let Some((_, progress)) = self.link.as_mut().and_then(|l| l.downloading.as_mut())
+                {
+                    *progress = percent;
+                }
+            }
+            LinkMsg::Done(Ok(video)) => {
+                self.link = None;
+                let size = self.load_downloads_size();
+                let chosen = self.update(Message::Chosen(PictureFor::Video, Some(video)));
+                return Task::batch([size, chosen]);
+            }
+            LinkMsg::Done(Err(error)) => {
+                if let Some(open) = self.link.as_mut() {
+                    open.downloading = None;
+                    open.error = (error != LinkError::Cancelled).then_some(error);
+                }
+            }
+            LinkMsg::Size(bytes) => self.downloads_size = bytes,
+            LinkMsg::RemoveAll => {
+                let cache = self.paths.video_cache.clone();
+                let removed = link::remove_downloads(&cache);
+                for video in removed {
+                    let _ = self.update(Message::Set(Change::ForgetVideo(intern(video))));
+                }
+                return self.load_downloads_size();
+            }
+        }
+        Task::none()
+    }
+
+    /// What the videos downloaded take, read off the interface thread (lot PZ-16).
+    pub(crate) fn load_downloads_size(&self) -> Task<Message> {
+        let cache = self.paths.video_cache.clone();
+        Task::perform(
+            async move { desktop_config::wallpaper_link::downloads_size(&cache) },
+            |bytes| Message::Link(LinkMsg::Size(bytes)),
+        )
+    }
+
     /// The tiles of the user's videos, their stills made when missing, off the interface
     /// thread (lot PZ-15).
     pub(crate) fn load_videos(&self) -> Task<Message> {
@@ -2616,6 +2728,30 @@ fn stop_video(wallpaper: &mut desktop_config::wallpaper::Config) {
     if wallpaper.video.take().is_some() {
         wallpaper.path = None;
     }
+}
+
+/// Downloads `url` into the cache with yt-dlp, on a thread of its own: its progress, then the
+/// video or why not. The subscription gone (« Annuler »), the next step stops it.
+fn link_download(
+    (url, cache): &(String, std::path::PathBuf),
+) -> iced::futures::channel::mpsc::UnboundedReceiver<LinkMsg> {
+    use desktop_config::wallpaper_link::{self as link, LinkError};
+    let (url, cache) = (url.clone(), cache.clone());
+    let (sender, receiver) = iced::futures::channel::mpsc::unbounded();
+    std::thread::spawn(move || {
+        let result = match link::program() {
+            None => Err(LinkError::NoDownloader),
+            Some(program) => {
+                let height = link::largest_screen_height(std::path::Path::new("/sys/class/drm"));
+                let progress = sender.clone();
+                link::download(&program, &url, &cache, height, |percent| {
+                    progress.unbounded_send(LinkMsg::Progress(percent)).is_ok()
+                })
+            }
+        };
+        let _ = sender.unbounded_send(LinkMsg::Done(result));
+    });
+    receiver
 }
 
 fn from_share(share: u8, (low, high): (f32, f32)) -> f32 {

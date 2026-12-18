@@ -11,7 +11,7 @@ use sherlock_ui::{color, metrics, theme, typography, wallpapers};
 
 use std::sync::Arc;
 
-use crate::app::{App, Change, Every, Message, PictureFor, VideoStatus, hours, intern};
+use crate::app::{App, Change, Every, LinkMsg, Message, PictureFor, VideoStatus, hours, intern};
 use crate::search::{Page, Setting};
 use crate::settings::File;
 use desktop_config::wallpaper::{FPS_OFFERED, Interval, Mode as Fit, OnBattery, Slideshow};
@@ -71,7 +71,7 @@ impl App {
             s.wallpaper.follow_theme,
             self.enabled(File::Wallpaper, |on| Message::Set(Change::FollowTheme(on))),
         );
-        let wallpaper_rows = vec![
+        let mut wallpaper_rows = vec![
             self.wallpapers(width),
             self.own_images(width),
             self.own_videos(width),
@@ -91,6 +91,9 @@ impl App {
             ),
             self.lock_picture(width),
         ];
+        if let Some(downloads) = self.downloads(width) {
+            wallpaper_rows.insert(3, downloads);
+        }
 
         vec![
             self.card(None, theme_rows),
@@ -190,6 +193,10 @@ impl App {
             .push(ui::secondary_button(
                 t::ADD_VIDEO.get(),
                 (can && !preparing).then_some(Message::Choose(PictureFor::Video)),
+            ))
+            .push(ui::secondary_button(
+                t::ADD_LINK.get(),
+                (can && !preparing && self.link.is_none()).then_some(Message::Link(LinkMsg::Open)),
             ));
         if let Some(video) = &self.settings.wallpaper.video {
             let forget = Message::Set(Change::ForgetVideo(intern(video.clone())));
@@ -204,7 +211,82 @@ impl App {
             VideoStatus::Unreadable => t::VIDEO_UNREADABLE.get(),
             VideoStatus::NoPlayer => t::VIDEO_NO_PLAYER.get(),
         };
-        self.row(Setting::OwnVideos, width, help, buttons.into(), false)
+        let mut control = column![buttons].spacing(metrics::GAP_TIGHT);
+        if let Some(link) = &self.link {
+            control = control.push(self.link_panel(link, can));
+        }
+        self.row(Setting::OwnVideos, width, help, control.into(), false)
+    }
+
+    /// « Ajouter depuis un lien… » open (lot PZ-16): the link, « Télécharger » and « Annuler »;
+    /// while it downloads, its progress; then why it gave no video, if it did not.
+    fn link_panel(&self, link: &crate::app::Link, can: bool) -> Element<'_, Message> {
+        use desktop_config::wallpaper_link::LinkError;
+        let cancel =
+            ui::secondary_button(t::LINK_CANCEL.get(), Some(Message::Link(LinkMsg::Close)));
+        let mut panel = Column::new().spacing(metrics::GAP_TIGHT);
+        match &link.downloading {
+            Some((_, progress)) => {
+                let said = match progress {
+                    Some(percent) => t::link_progress(*percent),
+                    None => t::LINK_STARTING.get().to_owned(),
+                };
+                panel = panel.push(
+                    Row::new()
+                        .spacing(metrics::GAP_ICON)
+                        .align_y(Alignment::Center)
+                        .push(ui::description(said))
+                        .push(cancel),
+                );
+            }
+            None => {
+                let on_input: Option<fn(String) -> Message> =
+                    can.then_some(|text| Message::Link(LinkMsg::Edit(text)));
+                let field = ui::text_field(t::LINK_PLACEHOLDER.get(), &link.text, on_input)
+                    .on_submit(Message::Link(LinkMsg::Start))
+                    .width(cr::LINK_FIELD_WIDTH);
+                let start =
+                    (can && !link.text.trim().is_empty()).then_some(Message::Link(LinkMsg::Start));
+                panel = panel.push(
+                    Row::new()
+                        .spacing(metrics::GAP_ICON)
+                        .align_y(Alignment::Center)
+                        .push(field)
+                        .push(ui::secondary_button(t::LINK_DOWNLOAD.get(), start))
+                        .push(cancel),
+                );
+            }
+        }
+        if let Some(error) = link.error {
+            let said = match error {
+                LinkError::NotALink => t::LINK_NOT_A_LINK,
+                LinkError::NoDownloader => t::LINK_NO_DOWNLOADER,
+                LinkError::Unavailable => t::LINK_UNAVAILABLE,
+                LinkError::Network => t::LINK_NETWORK,
+                LinkError::TooBig => t::LINK_TOO_BIG,
+                LinkError::NotAVideo => t::LINK_NOT_A_VIDEO,
+                LinkError::Cancelled | LinkError::Failed => t::LINK_FAILED,
+            };
+            panel = panel.push(ui::description(said.get()));
+        }
+        panel.into()
+    }
+
+    /// « Vidéos téléchargées » (lot PZ-16): what the videos downloaded from links take in the
+    /// cache, and « Supprimer », which removes them all; shown while there are some.
+    fn downloads(&self, width: f32) -> Option<Element<'_, Message>> {
+        (self.downloads_size > 0).then(|| {
+            let remove = self
+                .can_change(File::Wallpaper)
+                .then_some(Message::Link(LinkMsg::RemoveAll));
+            self.row(
+                Setting::VideoDownloads,
+                width,
+                t::downloads_help(self.downloads_size),
+                ui::secondary_button(t::DOWNLOADS_REMOVE.get(), remove).into(),
+                false,
+            )
+        })
     }
 
     /// « Vidéo sur batterie » (lot PZ-15): paused on battery always (the default), below a

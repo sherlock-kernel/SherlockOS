@@ -139,7 +139,7 @@ parcel for « SherlockOS », « Arch Linux » and « Applications », the chip f
 | « Apparence » | Theme: Sombre, Clair, Auto, and the hours of Auto (half-hour steps) | `$XDG_CONFIG_HOME/appearance/appearance.conf` | « Every program (`appearance-config`) » |
 | « Apparence » | « Couleur d'accentuation »: eight colours or the wallpaper's (lot PZ-01, `docs/appearance.md`); « Personnaliser aussi » leads to « Bureau », « Dock », « Barre », « Accessibilité » and « Utilisateurs » | `$XDG_CONFIG_HOME/appearance/appearance.conf` (`Accent`, `AccentColor`) | « Every program (`appearance-config`) », « live » |
 | « Apparence » | The user's pictures (« Ajouter une image… », « Retirer de la liste »), « Remplissage » (lot PZ-03) | `$XDG_CONFIG_HOME/sherlockos/wallpaper.conf` (`path`, `own`, `mode`) | « Compositor » |
-| « Apparence » | The user's videos (« Ajouter une vidéo… », « Retirer de la liste »), « Vidéo sur batterie », « Fluidité de la vidéo » (lot PZ-15) | `$XDG_CONFIG_HOME/sherlockos/wallpaper.conf` (`video`, `path`, `videos`, `video-on-battery`, `video-fps`) | « Compositor » |
+| « Apparence » | The user's videos (« Ajouter une vidéo… », « Ajouter depuis un lien… » (PZ-16), « Retirer de la liste »), « Vidéo sur batterie », « Fluidité de la vidéo » (lot PZ-15) | `$XDG_CONFIG_HOME/sherlockos/wallpaper.conf` (`video`, `path`, `videos`, `video-on-battery`, `video-fps`) | « Compositor » |
 | « Apparence » | « Fenêtres »: « Coins des fenêtres », « Verre », « Flou derrière le verre », « Le focus suit le pointeur »; « Vitesse des animations » on « Accessibilité » (lot PZ-05, `docs/appearance.md`) | `$XDG_CONFIG_HOME/appearance/appearance.conf` (`WindowCorners`, `Glass`, `Blur`, `FocusFollowsPointer`, `AnimationSpeed`) | « Every program (`appearance-config`) », « the compositor », « live » |
 | « Apparence » | « Faire défiler » (no, the collection, a folder chosen through the file chooser), « Changer d'image » (5 minutes to a day, or at each session), « Ordre aléatoire »; « Pour le thème clair »: a picture of the user's for the day (lot PZ-04). A picture chosen in the picker stops the slideshow | `$XDG_CONFIG_HOME/sherlockos/wallpaper.conf` (`slideshow`, `interval`, `shuffle`, `path-light`) | « Compositor », « live » |
 | « Apparence » | « Écran de verrouillage »: SherlockOS's picture or one of the user's (lot PZ-03) | `$XDG_CONFIG_HOME/sherlockos/lock.conf` (`background`) | « The lock screen », « the compositor's curtain, live » |
@@ -380,6 +380,25 @@ user's or a slideshow chosen stops the video. « Vidéo sur batterie » writes `
 « Jamais en pause ») and « Fluidité de la vidéo » `video-fps` (« D'origine », « 30 i/s »,
 « 15 i/s »); both wait for a video. The search finds them (« vidéo », « fond animé », « gif »,
 « batterie vidéo », « images par seconde »).
+
+« Ajouter depuis un lien… » (lot PZ-16) opens a field under the buttons: the link, « Télécharger »
+and « Annuler ». Only an `http` or `https` link with a host, without spaces, 2 048 bytes at most,
+is taken (`desktop_config::wallpaper_link::check`); another says « Ce n'est pas un lien web
+(http ou https). ». The video is downloaded once, never streamed, by yt-dlp on a thread of its
+own, while the subscription lives (`link_download`; « Annuler » ends it and the next step kills
+yt-dlp): « Téléchargement… 42 % ». yt-dlp runs with `--ignore-config --no-cookies
+--no-cookies-from-browser --no-playlist --no-exec --no-cache-dir`, the link last after `--`,
+the video alone (`bv`, AV1 last, as it decodes on fewer GPUs), at most as tall as the largest
+screen plugged in (its preferred mode in `/sys/class/drm`, else 1080 lines) and 2 GiB, in
+bubblewrap's sandbox: the network, but the home folder replaced by an empty one and only its
+own work folder writable, `HOME` and the XDG folders pointing there. What it wrote is kept only
+if it is a regular file of that folder (a link refused) with a video's extension and a plain
+name, moved into `$XDG_CACHE_HOME/sherlockos/wallpaper-videos/downloads/<id>.<ext>`; then its
+stills are made as for a file chosen, and a file mpv cannot read is removed. Its failures are
+said in French: no yt-dlp, no video at the link, no network, larger than 2 Go, not a video.
+« Vidéos téléchargées » shows what the downloads take (« 120 Mo dans le cache de cet
+ordinateur. ») with « Supprimer », which removes them, their stills, and takes them out of the
+list; it shows while there are some.
 
 ### Bluetooth (D-26o)
 
