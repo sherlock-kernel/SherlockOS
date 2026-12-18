@@ -7,6 +7,7 @@ use std::sync::mpsc::channel;
 use std::time::Duration;
 
 use android_link::battery::Battery;
+use android_link::calls::CallsPlugin;
 use android_link::clipboard::{self, Clipboard};
 use android_link::commands::Commands;
 use android_link::files::{self, Files};
@@ -69,6 +70,8 @@ fn main() {
         .map(|dir| dir.join(notifications::SETTINGS));
     let pictures = notifications::pictures_dir()
         .unwrap_or_else(|| std::env::temp_dir().join("sherlockos-android"));
+    // What « Téléphone » reads of the phone: its messages and its calls.
+    let telephone = Telephone::new(session.clone());
     let plugins: Vec<Box<dyn Plugin>> = vec![
         Box::new(Notifications::new(
             session.clone(),
@@ -84,10 +87,9 @@ fn main() {
         // Files both ways: received into « Téléchargements », sent from the sharing picker.
         Box::new(Files::new(session.clone(), files::Places::session())),
         // The SMS and MMS and the contacts, in « Téléphone ».
-        Box::new(Messages::new(
-            session.clone(),
-            Telephone::new(session.clone()),
-        )),
+        Box::new(Messages::new(session.clone(), telephone.clone())),
+        // The calls: a call that rings, « Couper la sonnerie », the calls of the session.
+        Box::new(CallsPlugin::new(session.clone(), telephone)),
         // The clipboard both ways, through the compositor's shell socket; phone.conf's switch.
         Box::new({
             let (desktop, copied) = clipboard::shell();

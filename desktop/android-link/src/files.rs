@@ -651,7 +651,7 @@ async fn wait_for_click(
 
 /// Starts `program` with one argument, in the session's place for it (`SHERLOCKOS_BIN` first,
 /// the tests' fakes).
-fn start(program: &str, argument: &str) {
+pub(crate) fn start(program: &str, argument: &str) {
     let path = std::env::var_os("SHERLOCKOS_BIN")
         .map(|dir| Path::new(&dir).join(program))
         .filter(|path| path.is_file())

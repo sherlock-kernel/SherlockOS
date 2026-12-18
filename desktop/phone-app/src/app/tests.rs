@@ -38,6 +38,9 @@ fn snapshot() -> Snapshot {
         ],
         call_list: Vec::new(),
         kind: Kind::Iphone,
+        handset: Vec::new(),
+        silenced: false,
+        recent: Vec::new(),
     }
 }
 

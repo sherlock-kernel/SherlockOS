@@ -1,5 +1,7 @@
 //! « Appels »: the call under way, or the keypad. iOS gives no call history: the keypad says
-//! so under it.
+//! so under it. The Android phone's calls of the session are listed beside the keypad (lot
+//! AN-09); its own call, as KDE Connect says it, is answered on the phone, « Couper la
+//! sonnerie » here.
 
 use iced::widget::{Column, Row, button, column, container, row, text};
 use iced::{Alignment, Element, Length};
@@ -12,7 +14,8 @@ use sherlock_ui::{color, metrics, typography};
 use super::{Which, avatar, centered, hang_up_button, note};
 use crate::app::{App, Message};
 use crate::look;
-use crate::service::{Ask, Call, Kind, Refusal, Snapshot};
+use crate::service::{Ask, Call, Kind, Recent, RecentKind, Refusal, Snapshot};
+use crate::when;
 
 /// The id of the keypad's number field.
 pub const NUMBER: &str = "phone-number";
@@ -38,10 +41,116 @@ impl App {
         if let Some(call) = self.current_call() {
             return self.call_view(s, call);
         }
-        if let Some(state) = self.part_state(s.calls, Which::Calls) {
-            return state;
+        let pad = match self.part_state(s.calls, Which::Calls) {
+            Some(state) => state,
+            None => self.dial_pad(s),
+        };
+        if s.kind == Kind::Iphone {
+            return pad;
         }
-        self.dial_pad(s)
+        let rule = container(iced::widget::Space::new())
+            .width(metrics::BORDER_WIDTH)
+            .height(Length::Fill)
+            .style(look::divider);
+        row![self.recent_list(s), rule, pad]
+            .height(Length::Fill)
+            .into()
+    }
+
+    /// The Android phone's calls since it was linked, the most recent first.
+    fn recent_list<'a>(&'a self, s: &'a Snapshot) -> Element<'a, Message> {
+        let mut list = Column::new().spacing(metrics::GAP_TIGHT);
+        for call in &s.recent {
+            list = list.push(self.recent_row(s, call));
+        }
+        let body: Element<'a, Message> = if s.recent.is_empty() {
+            container(ui::description(t::RECENT_NONE.get()))
+                .padding([metrics::GAP_ICON, metrics::GAP_TIGHT])
+                .into()
+        } else {
+            sherlock_ui::scroll::scroll(list)
+                .height(Length::Fill)
+                .into()
+        };
+        let (vertical, horizontal) = look::PAGE_PADDING;
+        container(
+            column![
+                super::head(t::RECENT.get(), None, None),
+                note(t::RECENT_NOTE.get()),
+                body
+            ]
+            .spacing(metrics::GAP_INLINE)
+            .height(Length::Fill),
+        )
+        .width(look::LIST_WIDTH)
+        .height(Length::Fill)
+        .padding(iced::Padding {
+            top: vertical,
+            right: horizontal / 2.0,
+            bottom: vertical,
+            left: horizontal / 2.0,
+        })
+        .into()
+    }
+
+    /// A call of the session: who, missed or answered or dialled and when, « Appeler » when the
+    /// phone dials from here, a click writes to the number.
+    fn recent_row<'a>(&'a self, s: &'a Snapshot, call: &'a Recent) -> Element<'a, Message> {
+        let p = color::palette();
+        let now = when::civil(self.epoch, self.offset_at(self.epoch));
+        let time = when::label(when::civil(call.time, self.offset_at(call.time)), now);
+        let (words, tint) = match call.kind {
+            RecentKind::Missed => (t::MISSED.get(), p.salmon_text),
+            RecentKind::Incoming => (t::RECEIVED.get(), p.text_secondary),
+            RecentKind::Outgoing => (t::DIALLED.get(), p.text_secondary),
+        };
+        let missed = call.kind == RecentKind::Missed;
+        let top = row![
+            ui::ellipsis(call.title().to_owned())
+                .font(typography::ui_medium())
+                .color(if missed {
+                    p.salmon_text
+                } else {
+                    p.text_primary
+                })
+                .width(Length::Fill),
+            text(time)
+                .size(typography::small_size())
+                .color(p.text_tertiary),
+        ]
+        .spacing(metrics::GAP_TIGHT * 3.0)
+        .align_y(Alignment::Center);
+        let bottom = row![
+            ui::icon(Icon::Phone, 14.0, tint),
+            text(words).size(typography::small_size()).color(tint),
+        ]
+        .spacing(metrics::GAP_TIGHT * 2.0)
+        .align_y(Alignment::Center);
+        let mut line = row![
+            avatar(call.title(), look::AVATAR),
+            column![top, bottom]
+                .spacing(metrics::GAP_TIGHT)
+                .width(Length::Fill),
+        ]
+        .spacing(metrics::GAP_ICON)
+        .align_y(Alignment::Center);
+        let dial = !call.number.is_empty() && s.calls == Part::On && s.connected;
+        if dial {
+            line = line.push(ui::icon_button(
+                Icon::Phone,
+                t::CALL.get(),
+                Some(Message::Call(call.number.clone())),
+            ));
+        }
+        let row = button(line)
+            .width(Length::Fill)
+            .padding([metrics::GAP_TIGHT * 4.0, metrics::LIST_ROW_PADDING])
+            .style(look::row(false))
+            .on_press_maybe(
+                (!call.number.is_empty())
+                    .then(|| Message::MessageTo(call.title().to_owned(), call.number.clone())),
+            );
+        ui::pressable(row, !call.number.is_empty())
     }
 
     /// The keypad: the number, the contacts it matches, the keys, « Appeler ».
@@ -189,7 +298,13 @@ impl App {
             .spacing(metrics::GAP_ROW * 1.5)
             .align_x(Alignment::Center)
             .width(look::CALL_WIDTH);
-        if call.state.rings() {
+        if call.on_handset() {
+            // KDE Connect's: answered on the phone; its ringer muted from here.
+            if call.state.rings() {
+                all = all.push(silence_button(s, call));
+                all = all.push(note(t::ANSWER_ON_PHONE.get()));
+            }
+        } else if call.state.rings() {
             all = all.push(
                 row![
                     hang_up_button(t::DECLINE.get(), Message::Hangup(call.path.clone())),
@@ -197,6 +312,9 @@ impl App {
                 ]
                 .spacing(metrics::GAP_ROW),
             );
+            if s.kind == Kind::Android && !s.handset.is_empty() {
+                all = all.push(silence_button(s, call));
+            }
         } else {
             let mut buttons = Row::new().spacing(metrics::GAP_ROW * 1.5);
             buttons = buttons.push(round(
@@ -254,16 +372,25 @@ impl App {
             ]
             .spacing(metrics::GAP_ICON)
             .align_y(Alignment::Center);
-            if other.state.rings() {
-                line = line.push(ui::primary_button(
-                    t::ANSWER.get(),
-                    Some(Message::Answer(other.path.clone())),
+            if other.on_handset() {
+                if s.silenceable(other) {
+                    line = line.push(ui::secondary_button(
+                        t::SILENCE.get(),
+                        Some(Message::Silence),
+                    ));
+                }
+            } else {
+                if other.state.rings() {
+                    line = line.push(ui::primary_button(
+                        t::ANSWER.get(),
+                        Some(Message::Answer(other.path.clone())),
+                    ));
+                }
+                line = line.push(hang_up_button(
+                    t::HANG_UP.get(),
+                    Message::Hangup(other.path.clone()),
                 ));
             }
-            line = line.push(hang_up_button(
-                t::HANG_UP.get(),
-                Message::Hangup(other.path.clone()),
-            ));
             all = all.push(ui::card(line).width(Length::Fill));
         }
         if let Some(failure) = &self.failure
@@ -275,6 +402,15 @@ impl App {
             all = all.push(ui::warning(t::CALL_SILENT.get()));
         }
         centered(all)
+    }
+}
+
+/// « Couper la sonnerie », or « Sonnerie coupée » once pressed.
+fn silence_button<'a>(s: &Snapshot, call: &Call) -> Element<'a, Message> {
+    if s.silenceable(call) {
+        ui::secondary_button(t::SILENCE.get(), Some(Message::Silence)).into()
+    } else {
+        ui::description(t::SILENCED.get()).into()
     }
 }
 

@@ -351,9 +351,13 @@ fn the_android_phones_conversations_are_read_answered_and_their_photos_saved() {
     act(&mut app, Message::ContactsQuery("paul".into()));
     assert_eq!(app.contacts.as_ref().map(Vec::len), Some(1));
 
-    // KDE Connect cannot dial: said, with Bluetooth as the way.
+    // KDE Connect cannot dial: said, with Bluetooth as the way; the calls of the session
+    // beside (lot AN-09).
     click(&mut app, "Appels");
     assert!(shows(&app, "Appels par Bluetooth"));
+    assert!(shows(&app, "Appels récents"));
+    assert!(shows(&app, "Manqué"));
+    assert_eq!(app.snapshot().map(|s| s.recent.len()), Some(2));
     sherlock_ui::i18n::set_thread_language(None);
 }
 
@@ -434,6 +438,96 @@ fn the_android_phone_over_bluetooth_too_is_one_phone_that_dials() {
         "incoming".into(),
     ));
     act(&mut app, Message::Changed);
+    click(&mut app, "Répondre");
+    assert_eq!(
+        asked(&bluetooth),
+        ["Answer /org/pipewire/Telephony/ag0/call1"]
+    );
+    sherlock_ui::i18n::set_thread_language(None);
+}
+
+#[test]
+fn the_android_phones_call_rings_with_its_name_and_its_ringer_is_silenced() {
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let mut bus = Bus::start("android-call");
+    let state = serve_android(&mut bus, galaxy());
+    let mut app = started(&bus, Open::Window);
+
+    // Marie calls the phone: over « Messages », the strip, which cannot answer.
+    state.lock().unwrap().call = Some((
+        "06 12 34 56 78".into(),
+        "Marie Curie".into(),
+        "ringing".into(),
+        false,
+    ));
+    act(&mut app, Message::Changed);
+    let call = app.current_call().cloned().unwrap();
+    assert!(call.on_handset());
+    assert_eq!(call.title, "Marie Curie");
+    assert!(shows(&app, "Couper la sonnerie"));
+    assert!(!shows(&app, "Répondre"));
+    click(&mut app, "Couper la sonnerie");
+    assert_eq!(android_asked(&state), ["SilenceRinger"]);
+    assert!(app.snapshot().unwrap().silenced, "read again once muted");
+    assert!(!shows(&app, "Couper la sonnerie"));
+
+    // Shown: answered on the phone, said so.
+    click(&mut app, "Afficher l'appel");
+    assert!(shows(&app, "Sonnerie coupée"));
+    assert!(shows(
+        &app,
+        "Réponds sur le téléphone. Pour répondre depuis l'ordinateur, jumelle-le aussi en Bluetooth."
+    ));
+
+    // Answered on the phone: under way there.
+    state.lock().unwrap().call = Some((
+        "06 12 34 56 78".into(),
+        "Marie Curie".into(),
+        "talking".into(),
+        false,
+    ));
+    act(&mut app, Message::Changed);
+    assert_eq!(app.current_call().map(|c| c.state), Some(CallState::Active));
+    assert!(!shows(&app, "Raccrocher"), "KDE Connect cannot hang up");
+    state.lock().unwrap().call = None;
+    act(&mut app, Message::Changed);
+    assert_eq!(app.current_call(), None);
+    sherlock_ui::i18n::set_thread_language(None);
+}
+
+#[test]
+fn the_same_call_over_hfp_is_answered_here_with_the_phones_name_and_silenced() {
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let mut bus = Bus::start("android-hfp-call");
+    let mut bluetooth = iphone();
+    bluetooth.phone = "Galaxy S24".into();
+    let bluetooth = serve(&mut bus, bluetooth);
+    let android = serve_android(&mut bus, galaxy());
+    let mut app = started(&bus, Open::Window);
+    bluetooth.lock().unwrap().calls.push((
+        "/org/pipewire/Telephony/ag0/call1".into(),
+        "+33612345678".into(),
+        "+33612345678".into(),
+        "incoming".into(),
+    ));
+    android.lock().unwrap().call = Some((
+        "06 12 34 56 78".into(),
+        "Marie Curie".into(),
+        "ringing".into(),
+        false,
+    ));
+    act(&mut app, Message::Changed);
+
+    // One call: HFP's, named as the phone names it, answered here or silenced.
+    let snapshot = app.snapshot().unwrap();
+    assert_eq!(snapshot.live_calls().count(), 1);
+    let call = app.current_call().cloned().unwrap();
+    assert!(!call.on_handset());
+    assert_eq!(call.title, "Marie Curie");
+    click(&mut app, "Appels");
+    assert!(shows(&app, "Répondre"));
+    click(&mut app, "Couper la sonnerie");
+    assert_eq!(android_asked(&android), ["SilenceRinger"]);
     click(&mut app, "Répondre");
     assert_eq!(
         asked(&bluetooth),

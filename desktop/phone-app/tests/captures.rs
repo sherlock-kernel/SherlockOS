@@ -2,7 +2,8 @@
 //! compared with `desktop/visual-check/references` after the CI's tests: the conversations and
 //! one open, a new message, the keypad, a call under way, a call that rings, the contacts, the
 //! iPhone away; the Android phone's conversation with an MMS's photo, and its list beside the
-//! iPhone's card (lot AN-08). A fixed day and zone, so that the times shown hold still.
+//! iPhone's card (lot AN-08); its calls of the session and its call that rings (lot AN-09). A
+//! fixed day and zone, so that the times shown hold still.
 
 // The helpers may unwrap like the tests (clippy.toml).
 #![cfg(test)]
@@ -13,7 +14,8 @@ use iced_test::simulator::Simulator;
 use phone::bus::Part;
 use phone_app::app::{App, Pane, Section, Service};
 use phone_app::service::{
-    Attachment, Call, CallState, Conversation, Kind, Link, Snapshot, Status, Text,
+    Attachment, Call, CallState, Conversation, HANDSET_CALL, Kind, Link, Recent, RecentKind,
+    Snapshot, Status, Text,
 };
 use sherlock_ui::color::{self, Theme};
 use sherlock_ui::theme;
@@ -90,6 +92,9 @@ fn snapshot() -> Snapshot {
         ],
         call_list: Vec::new(),
         kind: Kind::Iphone,
+        handset: Vec::new(),
+        silenced: false,
+        recent: Vec::new(),
     }
 }
 
@@ -162,6 +167,16 @@ fn galaxy() -> Snapshot {
     s.conversations[1].number = "+33 6 98 76 54 32, +33 6 55 44 33 22".into();
     s.conversations[2].number = "Free".into();
     s
+}
+
+/// A call of the Android phone's session, `ago` seconds before now.
+fn recent(number: &str, name: &str, kind: RecentKind, ago: i64) -> Recent {
+    Recent {
+        number: number.into(),
+        name: name.into(),
+        kind,
+        time: NOW - ago,
+    }
 }
 
 /// An MMS's photo as the phone's thumbnail of it: a sky over the sea.
@@ -328,6 +343,51 @@ fn captures_of_the_phone() {
     both.android = Some(Box::new(galaxy()));
     both.kind = Kind::Android;
     screens.push(("android-messages", both));
+
+    // The Android phone's calls of the session, beside « Appels par Bluetooth » (lot AN-09).
+    let mut calls = App::empty(Link::Session);
+    calls.epoch = NOW;
+    calls.offset = Some(PARIS);
+    calls.service = Service::Absent;
+    calls.section = Section::Calls;
+    let mut shown = galaxy();
+    shown.recent = vec![
+        recent(
+            "+33 6 98 76 54 32",
+            "Paul Langevin",
+            RecentKind::Missed,
+            600,
+        ),
+        recent(
+            "+33 6 12 34 56 78",
+            "Marie Curie",
+            RecentKind::Incoming,
+            2 * 3600,
+        ),
+        recent("", "", RecentKind::Missed, 5 * 3600),
+        recent("+33 1 44 27 00 00", "", RecentKind::Outgoing, 27 * 3600),
+    ];
+    calls.android = Some(Box::new(shown.clone()));
+    calls.kind = Kind::Android;
+    screens.push(("android-calls", calls));
+
+    // Its call that rings, as KDE Connect says it: « Couper la sonnerie », answered on the phone.
+    let mut ringing = App::empty(Link::Session);
+    ringing.epoch = NOW;
+    ringing.offset = Some(PARIS);
+    ringing.service = Service::Absent;
+    ringing.section = Section::Calls;
+    let handset = Call {
+        path: HANDSET_CALL.into(),
+        number: "+33 6 12 34 56 78".into(),
+        title: "Marie Curie".into(),
+        state: CallState::Incoming,
+    };
+    shown.handset = vec![handset.clone()];
+    shown.call_list = vec![handset];
+    ringing.android = Some(Box::new(shown));
+    ringing.kind = Kind::Android;
+    screens.push(("android-incoming", ringing));
 
     let mut away = snapshot();
     away.connected = false;

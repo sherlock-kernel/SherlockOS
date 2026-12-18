@@ -35,6 +35,10 @@ android-sms-photo = Photo
 android-sms-video = Video
 android-sms-audio = Audio
 android-sms-attachment = Attachment
+# A call of the Android phone that rings (lot AN-09): its notification, under the caller's name.
+android-call-ringing = Incoming call on “{ $phone }”
+android-call-silence = Silence ringer
+android-call-silenced = Ringer silenced
 # The top of phone-commands.conf, made when the phone asks to add a command: each line becomes
 # a comment.
 android-commands-file =

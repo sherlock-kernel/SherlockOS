@@ -840,7 +840,7 @@ Room page as the iPhone's (ADR 0078). Quick Share for files with Android phones,
 | AN-07 | The phone's music on the desktop: the phone's player that plays as an MPRIS player of the session (`org.mpris.MediaPlayer2.kdeconnect_<device>`), shown by the bar's card and driven by its buttons, the media keys and the earbuds' | Done |
 | AN-07b | The clipboard both ways (a switch, on), which needs the compositor to give the shell socket the copied text and take one (`sherlock_clipboard_history_v1` version 2); the desktop's players on the phone | Done |
 | AN-08 | Messages: the SMS and MMS history and sending, in « Téléphone » as a backend beside MAP (after PL-04, PL-07) | Done |
-| AN-09 | Calls: ringing, missed, the caller's name, « Couper la sonnerie »; answering stays HFP's (after PL-06) | Planned |
+| AN-09 | Calls: ringing, missed, the caller's name, « Couper la sonnerie »; answering stays HFP's (after PL-06) | Done |
 | AN-10 | Files over KDE Connect: received into « Téléchargements » (a bar, « Afficher dans Evidence »), texts and links shown; sent from the sharing agent's picker, where the linked phones come first beside the Apple devices, reached by « Envoyer à un appareil… » in Evidence, the desktop and the launcher | Done |
 | AN-11 | The phone as touchpad and keyboard through the compositor; the commands the phone may run, listed by the user | Done |
 | AN-12 | The `quick-share` library: the mDNS service and endpoint, UKEY2, the secure channel, the frames, the four-digit code; tested against a fake peer | Planned |
