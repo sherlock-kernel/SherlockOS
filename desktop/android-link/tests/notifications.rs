@@ -217,6 +217,35 @@ fn every_notification_of_the_phone_reaches_the_desktop_and_answers_go_back() {
     assert_eq!(image, pictures.join("0123456789abcdef0123456789abcdef.png"));
     assert_eq!(std::fs::read(&image).unwrap(), png);
 
+    // « Répondre » (lot AN-04b): a message the phone can answer gets the desktop's reply
+    // field first; the text typed goes back with the phone's reply id, and the dismissal that
+    // follows the reply leaves the phone's notification alone.
+    let mut answerable = notification(
+        "0|com.google.android.apps.messaging|4|null|1",
+        "Messages",
+        "Camille",
+        "On se voit demain ?",
+    );
+    answerable
+        .body
+        .insert("requestReplyId".into(), json!("5c1e-reply"));
+    answerable
+        .body
+        .insert("actions".into(), json!(["Marquer comme lu"]));
+    link.send(&answerable).unwrap();
+    let seventh = shown(&got, 7);
+    assert_eq!(
+        seventh.actions,
+        vec!["inline-reply", "Répondre", "action-0", "Marquer comme lu"]
+    );
+    common::notifications::reply(&daemon, seventh.id, "Oui, à 18 h\u{202e}");
+    let reply = next(&mut link);
+    assert_eq!(reply.kind, notifications::REPLY);
+    assert_eq!(reply.body.get("requestReplyId"), Some(&json!("5c1e-reply")));
+    assert_eq!(reply.body.get("message"), Some(&json!("Oui, à 18 h")));
+    // A notification without a reply id has no field.
+    assert!(!first.actions.iter().any(|a| a == "inline-reply"));
+
     // Unpaired: what it showed goes.
     running.command(android_link::service::Command::Unpair(
         phone.id().to_owned(),

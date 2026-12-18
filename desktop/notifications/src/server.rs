@@ -19,8 +19,14 @@ pub const PATH: &str = "/org/freedesktop/Notifications";
 pub const INTERFACE: &str = "org.freedesktop.Notifications";
 
 /// What the server can do: actions as buttons, a body with bold and italic, icons that do
-/// not move.
-const CAPABILITIES: [&str; 4] = ["actions", "body", "body-markup", "icon-static"];
+/// not move, and KDE's reply typed in the bubble (`inline-reply`, lot AN-04b).
+const CAPABILITIES: [&str; 5] = [
+    "actions",
+    "body",
+    "body-markup",
+    "icon-static",
+    "inline-reply",
+];
 
 struct Server {
     core: Arc<Core>,
@@ -102,6 +108,14 @@ impl Server {
         emitter: &SignalEmitter<'_>,
         id: u32,
         reason: u32,
+    ) -> zbus::Result<()>;
+
+    /// The text typed in the reply field of notification `id` (KDE's extension, lot AN-04b).
+    #[zbus(signal)]
+    async fn notification_replied(
+        emitter: &SignalEmitter<'_>,
+        id: u32,
+        text: &str,
     ) -> zbus::Result<()>;
 
     #[zbus(signal)]

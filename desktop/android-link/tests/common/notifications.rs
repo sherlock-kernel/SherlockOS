@@ -73,6 +73,12 @@ impl Daemon {
         id
     }
 
+    fn get_capabilities(&self) -> Vec<String> {
+        ["actions", "body", "body-markup", "inline-reply"]
+            .map(String::from)
+            .to_vec()
+    }
+
     fn close_notification(&self, id: u32) {
         self.0
             .lock()
@@ -86,6 +92,13 @@ impl Daemon {
         emitter: &SignalEmitter<'_>,
         id: u32,
         key: &str,
+    ) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    pub async fn notification_replied(
+        emitter: &SignalEmitter<'_>,
+        id: u32,
+        text: &str,
     ) -> zbus::Result<()>;
 
     #[zbus(signal)]
@@ -123,5 +136,13 @@ pub fn click(daemon: &zbus::Connection, id: u32, key: &str) {
 /// The user dismisses the notification `id`.
 pub fn dismiss(daemon: &zbus::Connection, id: u32) {
     let emitter = SignalEmitter::new(daemon, PATH).unwrap();
+    zbus::block_on(Daemon::notification_closed(&emitter, id, 2)).unwrap();
+}
+
+/// The user types `text` in the reply field of the notification `id`, then the desktop closes
+/// it, as the daemon does.
+pub fn reply(daemon: &zbus::Connection, id: u32, text: &str) {
+    let emitter = SignalEmitter::new(daemon, PATH).unwrap();
+    zbus::block_on(Daemon::notification_replied(&emitter, id, text)).unwrap();
     zbus::block_on(Daemon::notification_closed(&emitter, id, 2)).unwrap();
 }

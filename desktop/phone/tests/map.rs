@@ -226,6 +226,21 @@ fn messages_come_are_answered_and_forgotten() {
     assert!(messages(&reader, &key)[3].2);
     assert_eq!(got.lock().unwrap().shown.len(), 1);
 
+    // With the desktop's reply field (lot AN-04b): a click opens the conversation, « Répondre »
+    // answers in the bubble, the text pushed to the outbox.
+    got.lock().unwrap().inline_reply = true;
+    obexd.new_message("TELECOM/MSG/INBOX", INBOX);
+    wait_for("the second notification", || {
+        got.lock().unwrap().shown.len() == 2
+    });
+    let second = got.lock().unwrap().shown[1].clone();
+    assert_eq!(second.actions, ["default", "", "inline-reply", "Répondre"]);
+    notifications::reply(&daemon, second.id, "J'arrive");
+    wait_for("the reply pushed", || obexd.seen().pushed.len() == 4);
+    let (_, bmsg) = obexd.seen().pushed[3].clone();
+    assert!(bmsg.contains("TEL:+33612345678\r\n"));
+    assert!(bmsg.contains("J'arrive"));
+
     // Read, then everything forgotten.
     act!(&reader, "MarkRead", &(key.as_str(),)).unwrap();
     wait_for("read", || conversations(&reader)[0].6 == 0);

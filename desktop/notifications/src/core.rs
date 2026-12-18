@@ -398,6 +398,25 @@ impl Core {
         true
     }
 
+    /// The text `typed` in the reply field of notification `id` (lot AN-04b):
+    /// `NotificationReplied` to its application, then it closes unless it is resident, as after a
+    /// button. Returns whether it was sent: the notification open with `inline-reply`, and
+    /// something left of the text once cleaned (`model::reply_text`).
+    pub fn reply(&self, id: u32, typed: &str) -> bool {
+        let Some(note) = self.open(id) else {
+            return false;
+        };
+        let text = model::reply_text(typed);
+        if note.reply.is_none() || text.is_empty() {
+            return false;
+        }
+        self.emit(&note.sender, "NotificationReplied", &(id, text.as_str()));
+        if !note.resident && self.close(id) {
+            self.signal_closed_to(&note.sender, id, Reason::Dismissed);
+        }
+        true
+    }
+
     /// The pointer is over the bubble (`held`) or left it: its timer stops, then goes on with
     /// the time it had left.
     pub fn hold(&self, id: u32, held: bool) {
