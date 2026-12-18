@@ -206,8 +206,9 @@ fn partition(device: Device) -> Partition {
         (EFI, _) => Kind::Efi,
         (MICROSOFT_DATA, "ntfs" | "BitLocker") => Kind::Windows,
         (MICROSOFT_RESERVED | WINDOWS_RECOVERY, _) => Kind::WindowsSystem,
-        (_, "swap") => Kind::Swap,
-        (_, "ext4" | "btrfs" | "xfs" | "f2fs" | "crypto_LUKS") => Kind::Linux,
+        // A swap holding a hibernated memory is still a swap.
+        (_, "swap" | "swsuspend") => Kind::Swap,
+        (_, "ext4" | "btrfs" | "xfs" | "f2fs" | "crypto_LUKS" | "LVM2_member") => Kind::Linux,
         _ => Kind::Other,
     };
     Partition {
@@ -223,6 +224,11 @@ impl Disk {
     /// Whether Windows is on this disk.
     pub fn has_windows(&self) -> bool {
         self.partitions.iter().any(|p| p.kind == Kind::Windows)
+    }
+
+    /// Whether a Linux file system is on this disk: perhaps another system (lot S-41a).
+    pub fn has_linux(&self) -> bool {
+        self.partitions.iter().any(|p| p.kind == Kind::Linux)
     }
 
     /// Whether the disk holds anything at all.

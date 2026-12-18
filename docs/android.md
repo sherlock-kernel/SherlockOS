@@ -107,3 +107,138 @@ with the same key on both sides, a paired phone with another certificate refused
 naming another device refused, a hello meant for another computer or of protocol 7 refused, a
 hello or an unpaired packet too long refused, a file fetched whole and one above the bound
 refused, UDP hellos heard and ours skipped.
+
+## The service (`desktop/android-link`, lot AN-03)
+
+`sherlockos-android`, started by the session (`sherlockos-session`, as `sherlockos-earbuds`); a
+second one finds `org.sherlockos.Android1` taken and stops.
+
+**The keys.** At its first start the service makes the computer's key and certificate
+(`kdeconnect::cert`) and keeps them in the Secret Service keyring (`xdg:schema`
+`org.sherlockos.Android`, `kind` `own`); each paired phone's certificate is kept there too
+(`kind` `device`, `device` its id, `name` its name). Nothing is written to a file. While the
+keyring is missing or locked, the service opens no port and says why (`Status`'s problem,
+`keyring-missing` or `keyring-locked`), and tries again every 10 seconds.
+
+**The ports and the networks.** UDP 1716 and the first free TCP port of 1716 to 1764; a port
+another KDE Connect holds (kdeconnectd, GSConnect) is said as `port-busy`. A network is
+**private** when NetworkManager has a wired connection up or a Wi-Fi with a password
+(`network::private`): there the service sends its hello every minute to the broadcast addresses,
+answers the phones' hellos and accepts phones not paired, at most 8 at a time. On an open Wi-Fi,
+or without NetworkManager, it sends nothing and links only paired phones, whose certificate is
+checked against its pin during the handshake. A phone's announced port outside 1716 to 1764 is
+never connected to.
+
+**Pairing.** From the phone: the request comes as a notification « « Galaxy S24 » veut
+s'associer » with the eight characters both screens show, « Associer » and « Refuser », for the
+30 seconds of the request; a request 30 minutes off the clock is refused without being shown.
+From the computer: `Pair(id)`. Paired, the certificate is pinned in the keyring; `Unpair(id)`
+tells the phone and forgets it. A phone not paired gets nothing read but its pairing.
+
+**On the bus**, `org.sherlockos.Android1` at `/org/sherlockos/Android1`:
+
+| Member | What it does |
+| --- | --- |
+| `Devices() → a(ssssbs)` | Each phone heard or paired: id, name, type, state (`nearby`, `requested`, `asked`, `paired`), linked now, the eight characters while a pairing is under way |
+| `Status() → (bbss)` | Ports open, network private, the problem, the name the phones see |
+| `Pair(s)`, `Accept(s)`, `Refuse(s)`, `Unpair(s)` | The pairing, by device id; an id that is not one does nothing |
+| `Hello(s)` | A hello to an address the user typed (« Ajouter par adresse IP »): the phone there connects back |
+| `Changed()` | A signal at every change |
+
+**Tests** (`tests/service.rs`): the service on the loopback with the vault in memory, against a
+fake phone made of the library's own pieces: hellos heard and answered, a pairing asked by the
+phone with the same eight characters on both sides and the pin kept, the same key and pin after
+a restart, an impostor with the phone's id and another key refused, an open network where
+nothing is said and only the paired phone is let in, a locked keyring that holds everything
+until it opens, an unpairing told to the phone, a request refused or 31 minutes off the clock,
+a pairing asked by the computer; then the bus on a private `dbus-daemon`.
+
+## Notifications (lot AN-04)
+
+The service's parts are plugins (`service::Plugin`): each says the packets it receives and sends
+(added to the identity), gets the packets of paired phones of its kinds, and answers with
+`Command::Send`. A phone not paired never reaches a plugin.
+
+`notifications` shows **every** notification the phone sends; no application is filtered. The
+user mutes one in `phone.conf`'s `muted`, the list the iPhone's uses (ADR 0078), by its Android
+package (`com.whatsapp`), read again at each notification; the switches are in Control Room's
+page (AN-05).
+
+| From the phone | On the desktop |
+| --- | --- |
+| `kdeconnect.notification` | A notification: the application's name, the title, the text, the phone's actions as buttons (8 at most), the picture; the same key replaces the one shown |
+| `silent` (already there when the link came up) | Low urgency, no sound: a reconnection does not ring |
+| `isCancel` | Closed |
+
+| On the desktop | To the phone |
+| --- | --- |
+| Linked once paired | `kdeconnect.notification.request` `request`: all the phone has |
+| A button | `kdeconnect.notification.action` with the key and the action's label |
+| Dismissed by the user (`NotificationClosed` reason 2) | `kdeconnect.notification.request` `cancel`, when the phone says it can be cleared; an expired one stays on the phone |
+| The phone unpaired | Its notifications closed |
+
+The phone's texts are untrusted: control and direction characters dropped, cut (title 256 bytes,
+text 4 KiB, actions 32 characters), the markup escaped. At most 64 notifications open per phone,
+the oldest closed first. A picture is fetched only up to 512 KiB, from the phone's address with
+its pinned certificate, kept only if it is a PNG, in `$XDG_RUNTIME_DIR/sherlockos-android`
+(mode 700) named by its hash. An Android phone has no ANCS, so the Bluetooth path of ADR 0078
+never shows the same notification twice.
+
+**Not yet**: « Répondre » (`requestReplyId`) needs a text field in the desktop's notifications
+(AN-04b).
+
+**Tests** (`tests/notifications.rs`): the fake phone paired with the service, a fake notification
+daemon on a private bus: the request for all at the link, a message shown with its text cleaned
+and escaped, its button sent back with the phone's key, the same key replacing, `isCancel`
+closing, a dismissal sent back, a quiet one, an application muted in `phone.conf` while the others
+still show, a picture fetched over TLS and kept by its hash, everything closed at the unpairing.
+
+## The battery and « Faire sonner » (lot AN-06)
+
+The phone's battery is not shown by a surface of ours: the `battery` plugin gives it to the
+desktop's shared « Batteries » (`docs/batteries.md`) as `org.sherlockos.BatterySource.KdeConnect`.
+The bar, the notifications at 20 % and 10 % and Control Room then show it with the other
+devices. From `kdeconnect.battery`, which the phone sends at the link and at each change:
+`currentCharge` (0 to 100; `-1`, no battery, and anything else is not listed) and `isCharging`.
+The device's kind is the phone's identity's (`phone`, `tablet`). A phone is listed while it is
+linked: out of reach or unpaired, it leaves the list. KDE Connect gives no Bluetooth address, so a
+phone also connected over Bluetooth (BlueZ's `Battery1`) can be listed twice; KDE Connect's level
+is the one with the charging state.
+
+« Faire sonner »: `Ring(id)` on `org.sherlockos.Android1` sends `kdeconnect.findmyphone.request`;
+the phone rings at full volume, even silenced, until it is touched. The button is in Control
+Room's page (AN-05).
+
+**Tests** (`tests/battery.rs`): the fake phone paired, its level and charging given on a private
+bus as the surface reads them, a change, a level of -1 left out, the ring received by the phone,
+the phone gone from the list when its link ends.
+
+## The phone's music (lot AN-07)
+
+The `media` plugin asks the phone for its players at each link (`kdeconnect.mpris.request`
+`requestPlayerList`), then for each one's state, and merges the `kdeconnect.mpris` packets the
+phone sends at each change (they carry only what changed). The phone's player that plays, else
+the one heard last, is an MPRIS player of the session, `org.mpris.MediaPlayer2.kdeconnect_<device>`
+at `/org/mpris/MediaPlayer2`, its identity « Spotify (Galaxy S24) »: the bar's media card, the
+media keys and the earbuds' buttons show and drive it as any other player.
+
+| MPRIS | To the phone |
+| --- | --- |
+| `PlayPause`, `Play`, `Pause`, `Stop`, `Next`, `Previous` | `action` |
+| `Seek(µs)` | `Seek`, in microseconds |
+| `SetPosition(track, µs)` | `SetPosition`, in milliseconds |
+| `Volume` set | `setVolume`, 0 to 100 |
+
+`Position` runs on from the last position the phone said while it plays, never past the length.
+Out of reach or unpaired, the player's connection closes and its name leaves the bus. The phone's
+texts are cleaned and bounded, 16 players a phone at most; the album art is a path on the phone
+and is not shown. Android's KDE Connect gives its players once its notification access is granted
+(the same access the notifications need).
+
+**Not yet** (AN-07b): the clipboard both ways needs the compositor to hand the shell socket the
+copied text and to take one; the desktop's players on the phone.
+
+**Tests** (`tests/media.rs`): the fake phone paired, its two players listed and each asked for,
+Spotify playing shown on a private bus with its title and identity, `PlayPause`, `Next`, `Seek`
+and the volume sent back, a pause kept on the same player, the other player shown when it starts,
+the name gone when the link ends.

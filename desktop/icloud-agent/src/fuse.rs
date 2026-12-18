@@ -459,7 +459,21 @@ pub fn mount(drive: Arc<Drive>, path: &Path) -> std::io::Result<Mounted> {
         MountOption::AutoUnmount,
     ];
     config.n_threads = Some(THREADS);
-    let session = fuser::Session::new(DriveFs::new(drive), path, &config)?.spawn()?;
+    let session = match fuser::Session::new(DriveFs::new(drive.clone()), path, &config) {
+        Ok(session) => session,
+        // `auto_unmount` without `allow_other` needs fusermount3 3.15: an older one mounts
+        // without it, the mount then left to `Mounted`'s drop and to the next start's
+        // unmounting above.
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => {
+            tracing::info!("fusermount3 too old to unmount by itself: {error}");
+            config
+                .mount_options
+                .retain(|option| *option != MountOption::AutoUnmount);
+            fuser::Session::new(DriveFs::new(drive), path, &config)?
+        }
+        Err(error) => return Err(error),
+    }
+    .spawn()?;
     Ok(Mounted {
         session: Some(session),
         path: path.to_owned(),

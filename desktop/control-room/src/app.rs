@@ -34,6 +34,7 @@ use crate::search::{self, Hit, Page, Setting};
 use crate::settings::{File, Paths, Settings};
 use crate::sound::{self, Audio};
 use crate::thumbnails;
+use crate::users::Choosing;
 
 /// Identifier of the search field.
 pub const SEARCH: &str = "search";
@@ -401,6 +402,26 @@ pub enum PictureFor {
     /// The folder of a slideshow, the picture of the light theme (lot PZ-04).
     Folder,
     Light,
+    /// A video of the user's (lot PZ-15).
+    Video,
+}
+
+/// Where a video chosen stands (lot PZ-15): its stills being made, or why it cannot play.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum VideoStatus {
+    #[default]
+    Idle,
+    Preparing,
+    Unreadable,
+    NoPlayer,
+}
+
+/// A video of the user's in the picker (lot PZ-15): its still's thumbnail, its preview.
+#[derive(Debug, Clone)]
+pub struct VideoTile {
+    pub still: image::Handle,
+    pub still_path: std::path::PathBuf,
+    pub preview: Vec<image::Handle>,
 }
 
 /// `path`, kept for the life of the program, so that a change can name it and stay `Copy`:
@@ -434,6 +455,11 @@ pub enum Change {
     /// wallpaper fills the screen; the lock screen's own picture (lot PZ-03).
     OwnImage(&'static std::path::Path),
     ForgetOwn(&'static std::path::Path),
+    /// A video of the user's over its still, taken out of the list, its power (lot PZ-15).
+    Video(&'static std::path::Path, &'static std::path::Path),
+    ForgetVideo(&'static std::path::Path),
+    VideoOnBattery(desktop_config::wallpaper::OnBattery),
+    VideoFps(Option<u32>),
     Fit(desktop_config::wallpaper::Mode),
     LockPicture(Option<&'static std::path::Path>),
     /// A slideshow (lot PZ-04): none, the collection, a folder; its interval, its order; the
@@ -609,6 +635,14 @@ pub enum Message {
     /// Asks the file chooser for a picture, for the wallpaper or the lock screen; its answer.
     Choose(PictureFor),
     Chosen(PictureFor, Option<std::path::PathBuf>),
+    /// The stills of a video chosen, made off the interface thread, or why not (lot PZ-15).
+    VideoReady(
+        std::path::PathBuf,
+        Result<desktop_config::wallpaper_video::Stills, VideoStatus>,
+    ),
+    /// The tiles of the user's videos, and the one the pointer is over.
+    VideoTiles(Arc<Vec<thumbnails::Video>>),
+    VideoHover(Option<std::path::PathBuf>),
     /// The changes written, from off the interface thread.
     Written(Arc<Written>),
     Set(Change),
@@ -767,6 +801,11 @@ pub struct App {
     pub(crate) wallpaper_accents: HashMap<&'static str, appearance_config::Rgb>,
     /// The thumbnails of the user's images and their accents (lot PZ-03).
     pub(crate) own_thumbnails: HashMap<std::path::PathBuf, (image::Handle, appearance_config::Rgb)>,
+    /// The tiles of the user's videos, the one under the pointer since when, and where the one
+    /// chosen last stands (lot PZ-15).
+    pub(crate) video_tiles: HashMap<std::path::PathBuf, VideoTile>,
+    pub(crate) video_hover: Option<(std::path::PathBuf, Duration)>,
+    pub(crate) video_status: VideoStatus,
     /// The installed wallpapers, once found off the interface thread.
     pub(crate) installed: Option<Vec<&'static wallpapers::Wallpaper>>,
     pub(crate) sound: Sound,
@@ -903,6 +942,9 @@ impl App {
             thumbnails: HashMap::new(),
             wallpaper_accents: HashMap::new(),
             own_thumbnails: HashMap::new(),
+            video_tiles: HashMap::new(),
+            video_hover: None,
+            video_status: VideoStatus::Idle,
             installed: None,
             sound: Sound::Loading,
             bluetooth: crate::bluetooth::State::default(),
@@ -956,11 +998,12 @@ impl App {
         let load = Task::perform(async move { thumbnails::load(&dirs) }, |found| {
             Message::Thumbnails(Arc::new(found))
         });
-        let load = Task::batch([load, app.load_own()]);
+        let load = Task::batch([load, app.load_own(), app.load_videos()]);
         app.microphone_guard = guard::enabled(&app.guard_file());
         let pactl = app.pactl();
         let audio = Task::perform(async move { sound::read(&pactl) }, Message::Audio);
         let catalog = app.load_catalog();
+        app.bluetooth.pactl = app.pactl();
         let bluetooth = match app.page {
             Page::Bluetooth => app.bluetooth.open().map(Message::Bluetooth),
             Page::Lock => app.dynamic_lock.open().map(Message::DynamicLock),
@@ -1133,6 +1176,7 @@ impl App {
             || self.network.around.moving(now)
             || self.bluetooth.rows_moving(now)
             || self.users.others.moving(now)
+            || self.video_hover.is_some()
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
@@ -1183,7 +1227,13 @@ impl App {
             false => Subscription::none(),
         };
         let bluetooth = if self.page == Page::Bluetooth {
-            Subscription::run(crate::bluetooth::changes).map(Message::Bluetooth)
+            // The headsets' links follow the sound devices (lot PH-04c).
+            let links = Subscription::run_with(self.paths.pactl.clone(), crate::follow::sound)
+                .map(|()| Message::Bluetooth(crate::bluetooth::Msg::LinksChanged));
+            Subscription::batch([
+                Subscription::run(crate::bluetooth::changes).map(Message::Bluetooth),
+                links,
+            ])
         } else if self.page == Page::Lock {
             Subscription::run(crate::dynamic_lock::follow).map(Message::DynamicLock)
         } else {
@@ -1540,12 +1590,17 @@ impl App {
                     PictureFor::Lock => texts::LOCK_PICTURE_TITLE.get(),
                     PictureFor::Folder => texts::SLIDESHOW_TITLE.get(),
                     PictureFor::Light => texts::LIGHT_PICTURE_TITLE.get(),
+                    PictureFor::Video => texts::ADD_VIDEO_TITLE.get(),
                 };
-                let folder = pick == PictureFor::Folder;
+                let (what, filter) = match pick {
+                    PictureFor::Folder => (Choosing::Folder, texts::IMAGES.get()),
+                    PictureFor::Video => (Choosing::Video, texts::VIDEOS.get()),
+                    _ => (Choosing::Image, texts::IMAGES.get()),
+                };
                 return Task::perform(
                     async move {
                         let bus = crate::users::portal_bus(None).await.ok()?;
-                        crate::users::choose(&bus, title, texts::IMAGES.get(), folder)
+                        crate::users::choose(&bus, title, filter, what)
                             .await
                             .inspect_err(|error| tracing::warn!(?error, "no file chooser"))
                             .ok()
@@ -1554,18 +1609,72 @@ impl App {
                     move |chosen| Message::Chosen(pick, chosen),
                 );
             }
+            Message::Chosen(PictureFor::Video, Some(video)) => {
+                self.video_status = VideoStatus::Preparing;
+                let cache = self.paths.video_cache.clone();
+                return Task::perform(
+                    async move {
+                        let stills = desktop_config::wallpaper_video::make(&cache, &video);
+                        let stills = stills.map_err(|error| match error {
+                            desktop_config::wallpaper_video::Error::NoPlayer => {
+                                VideoStatus::NoPlayer
+                            }
+                            _ => VideoStatus::Unreadable,
+                        });
+                        (video, stills)
+                    },
+                    |(video, stills)| Message::VideoReady(video, stills),
+                );
+            }
+            Message::VideoReady(video, Ok(stills)) => {
+                self.video_status = VideoStatus::Idle;
+                let change = Change::Video(intern(video), intern(stills.still));
+                let set = self.update(Message::Set(change));
+                return Task::batch([set, self.load_own(), self.load_videos()]);
+            }
+            Message::VideoReady(video, Err(status)) => {
+                tracing::warn!(video = %video.display(), ?status, "the video chosen cannot play");
+                self.video_status = status;
+            }
+            Message::VideoTiles(found) => {
+                self.video_tiles = found
+                    .iter()
+                    .map(|v| {
+                        let still = &v.still;
+                        let handle = image::Handle::from_rgba(
+                            still.width,
+                            still.height,
+                            still.pixels.clone(),
+                        );
+                        let preview = v.preview.iter().map(image::Handle::from_path).collect();
+                        let tile = VideoTile {
+                            still: handle,
+                            still_path: still.path.clone(),
+                            preview,
+                        };
+                        (v.video.clone(), tile)
+                    })
+                    .collect();
+            }
+            Message::VideoHover(video) => {
+                let now = self.now();
+                self.video_hover = video.map(|video| (video, now));
+            }
             Message::Chosen(pick, Some(path)) => {
                 let path = intern(path);
                 let change = match pick {
                     PictureFor::Wallpaper => Change::OwnImage(path),
                     PictureFor::Lock => Change::LockPicture(Some(path)),
                     PictureFor::Folder => Change::SlideshowFolder(path),
-                    PictureFor::Light => Change::LightPicture(Some(path)),
+                    PictureFor::Light | PictureFor::Video => Change::LightPicture(Some(path)),
                 };
                 let set = self.update(Message::Set(change));
                 return match pick {
                     PictureFor::Wallpaper => Task::batch([set, self.load_own()]),
-                    PictureFor::Lock | PictureFor::Folder | PictureFor::Light => set,
+                    PictureFor::Lock
+                    | PictureFor::Folder
+                    | PictureFor::Light
+                    | PictureFor::Video => set,
                 };
             }
             Message::Chosen(_, None) => {}
@@ -2052,6 +2161,10 @@ pub(crate) fn file_of(change: Change) -> File {
         | Change::FollowTheme(_)
         | Change::OwnImage(_)
         | Change::ForgetOwn(_)
+        | Change::Video(..)
+        | Change::ForgetVideo(_)
+        | Change::VideoOnBattery(_)
+        | Change::VideoFps(_)
         | Change::Fit(_)
         | Change::SlideshowOff
         | Change::SlideshowCollection
@@ -2143,6 +2256,7 @@ fn apply(s: &mut Settings, change: Change) {
         Change::Wallpaper(id) => {
             s.wallpaper.wallpaper = Some(id.to_owned());
             s.wallpaper.path = None;
+            s.wallpaper.video = None;
             // One picture chosen: the slideshow stops (lot PZ-04).
             s.wallpaper.slideshow = Slideshow::Off;
         }
@@ -2152,11 +2266,21 @@ fn apply(s: &mut Settings, change: Change) {
             s.wallpaper.slideshow = Slideshow::Off;
         }
         Change::ForgetOwn(path) => s.wallpaper.forget_own(path),
+        Change::Video(video, still) => s.wallpaper.show_video(video, still),
+        Change::ForgetVideo(video) => s.wallpaper.forget_video(video),
+        Change::VideoOnBattery(rule) => s.wallpaper.on_battery = rule,
+        Change::VideoFps(fps) => s.wallpaper.video_fps = fps,
         Change::Fit(mode) => s.wallpaper.mode = mode,
         Change::LockPicture(path) => s.lock.background = path.map(std::path::Path::to_owned),
         Change::SlideshowOff => s.wallpaper.slideshow = Slideshow::Off,
-        Change::SlideshowCollection => s.wallpaper.slideshow = Slideshow::Collection,
-        Change::SlideshowFolder(dir) => s.wallpaper.slideshow = Slideshow::Folder(dir.to_owned()),
+        Change::SlideshowCollection => {
+            stop_video(&mut s.wallpaper);
+            s.wallpaper.slideshow = Slideshow::Collection;
+        }
+        Change::SlideshowFolder(dir) => {
+            stop_video(&mut s.wallpaper);
+            s.wallpaper.slideshow = Slideshow::Folder(dir.to_owned());
+        }
         Change::Interval(interval) => s.wallpaper.interval = interval,
         Change::Shuffle(on) => s.wallpaper.shuffle = on,
         Change::LightPicture(path) => {
@@ -2353,6 +2477,25 @@ impl App {
         }
     }
 
+    /// The tiles of the user's videos, their stills made when missing, off the interface
+    /// thread (lot PZ-15).
+    pub(crate) fn load_videos(&self) -> Task<Message> {
+        let mut videos = self.settings.wallpaper.videos.clone();
+        if let Some(video) = &self.settings.wallpaper.video
+            && !videos.contains(video)
+        {
+            videos.push(video.clone());
+        }
+        if videos.is_empty() {
+            return Task::none();
+        }
+        let cache = self.paths.video_cache.clone();
+        Task::perform(
+            async move { thumbnails::videos(&cache, &videos) },
+            |found| Message::VideoTiles(Arc::new(found)),
+        )
+    }
+
     /// Reads the thumbnails of the user's images off the interface thread (lot PZ-03).
     pub(crate) fn load_own(&self) -> Task<Message> {
         let mut own = self.settings.wallpaper.own.clone();
@@ -2479,6 +2622,13 @@ pub(crate) fn intern_name(name: &str) -> &'static str {
 }
 
 /// The value at `share` percent of `(low, high)`.
+/// A slideshow chosen stops the video, and its still with it (lot PZ-15).
+fn stop_video(wallpaper: &mut desktop_config::wallpaper::Config) {
+    if wallpaper.video.take().is_some() {
+        wallpaper.path = None;
+    }
+}
+
 fn from_share(share: u8, (low, high): (f32, f32)) -> f32 {
     low + (high - low) * f32::from(share.min(100)) / 100.0
 }

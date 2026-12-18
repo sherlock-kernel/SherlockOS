@@ -342,6 +342,10 @@ pub enum Setting {
     Wallpaper,
     /// The user's images, the fit, the lock screen's picture (lot PZ-03).
     OwnWallpaper,
+    /// The user's videos, their power (lot PZ-15).
+    OwnVideos,
+    VideoOnBattery,
+    VideoFps,
     WallpaperFit,
     LockPicture,
     /// The text (lot PZ-06).
@@ -524,7 +528,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 208] = [
+    pub const ALL: [Self; 211] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -558,6 +562,9 @@ impl Setting {
         Self::Accent,
         Self::Wallpaper,
         Self::OwnWallpaper,
+        Self::OwnVideos,
+        Self::VideoOnBattery,
+        Self::VideoFps,
         Self::WallpaperFit,
         Self::LockPicture,
         Self::TextSize,
@@ -780,6 +787,13 @@ impl Setting {
             Self::Accent => (Appearance, t::ACCENT.get(), t::ACCENT_WORDS.get()),
             Self::Wallpaper => (Appearance, t::WALLPAPER.get(), t::WALLPAPER_WORDS.get()),
             Self::OwnWallpaper => (Appearance, t::OWN_IMAGES.get(), t::OWN_IMAGES_WORDS.get()),
+            Self::OwnVideos => (Appearance, t::OWN_VIDEOS.get(), t::OWN_VIDEOS_WORDS.get()),
+            Self::VideoOnBattery => (
+                Appearance,
+                t::VIDEO_BATTERY.get(),
+                t::VIDEO_BATTERY_WORDS.get(),
+            ),
+            Self::VideoFps => (Appearance, t::VIDEO_FPS.get(), t::VIDEO_FPS_WORDS.get()),
             Self::WallpaperFit => (Appearance, t::FIT.get(), t::FIT_WORDS.get()),
             Self::WindowCorners => (Appearance, t::CORNERS.get(), t::CORNERS_WORDS.get()),
             Self::TextSize => (Appearance, t::TEXT_SIZE.get(), t::TEXT_SIZE_WORDS.get()),

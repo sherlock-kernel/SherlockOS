@@ -27,6 +27,8 @@ pub enum AppIcon {
     /// Sherlock's application (lot A-28), named by its desktop entry: in hicolor, his tile of the
     /// dock; SherlockOS's icon theme, looked in first, holds the author's own tile (lot E-20d).
     SherlockApp,
+    /// « Téléphone », the iPhone on the desktop (lot PL-07): a handset and its signal.
+    Phone,
 }
 
 /// Sizes the theme holds as PNG, besides the scalable SVG.
@@ -36,7 +38,7 @@ pub const PNG_SIZES: [u32; 2] = [16, 32];
 pub const OPTICAL_SIZE: f32 = 16.0;
 
 impl AppIcon {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Evidence,
         Self::Inquiry,
         Self::ControlRoom,
@@ -46,6 +48,7 @@ impl AppIcon {
         Self::Installer,
         Self::Supplies,
         Self::SherlockApp,
+        Self::Phone,
     ];
 
     /// Its name in the icon theme: the `Icon` key of the application's desktop entry, and the
@@ -61,6 +64,7 @@ impl AppIcon {
             Self::Installer => "installer",
             Self::Supplies => "supplies",
             Self::SherlockApp => "sherlock-app",
+            Self::Phone => "phone",
         }
     }
 
@@ -76,6 +80,7 @@ impl AppIcon {
             Self::Installer => color::TILE_INSTALLER,
             Self::Supplies => color::TILE_STORE,
             Self::SherlockApp => color::TILE_SHERLOCK,
+            Self::Phone => color::TILE_LAB,
         }
     }
 
@@ -91,6 +96,7 @@ impl AppIcon {
             Self::Installer => include_str!("../icons/apps/installer.svg"),
             Self::Supplies => include_str!("../icons/apps/supplies.svg"),
             Self::SherlockApp => include_str!("../icons/apps/sherlock-app.svg"),
+            Self::Phone => include_str!("../icons/apps/phone.svg"),
         }
     }
 

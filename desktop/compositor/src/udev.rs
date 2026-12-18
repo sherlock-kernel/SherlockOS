@@ -643,6 +643,17 @@ pub fn init(
         let mut backend = backend.try_borrow_mut().map_err(|e| e.to_string())?;
         backend.drive(output, wanted)
     }));
+    // The card's underscan of a television or a projector (lot Q-323).
+    let weak = Rc::downgrade(&backend);
+    state.set_edges_driver(Box::new(move |output, percent| {
+        let backend = weak.upgrade().ok_or("the session is closed")?;
+        let mut backend = backend.try_borrow_mut().map_err(|e| e.to_string())?;
+        backend.underscan(output, percent)
+    }));
+    state.watch_screen_edges(
+        &event_loop.handle(),
+        desktop_config::screen_edges::config_file(|k| std::env::var_os(k)),
+    );
     backend.borrow_mut().scan(state);
     if backend.borrow().heads.is_empty() {
         // The card's screens were switched off when it was opened: better leave than stay dark.
@@ -1217,10 +1228,30 @@ impl Backend {
             return Ok(());
         };
         let name = format!("{}-{}", info.interface().as_str(), info.interface_id());
-        let identity = self
-            .edid(card, info.handle())
-            .and_then(|edid| crate::edid::identity(&edid))
+        let edid = self.edid(card, info.handle());
+        let identity = edid
+            .as_deref()
+            .and_then(crate::edid::identity)
             .unwrap_or_else(|| Identity::new("Unknown", &name, ""));
+        // A television or a projector, and what the connector lets the card do about its
+        // edges; the card told the picture is a computer's (lot Q-323).
+        let sink = edid
+            .as_deref()
+            .map(crate::overscan::sink)
+            .unwrap_or_default();
+        let offers = self.offers(card, info.handle());
+        if offers.content_type {
+            match self.set_connector(
+                card,
+                info.handle(),
+                "content type",
+                Value::Named("Graphics"),
+            ) {
+                Ok(()) => tracing::info!(screen = name, "content type: Graphics"),
+                Err(err) => tracing::warn!(screen = name, "content type: {err}"),
+            }
+        }
+        tracing::info!(screen = name, ?sink, ?offers, "screen edges");
         // The mode and rotation saved for this screen (ADR 0025).
         let saved = state.saved_screen(&identity);
         if let Some(wanted) = saved.as_ref().and_then(|s| s.mode) {
@@ -1294,12 +1325,25 @@ impl Backend {
             // pointer then draws nothing.
             cursor,
         )?;
-        let scale = self.options.scale(state.outputs().len());
+        // Without `--scale`, a screen other than the laptop's takes its natural scale, from its
+        // size and its pixels; never under 1 (lot Q-322). Its saved one wins (`plug_screen`).
+        let scale = self
+            .options
+            .scale_given(state.outputs().len())
+            .unwrap_or_else(|| match crate::projection::internal_connector(&name) {
+                true => 1.0,
+                false => crate::projection::natural_scale(
+                    (wl_mode.size.w, wl_mode.size.h),
+                    (w as i32, h as i32),
+                ),
+            });
         tracing::info!(screen = name, ?mode, scale, ?identity, "screen plugged in");
         let details = Details {
             identity,
             modes: modes.iter().map(|m| Mode::from(*m)).collect(),
             rotates: true,
+            sink,
+            offers,
         };
         state.plug_screen(output.clone(), wl_mode.size, scale, details);
         let head = Head {
@@ -1321,6 +1365,106 @@ impl Backend {
             scanout: Scanout::Composed(Why::NoFullscreen),
         };
         self.heads.insert((card, crtc), head);
+        Ok(())
+    }
+
+    /// What `connector` lets the card do about a screen's edges (lot Q-323).
+    fn offers(&self, card: Dev, connector: connector::Handle) -> crate::overscan::Offers {
+        let names = self.property_names(card, connector);
+        let has = |name: &str| names.iter().any(|n| n == name);
+        crate::overscan::Offers {
+            content_type: has("content type"),
+            underscan: has("underscan") && has("underscan hborder") && has("underscan vborder"),
+        }
+    }
+
+    /// The names of `connector`'s properties.
+    fn property_names(&self, card: Dev, connector: connector::Handle) -> Vec<String> {
+        let Some(device) = self.device(card) else {
+            return Vec::new();
+        };
+        let Ok(properties) = device.get_properties(connector) else {
+            return Vec::new();
+        };
+        properties
+            .iter()
+            .filter_map(|(handle, _)| device.get_property(*handle).ok())
+            .map(|info| info.name().to_string_lossy().into_owned())
+            .collect()
+    }
+
+    /// Sets the property `name` of `connector` (lot Q-323): a named value of an enum, or a
+    /// number brought within its range.
+    fn set_connector(
+        &self,
+        card: Dev,
+        connector: connector::Handle,
+        name: &str,
+        value: Value<'_>,
+    ) -> Result<(), String> {
+        let device = self.device(card).ok_or("the card is closed")?;
+        let properties = device
+            .get_properties(connector)
+            .map_err(|e| e.to_string())?;
+        let info = properties
+            .iter()
+            .filter_map(|(handle, _)| device.get_property(*handle).ok())
+            .find(|info| info.name().to_bytes() == name.as_bytes())
+            .ok_or_else(|| format!("no property {name:?}"))?;
+        let raw = match (info.value_type(), value) {
+            (property::ValueType::Enum(values), Value::Named(wanted)) => {
+                let (raws, names) = values.values();
+                raws.iter()
+                    .zip(names)
+                    .find(|(_, v)| v.name().to_bytes() == wanted.as_bytes())
+                    .map(|(raw, _)| *raw)
+                    .ok_or_else(|| format!("{name:?} has no value {wanted:?}"))?
+            }
+            (property::ValueType::UnsignedRange(min, max), Value::Number(n)) => n.clamp(min, max),
+            _ => return Err(format!("{name:?} is not of that kind")),
+        };
+        device
+            .set_property(connector, info.handle(), raw)
+            .map_err(|e| e.to_string())
+    }
+
+    /// The largest value of the range property `name` of `connector`.
+    fn range_max(&self, card: Dev, connector: connector::Handle, name: &str) -> Option<u64> {
+        let device = self.device(card)?;
+        let properties = device.get_properties(connector).ok()?;
+        properties
+            .iter()
+            .filter_map(|(handle, _)| device.get_property(*handle).ok())
+            .find(|info| info.name().to_bytes() == name.as_bytes())
+            .and_then(|info| match info.value_type() {
+                property::ValueType::UnsignedRange(_, max) => Some(max),
+                _ => None,
+            })
+    }
+
+    /// The card's underscan of the screen `output`, `percent` of its width and height on each
+    /// side, 0 for none (lot Q-323): `underscan` on or off, its borders in pixels.
+    fn underscan(&mut self, output: &Output, percent: f64) -> Result<(), String> {
+        let (card, connector) = self
+            .heads
+            .iter()
+            .find(|(_, h)| h.output == *output)
+            .map(|((card, _), h)| (*card, h.connector))
+            .ok_or("no such screen")?;
+        let pixels = output
+            .current_mode()
+            .map_or((0, 0), |m| (m.size.w, m.size.h));
+        let max = self
+            .range_max(card, connector, "underscan hborder")
+            .unwrap_or(128);
+        let (h, v) = crate::overscan::borders(pixels, percent, max);
+        if percent > 0.0 {
+            self.set_connector(card, connector, "underscan hborder", Value::Number(h))?;
+            self.set_connector(card, connector, "underscan vborder", Value::Number(v))?;
+        }
+        let on = if percent > 0.0 { "on" } else { "off" };
+        self.set_connector(card, connector, "underscan", Value::Named(on))?;
+        tracing::info!(screen = output.name(), on, h, v, "underscan");
         Ok(())
     }
 
@@ -1811,6 +1955,15 @@ fn send_hidden_frames(state: &State) {
             state.send_window_frame(window, output, time);
         }
     }
+}
+
+/// A value given to a connector's property (lot Q-323).
+#[derive(Debug, Clone, Copy)]
+enum Value<'a> {
+    /// The value of an enum named so.
+    Named(&'a str),
+    /// A number, brought within the property's range.
+    Number(u64),
 }
 
 #[cfg(test)]
