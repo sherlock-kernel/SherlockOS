@@ -39,8 +39,8 @@ pub const RETRY: Duration = Duration::from_secs(5);
 /// How long a link waits for a packet before it looks at what to send.
 const POLL: Duration = Duration::from_millis(200);
 
-/// What the user asks, from the bus.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What the user asks, from the bus, or a plugin.
+#[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     /// Ask the phone to pair.
     Pair(String),
@@ -52,6 +52,8 @@ pub enum Command {
     Unpair(String),
     /// Say hello to an address the user typed: the phone there connects back.
     Hello(IpAddr),
+    /// Send a packet to a paired phone (the plugins).
+    Send(String, Packet),
     /// Stop the loop (the tests).
     Quit,
 }
@@ -133,10 +135,42 @@ pub trait Observer: Send {
     fn answered(&self, device_id: &str);
 }
 
-/// The packets this computer says it receives and sends; the lots of ADR 0079 add theirs.
-pub fn capabilities() -> (Vec<String>, Vec<String>) {
-    let incoming = vec!["kdeconnect.ping".to_owned()];
-    let outgoing = vec!["kdeconnect.ping".to_owned()];
+/// A paired phone, as the plugins see it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Peer {
+    pub id: String,
+    pub name: String,
+    /// Where its files are fetched from.
+    pub ip: IpAddr,
+    /// Its pinned certificate.
+    pub pin: Vec<u8>,
+}
+
+/// A part of the phone (notifications, battery…): each lot of ADR 0079 adds one. The loop
+/// gives it the packets of paired phones of the kinds it receives; it answers through
+/// `Command::Send` on the channel `start` gave.
+pub trait Plugin: Send {
+    /// The packets it receives from the phone, and sends to it.
+    fn incoming(&self) -> &'static [&'static str];
+    fn outgoing(&self) -> &'static [&'static str];
+    /// Once, when the keys are there: the computer's key (to fetch files) and the loop.
+    fn start(&mut self, own: Arc<Own>, events: Sender<Event>);
+    /// A paired phone is linked.
+    fn linked(&mut self, peer: &Peer);
+    /// A packet of a paired phone, of one of the kinds it receives.
+    fn packet(&mut self, peer: &Peer, packet: Packet);
+    /// A phone is unpaired: what it showed goes.
+    fn unpaired(&mut self, device_id: &str);
+}
+
+/// The packets this computer says it receives and sends: ping, and the plugins'.
+pub fn capabilities(plugins: &[Box<dyn Plugin>]) -> (Vec<String>, Vec<String>) {
+    let mut incoming = vec!["kdeconnect.ping".to_owned()];
+    let mut outgoing = vec!["kdeconnect.ping".to_owned()];
+    for plugin in plugins {
+        incoming.extend(plugin.incoming().iter().map(|k| (*k).to_owned()));
+        outgoing.extend(plugin.outgoing().iter().map(|k| (*k).to_owned()));
+    }
     (incoming, outgoing)
 }
 
@@ -144,6 +178,7 @@ struct LinkHandle {
     out: Sender<Out>,
     generation: u64,
     certificate: Vec<u8>,
+    address: SocketAddr,
 }
 
 struct Device {
@@ -175,6 +210,7 @@ struct State {
     private: bool,
     last_announce: Option<Instant>,
     problem: String,
+    plugins: Vec<Box<dyn Plugin>>,
 }
 
 fn clock() -> i64 {
@@ -223,6 +259,7 @@ pub fn run(
     receiver: Receiver<Event>,
     snapshot: Arc<Mutex<Snapshot>>,
     observer: Box<dyn Observer>,
+    mut plugins: Vec<Box<dyn Plugin>>,
 ) {
     // The clock: ticks until the loop is gone.
     let ticks = events.clone();
@@ -253,7 +290,11 @@ pub fn run(
             }
         }
     };
-    let (incoming, outgoing) = capabilities();
+    let own = Arc::new(own);
+    for plugin in &mut plugins {
+        plugin.start(own.clone(), events.clone());
+    }
+    let (incoming, outgoing) = capabilities(&plugins);
     let ours = Identity {
         device_id: own.device_id().unwrap_or_default(),
         device_name: config.name.clone(),
@@ -263,7 +304,7 @@ pub fn run(
     };
     let mut state = State {
         vault,
-        own: Arc::new(own),
+        own,
         ours: Arc::new(ours),
         events,
         observer,
@@ -278,6 +319,7 @@ pub fn run(
         private: false,
         last_announce: None,
         problem: String::new(),
+        plugins,
         config,
     };
     state.load_pins();
@@ -499,6 +541,7 @@ impl State {
         self.generation += 1;
         let generation = self.generation;
         let certificate = link.certificate.clone();
+        let address = link.address;
         let (out, outgoing) = channel();
         let events = self.events.clone();
         let identity = link.identity.clone();
@@ -518,10 +561,28 @@ impl State {
             out,
             generation,
             certificate,
+            address,
         }) {
             let _ = old.out.send(Out::Close);
         }
+        if paired && let Some(peer) = self.peer(&id) {
+            for plugin in &mut self.plugins {
+                plugin.linked(&peer);
+            }
+        }
         self.publish();
+    }
+
+    /// A paired, linked phone as the plugins see it.
+    fn peer(&self, id: &str) -> Option<Peer> {
+        let device = self.devices.get(id)?;
+        let link = device.link.as_ref()?;
+        Some(Peer {
+            id: id.to_owned(),
+            name: device.name.clone(),
+            ip: link.address.ip(),
+            pin: device.pin.clone()?,
+        })
     }
 
     fn packet(&mut self, id: &str, generation: u64, packet: Packet) {
@@ -546,11 +607,20 @@ impl State {
         self.paired_packet(id, packet);
     }
 
-    /// A packet of a paired phone: each lot of ADR 0079 handles its own.
+    /// A packet of a paired phone: to the plugin that receives its kind.
     fn paired_packet(&mut self, id: &str, packet: Packet) {
-        match packet.kind.as_str() {
-            "kdeconnect.ping" => tracing::info!(device = %id, "ping"),
-            other => tracing::debug!(device = %id, kind = other, "not handled"),
+        if packet.kind == "kdeconnect.ping" {
+            tracing::info!(device = %id, "ping");
+            return;
+        }
+        let Some(peer) = self.peer(id) else { return };
+        match self
+            .plugins
+            .iter_mut()
+            .find(|plugin| plugin.incoming().contains(&packet.kind.as_str()))
+        {
+            Some(plugin) => plugin.packet(&peer, packet),
+            None => tracing::debug!(device = %id, kind = %packet.kind, "not handled"),
         }
     }
 
@@ -647,6 +717,12 @@ impl State {
                 }
                 return;
             }
+            Command::Send(id, packet) => {
+                if self.devices.get(id).is_some_and(|d| d.pin.is_some()) {
+                    self.send(id, packet.clone());
+                }
+                return;
+            }
             Command::Quit => return,
         };
         let id = match command {
@@ -709,6 +785,11 @@ impl State {
             tracing::warn!(%error, device = %id, "the pairing could not be kept: until the session ends");
         }
         tracing::info!(device = %id, "paired");
+        if let Some(peer) = self.peer(id) {
+            for plugin in &mut self.plugins {
+                plugin.linked(&peer);
+            }
+        }
     }
 
     fn unpaired(&mut self, id: &str) {
@@ -722,6 +803,9 @@ impl State {
             self.devices.remove(id);
         }
         if was_paired {
+            for plugin in &mut self.plugins {
+                plugin.unpaired(id);
+            }
             self.pins_map().remove(id);
             if let Err(error) = self.vault.forget_pin(id) {
                 tracing::warn!(%error, device = %id, "the pairing could not be forgotten in the keyring");

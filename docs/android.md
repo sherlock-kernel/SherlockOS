@@ -152,3 +152,43 @@ a restart, an impostor with the phone's id and another key refused, an open netw
 nothing is said and only the paired phone is let in, a locked keyring that holds everything
 until it opens, an unpairing told to the phone, a request refused or 31 minutes off the clock,
 a pairing asked by the computer; then the bus on a private `dbus-daemon`.
+
+## Notifications (lot AN-04)
+
+The service's parts are plugins (`service::Plugin`): each says the packets it receives and sends
+(added to the identity), gets the packets of paired phones of its kinds, and answers with
+`Command::Send`. A phone not paired never reaches a plugin.
+
+`notifications` shows **every** notification the phone sends; no application is filtered. The
+user mutes one in `phone.conf`'s `muted`, the list the iPhone's uses (ADR 0078), by its Android
+package (`com.whatsapp`), read again at each notification; the switches are in Control Room's
+page (AN-05).
+
+| From the phone | On the desktop |
+| --- | --- |
+| `kdeconnect.notification` | A notification: the application's name, the title, the text, the phone's actions as buttons (8 at most), the picture; the same key replaces the one shown |
+| `silent` (already there when the link came up) | Low urgency, no sound: a reconnection does not ring |
+| `isCancel` | Closed |
+
+| On the desktop | To the phone |
+| --- | --- |
+| Linked once paired | `kdeconnect.notification.request` `request`: all the phone has |
+| A button | `kdeconnect.notification.action` with the key and the action's label |
+| Dismissed by the user (`NotificationClosed` reason 2) | `kdeconnect.notification.request` `cancel`, when the phone says it can be cleared; an expired one stays on the phone |
+| The phone unpaired | Its notifications closed |
+
+The phone's texts are untrusted: control and direction characters dropped, cut (title 256 bytes,
+text 4 KiB, actions 32 characters), the markup escaped. At most 64 notifications open per phone,
+the oldest closed first. A picture is fetched only up to 512 KiB, from the phone's address with
+its pinned certificate, kept only if it is a PNG, in `$XDG_RUNTIME_DIR/sherlockos-android`
+(mode 700) named by its hash. An Android phone has no ANCS, so the Bluetooth path of ADR 0078
+never shows the same notification twice.
+
+**Not yet**: « Répondre » (`requestReplyId`) needs a text field in the desktop's notifications
+(AN-04b).
+
+**Tests** (`tests/notifications.rs`): the fake phone paired with the service, a fake notification
+daemon on a private bus: the request for all at the link, a message shown with its text cleaned
+and escaped, its button sent back with the phone's key, the same key replacing, `isCancel`
+closing, a dismissal sent back, a quiet one, an application muted in `phone.conf` while the others
+still show, a picture fetched over TLS and kept by its hash, everything closed at the unpairing.
