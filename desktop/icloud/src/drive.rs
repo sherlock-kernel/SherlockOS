@@ -9,7 +9,6 @@
 //! download is written within the size the listing gave, and stops past it.
 
 use std::io::{Read, Write};
-use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -17,7 +16,8 @@ use serde_json::{Value, json};
 use crate::auth::Client;
 use crate::clean;
 use crate::error::Error;
-use crate::http::{Call, Method, Scope};
+use crate::http::{Method, Scope};
+use crate::web::{failure, transfer_time};
 
 /// The drive's root and its trash.
 pub const ROOT: &str = "FOLDER::com.apple.CloudDocs::root";
@@ -30,10 +30,6 @@ const MAX_LISTING: usize = 4 * 1024 * 1024;
 pub const MAX_ITEMS: usize = 100_000;
 /// The largest file: iCloud Drive's 50 GB.
 pub const MAX_SIZE: u64 = 50 * 1000 * 1000 * 1000;
-/// The slowest a transfer may be before it is given up: its time limit is its size at this
-/// speed, and at least `MIN_TRANSFER`.
-const SLOWEST: u64 = 32 * 1024;
-const MIN_TRANSFER: Duration = Duration::from_secs(120);
 
 /// What an item is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -167,26 +163,6 @@ fn item(raw: &RawItem, parent: &str) -> Option<Item> {
     })
 }
 
-/// The case of a failed answer of a Drive call.
-fn failure(step: &'static str, status: u16, body: &[u8]) -> Error {
-    let text = String::from_utf8_lossy(&body[..body.len().min(4096)]);
-    match status {
-        // Without the PCS cookies of ADP's approval (rclone: « Missing PCS cookies », 421 or
-        // 423), before the session's own expiry.
-        _ if text.contains("PCS") || text.contains("ZONE_NOT_FOUND") => Error::Adp,
-        401 | 421 | 423 | 450 => Error::Expired,
-        403 if text.contains("ACCESS_DENIED") => Error::Adp,
-        429 | 503 => Error::Refused,
-        404 => Error::Gone,
-        _ => Error::unexpected(step, status, ""),
-    }
-}
-
-/// The time limit of a transfer of `size` bytes.
-fn transfer_time(size: u64) -> Duration {
-    MIN_TRANSFER.max(Duration::from_secs(size / SLOWEST))
-}
-
 /// The MIME type of a name, for the upload's form.
 fn content_type(name: &str) -> &'static str {
     let extension = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
@@ -216,46 +192,12 @@ impl Client {
             .ok_or(Error::NoService)
     }
 
-    /// One JSON call to a service of the drive.
-    fn drive_call(
-        &mut self,
-        step: &'static str,
-        method: Method,
-        url: String,
-        body: Option<Value>,
-        limit: usize,
-    ) -> Result<Value, Error> {
-        if !self.endpoints().allows(&url) {
-            return Err(Error::unexpected(step, 0, "address"));
-        }
-        let mut headers = self.icloud_headers();
-        // iCloud.com sends its JSON as text, which spares a preflight (pyicloud, rclone).
-        headers.retain(|(name, _)| *name != "Content-Type");
-        headers.push(("Content-Type", "text/plain".to_owned()));
-        let answer = self.http.send(Call {
-            step,
-            method,
-            url,
-            headers,
-            body: body.map(|b| b.to_string().into_bytes()),
-            scope: Scope::Icloud,
-            limit,
-            jar: &mut self.data.jar,
-        })?;
-        tracing::debug!(step, status = answer.status, "drive");
-        if !answer.ok() {
-            return Err(failure(step, answer.status, &answer.body));
-        }
-        serde_json::from_slice(&answer.body)
-            .map_err(|_| Error::unexpected(step, answer.status, "shape"))
-    }
-
     /// The folder `id` and its items. Items Apple lists that are not files, folders or
     /// application folders, or whose name cannot be a file name, are left out.
     pub fn list(&mut self, id: &str) -> Result<Listing, Error> {
         let url = format!("{}/retrieveItemDetailsInFolders", self.drivews()?);
         let body = json!([{"drivewsid": id, "partialData": false, "includeHierarchy": false}]);
-        let answer = self.drive_call(
+        let answer = self.service_call(
             "retrieveItemDetailsInFolders",
             Method::Post,
             url,
@@ -302,7 +244,7 @@ impl Client {
             item.zone,
             item.doc
         );
-        let answer = self.drive_call("download/by_id", Method::Get, url, None, 64 * 1024)?;
+        let answer = self.service_call("download/by_id", Method::Get, url, None, 64 * 1024)?;
         let token = answer
             .get("data_token")
             .or_else(|| answer.get("package_token"))
@@ -310,51 +252,7 @@ impl Client {
             .and_then(Value::as_str)
             .ok_or(Error::unexpected("download/by_id", 200, "url"))?
             .to_owned();
-        let mut url = token;
-        for _ in 0..3 {
-            if !self.endpoints().allows(&url) {
-                return Err(Error::unexpected("download", 0, "address"));
-            }
-            let mut response =
-                self.http
-                    .stream(Method::Get, &url, None, transfer_time(item.size))?;
-            let status = response.status().as_u16();
-            // Apple's odd redirect (rclone).
-            if status == 330 || (300..400).contains(&status) {
-                url = response
-                    .headers()
-                    .get("location")
-                    .and_then(|l| l.to_str().ok())
-                    .ok_or(Error::unexpected("download", status, "location"))?
-                    .to_owned();
-                continue;
-            }
-            if !(200..300).contains(&status) {
-                let mut body = Vec::new();
-                let _ = (&mut response).take(4096).read_to_end(&mut body);
-                return Err(failure("download", status, &body));
-            }
-            let mut written = 0u64;
-            let mut buffer = vec![0u8; 256 * 1024];
-            loop {
-                let read = response.read(&mut buffer).map_err(|_| Error::Offline)?;
-                if read == 0 {
-                    break;
-                }
-                written += read as u64;
-                if written > item.size {
-                    return Err(Error::unexpected("download", status, "too-large"));
-                }
-                out.write_all(&buffer[..read])
-                    .map_err(|_| Error::unexpected("download", status, "write"))?;
-                progress(written);
-            }
-            if written != item.size {
-                return Err(Error::unexpected("download", status, "short"));
-            }
-            return Ok(written);
-        }
-        Err(Error::unexpected("download", 0, "redirects"))
+        self.fetch("download", token, item.size, out, progress, failure)
     }
 
     /// Sends `size` bytes of `data` as the file `name` in the folder `parent` (its `docwsid`
@@ -392,7 +290,7 @@ impl Client {
             "{docws}/ws/{zone}/upload/web?token={}",
             clean::identifier(&token).unwrap_or_default()
         );
-        let answer = self.drive_call(
+        let answer = self.service_call(
             "upload/web",
             Method::Post,
             url,
@@ -479,7 +377,7 @@ impl Client {
             "btime": millis,
         });
         let url = format!("{docws}/ws/{zone}/update/documents");
-        let answer = self.drive_call(
+        let answer = self.service_call(
             "update/documents",
             Method::Post,
             url,
@@ -556,7 +454,8 @@ impl Client {
             "destinationDrivewsId": parent,
             "folders": [{"clientId": format!("FOLDER::UNKNOWN_ZONE::TempId-{temp}"), "name": name}],
         });
-        let answer = self.drive_call("createFolders", Method::Post, url, Some(body), 256 * 1024)?;
+        let answer =
+            self.service_call("createFolders", Method::Post, url, Some(body), 256 * 1024)?;
         self.changed("createFolders", "folders", &answer, parent)
     }
 
@@ -567,7 +466,7 @@ impl Client {
         }
         let url = format!("{}/renameItems", self.drivews()?);
         let body = json!({"items": [{"drivewsid": item.id, "name": name, "etag": item.etag}]});
-        let answer = self.drive_call("renameItems", Method::Post, url, Some(body), 256 * 1024)?;
+        let answer = self.service_call("renameItems", Method::Post, url, Some(body), 256 * 1024)?;
         self.changed("renameItems", "items", &answer, &item.parent)
     }
 
@@ -578,7 +477,7 @@ impl Client {
             "destinationDrivewsId": folder,
             "items": [{"drivewsid": item.id, "etag": item.etag, "clientId": item.id}],
         });
-        let answer = self.drive_call("moveItems", Method::Post, url, Some(body), 256 * 1024)?;
+        let answer = self.service_call("moveItems", Method::Post, url, Some(body), 256 * 1024)?;
         self.changed("moveItems", "items", &answer, folder)
     }
 
@@ -587,7 +486,7 @@ impl Client {
         let url = format!("{}/moveItemsToTrash", self.drivews()?);
         let body =
             json!({"items": [{"drivewsid": item.id, "etag": item.etag, "clientId": item.id}]});
-        let answer = self.drive_call(
+        let answer = self.service_call(
             "moveItemsToTrash",
             Method::Post,
             url,

@@ -27,7 +27,9 @@ touchpad, controller, pen, remote, computer, other), then by name.
 
 **What is not read.** The computer's own batteries and mains (the bar's battery shows them).
 Logitech's HID++ is read by the kernel's `hid-logitech-hidpp` and reaches UPower; nothing of it is
-spoken here. A device seen only by a scan, not connected, has no level.
+spoken here. Speaking HID++ ourselves (lot PH-04e) was weighed and left: the kernel
+already covers Unifying and Bolt receivers, Logitech's Bluetooth mice give BlueZ their level, and
+`hidraw` would need a udev rule for the user. A device seen only by a scan, not connected, has no level.
 
 ## For the programs that know a phone's level
 
@@ -118,6 +120,36 @@ per kind (`sherlock_ui::earbuds::glyph_of`) serves the bar, its popup and Contro
 Tests: `bluetooth`: AirPods by their product, AirPods Max kept headphones, the appearances and
 classes of earbuds, headphones, a speaker and a watch, a mouse left alone. Captures:
 `control-room-bluetooth-earbuds-wide-dark` (earbuds, a speaker), `bluetooth-devices`.
+## A headset's codec and profile (lot PH-04c)
+
+A connected headset's line, in the bar's control centre and in Control Room › Bluetooth, says how
+sound goes to it, as macOS's Bluetooth menu does with ⌥: « Connecté · 80 % · Haute qualité
+(AAC) »; « Appel (mSBC) » while an application uses its microphone; « LE Audio (LC3) » over LE
+Audio. `system_services::audio::links` reads PipeWire's nodes in `pactl list sinks` and
+`pactl list sources`: `api.bluez5.address`, `api.bluez5.profile` (`a2dp-*` listening,
+`headset-*`/`hfp-*`/`hsp-*` a call, `bap-*` LE Audio) and `api.bluez5.codec` (`sbc`, `sbc_xq`,
+`aac`, `aptx`, `aptx_hd`, `aptx_ll`, `ldac`, `lc3plus_h3`, `opus*`, `lc3`, `msbc`, `cvsd`,
+`lc3_swb`; an unknown codec shows the profile alone). One link per address, monitors left out,
+16 at most. The bar reads them when its panel opens and at each change `pactl subscribe` gives
+of the sound devices; Control Room while its Bluetooth page is open, the same way.
+
+**The switch to the call profile** is WirePlumber's (`bluetooth.autoswitch-to-headset-profile`,
+true by default): an application that records switches a Bluetooth headset to HFP, and back to
+A2DP once it stops. SherlockOS keeps it off at run time while the computer has a microphone of
+its own and « Micro pour les appels » (Control Room › Son) is « Micro de l'ordinateur », the
+default: calls then keep the headset in listening quality (lot EB-06, `docs/earbuds.md`). With
+« Micro des écouteurs », or without a microphone of the computer, WirePlumber switches: the
+headset's line says « Appel (mSBC) » for as long as the microphone is used, then « Haute qualité
+(AAC) » again.
+
+Tests: `audio`: a sink in AAC, a call's sink and source in mSBC as one link, LE Audio in LC3, an
+unknown codec, a profile `off` and a monitor left out, the bound; the link of a BlueZ path. The
+bar: a headset's line in AAC, mSBC, LE Audio, and nothing once disconnected. Control Room's
+scenario `captures_of_the_bluetooth_page`: « Haute qualité (AAC) » in
+`control-room-bluetooth-batteries-wide-dark`, then « Appel (mSBC) ».
+
+**Not tried for real.** The words PipeWire 1.4 gives AirPods and a Sony headset in A2DP and HFP,
+and how soon `pactl subscribe` tells of the switch.
 
 ## Tests
 
@@ -147,3 +179,9 @@ listed.
 4. Let the mouse go under 20 %: one notification; under 10 %: one more. Charge it: none.
 5. Switch off « Prévenir quand un appareil est presque vide »: no more notifications.
 6. Once Phone Link or KDE Connect gives the phone's level, the phone is the first line.
+7. PH-04b: the AirPods, a mouse, a speaker and a watch each show their own icon in the bar's
+   Bluetooth list, Control Room › Bluetooth and « Batteries ».
+8. PH-04c: with the AirPods connected, the bar's Bluetooth list says « Connecté · … · Haute
+   qualité (AAC) ». Control Room › Son › « Micro pour les appels » : « Micro des écouteurs »;
+   start a call or `pw-record /dev/null` from the AirPods' microphone: the line says « Appel
+   (mSBC) » within a second or two, and « Haute qualité (AAC) » again once it stops.

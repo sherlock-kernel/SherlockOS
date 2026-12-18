@@ -872,16 +872,46 @@ fn captures_of_the_bluetooth_page() {
                 wear: (String::from("in-ear"), String::from("in-ear")),
             };
             // Lot PH-03: « Batteries », every device's level, and the switch of the warnings.
+            // Lot PH-04c: the headset, at its real BlueZ path, says how sound goes to it.
+            let mut linked = read.clone();
+            linked.devices[0].path = String::from("/org/bluez/hci0/dev_00_1B_66_00_00_01");
+            let link = |profile, codec| {
+                vec![system_services::audio::Link {
+                    address: String::from("00:1B:66:00:00:01"),
+                    profile,
+                    codec: Some(codec),
+                }]
+            };
+            use system_services::audio::Profile;
+            let _ = app.update(Message::Bluetooth(Msg::Read(Ok(linked))));
+            let _ = app.update(Message::Bluetooth(Msg::Links(link(
+                Profile::Listening,
+                "AAC",
+            ))));
             let _ = app.update(Message::Bluetooth(Msg::Batteries(sample_batteries())));
             app.settle();
             let path = capture(&app, "bluetooth-batteries-wide-dark", SIZES[0].0);
             assert!(path.exists());
             {
                 let mut ui = simulator(&app, SIZES[0].0);
-                for text in ["AirPods de Dorian", "MX Master 3", "18\u{202F}%"] {
+                for text in [
+                    "AirPods de Dorian",
+                    "MX Master 3",
+                    "18\u{202F}%",
+                    "Connecté · 80\u{202F}% · Haute qualité (AAC)",
+                ] {
                     assert!(ui.find(text).is_ok(), "{text} missing from « Batteries »");
                 }
             }
+            // An application uses the microphone: WirePlumber's call profile, said at once.
+            let _ = app.update(Message::Bluetooth(Msg::Links(link(Profile::Call, "mSBC"))));
+            {
+                let mut ui = simulator(&app, SIZES[0].0);
+                let call = "Connecté · 80\u{202F}% · Appel (mSBC)";
+                assert!(ui.find(call).is_ok(), "{call} missing");
+            }
+            let _ = app.update(Message::Bluetooth(Msg::Links(Vec::new())));
+            let _ = app.update(Message::Bluetooth(Msg::Read(Ok(read.clone()))));
             let _ = app.update(Message::Bluetooth(Msg::Batteries(Vec::new())));
             let _ = app.update(Message::Bluetooth(Msg::Earbuds(vec![entry])));
             app.settle();
