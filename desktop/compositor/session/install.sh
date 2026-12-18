@@ -17,6 +17,8 @@ programs="$programs sherlockos-dynamic-lock"
 programs="$programs sherlockos-earbuds"
 # Phone Link's service (ADR 0078).
 programs="$programs sherlockos-phone"
+# The iCloud service (ADR 0077).
+programs="$programs sherlockos-icloud"
 # Android phones through KDE Connect (ADR 0079).
 programs="$programs sherlockos-android"
 

@@ -42,6 +42,7 @@ pub mod games_settings;
 pub mod gpu;
 pub mod greeter;
 pub mod i18n;
+pub mod icloud;
 pub mod icon;
 pub mod installer;
 pub mod lab;
