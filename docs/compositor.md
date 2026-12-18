@@ -2605,7 +2605,11 @@ before a slideshow (`Config::shown`).
   shared memory (`--vo=gpu-next,gpu,wlshm`), on Wayland's EGL only (`--gpu-context=wayland`:
   never the screens themselves through DRM, which mpv tries last by default; one context, as
   mpv 0.37 takes no list there). The video is the last argument, after `--`. Its window is no larger than the
-  largest screen (`--autofit-larger`): a 4K video on a 1080p screen is scaled down once, by mpv.
+  largest screen (`--autofit-larger`): a 4K video on a 1080p screen is scaled down once, by mpv. Its first
+  configure has no size but the largest screen as its bounds, and the first screen's scale; its
+  window enters the screens only once it shows its first frame, and is called back only from
+  then: entered sooner, mpv sizes a window it has not sized yet to nothing, which its viewport
+  refuses. `--gpu-sw` keeps `gpu-next` on a software renderer rather than a second output.
 - **Its sandbox.** With bubblewrap installed (a dependency of the package), mpv runs in it
   (`sandbox_arguments`): the system read only, `/dev` for the GPU, a `/tmp` of its own, no
   network, its own processes, gone with the compositor (`--die-with-parent`).

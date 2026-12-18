@@ -94,6 +94,9 @@ pub fn mpv_arguments(video: &Path, ipc: i32, largest: (i32, i32), paused: bool) 
         "--loop-file=inf",
         "--hwdec=auto-safe",
         "--vo=gpu-next,gpu,wlshm",
+        // On a software renderer too, rather than a second output whose first window has no
+        // size.
+        "--gpu-sw",
         // Wayland's EGL only: never the screens themselves (DRM) nor X11. One context: mpv
         // 0.37 (Ubuntu 24.04's) takes no list here.
         "--gpu-context=wayland",
@@ -296,6 +299,8 @@ pub struct Video {
     power_supplies: Option<PathBuf>,
     /// When its last frame callback was sent, for the frame rate at most (lot PZ-14).
     last_frame: Cell<Option<Duration>>,
+    /// Its window has entered the screens (after its first frame).
+    entered: bool,
 }
 
 impl Video {
@@ -624,6 +629,7 @@ impl State {
             return false;
         }
         self.video.surface = Some(surface.clone());
+        self.video.entered = false;
         true
     }
 
@@ -636,8 +642,42 @@ impl State {
         if toplevel.wl_surface() != surface {
             return false;
         }
+        // The scale of the first screen.
+        if let Some(output) = self.space.outputs().next() {
+            let scale = output.current_scale();
+            smithay::wayland::compositor::with_states(surface, |states| {
+                smithay::wayland::fractional_scale::with_fractional_scale(states, |fractional| {
+                    fractional.set_preferred_scale(scale.fractional_scale());
+                });
+                smithay::wayland::compositor::send_surface_state(
+                    surface,
+                    states,
+                    scale.integer_scale(),
+                    smithay::utils::Transform::Normal,
+                );
+            });
+        }
         if !toplevel.is_initial_configure_sent() {
+            // Bounded by the largest screen: bounds of 0 by 0 make mpv's window as small.
+            let largest = self
+                .space
+                .outputs()
+                .filter_map(|o| self.space.output_geometry(o))
+                .map(|g| g.size)
+                .max_by_key(|s| s.w * s.h);
+            toplevel.with_pending_state(|state| state.bounds = largest);
             toplevel.send_configure();
+        }
+        // On every screen once it shows its first frame, as a window mapped: entered sooner,
+        // mpv sizes a window it has not sized yet, to nothing.
+        let drawn = smithay::backend::renderer::utils::with_renderer_surface_state(surface, |s| {
+            s.buffer().is_some()
+        });
+        if drawn == Some(true) && !self.video.entered {
+            self.video.entered = true;
+            for output in self.space.outputs() {
+                output.enter(surface);
+            }
         }
         true
     }
@@ -665,6 +705,14 @@ impl State {
         }
         self.video.last_frame.set(Some(time));
         if let Some(surface) = self.video.surface() {
+            // Not before its first frame.
+            let drawn =
+                smithay::backend::renderer::utils::with_renderer_surface_state(surface, |state| {
+                    state.buffer().is_some()
+                });
+            if drawn != Some(true) {
+                return;
+            }
             send_frames_surface_tree(surface, output, time, Some(Duration::ZERO), |_, _| {
                 Some(output.clone())
             });
