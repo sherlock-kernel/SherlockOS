@@ -71,12 +71,82 @@ page's, `X-Apple-Frame-Id` included (Apple answers 503 without it since December
 the country, the jar, the `dsid` and the services' addresses, as one JSON document of 256 KiB at
 most for the keyring. Its `Debug`, the jar's and the client's print no secret.
 
+**iCloud Drive** (`drive.rs`, lot IC-03). `Client::list` reads a folder
+(`drivews/retrieveItemDetailsInFolders`, 4 MiB at most, 100,000 items kept); `Client::download`
+asks `docws/ws/<zone>/download/by_id` for the file's address, checks it, follows Apple's 330 or
+another redirect at most 3 times, sends no cookie there, and writes at most the size the listing
+gave: a longer or a shorter answer is an error. `Client::upload` makes the three steps:
+`upload/web` (with the token of the `X-APPLE-WEBAUTH-VALIDATE` cookie, as pyicloud), the bytes
+streamed as a form with one file, `update/documents` with Apple's checksums and the date in
+milliseconds; a file of the same name is kept beside (Apple adds « 2 »), and `replace` writes a
+document again. `create_folder`, `rename`, `move_to` and `trash` (iCloud's « Suppressions
+récentes ») call `createFolders`, `renameItems`, `moveItems` and `moveItemsToTrash` with the
+item's etag; a stale etag is `Conflict`. A transfer's time limit is its size at 32 KiB/s, two
+minutes at least.
+
+An item (`Item`) keeps Apple's identifiers only when they are plain ASCII without `/`
+(`clean::identifier`), its name only when it can be a file name (`clean::file_name`: NFC, no
+control or invisible character, `/` shown as « ∕ », not `.` nor `..`, 255 bytes with the
+extension kept), its size bounded by 50 GB, its date between 1970 and 9999. An answer about
+the PCS cookies is `Adp` (ADP's approval missing); a 401, 421, 423 or 450 is `Expired`: the
+service renews the session with `resume` and calls again.
+
 **The errors** (`error.rs`). One case per thing the user must hear (ADR 0077's table), read from
 the status, `serviceErrors`' codes (`-20101`, `-20751`, `-20209`, `-21669`) and the code's flags
 (`securityCodeLocked`, `tooManyCodesSent`, `tooManyCodesValidated`). A wrong code more than 10
 minutes after it was asked, or a 401 on the code's step, is « expired ». `Error::pause` says
 which ones leave Apple alone for a while; `Error::id` names each case on the bus. Anything else
 is `Unexpected`: the step, the status and Apple's code, cleaned, for the log.
+
+## `sherlockos-icloud`, the service
+
+`desktop/icloud-agent` (lot IC-04). `sherlockos-session` starts and keeps it in the desktop
+mode; a second one finds `org.sherlockos.ICloud1` taken and stops. Signed out, it asks nothing
+of Apple.
+
+**The bus.** `org.sherlockos.ICloud1` at `/org/sherlockos/ICloud1` on the session bus:
+
+| Method | What it does |
+| --- | --- |
+| `SignIn(s apple_id, s password)` | Signs in; the password is dropped once Apple answered |
+| `SendCode(s code, u phone)` | The code of a trusted device (`phone` 0) or of the text message sent to `phone` |
+| `SendSms(u phone)` | Sends the code by text message to this number instead |
+| `Retry()` | After ADP, the web access, Apple refusing or the network: asks again with the kept session |
+| `SignOut()` | Forgets everything (below) |
+
+The methods return at once; the answer comes as the properties change, each announced by
+`PropertiesChanged`: `State` (`signed-out`, `signing-in`, `needs-code`, `ready`, `offline`,
+`needs-password`, `blocked`), `AppleId`, `Name`, `Error` (`icloud::Error::id`, empty for
+none), `Phones` (`a(us)`, the numbers as Apple hides them), `CodeSent` (`device`, `sms:<id>`),
+`Drive`, `Photos`, `PausedUntil` (seconds since the epoch: nothing is asked to Apple before),
+`Kept` (the session is in the keyring).
+
+**The states.** A wrong password leaves `signed-out` with the error; a wrong or expired code
+stays on `needs-code`. ADP, the web access off and new terms are `blocked`: the session is kept,
+and « Réessayer » (`Retry`) comes back without the password once the user changed the setting.
+Apple refusing pauses every call for 15 minutes (`PausedUntil`); a sign-in in that time is
+answered `refused` without asking Apple.
+
+**The session in the keyring.** One item of schema `org.sherlockos.ICloud` (attributes
+`xdg:schema`, `service=icloud`) in the default collection, labelled « Compte Apple (iCloud) »:
+the JSON of `SessionData` (the trust token, the session token, the cookies, the services'
+addresses). Never the password. A locked keyring is not asked to open: the session then lives in
+the service's memory (`Kept` false) and the next session asks the password again.
+
+**The renewal.** At the start, after the computer wakes up (logind's `PrepareForSleep`), every
+6 hours, and every 5 minutes while offline: `validate`, then `accountLogin` with the kept tokens
+when the web session ended. When Apple refuses the tokens too, the state becomes
+`needs-password` and a notification says « Reconnecte-toi à ton compte Apple »; a click opens
+Control Room on « Appareils Apple ». The password alone is enough: the trust token spares the
+code.
+
+**« Se déconnecter ».** `logout` to Apple when it can be reached, the keyring item deleted, the
+cache `~/.cache/sherlockos/icloud` deleted, the memory emptied. The next sign-in asks the code
+again.
+
+**The log.** The state and the error's identifier, never the Apple ID, a password, a code or a
+token: `tests/log.rs` signs in, renews, fails and signs out under a subscriber that records
+everything, and looks for each.
 
 ## Tests
 
@@ -89,6 +159,18 @@ password, an unknown account, the two SRP protocols, an account with and without
 factor, trusted devices or a text message only, a good, a wrong and an expired code, a good one
 answered with a 409, too many tries, a locked account, a security key only, new terms, ADP, the
 web access off, Apple refusing, a web session and tokens that expire. It records every request.
+
+The fake drive (`fake_drive.rs`) holds a tree in memory (« Documents/Notes.txt », and
+« Café.txt » named in NFD), answers the listing, the download's address and bytes, the three
+steps of an upload (with the form's bytes checked), and the folder, rename, move and trash
+calls with etags; it can flood a listing, send a download longer than announced and answer as
+without ADP's approval. `tests/drive.rs` covers each.
+
+`desktop/icloud-agent/tests/agent.rs` runs the service's states against the fake server with
+the keyring in memory (a code, a text message, a wrong password, Apple refusing and the pause,
+ADP then « Réessayer », the session ended by Apple, offline, a locked keyring, « Se
+déconnecter »); `tests/bus.rs` signs in and out through `org.sherlockos.ICloud1` on a private
+`dbus-daemon`, never the user's bus nor keyring.
 
 `desktop/icloud/tests/sign_in.rs` runs each case end to end, and checks what must never
 travel: the password in any request, Apple's sign-in cookies sent to iCloud, iCloud's sent to

@@ -22,6 +22,22 @@ pub const PAIRING_BODY: Tr = Tr("earbuds-pairing-body");
 pub const PAIR: Tr = Tr("earbuds-pair");
 /// The devices' batteries (lot PH-02): the title of the bar's popup and Control Room's section.
 pub const BATTERIES: Tr = Tr("batteries-title");
+/// A device's battery running low (lot PH-03): Control Room's switch, its help, the empty list.
+pub const BATTERIES_WARN: Tr = Tr("batteries-warn");
+pub const BATTERIES_WARN_HELP: Tr = Tr("batteries-warn-help");
+pub const BATTERIES_NONE: Tr = Tr("batteries-none");
+pub const BATTERIES_WORDS: Tr = Tr("batteries-words");
+
+/// The notification of a battery running low: its title and its body, for a part of earbuds
+/// (`Some`) or the device's own battery.
+pub fn low_battery(name: &str, part: Option<Part>, level: u8) -> (String, String) {
+    let title = crate::t!("batteries-low", name = name);
+    let body = match part {
+        Some(part) => crate::t!("batteries-low-part", part = part.label(), level = level),
+        None => crate::t!("batteries-low-body", level = level),
+    };
+    (title, body)
+}
 
 /// A battery's level at or under which it shows in amber, when it does not charge.
 pub const LOW: u8 = 20;
@@ -127,6 +143,44 @@ pub struct DeviceRow {
     pub glyph: crate::panels::Glyph,
     pub name: String,
     pub parts: Vec<(Option<Part>, u8, bool)>,
+}
+
+impl DeviceRow {
+    /// From the words of `system_services::batteries`: its kind's (`phone`, `earbuds`…) and
+    /// each part's (`main`, `left`, `right`, `case`); an unknown part is the device's own.
+    pub fn of(kind: &str, name: &str, parts: &[(&str, u8, bool)]) -> Self {
+        Self {
+            glyph: glyph_of(kind),
+            name: name.to_owned(),
+            parts: parts
+                .iter()
+                .map(|&(part, level, charging)| {
+                    let part = match part {
+                        "left" => Some(Part::Left),
+                        "right" => Some(Part::Right),
+                        "case" => Some(Part::Case),
+                        _ => None,
+                    };
+                    (part, level, charging)
+                })
+                .collect(),
+        }
+    }
+}
+
+/// The glyph of a kind of device, by its word in `system_services::batteries`.
+pub fn glyph_of(kind: &str) -> crate::panels::Glyph {
+    use crate::panels::Glyph;
+    match kind {
+        "phone" | "tablet" | "watch" => Glyph::Phone,
+        "earbuds" => Glyph::Earbuds,
+        "headphones" | "headset" | "speaker" => Glyph::Headphones,
+        "mouse" | "touchpad" | "pen" => Glyph::Mouse,
+        "keyboard" | "remote" => Glyph::Keyboard,
+        "gamepad" => Glyph::Gamepad,
+        "computer" => Glyph::Computer,
+        _ => Glyph::Bluetooth,
+    }
 }
 
 #[cfg(feature = "iced")]
