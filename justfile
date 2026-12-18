@@ -250,7 +250,7 @@ test-boot image="distro/tests/output/witness.img":
 # The installation test in the build container, its settings from the environment (docs/installer.md).
 # Called by the recipes below rather than through just itself: the CI's just may be replaced on
 # the machine while a job runs, and the path of the running one then no longer exists.
-install_test := 'distro/builder/builder.sh run env BOOT_TIMEOUT="${BOOT_TIMEOUT:-240}" BOOT_MEMORY="${BOOT_MEMORY:-3072}" INSTALL_TIMEOUT="${INSTALL_TIMEOUT:-1800}" INSTALL_MIRROR="${INSTALL_MIRROR:-}" INSTALL_OUTPUT="${INSTALL_OUTPUT:-}" INSTALL_DISK="${INSTALL_DISK:-}" INSTALL_PASSPHRASE="${INSTALL_PASSPHRASE:-}" INSTALL_BUS="${INSTALL_BUS:-}" INSTALL_VGA="${INSTALL_VGA:-}" distro/tests/install.sh'
+install_test := 'distro/builder/builder.sh run env BOOT_TIMEOUT="${BOOT_TIMEOUT:-240}" BOOT_MEMORY="${BOOT_MEMORY:-3072}" INSTALL_TIMEOUT="${INSTALL_TIMEOUT:-1800}" INSTALL_MIRROR="${INSTALL_MIRROR:-}" INSTALL_OUTPUT="${INSTALL_OUTPUT:-}" INSTALL_DISK="${INSTALL_DISK:-}" INSTALL_OTHER_MARKER="${INSTALL_OTHER_MARKER:-}" INSTALL_OTHER_FAIL="${INSTALL_OTHER_FAIL:-}" INSTALL_OTHER_FALLBACK="${INSTALL_OTHER_FALLBACK:-}" INSTALL_OTHER_MENU="${INSTALL_OTHER_MENU:-}" INSTALL_PASSPHRASE="${INSTALL_PASSPHRASE:-}" INSTALL_BUS="${INSTALL_BUS:-}" INSTALL_VGA="${INSTALL_VGA:-}" distro/tests/install.sh'
 
 # The bench's mirror: this run's repository and Arch's packages of the disk behind an index of a throwaway key, distro/tests/output/upgrade/drive.img (docs/installer.md)
 test-mirror:
@@ -264,6 +264,11 @@ test-install image plan="distro/tests/install/erase.json":
 test-install-beside image:
     distro/arch/container.sh distro/tests/install/windows-disk.sh
     export INSTALL_DISK=distro/tests/output/install-beside/windows.img INSTALL_OUTPUT=distro/tests/output/install-beside; {{ install_test }} {{ quote(image) }} distro/tests/install/beside.json
+
+# Installs beside a fake Pop!_OS (lot S-41): its disk made in the Arch container, its ext4 root shrunk; then SherlockOS from its firmware entry, and Pop!_OS from the disk's fallback path, its files checked (docs/installer.md)
+test-install-beside-linux image:
+    distro/arch/container.sh distro/tests/install/linux-disk.sh
+    export INSTALL_DISK=distro/tests/output/install-beside-linux/pop.img INSTALL_OUTPUT=distro/tests/output/install-beside-linux INSTALL_OTHER_MARKER=POPOS-OK INSTALL_OTHER_FAIL=POPOS-BROKEN INSTALL_OTHER_FALLBACK=1 INSTALL_OTHER_MENU=0; {{ install_test }} {{ quote(image) }} distro/tests/install/beside-linux.json
 
 # Installs on a disk plugged as a real machine's (nvme, ahci, usb) with a graphics card (std, virtio), then boots it alone the same way (lot S-36, docs/installer.md)
 test-install-hardware image bus vga="std":

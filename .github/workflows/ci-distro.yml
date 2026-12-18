@@ -773,6 +773,11 @@ jobs:
       - name: just test-install-beside
         run: just test-install-beside "$(ls distro/output/image/*.iso)"
 
+      # Beside a fake Pop!_OS (lot S-41): its ext4 root shrunk, SherlockOS started, then Pop!_OS
+      # from the disk's fallback path, its files checked.
+      - name: just test-install-beside-linux
+        run: just test-install-beside-linux "$(ls distro/output/image/*.iso)"
+
       # Encrypted (ADR 0050): the passphrase typed on the serial port when the initramfs asks it.
       - name: just test-install-encrypted
         run: just test-install-encrypted "$(ls distro/output/image/*.iso)"
