@@ -109,8 +109,9 @@ wayland-protocols-misc = { version = "=0.3.12", features = ["client"] }
 # that smithay already pulls for the server side.
 wayland-protocols-wlr = { version = "=0.3.12", features = ["client", "server"] }
 # Client side of the shell protocol, for its integration test; the text copied followed and
-# given (lot AN-07b), as `sherlockos-android` does.
-shell-protocol = { path = "../shell-protocol", features = ["client", "clipboard-text"] }
+# given (lot AN-07b) and the input driven for a paired phone (lot AN-11), as
+# `sherlockos-android` does.
+shell-protocol = { path = "../shell-protocol", features = ["client", "clipboard-text", "remote-input"] }
 # Client side of KDE's appmenu protocol, for the global menu test.
 wayland-protocols-plasma = { version = "=0.3.12", features = ["client", "server"] }
 
