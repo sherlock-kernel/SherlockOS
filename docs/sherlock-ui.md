@@ -706,6 +706,7 @@ from the author's set (v3):
 | `games` | Games | `#85C595` | `color::TILE_GAMES` (`ACCENT`) |
 | `installer` | Installer | `#214762` | `color::TILE_INSTALLER` |
 | `supplies` | Supplies, the store (lot ST-04): a bag, not from the author's set, until he draws its own | `#7A5A2F` | `color::TILE_STORE` |
+| `phone` | « Téléphone » (lot PL-07): a cream handset and its signal in the accent, not from the author's set, until he draws its own; the Lab's green, phones' color | `#2F7A52` | `color::TILE_LAB` |
 
 The names of the last three are not chosen yet: their icons are in the theme, and nothing shows
 a name for them. Their ids follow the author's file names and will follow the names chosen.

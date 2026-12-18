@@ -13,7 +13,9 @@
 //! shorter than its fields, or with a value outside what the documents list, is `Malformed` and
 //! changes nothing. Unknown opcodes are `Frame::Other`, ignored.
 
-use crate::model::{Batteries, Battery, Mode, Placement, State, Wear};
+use crate::model::{
+    Batteries, Battery, HoldAction, Mode, ModeSet, Placement, Setting, State, Step, Wear,
+};
 
 /// The L2CAP channel of AAP.
 pub const PSM: u16 = 0x1001;
@@ -48,6 +50,26 @@ const OP_CAPABILITIES_ACK: u16 = 0x002B;
 const OP_KEYS: u16 = 0x0031;
 /// The control command that is the listening mode.
 const CONTROL_MODE: u8 = 0x0D;
+/// The control commands of AirPods' own settings (lot PH-04d), as LibrePods' `control_commands.md`
+/// lists them: automatic ear detection (`01` on, `02` off).
+const CONTROL_EAR_DETECTION: u8 = 0x0A;
+/// What a long press does: `[right] [left]`, `01` the listening modes, `05` Siri.
+const CONTROL_HOLD_ACTIONS: u8 = 0x16;
+/// The press speed (« DoubleClickInterval »): `00` default, `01` slower, `02` slowest.
+const CONTROL_PRESS_SPEED: u8 = 0x17;
+/// The hold duration (« ClickHoldInterval »): `00` default, `01` shorter, `02` shortest.
+const CONTROL_HOLD_DURATION: u8 = 0x18;
+/// The modes a long press goes through (« ListeningModeConfigs »), a set of bits (`ModeSet`).
+const CONTROL_LONG_PRESS: u8 = 0x1A;
+/// Conversation awareness: `01` on, `02` off.
+const CONTROL_CONVERSATION: u8 = 0x28;
+
+/// A control command: `04 00 04 00 09 00 [identifier] [data1] [data2] 00 00`.
+fn control_frame(identifier: u8, data1: u8, data2: u8) -> [u8; 11] {
+    [
+        0x04, 0x00, 0x04, 0x00, 0x09, 0x00, identifier, data1, data2, 0x00, 0x00,
+    ]
+}
 
 /// The frame that asks for a listening mode. The earbuds answer with the mode they took, which
 /// may be another one (a mode they do not allow): only that answer is shown.
@@ -58,19 +80,35 @@ pub fn mode_frame(mode: Mode) -> [u8; 11] {
         Mode::Transparency => 0x03,
         Mode::Adaptive => 0x04,
     };
-    [
-        0x04,
-        0x00,
-        0x04,
-        0x00,
-        0x09,
-        0x00,
-        CONTROL_MODE,
-        value,
-        0x00,
-        0x00,
-        0x00,
-    ]
+    control_frame(CONTROL_MODE, value, 0x00)
+}
+
+/// `01` on, `02` off: AAP's switches.
+fn switch(on: bool) -> u8 {
+    if on { 0x01 } else { 0x02 }
+}
+
+fn hold_action(action: HoldAction) -> u8 {
+    match action {
+        HoldAction::NoiseControl => 0x01,
+        HoldAction::Siri => 0x05,
+    }
+}
+
+/// The frame that sets one of AirPods' own settings (lot PH-04d). Whether the earbuds answer it
+/// is not documented: the setting sent is taken as the current one (as LibrePods does), and a
+/// report of theirs still wins.
+pub fn setting_frame(setting: Setting) -> [u8; 11] {
+    match setting {
+        Setting::EarDetection(on) => control_frame(CONTROL_EAR_DETECTION, switch(on), 0x00),
+        Setting::ConversationAwareness(on) => control_frame(CONTROL_CONVERSATION, switch(on), 0x00),
+        Setting::PressSpeed(step) => control_frame(CONTROL_PRESS_SPEED, step.value(), 0x00),
+        Setting::HoldDuration(step) => control_frame(CONTROL_HOLD_DURATION, step.value(), 0x00),
+        Setting::LongPress(modes) => control_frame(CONTROL_LONG_PRESS, modes.bits(), 0x00),
+        Setting::HoldActions { left, right } => {
+            control_frame(CONTROL_HOLD_ACTIONS, hold_action(right), hold_action(left))
+        }
+    }
 }
 
 /// A part of the pair in a battery report.
@@ -110,8 +148,10 @@ pub enum Frame {
     Battery(Vec<(Part, Option<Battery>)>),
     Wear(Wear),
     Mode(Mode),
+    /// One of AirPods' own settings (lot PH-04d).
+    Setting(Setting),
     Keys(Keys),
-    /// A frame of a kind not used here (its opcode), or a control command other than the mode.
+    /// A frame of a kind not used here (its opcode), or a control command not read here.
     Other(u16),
 }
 
@@ -134,6 +174,8 @@ pub enum Malformed {
     Level(u8),
     UnknownPlacement(u8),
     UnknownMode(u8),
+    /// A setting's control command (its identifier) with a value the documents do not list.
+    UnknownSetting(u8, u8),
     /// The keys' frame is not two blocks of 16 bytes.
     KeysLayout,
 }
@@ -220,13 +262,44 @@ fn wear(data: &[u8]) -> Result<Frame, Malformed> {
     }))
 }
 
-/// `[identifier] [data1] [data2] [data3] [data4]`: the listening mode only.
+/// `[identifier] [data1] [data2] [data3] [data4]`: the listening mode and AirPods' own settings;
+/// another identifier is `Other`, never refused.
 fn control(data: &[u8]) -> Result<Frame, Malformed> {
-    let &[identifier, value, _, _, _] = data else {
+    let &[identifier, value, data2, _, _] = data else {
         return Err(Malformed::Length);
     };
-    if identifier != CONTROL_MODE {
-        return Ok(Frame::Other(OP_CONTROL));
+    let unknown = |v: u8| Malformed::UnknownSetting(identifier, v);
+    let on = |v: u8| match v {
+        0x01 => Ok(true),
+        0x02 => Ok(false),
+        other => Err(unknown(other)),
+    };
+    let step = |v: u8| Step::of(v).ok_or(unknown(v));
+    let action = |v: u8| match v {
+        0x01 => Ok(HoldAction::NoiseControl),
+        0x05 => Ok(HoldAction::Siri),
+        other => Err(unknown(other)),
+    };
+    let setting = match identifier {
+        CONTROL_MODE => None,
+        CONTROL_EAR_DETECTION => Some(Setting::EarDetection(on(value)?)),
+        CONTROL_CONVERSATION => Some(Setting::ConversationAwareness(on(value)?)),
+        CONTROL_PRESS_SPEED => Some(Setting::PressSpeed(step(value)?)),
+        CONTROL_HOLD_DURATION => Some(Setting::HoldDuration(step(value)?)),
+        CONTROL_LONG_PRESS => {
+            let modes = ModeSet::from_bits(value)
+                .filter(|m| !m.is_empty())
+                .ok_or(unknown(value))?;
+            Some(Setting::LongPress(modes))
+        }
+        CONTROL_HOLD_ACTIONS => Some(Setting::HoldActions {
+            right: action(value)?,
+            left: action(data2)?,
+        }),
+        _ => return Ok(Frame::Other(OP_CONTROL)),
+    };
+    if let Some(setting) = setting {
+        return Ok(Frame::Setting(setting));
     }
     let mode = match value {
         0x01 => Mode::Off,
@@ -291,6 +364,8 @@ pub enum Change {
     CapabilitiesTaken,
     Batteries,
     Mode,
+    /// One of AirPods' own settings (lot PH-04d).
+    Settings,
     /// Where the earbuds are, before and after (`None` before the first report).
     Wear(Option<Wear>, Wear),
     Keys(Keys),
@@ -342,9 +417,19 @@ impl Tracker {
                     Change::Mode
                 }
             }
+            Frame::Setting(setting) => match self.state.settings.apply(setting) {
+                true => Change::Settings,
+                false => Change::Nothing,
+            },
             Frame::Keys(keys) => Change::Keys(keys),
             Frame::Other(_) => Change::Nothing,
         })
+    }
+
+    /// A setting the computer sent (lot PH-04d), taken as the current one: whether the earbuds
+    /// echo it is not documented. Says whether it changed anything.
+    pub fn sent(&mut self, setting: Setting) -> bool {
+        self.state.settings.apply(setting)
     }
 }
 
@@ -439,6 +524,90 @@ mod tests {
             Ok(Change::Mode)
         );
         assert!(tracker.state.modes.contains(&Mode::Adaptive));
+    }
+
+    /// LibrePods' `control_commands.md`: each identifier and its values, there and back.
+    #[test]
+    fn the_settings_frames_are_the_documented_ones() {
+        use crate::model::Settings;
+        let cases = [
+            (Setting::EarDetection(true), "0a 01 00"),
+            (Setting::EarDetection(false), "0a 02 00"),
+            (Setting::ConversationAwareness(true), "28 01 00"),
+            (Setting::ConversationAwareness(false), "28 02 00"),
+            (Setting::PressSpeed(Step::Default), "17 00 00"),
+            (Setting::PressSpeed(Step::Most), "17 02 00"),
+            (Setting::HoldDuration(Step::More), "18 01 00"),
+            (
+                Setting::LongPress(ModeSet::of(&[
+                    Mode::Off,
+                    Mode::NoiseCancellation,
+                    Mode::Adaptive,
+                ])),
+                "1a 0b 00",
+            ),
+            (
+                Setting::HoldActions {
+                    left: HoldAction::Siri,
+                    right: HoldAction::NoiseControl,
+                },
+                "16 01 05",
+            ),
+        ];
+        for (setting, bytes) in cases {
+            let frame = hex(&format!("04 00 04 00 09 00 {bytes} 00 00"));
+            assert_eq!(setting_frame(setting).to_vec(), frame, "{setting:?}");
+            assert_eq!(parse(&frame), Ok(Frame::Setting(setting)));
+        }
+        // Reported, then taken: each in its field, the others left as they were.
+        let mut tracker = Tracker::new(Some(0x2024));
+        assert_eq!(
+            tracker.take(&hex("04 00 04 00 09 00 17 01 00 00 00")),
+            Ok(Change::Settings)
+        );
+        assert_eq!(
+            tracker.take(&hex("04 00 04 00 09 00 17 01 00 00 00")),
+            Ok(Change::Nothing)
+        );
+        assert!(tracker.sent(Setting::EarDetection(false)));
+        assert!(!tracker.sent(Setting::EarDetection(false)));
+        assert_eq!(
+            tracker.state.settings,
+            Settings {
+                press_speed: Some(Step::More),
+                ear_detection: Some(false),
+                ..Settings::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_setting_out_of_bounds_changes_nothing() {
+        let mut tracker = Tracker::new(None);
+        for (bytes, refused) in [
+            ("0a 03", Malformed::UnknownSetting(0x0A, 0x03)),
+            ("0a 00", Malformed::UnknownSetting(0x0A, 0x00)),
+            ("28 07", Malformed::UnknownSetting(0x28, 0x07)),
+            ("17 03", Malformed::UnknownSetting(0x17, 0x03)),
+            ("18 ff", Malformed::UnknownSetting(0x18, 0xFF)),
+            ("1a 10", Malformed::UnknownSetting(0x1A, 0x10)),
+            ("1a 00", Malformed::UnknownSetting(0x1A, 0x00)),
+            ("16 01", Malformed::UnknownSetting(0x16, 0x00)),
+            ("16 02", Malformed::UnknownSetting(0x16, 0x02)),
+        ] {
+            let frame = hex(&format!("04 00 04 00 09 00 {bytes} 00 00 00"));
+            assert_eq!(tracker.take(&frame), Err(refused), "{bytes}");
+        }
+        assert!(tracker.state.settings.is_empty());
+        // An identifier not read here is ignored, never refused.
+        assert_eq!(
+            parse(&hex("04 00 04 00 09 00 1b 07 00 00 00")),
+            Ok(Frame::Other(0x09))
+        );
+        assert_eq!(
+            parse(&hex("04 00 04 00 09 00 0a 01 00 00")),
+            Err(Malformed::Length)
+        );
     }
 
     #[test]

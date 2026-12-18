@@ -38,7 +38,8 @@ What the earbuds send and what is read of it:
 | `0x06` wear | `[primary] [secondary]`: `00` in the ear, `01` out, `02` in the case | `Wear` |
 | `0x09` command `0x0D` | `[mode]`: `01` off, `02` noise cancellation, `03` transparency, `04` adaptive | The current mode; the three first are then offered, « Adaptatif » too for AirPods Pro 2 (`0x2014`, `0x2024`, documented) or once reported |
 | `0x31` keys | `02`, then `01 00 10 ?` and 16 bytes (identity key), `04 00 10 ?` and 16 bytes (encryption key) | `Keys`, never printed |
-| others | device information, conversation awareness, the other commands | Ignored |
+| `0x09`, other commands | AirPods' own settings: `0x0A`, `0x16`, `0x17`, `0x18`, `0x1A`, `0x28` | `Settings` (lot PH-04d, below) |
+| others | device information, the commands not listed | Ignored |
 
 **Bounds.** A frame above 1 KiB is refused whole. A frame shorter or longer than its fields, a
 battery count of 0 or above 4, a fixed byte that is not `01`, a level above 100, an unknown part,
@@ -104,7 +105,9 @@ starts the count again. A device no longer a candidate has its channel closed.
 | --- | --- | --- |
 | `Devices()` | `a(ssa(syb)ass(ss))` | One `Entry` per pair: its BlueZ path, its family (`apple`), the batteries known (`left`, `right`, `case`, `single`; level; charging), the modes offered, the current mode, where the primary and secondary earbuds are (`in-ear`, `out`, `in-case`) |
 | `SetMode(s device, s mode)` | | A mode among those the entry offers (`off`, `noise-cancellation`, `transparency`, `adaptive`), sent to that device's driver; refused otherwise. The entry changes once the earbuds confirm |
-| `Changed()` | signal | At every change of an entry |
+| `Settings()` | `a(sa{su})` | AirPods' own settings, per device, those known only (lot PH-04d, below) |
+| `SetSetting(s device, s key, u value)` | | One of them, refused when the key, the value or the device does not fit (lot PH-04d) |
+| `Changed()` | signal | At every change of an entry or of its settings |
 
 A reader (`bus::devices`, `bus::changes`) reads an entry with the same bounds as the frames
 (`Entry::state`: a level above 100, an unknown part, mode or placement is left out), gets no
@@ -506,6 +509,70 @@ BlueZ started again, the player registered again; with no player, a button answe
 `BACKWARD` once a player is registered (LibrePods' users say so), how fast, and whether their own
 pause on an earbud out now comes. The owner's steps below.
 
+## AirPods' settings (lot PH-04d)
+
+**What.** The settings an iPhone shows on the AirPods' page, read from the earbuds and set from
+Control Room › Bluetooth, under « Mode d'écoute »: « Détection automatique de l'oreille »,
+« Détection des conversations » (AirPods Pro 2, AirPods 4 with noise cancellation), the modes
+« Appui long » goes through, « Vitesse d'appui » and « Durée du maintien ». The side of the long
+press (the listening modes or Siri) is read and can be set on the bus, but is not shown: there
+is no Siri here.
+
+**The frames**, control commands (opcode `0x09`) as LibrePods documents them
+(`docs/control_commands.md`, `docs/AAP Definitions.md`; read, not copied):
+`04 00 04 00 09 00 [identifier] [data1] [data2] 00 00`.
+
+| Identifier | Setting | `data1` (`data2`) | On the bus (`bus::keys`) |
+| --- | --- | --- | --- |
+| `0x0A` | Automatic ear detection | `01` on, `02` off | `ear-detection`: `1`, `0` |
+| `0x28` | Conversation awareness | `01` on, `02` off | `conversation-awareness`: `1`, `0` |
+| `0x17` | Press speed (« DoubleClickInterval ») | `00` default, `01` slower, `02` slowest | `press-speed`: `0`, `1`, `2` |
+| `0x18` | Hold duration (« ClickHoldInterval ») | `00` default, `01` shorter, `02` shortest | `hold-duration`: `0`, `1`, `2` |
+| `0x1A` | The long press's modes (« ListeningModeConfigs ») | bits: `01` off, `02` noise cancellation, `04` transparency, `08` adaptive | `long-press-modes`: the same bits |
+| `0x16` | What the long press does (« ClickHoldMode ») | right (left): `01` the listening modes, `05` Siri | `hold-left`, `hold-right`: `0` modes, `1` Siri |
+
+**Read.** `aap::parse` gives `Frame::Setting`; the `Tracker` keeps each in `State::settings`
+(`model::Settings`, each field `None` until reported or set). A value the table does not list
+(a switch `00` or `03`, a step above `02`, a set of modes empty or with a bit above `08`, a side
+neither `01` nor `05`) is `Malformed` and changes nothing; an identifier not listed is ignored.
+The earbuds report their settings after the notifications are asked; conversation awareness
+only once, not at each change.
+
+**Set.** `SetSetting` refuses an unknown device, a device that is not AirPods, an unknown key, a
+value out of bounds, conversation awareness on earbuds that never reported it, a long press with
+fewer than two modes or a mode the earbuds do not offer, and one side of the long press while
+the other is not known (`bus::asked`). Taken, the setting goes to the driver like a mode: sent
+once the handshake is answered (waiting for it when asked before), and, since the documents say
+nothing of an echo, taken as the current value at once (as LibrePods does), with `Changed`; a
+later report of the earbuds still wins. `Devices()` is unchanged.
+
+**Control Room.** Under « Mode d'écoute » of a connected device the service talks to, only the
+settings it knows: the two detections as switches with a line of help, « Appui long » as check
+boxes of the modes offered (one of the last two checked stays checked, as on iOS),
+« Vitesse d'appui » (« Par défaut », « Lente », « La plus lente ») and « Durée du maintien »
+(« Par défaut », « Plus courte », « La plus courte ») as segmented controls. A setting chosen
+shows at once; refused, the settings are read again and « Impossible de changer ce réglage.
+Vérifie que les écouteurs sont connectés. » shows under them. The page reads `Settings()` when
+it opens and at each `Changed`.
+
+**Tests.** `aap`: every identifier's frame, built and parsed back; values out of bounds refused
+with nothing changed; an unknown identifier ignored. `model`: the set of modes and its bits.
+`fixtures/aap-session.txt` and `tests/frames.rs`: the settings reported, two set by the
+computer and taken without an echo, the long press reported again; four more malformed frames;
+the noise now reaches each identifier. `driver`: a setting asked before the handshake sent after
+it, one asked after a report sent and taken. `bus`: the settings there and back, out of bounds
+left out, `asked`'s refusals. `tests/bus.rs`: `Settings()` and `SetSetting` on a private
+`dbus-daemon`, refusals sending nothing. `tests/service.rs`: fake AirPods report their settings,
+published; one asked reaches them as its frame and is published at once with `Changed`; they go
+with the earbuds. `control-room`: a setting chosen shown at once, the long press kept at two
+modes, a refusal said; the capture `control-room-bluetooth-airpods-settings-wide-dark`, where a
+click on « La plus lente » and on « La plus courte » asks `press-speed` = 2 and `hold-duration` = 2
+of the right device.
+
+**Not tried for real.** No real AirPods were sent these frames: which settings each model
+reports after the notifications, whether they echo a setting, and whether Apple's ranges hold
+for every model (AirPods 2 and 3 have no long press of modes) are LibrePods' word only.
+
 ## Manual test plan (reference laptop)
 
 To be run by the owner, with AirPods paired, as each lot lands. Each line says what to do and
@@ -660,3 +727,20 @@ what must be seen.
   6. `pkill -f sherlockos-earbuds`, press the stem while the session starts it again: the
      buttons come back within a few seconds.
   7. A headset of another maker with play and next buttons: the same steps 3 and 5.
+- PH-04d, AirPods' own settings (AirPods Pro, then any other AirPods):
+  1. Connect the AirPods, open Control Room › Bluetooth: under « Mode d'écoute »,
+     « Détection automatique de l'oreille » on, « Appui long » with the modes an iPhone shows
+     checked, « Vitesse d'appui » and « Durée du maintien » on « Par défaut » (or what the iPhone
+     set). AirPods Pro 2: « Détection des conversations » too. Note what is missing.
+  2. `busctl --user call org.sherlockos.Earbuds /org/sherlockos/Earbuds org.sherlockos.Earbuds Settings`:
+     the same values (`ear-detection` 1…).
+  3. Switch « Détection automatique de l'oreille » off, then take an earbud out: note whether
+     the music still pauses (the earbuds' own pause should stop; the service's, from their wear
+     reports, may not). Switch it on again: an earbud out pauses as before.
+  4. Uncheck « Réduction de bruit » in « Appui long » (two others checked): a long press on a stem
+     now skips it. With two checked, a click on one of them leaves it checked.
+  5. « Vitesse d'appui » « La plus lente »: a double press with a slower rhythm still skips the
+     track. « Durée du maintien » « La plus courte »: a shorter hold changes the mode.
+  6. Disconnect and connect the AirPods: the page shows what was set (they keep it; if not,
+     note which setting came back to its default).
+  7. AirPods Pro 2: « Détection des conversations » off, speak: the sound no longer lowers.
