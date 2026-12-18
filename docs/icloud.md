@@ -13,6 +13,7 @@ SherlockOS is not affiliated with Apple, and names iCloud only to say what it wo
 | The fake iCloud server | `desktop/icloud/src/fake.rs` (feature `fake`) | Apple's side for the tests, on `127.0.0.1`: accounts, codes, ADP, refusals; a drive and a library with their lots | IC-02 onwards |
 | `sherlockos-icloud` | `desktop/icloud-agent` | The session service: `org.sherlockos.ICloud1` on the session bus, the session in the keyring, the FUSE file system, the cache, the uploads | IC-04, IC-06, IC-09 |
 | Control Room | « Appareils Apple » › « Compte Apple » | Sign in, the code, the errors, « Se déconnecter » | IC-05 |
+| Calendars | `icloud`'s `dav`, `caldav`, `ical`, `rrule`; the service's `dav`; the bar's agenda | CalDAV with an app-specific password, the events under the bar's calendar, read-only | IC-11 |
 | Evidence | The « iCloud » section of the sidebar | « iCloud Drive » and « Photos iCloud », the state of each file, the menu, the onboarding card | IC-07, IC-09 |
 
 ## The sign-in, step by step
@@ -255,6 +256,86 @@ every few seconds while it shows, never starts the service, and says:
 The search finds the card with « icloud », « compte », « apple »… (`Setting::AppleAccount`).
 `scenarios::captures_of_the_apple_account` draws the four states.
 
+## Calendars (CalDAV)
+
+Lot IC-11. iCloud's calendars are the one official path Apple keeps open to other programs:
+CalDAV at `caldav.icloud.com`, signed in with the Apple ID and an **app-specific password**
+made at account.apple.com (« Connexion et sécurité › Mots de passe pour app »). Not the
+account's password, not the web session: the calendars work with ADP on, with the web access off,
+and while the web session waits for its password. They are not end to end encrypted, even with
+ADP. **Read-only** for now: nothing is created, changed or deleted on Apple's side.
+
+**What the user does.** Signed in, the « Compte Apple » card has a row « Calendriers et
+contacts »: one sentence says why Apple wants an app-specific password, « Créer un mot de passe
+pour app » opens Apple's page in the browser (`xdg-open`), a hidden field takes the password
+as Apple shows it (`xxxx-xxxx-xxxx-xxxx`; spaces, capitals and missing dashes forgiven), and
+« Connecter » checks it with Apple before it is kept. Connected, the row says « Connecté,
+3 calendriers », the calendars each after a dot of their colour, that the events appear under
+the bar's calendar, and « Déconnecter ». A wrong password, one revoked since, Apple refusing
+and the network are said in French. The search finds the row with « calendrier », « agenda »,
+« contacts », « caldav »… (`Setting::AppleCalendars`).
+
+**The bar.** Under the month, « Agenda » shows « Aujourd'hui », « Demain », then the next days
+of the week that have events: each event after a bar of its calendar's colour, its title, its
+hours (« 19:30 – 22:00 ») or « Journée »; what ended today is gone, a day's event that goes on
+stays first. Eight lines at most, the last days left out. Without calendars: « Aucun calendrier
+connecté. » and « Calendriers », which opens Control Room on « Appareils Apple ». The bar reads
+the service when it starts, when the panel opens and every five minutes, and keeps the lines of
+the last read for the panel it opens (the panel's height does not jump).
+
+**The client** (`icloud::dav`, `caldav`). The discovery is the standard one:
+`PROPFIND` of `current-user-principal` at `caldav.icloud.com/`, of `calendar-home-set` at the
+principal (Apple answers a home on a host of its own, `p42-caldav.icloud.com`), then the home's
+collections at depth 1 with their names, Apple's `calendar-color` and `calendar-order`, the
+components they hold and `getctag`. The inbox, the outbox, the notifications and the lists of
+reminders (`VTODO` only) are left out. Each calendar's events are a `REPORT calendar-query`
+with a `time-range`. Every address is checked as the web services' (`https` on Apple's hosts);
+3 redirects at most, each checked; 401 and 403 are the password refused, 429 and 503 Apple
+refusing. Answers are read within 4 MiB (16 MiB for a report) and parsed by roxmltree, which
+refuses a DTD. The password goes out only in the `Authorization` header, from a buffer wiped
+when dropped; `Debug` prints `[redacted]`.
+
+**iCalendar** (`icloud::ical`, `rrule`). Lines unfolded, values unescaped, every number checked;
+what cannot be read is left out. `DTSTART`, `DTEND` or `DURATION`, dates for a day's events,
+`RRULE` (daily, weekly, monthly, yearly; `INTERVAL`, `COUNT`, `UNTIL`, `BYDAY` with its ordinal,
+`BYMONTHDAY` negative from the end, `BYMONTH`, `BYSETPOS`, `WKST`), `RDATE`, `EXDATE`, the
+occurrences moved or cancelled by a `RECURRENCE-ID`, `STATUS:CANCELLED`. A rule with `BYHOUR`,
+`BYMINUTE`, `BYWEEKNO` or `BYYEARDAY` gives its first occurrence only. The occurrences are made on
+the wall clock of the event's zone, then turned into instants: an hour stays an hour across a
+change to summer time. A `TZID` is read in the computer's zones (`/usr/share/zoneinfo`), else in
+the object's own `VTIMEZONE` (Outlook's « Romance Standard Time »), else taken as floating; a
+floating time is in the user's zone (`/etc/localtime`, read when the service starts).
+
+**The service** (`desktop/icloud-agent/src/dav.rs`, `dav_bus.rs`). A worker on a thread of its
+own follows the account (signed in, signed out, another account). It reads the calendars and
+their events from a month before today to three months after when « Connecter » is pressed, at
+the start, every 15 minutes, every 5 minutes while offline, when NetworkManager says the
+computer is online again and after a sleep. A calendar whose `getctag` did not change keeps the
+events read before. After Apple refuses, nothing is asked for 15 minutes. The events are kept in
+`~/.cache/sherlockos/icloud/calendars.json` (0600, written whole then renamed) with the account
+they belong to, so that the bar shows them offline and at the start.
+
+`org.sherlockos.ICloud1.Dav`, at `/org/sherlockos/ICloud1` beside the account's interface:
+
+| Member | What it does |
+| --- | --- |
+| `Connect(s password)` | Checks the app-specific password with Apple; kept only when Apple opened the calendars |
+| `Disconnect()` | Forgets the password and the events |
+| `Refresh()` | Reads again now |
+| `Calendars() → a(sss)` | Identifier, name, colour `#RRGGBB` |
+| `Events(x from, x to) → a(ssssxxb)` | Calendar, uid, title, place, start, end, day's event: the occurrences that meet `[from, to)`, by start; a day's event at 00:00 UTC of its first day and of the day after its last, met by the user's own days |
+| `State` (s) | `off`, `connecting`, `ready`, `offline` |
+| `Error` (s) | `wrong-password`, `revoked`, `refused`, `offline`, `unexpected`, or empty |
+| `Updated` (t) | When the events were read from Apple |
+| `Changed()` | The calendars or the events changed |
+
+**The password.** In the keyring only: one item of schema `org.sherlockos.ICloud`, attribute
+`service=icloud-dav`, labelled « Compte Apple (calendriers et contacts iCloud) », holding the
+Apple ID and the password. An item of another account is deleted rather than used. It is
+forgotten by « Déconnecter », by « Se déconnecter » (with the events' cache), and when Apple
+refuses it (revoked at account.apple.com: the row then asks a new one). A locked keyring keeps
+nothing: the calendars last until the service stops.
+
 ## Tests
 
 No test contacts Apple. The fake server (`icloud::fake`, feature `fake`) listens on
@@ -300,6 +381,22 @@ iCloud. `tests/fuse.rs` mounts the drive in a folder of the test and goes throug
 the listing, the modes, the size without blocks, the state attribute, a file read, written and
 sent, a folder made, a move, offline; it needs `/dev/fuse` and `fusermount3`, which SherlockOS
 and the CI have, and says so without them.
+
+The fake CalDAV (`fake_dav.rs`) answers as iCloud does: the principal under `/caldav/`, the
+home on another « host » (`/caldav-p42/1234567890/calendars/`), unprefixed `DAV:` elements,
+colours with their opacity, `calendar-data` escaped. It holds « Maison » (a dinner on
+18 December 2026 in Paris, days of leave from the 24th to the 26th), « Travail » (a stand-up on
+Mondays and Thursdays at 09:30 in Paris, a review on the 19th in UTC), and a list of reminders;
+the inbox, the outbox and the notifications beside them. Only `ada@example.org` with
+`abcd-efgh-ijkl-mnop` opens it; it can answer 503. `desktop/icloud/tests/calendars.rs` runs the
+discovery, the window, a wrong password, Apple refusing and the network gone;
+`ical.rs` and `rrule.rs` test the rules (summer time, the last working day, the 29 February,
+`BYSETPOS`), the zones (an object's own `VTIMEZONE`) and broken objects.
+`desktop/icloud-agent/tests/calendars.rs` runs the worker: connecting, the cache (0600, without
+the password), offline, a calendar changed, a password revoked, « Se déconnecter », another
+account; `tests/bus.rs` the interface on a private bus; `tests/log.rs` looks for the password and
+the events in the log. The captures: `control-room-apple-calendars-*` and the bar's
+`calendar-icloud*`.
 
 `desktop/icloud/tests/sign_in.rs` runs each case end to end, and checks what must never
 travel: the password in any request, Apple's sign-in cookies sent to iCloud, iCloud's sent to

@@ -71,6 +71,11 @@ fn bench(name: &str, wallpapers: Vec<PathBuf>) -> (TempDir, App) {
         read: None,
         name: String::from("bench"),
     };
+    // Never this computer's name on « Téléphone » (lot PL-08): the captures hold it.
+    app.phone_link = crate::phone_link::PhoneLink {
+        computer: String::from("sherlockos"),
+        ..crate::phone_link::PhoneLink::default()
+    };
     // Never the user's MCP servers nor Claude Desktop's (lot A-44).
     app.mcp = crate::mcp::Mcp::at(
         Some(tmp.0.join("config").join(sherlock_mcp::FILE)),
@@ -659,7 +664,7 @@ fn the_sidebar_shows_its_sections_and_tab_follows_them() {
     use sherlock_ui::i18n::{Language, set_thread_language};
     let _theme = in_theme(Theme::Dark);
     // Tall enough for the whole sidebar.
-    let tall = (cr::WINDOW.0, 1210.0);
+    let tall = (cr::WINDOW.0, 1250.0);
     for (language, code, connections, system) in [
         (Language::French, "fr", "CONNEXIONS", "SYSTÈME"),
         (Language::English, "en", "CONNECTIONS", "SYSTEM"),
@@ -853,6 +858,62 @@ fn captures_of_the_apple_account() {
     assert!(capture(&app, "apple-account-adp-wide-dark", SIZES[0].0).exists());
     // In the narrow window too: the steps on the iPhone wrap.
     assert!(capture(&app, "apple-account-adp-narrow-dark", SIZES[1].0).exists());
+}
+
+/// « Calendriers et contacts » in the account's card (lot IC-11): not connected, with the
+/// password pasted and Apple's refusal; connected to two calendars; offline;
+/// `apple-calendars-<state>-<size>-dark`.
+#[test]
+fn captures_of_the_apple_calendars() {
+    use crate::icloud::{Calendars, Msg, Read};
+    let _theme = in_theme(Theme::Dark);
+    let (_tmp, mut app) = bench("capture-apple-calendars", Vec::new());
+    let _ = app.update(Message::Go(Page::Apple));
+    let read = Read {
+        state: String::from("ready"),
+        apple_id: String::from("ada@example.org"),
+        name: String::from("Ada Lovelace"),
+        kept: true,
+        ..Read::default()
+    };
+    let _ = app.update(Message::Icloud(Msg::Read(Some(read))));
+    let calendars = |state: &str, error: &str| Calendars {
+        state: state.to_owned(),
+        error: error.to_owned(),
+        calendars: match state {
+            "off" => Vec::new(),
+            _ => vec![
+                (String::from("Maison"), String::from("#34AADC")),
+                (String::from("Travail"), String::from("#FF2968")),
+                (String::from("Anniversaires"), String::from("#8E8E93")),
+            ],
+        },
+    };
+    let _ = app.update(Message::Icloud(Msg::Calendars(Some(calendars(
+        "off",
+        "wrong-password",
+    )))));
+    let _ = app.update(Message::Icloud(Msg::AppPassword(String::from(
+        "abcd-efgh-ijkl-mnop",
+    ))));
+    assert!(app.icloud.calendars_ready());
+    app.settle();
+    assert!(capture(&app, "apple-calendars-off-wide-dark", SIZES[0].0).exists());
+    assert!(capture(&app, "apple-calendars-off-narrow-dark", SIZES[1].0).exists());
+
+    let _ = app.update(Message::Icloud(Msg::Calendars(Some(calendars(
+        "ready", "",
+    )))));
+    assert!(app.icloud.app_password.is_empty());
+    app.settle();
+    assert!(capture(&app, "apple-calendars-ready-wide-dark", SIZES[0].0).exists());
+    assert!(capture(&app, "apple-calendars-ready-narrow-dark", SIZES[1].0).exists());
+
+    let _ = app.update(Message::Icloud(Msg::Calendars(Some(calendars(
+        "offline", "",
+    )))));
+    app.settle();
+    assert!(capture(&app, "apple-calendars-offline-wide-dark", SIZES[0].0).exists());
 }
 
 /// The Bluetooth page (lot D-26o) with what BlueZ would give: a headset connected at 80 %, a
@@ -2850,6 +2911,7 @@ mod graphics;
 mod keylight;
 mod modules;
 mod network;
+mod phone;
 mod recommendations;
 mod users;
 

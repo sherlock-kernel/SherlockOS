@@ -389,6 +389,237 @@ pub fn changed(bus: &Bus) {
     zbus::block_on(Fake::changed(&emitter)).unwrap();
 }
 
+/// A message of the Android phone as `MessagesOf()` gives it, with its attachments.
+pub type AndroidLine = (u64, i64, bool, String, String, Vec<(i64, String, Vec<u8>)>);
+/// A line of `org.sherlockos.Android1`'s `Devices()`.
+pub type DeviceRow = (String, String, String, String, bool, String);
+
+/// What the fake `sherlockos-android` holds and what it was asked, in order.
+#[derive(Default)]
+pub struct AndroidState {
+    pub devices: Vec<DeviceRow>,
+    /// The phone `org.sherlockos.Android1.Phone` holds.
+    pub device: String,
+    pub messages: String,
+    pub contacts_part: String,
+    pub conversations: Vec<Row>,
+    pub lines: HashMap<String, Vec<AndroidLine>>,
+    pub contacts: Vec<(String, String)>,
+    pub asked: Vec<String>,
+}
+
+/// The fake `org.sherlockos.Android1`: its devices.
+pub struct FakeAndroid(pub Arc<Mutex<AndroidState>>);
+
+#[zbus::interface(name = "org.sherlockos.Android1")]
+impl FakeAndroid {
+    fn devices(&self) -> Vec<DeviceRow> {
+        self.0.lock().unwrap().devices.clone()
+    }
+
+    #[zbus(signal)]
+    pub async fn changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+}
+
+/// The fake `org.sherlockos.Android1.Phone`.
+pub struct FakeAndroidPhone(pub Arc<Mutex<AndroidState>>);
+
+impl FakeAndroidPhone {
+    fn log(&self, line: String) {
+        self.0.lock().unwrap().asked.push(line);
+    }
+}
+
+#[zbus::interface(name = "org.sherlockos.Android1.Phone")]
+impl FakeAndroidPhone {
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn device(&self) -> String {
+        self.0.lock().unwrap().device.clone()
+    }
+
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn messages(&self) -> String {
+        self.0.lock().unwrap().messages.clone()
+    }
+
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn contacts(&self) -> String {
+        self.0.lock().unwrap().contacts_part.clone()
+    }
+
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn contacts_count(&self) -> u32 {
+        u32::try_from(self.0.lock().unwrap().contacts.len()).unwrap()
+    }
+
+    fn conversations(&self) -> Vec<Row> {
+        self.0.lock().unwrap().conversations.clone()
+    }
+
+    fn messages_of(&self, key: &str) -> Vec<AndroidLine> {
+        let state = self.0.lock().unwrap();
+        state.lines.get(key).cloned().unwrap_or_default()
+    }
+
+    fn send(&self, number: &str, text: &str) -> zbus::fdo::Result<()> {
+        let valid = number
+            .split(',')
+            .all(|n| phone::number::dialable(n).is_some_and(|n| !n.is_empty()));
+        if !valid || text.trim().is_empty() {
+            return Err(zbus::fdo::Error::InvalidArgs("not a number".into()));
+        }
+        self.log(format!("Send {number} {text}"));
+        Ok(())
+    }
+
+    fn retry(&self, id: u64) {
+        self.log(format!("Retry {id}"));
+    }
+
+    fn mark_read(&self, key: &str) {
+        self.log(format!("MarkRead {key}"));
+        let mut state = self.0.lock().unwrap();
+        if let Some(c) = state.conversations.iter_mut().find(|c| c.0 == key) {
+            c.6 = 0;
+        }
+    }
+
+    fn save_attachment(&self, id: u64, part: i64) {
+        self.log(format!("SaveAttachment {id} {part}"));
+    }
+
+    fn search_contacts(&self, query: &str) -> Vec<(String, String)> {
+        let query = query.trim().to_lowercase();
+        let state = self.0.lock().unwrap();
+        state
+            .contacts
+            .iter()
+            .filter(|(name, _)| query.is_empty() || name.to_lowercase().contains(&query))
+            .cloned()
+            .collect()
+    }
+
+    #[zbus(signal)]
+    pub async fn changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+}
+
+/// A small picture, as the phone's thumbnails are: a PNG.
+pub fn thumbnail() -> Vec<u8> {
+    let picture = image::RgbaImage::from_fn(24, 24, |x, y| {
+        image::Rgba([40 + 8 * x as u8, 90 + 6 * y as u8, 200, 255])
+    });
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    picture
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .unwrap();
+    bytes.into_inner()
+}
+
+/// The id of the fake Android phone.
+pub const GALAXY: &str = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6";
+
+/// An Android phone linked through KDE Connect: two conversations (one unread, one a group
+/// whose last message is a photo), two contacts.
+pub fn galaxy() -> AndroidState {
+    let mut lines = HashMap::new();
+    lines.insert(
+        "android:612345678".to_owned(),
+        vec![
+            (
+                1,
+                1_797_500_000,
+                false,
+                "Coucou".to_owned(),
+                "received".to_owned(),
+                Vec::new(),
+            ),
+            (
+                2,
+                1_797_500_100,
+                true,
+                "Salut !".to_owned(),
+                "sent".to_owned(),
+                Vec::new(),
+            ),
+            (
+                3,
+                1_797_601_000,
+                false,
+                "Regarde".to_owned(),
+                "received".to_owned(),
+                vec![(901, "image/jpeg".to_owned(), thumbnail())],
+            ),
+        ],
+    );
+    AndroidState {
+        devices: vec![(
+            GALAXY.into(),
+            "Galaxy S24".into(),
+            "phone".into(),
+            "paired".into(),
+            true,
+            String::new(),
+        )],
+        device: GALAXY.into(),
+        messages: "on".into(),
+        contacts_part: "on".into(),
+        conversations: vec![
+            (
+                "android:612345678".into(),
+                "06 12 34 56 78".into(),
+                "Marie Curie".into(),
+                1_797_601_000,
+                "Regarde".into(),
+                false,
+                1,
+            ),
+            (
+                "android:655443322,698765432".into(),
+                "+33 6 98 76 54 32, 06 55 44 33 22".into(),
+                "Paul Langevin, Irène Joliot".into(),
+                1_797_590_000,
+                "Photo".into(),
+                false,
+                0,
+            ),
+        ],
+        lines,
+        contacts: vec![
+            ("Marie Curie".into(), "06 12 34 56 78".into()),
+            ("Paul Langevin".into(), "+33 6 98 76 54 32".into()),
+        ],
+        asked: Vec::new(),
+    }
+}
+
+/// The fake `sherlockos-android` served on `bus` under its name.
+pub fn serve_android(bus: &mut Bus, state: AndroidState) -> Arc<Mutex<AndroidState>> {
+    let state = Arc::new(Mutex::new(state));
+    let connection = zbus::blocking::connection::Builder::address(bus.address.as_str())
+        .unwrap()
+        .name(phone_app::service::android::NAME)
+        .unwrap()
+        .serve_at(
+            phone_app::service::android::PATH,
+            FakeAndroid(state.clone()),
+        )
+        .unwrap()
+        .serve_at(
+            phone_app::service::android::PATH,
+            FakeAndroidPhone(state.clone()),
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+    bus.served.push(connection);
+    state
+}
+
+/// What the fake Android service was asked since the last call.
+pub fn android_asked(state: &Arc<Mutex<AndroidState>>) -> Vec<String> {
+    std::mem::take(&mut state.lock().unwrap().asked)
+}
+
 /// Runs `task` as iced would, and the tasks of the messages it gives, until none is left.
 pub fn drain(app: &mut App, task: Task<Message>) {
     let mut queue = vec![task];

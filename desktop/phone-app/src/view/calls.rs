@@ -12,7 +12,7 @@ use sherlock_ui::{color, metrics, typography};
 use super::{Which, avatar, centered, hang_up_button, note};
 use crate::app::{App, Message};
 use crate::look;
-use crate::service::{Ask, Call, Refusal, Snapshot};
+use crate::service::{Ask, Call, Kind, Refusal, Snapshot};
 
 /// The id of the keypad's number field.
 pub const NUMBER: &str = "phone-number";
@@ -122,7 +122,9 @@ impl App {
                 Refusal::Silent => t::DIAL_SILENT.get(),
             }));
         }
-        all = all.push(note(t::NO_HISTORY.get()));
+        if s.kind == Kind::Iphone {
+            all = all.push(note(t::NO_HISTORY.get()));
+        }
         centered(all)
     }
 
@@ -267,7 +269,7 @@ impl App {
         if let Some(failure) = &self.failure
             && !matches!(
                 failure.ask,
-                Ask::Send { .. } | Ask::MarkRead(_) | Ask::Retry(_)
+                Ask::Send { .. } | Ask::MarkRead(_) | Ask::Retry(_) | Ask::SaveAttachment { .. }
             )
         {
             all = all.push(ui::warning(t::CALL_SILENT.get()));

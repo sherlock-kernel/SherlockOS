@@ -6,7 +6,7 @@ use std::time::Duration;
 use phone::bus::Part;
 
 use super::*;
-use crate::service::{Call, Conversation, Status};
+use crate::service::{Call, Conversation, Kind, Status};
 
 fn conversation(key: &str, number: &str, title: &str, unread: u32) -> Conversation {
     Conversation {
@@ -37,6 +37,7 @@ fn snapshot() -> Snapshot {
             conversation("698765432", "0698765432", "0698765432", 0),
         ],
         call_list: Vec::new(),
+        kind: Kind::Iphone,
     }
 }
 
@@ -77,6 +78,7 @@ fn a_conversation_opens_on_messages_and_closes_when_the_service_forgets_it() {
             outgoing: false,
             text: "Salut".into(),
             status: Status::Received,
+            attachments: Vec::new(),
         }]),
     ));
     assert_eq!(app.thread.len(), 1);
@@ -328,4 +330,56 @@ fn a_number_typed_is_recognised() {
     assert_eq!(typed_number("06"), None, "two digits are not a number yet");
     assert_eq!(typed_number("Marie"), None);
     assert_eq!(typed_number("06a"), None);
+}
+
+#[test]
+fn the_android_phone_dials_through_hfp_only_when_hfp_holds_it() {
+    let mut android = snapshot();
+    android.phone = "Galaxy S24".into();
+    android.kind = Kind::Android;
+    android.calls = Part::Off;
+    let mut bluetooth = snapshot();
+    bluetooth.call_list = vec![Call {
+        path: "/org/pipewire/Telephony/ag0/call1".into(),
+        number: "+33612345678".into(),
+        title: "Marie Curie".into(),
+        state: CallState::Incoming,
+    }];
+    // Another phone over Bluetooth: its calls are shown, not dialled from the Android phone.
+    let shown = service::combine(Some(&bluetooth), &android);
+    assert_eq!(shown.calls, Part::Off);
+    assert_eq!(shown.call_list.len(), 1);
+    assert_eq!(shown.kind, Kind::Android);
+    // The same phone over both links, its name written either way.
+    bluetooth.phone = "galaxy s24".into();
+    assert!(service::same_phone(&bluetooth, &android));
+    assert_eq!(service::combine(Some(&bluetooth), &android).calls, Part::On);
+    // No Bluetooth service.
+    assert_eq!(service::combine(None, &android).calls, Part::Off);
+}
+
+#[test]
+fn a_request_goes_to_the_phone_that_answers_it() {
+    let send = Ask::Send {
+        number: "0612345678".into(),
+        text: "x".into(),
+    };
+    assert_eq!(send.target(Kind::Android), Kind::Android);
+    assert_eq!(send.target(Kind::Iphone), Kind::Iphone);
+    assert_eq!(
+        Ask::MarkRead("android:612345678".into()).target(Kind::Iphone),
+        Kind::Android
+    );
+    assert_eq!(
+        Ask::MarkRead("612345678".into()).target(Kind::Android),
+        Kind::Iphone
+    );
+    assert_eq!(
+        Ask::Dial("0612345678".into()).target(Kind::Android),
+        Kind::Iphone
+    );
+    assert_eq!(
+        Ask::SaveAttachment { id: 1, part: 2 }.target(Kind::Iphone),
+        Kind::Android
+    );
 }

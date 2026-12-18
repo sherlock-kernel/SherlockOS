@@ -1,5 +1,6 @@
-//! The window: its title bar, the column with the phone and the sections, the section open on
-//! the right; a call that rings shows over every section.
+//! The window: its title bar, the column with the phone (or the two phones, the one shown
+//! chosen there) and the sections, the section open on the right; a call that rings shows over
+//! every section.
 
 use iced::widget::{Column, Space, column, container, mouse_area, row, space, text};
 use iced::{Alignment, Element, Length, Padding};
@@ -11,7 +12,7 @@ use sherlock_ui::{color, metrics, theme, typography};
 
 use crate::app::{App, Message, Section, Service, WindowAction};
 use crate::look;
-use crate::service::{Call, CallState, Snapshot};
+use crate::service::{Call, CallState, Kind, Snapshot};
 
 mod calls;
 mod contacts;
@@ -64,6 +65,11 @@ impl App {
     }
 
     fn reach(&self) -> Reach<'_> {
+        if self.kind == Kind::Android
+            && let Some(android) = self.android.as_deref()
+        {
+            return Reach::Phone(android);
+        }
         match &self.service {
             Service::Reading => Reach::Reading,
             Service::Absent => Reach::Absent,
@@ -91,7 +97,7 @@ impl App {
         let line = row![
             badge,
             ui::body(t::NAME.get()).font(typography::ui_semibold()),
-            ui::ellipsis(t::TAGLINE.get()).color(color::palette().text_tertiary),
+            ui::ellipsis(self.tagline()).color(color::palette().text_tertiary),
             space::horizontal(),
             controls,
         ]
@@ -146,7 +152,7 @@ impl App {
             Some(Message::OpenSettings),
         );
         let (vertical, horizontal) = look::SIDEBAR_PADDING;
-        let side = column![self.phone_card(), sections, space::vertical(), settings]
+        let side = column![self.phone_cards(), sections, space::vertical(), settings]
             .spacing(metrics::GAP_SECTION);
         container(side)
             .width(look::SIDEBAR_WIDTH)
@@ -154,6 +160,51 @@ impl App {
             .padding([vertical, horizontal])
             .style(theme::sidebar)
             .into()
+    }
+
+    /// The title bar's line: the phone shown's.
+    fn tagline(&self) -> &'static str {
+        match self.snapshot().map(|s| s.kind) {
+            Some(Kind::Android) => t::TAGLINE_ANDROID.get(),
+            _ => t::TAGLINE.get(),
+        }
+    }
+
+    /// The phone's card; with two phones (an iPhone and an Android phone), a card each, the one
+    /// shown highlighted and the other a button that shows it.
+    fn phone_cards(&self) -> Element<'_, Message> {
+        let phones = self.phones();
+        if phones.len() < 2 {
+            return self.phone_card();
+        }
+        let p = color::palette();
+        let mut cards = Column::new().spacing(metrics::GAP_TIGHT);
+        for phone in phones {
+            let (state, tint) = if phone.connected {
+                (t::CONNECTED.get(), p.accent)
+            } else {
+                (t::NOT_CONNECTED.get(), p.text_tertiary)
+            };
+            let body = card_body(phone.name().to_owned(), state, tint);
+            let shown = phone.kind == self.kind;
+            let card = container(body)
+                .width(Length::Fill)
+                .padding(look::PHONE_CARD_PADDING);
+            let card: Element<'_, Message> = if shown {
+                card.style(look::phone_card).into()
+            } else {
+                ui::pressable(
+                    iced::widget::button(card)
+                        .width(Length::Fill)
+                        .padding(0)
+                        .style(look::row(false))
+                        .on_press(Message::Show(phone.kind)),
+                    true,
+                )
+            };
+            cards = cards.push(card);
+        }
+        cards.into()
     }
 
     /// The phone's name and whether it is linked. Its battery is the desktop's « Batteries »'.
@@ -172,11 +223,7 @@ impl App {
                 p.text_tertiary,
             ),
             Reach::Phone(s) => {
-                let name = if s.phone.is_empty() {
-                    s.address.clone()
-                } else {
-                    s.phone.clone()
-                };
+                let name = s.name().to_owned();
                 if s.connected {
                     (name, t::CONNECTED.get(), p.accent)
                 } else {
@@ -184,32 +231,11 @@ impl App {
                 }
             }
         };
-        let glyph = container(ui::icon(Icon::Phone, 18.0, p.accent_text))
-            .center(look::PHONE_GLYPH)
-            .style(look::phone_tile(look::PHONE_GLYPH / 2.0));
-        let dot = container(Space::new())
-            .width(look::DOT)
-            .height(look::DOT)
-            .style(look::dot(tint));
-        let state = row![dot, ui::description(state)]
-            .spacing(metrics::GAP_TIGHT * 3.0)
-            .align_y(Alignment::Center);
-        let texts = column![
-            ui::ellipsis(name)
-                .font(typography::ui_semibold())
-                .width(Length::Fill),
-            state
-        ]
-        .spacing(metrics::GAP_TIGHT);
-        container(
-            row![glyph, texts]
-                .spacing(metrics::GAP_ICON)
-                .align_y(Alignment::Center),
-        )
-        .width(Length::Fill)
-        .padding(look::PHONE_CARD_PADDING)
-        .style(look::phone_card)
-        .into()
+        container(card_body(name, state, tint))
+            .width(Length::Fill)
+            .padding(look::PHONE_CARD_PADDING)
+            .style(look::phone_card)
+            .into()
     }
 
     /// The section open, under the strip of a call that rings elsewhere, or what keeps the
@@ -229,12 +255,18 @@ impl App {
                 t::NO_PHONE_LINE.get(),
                 true,
             ),
-            Reach::Phone(s) if !s.connected && nothing_held(s) => empty(
-                Icon::Bluetooth,
-                sherlock_ui::t!("phone-app-away", phone = phone_name(s)),
-                t::AWAY_LINE.get(),
-                true,
-            ),
+            Reach::Phone(s) if !s.connected && nothing_held(s) => {
+                let (glyph, line) = match s.kind {
+                    Kind::Iphone => (Icon::Bluetooth, t::AWAY_LINE.get()),
+                    Kind::Android => (Icon::Phone, t::ANDROID_AWAY_LINE.get()),
+                };
+                empty(
+                    glyph,
+                    sherlock_ui::t!("phone-app-away", phone = phone_name(s)),
+                    line,
+                    true,
+                )
+            }
             Reach::Phone(s) => {
                 let section = match self.section {
                     Section::Messages => self.messages(s),
@@ -243,18 +275,20 @@ impl App {
                 };
                 let mut page = Column::new();
                 if !s.connected {
-                    page = page.push(
-                        container(note(sherlock_ui::t!(
-                            "phone-app-away-note",
-                            phone = phone_name(s)
-                        )))
-                        .padding(Padding {
-                            top: look::PAGE_PADDING.0,
-                            right: look::PAGE_PADDING.1,
-                            bottom: 0.0,
-                            left: look::PAGE_PADDING.1,
-                        }),
-                    );
+                    let away = match s.kind {
+                        Kind::Iphone => {
+                            sherlock_ui::t!("phone-app-away-note", phone = phone_name(s))
+                        }
+                        Kind::Android => {
+                            sherlock_ui::t!("phone-app-android-away-note", phone = phone_name(s))
+                        }
+                    };
+                    page = page.push(container(note(away)).padding(Padding {
+                        top: look::PAGE_PADDING.0,
+                        right: look::PAGE_PADDING.1,
+                        bottom: 0.0,
+                        left: look::PAGE_PADDING.1,
+                    }));
                 }
                 if self.section != Section::Calls
                     && let Some(call) = self.current_call()
@@ -337,8 +371,28 @@ impl App {
 
     /// The empty state of a part that does not work, or `None` when it does.
     fn part_state(&self, part: Part, which: Which) -> Option<Element<'_, Message>> {
+        let android = self.snapshot().is_some_and(|s| s.kind == Kind::Android);
         let (glyph, title, line, settings) = match (part, which) {
             (Part::On, _) => return None,
+            // KDE Connect cannot dial: HFP's phone is another, or none.
+            (_, Which::Calls) if android => (
+                Icon::Bluetooth,
+                t::ANDROID_CALLS.get(),
+                t::ANDROID_CALLS_LINE.get(),
+                true,
+            ),
+            (Part::Waiting | Part::Pairing, Which::Messages) if android => (
+                Icon::Message,
+                t::ANDROID_MESSAGES_WAITING.get(),
+                t::ANDROID_MESSAGES_WAITING_LINE.get(),
+                false,
+            ),
+            (Part::Waiting | Part::Pairing, Which::Contacts) if android => (
+                Icon::Person,
+                t::ANDROID_CONTACTS_WAITING.get(),
+                t::ANDROID_CONTACTS_WAITING_LINE.get(),
+                false,
+            ),
             (Part::Off, _) => (which.icon(), which.off(), t::OFF_LINE.get(), true),
             (Part::Unavailable, Which::Calls) => (
                 Icon::Warning,
@@ -417,11 +471,33 @@ impl Which {
 
 /// The phone's name, else its address.
 fn phone_name(s: &Snapshot) -> String {
-    if s.phone.is_empty() {
-        s.address.clone()
-    } else {
-        s.phone.clone()
-    }
+    s.name().to_owned()
+}
+
+/// A phone's glyph, name and state.
+fn card_body<'a>(name: String, state: &'a str, tint: color::Color) -> Element<'a, Message> {
+    let p = color::palette();
+    let glyph = container(ui::icon(Icon::Phone, 18.0, p.accent_text))
+        .center(look::PHONE_GLYPH)
+        .style(look::phone_tile(look::PHONE_GLYPH / 2.0));
+    let dot = container(Space::new())
+        .width(look::DOT)
+        .height(look::DOT)
+        .style(look::dot(tint));
+    let state = row![dot, ui::description(state)]
+        .spacing(metrics::GAP_TIGHT * 3.0)
+        .align_y(Alignment::Center);
+    let texts = column![
+        ui::ellipsis(name)
+            .font(typography::ui_semibold())
+            .width(Length::Fill),
+        state
+    ]
+    .spacing(metrics::GAP_TIGHT);
+    row![glyph, texts]
+        .spacing(metrics::GAP_ICON)
+        .align_y(Alignment::Center)
+        .into()
 }
 
 /// Nothing of the phone to show: no conversation, no call.

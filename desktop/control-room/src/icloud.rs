@@ -14,6 +14,8 @@ use zeroize::Zeroize;
 /// The service on the session bus.
 const NAME: &str = "org.sherlockos.ICloud1";
 const PATH: &str = "/org/sherlockos/ICloud1";
+/// Its calendars and contacts, with the app-specific password (lot IC-11).
+const DAV: &str = "org.sherlockos.ICloud1.Dav";
 
 /// Longest wait for a call.
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -63,6 +65,17 @@ impl Read {
     }
 }
 
+/// What the service says of calendars and contacts (lot IC-11).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Calendars {
+    /// `off`, `connecting`, `ready`, `offline`.
+    pub state: String,
+    /// `wrong-password`, `revoked`, `refused`, `offline`, `unexpected`; empty for none.
+    pub error: String,
+    /// The calendars' names and colours.
+    pub calendars: Vec<(String, String)>,
+}
+
 #[derive(Debug, Clone)]
 pub enum Msg {
     /// Read again: the page opens, or a tick while it is shown.
@@ -83,6 +96,16 @@ pub enum Msg {
     Cancel,
     /// A call ended.
     Done,
+    /// Calendars and contacts read (lot IC-11).
+    Calendars(Option<Calendars>),
+    /// The app-specific password typed or pasted.
+    AppPassword(String),
+    /// « Créer un mot de passe pour app »: Apple's page in the browser.
+    CreateAppPassword,
+    /// « Connecter ».
+    ConnectCalendars,
+    /// « Déconnecter ».
+    DisconnectCalendars,
 }
 
 /// The card's state.
@@ -99,9 +122,24 @@ pub struct Icloud {
     pub sent: bool,
     /// The buttons « SMS au •• 42 », one per number Apple gave.
     pub sms_labels: Vec<(u32, String)>,
+    /// Calendars and contacts, `None` while the service does not say (lot IC-11).
+    pub calendars: Option<Calendars>,
+    /// The app-specific password in its field, emptied once sent.
+    pub app_password: String,
 }
 
 impl Icloud {
+    /// « Connecter » can be pressed: something that looks like an app-specific password, and
+    /// no connection under way.
+    pub fn calendars_ready(&self) -> bool {
+        let letters = self
+            .app_password
+            .chars()
+            .filter(char::is_ascii_alphabetic)
+            .count();
+        letters == 16 && self.calendars.as_ref().is_some_and(|c| c.state == "off")
+    }
+
     /// The form can be sent: an Apple ID with an « @ » (or the account's own), a password.
     pub fn ready(&self) -> bool {
         let state = self.read.as_ref().map(|r| r.state.as_str());
@@ -114,7 +152,45 @@ impl Icloud {
 
     pub fn update(&mut self, message: Msg) -> Task<Msg> {
         match message {
-            Msg::Tick | Msg::Done => Task::perform(read(), Msg::Read),
+            Msg::Tick | Msg::Done => Task::batch([
+                Task::perform(read(), Msg::Read),
+                Task::perform(read_calendars(), Msg::Calendars),
+            ]),
+            Msg::Calendars(calendars) => {
+                if calendars.as_ref().is_some_and(|c| c.state != "off") {
+                    self.app_password.zeroize();
+                }
+                self.calendars = calendars;
+                Task::none()
+            }
+            Msg::AppPassword(mut typed) => {
+                self.app_password.zeroize();
+                if typed.chars().count() <= 64 {
+                    self.app_password = typed.chars().filter(|c| !c.is_control()).collect();
+                }
+                typed.zeroize();
+                Task::none()
+            }
+            Msg::CreateAppPassword => {
+                crate::about::launch(
+                    "xdg-open".into(),
+                    vec![sherlock_ui::icloud::APP_PASSWORDS_PAGE.into()],
+                );
+                Task::none()
+            }
+            Msg::ConnectCalendars => {
+                if !self.calendars_ready() {
+                    return Task::none();
+                }
+                let password = std::mem::take(&mut self.app_password);
+                if let Some(calendars) = self.calendars.as_mut() {
+                    // Shown at once; the service says the rest.
+                    calendars.state = "connecting".to_owned();
+                    calendars.error.clear();
+                }
+                Task::perform(call(Call::Connect(password)), |()| Msg::Done)
+            }
+            Msg::DisconnectCalendars => Task::perform(call(Call::Disconnect), |()| Msg::Done),
             Msg::Read(read) => {
                 if let Some(read) = &read {
                     if read.state != "needs-code" {
@@ -240,6 +316,55 @@ async fn read() -> Option<Read> {
     Some(from_properties(&all))
 }
 
+/// Calendars and contacts, when the service serves them.
+async fn read_calendars() -> Option<Calendars> {
+    let bus = bus().await.ok()?;
+    let reply = bus
+        .call_method(
+            Some(NAME),
+            PATH,
+            Some("org.freedesktop.DBus.Properties"),
+            "GetAll",
+            &(DAV,),
+        )
+        .await
+        .ok()?;
+    let all: HashMap<String, OwnedValue> = reply.body().deserialize().ok()?;
+    let listed = bus
+        .call_method(Some(NAME), PATH, Some(DAV), "Calendars", &())
+        .await
+        .ok()?;
+    let calendars: Vec<(String, String, String)> = listed.body().deserialize().ok()?;
+    Some(calendars_from(&all, calendars))
+}
+
+/// The calendars' properties and list, bounded.
+pub fn calendars_from(
+    all: &HashMap<String, OwnedValue>,
+    calendars: Vec<(String, String, String)>,
+) -> Calendars {
+    let text = |key: &str| {
+        all.get(key)
+            .and_then(|v| String::try_from(v.clone()).ok())
+            .map(|s| s.chars().take(64).collect())
+            .unwrap_or_default()
+    };
+    Calendars {
+        state: text("State"),
+        error: text("Error"),
+        calendars: calendars
+            .into_iter()
+            .take(200)
+            .map(|(_, name, color)| {
+                (
+                    name.chars().take(128).collect(),
+                    color.chars().take(9).collect(),
+                )
+            })
+            .collect(),
+    }
+}
+
 /// The properties read, bounded: a property missing or of another type is empty.
 pub fn from_properties(all: &HashMap<String, OwnedValue>) -> Read {
     let text = |key: &str| {
@@ -292,6 +417,9 @@ async fn sign_in(apple_id: String, mut password: String) {
 }
 
 enum Call {
+    /// The app-specific password, emptied once sent.
+    Connect(String),
+    Disconnect,
     Code(String, u32),
     Sms(u32),
     Retry,
@@ -303,6 +431,20 @@ async fn call(call: Call) {
     let called = async {
         let bus = bus().await?;
         match &call {
+            Call::Connect(password) => {
+                bus.call_method(
+                    Some(NAME),
+                    PATH,
+                    Some(DAV),
+                    "Connect",
+                    &(password.as_str(),),
+                )
+                .await?
+            }
+            Call::Disconnect => {
+                bus.call_method(Some(NAME), PATH, Some(DAV), "Disconnect", &())
+                    .await?
+            }
             Call::Code(code, phone) => {
                 bus.call_method(
                     Some(NAME),
@@ -328,7 +470,11 @@ async fn call(call: Call) {
         };
         zbus::Result::Ok(())
     };
-    if let Err(error) = called.await {
+    let result = called.await;
+    if let Call::Connect(mut password) = call {
+        password.zeroize();
+    }
+    if let Err(error) = result {
         tracing::warn!(%error, "the iCloud service");
     }
 }
@@ -396,6 +542,30 @@ mod tests {
             ..read
         };
         assert_eq!((device.sms_number(), device.sms_phone()), (None, 0));
+    }
+
+    #[test]
+    fn connect_waits_for_sixteen_letters_and_empties_the_field() {
+        let mut icloud = with("ready");
+        let _ = icloud.update(Msg::Calendars(Some(Calendars {
+            state: "off".to_owned(),
+            ..Calendars::default()
+        })));
+        let _ = icloud.update(Msg::AppPassword("abcd-efgh-ijkl".to_owned()));
+        assert!(!icloud.calendars_ready());
+        let _ = icloud.update(Msg::AppPassword("abcd-efgh-ijkl-mnop".to_owned()));
+        assert!(icloud.calendars_ready());
+        let _ = icloud.update(Msg::ConnectCalendars);
+        assert!(icloud.app_password.is_empty());
+        assert_eq!(icloud.calendars.as_ref().unwrap().state, "connecting");
+        assert!(!icloud.calendars_ready());
+        // Connected: a password typed meanwhile is dropped.
+        let _ = icloud.update(Msg::AppPassword("abcd-efgh-ijkl-mnop".to_owned()));
+        let _ = icloud.update(Msg::Calendars(Some(Calendars {
+            state: "ready".to_owned(),
+            ..Calendars::default()
+        })));
+        assert!(icloud.app_password.is_empty());
     }
 
     #[test]

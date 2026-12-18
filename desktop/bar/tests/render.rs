@@ -464,6 +464,77 @@ fn board_quick(state: &mut Bar) {
     state.quick.settings = Some(PathBuf::from("notifications.conf"));
 }
 
+/// The agenda under the calendar with iCloud's calendars (lot IC-11): today's event, tomorrow's
+/// two, a day's event on Thursday, each after its calendar's colour; `calendar-icloud` and
+/// `calendar-icloud-light`. Then today without events, `calendar-icloud-free`.
+#[test]
+fn the_agenda_shows_the_icloud_events() {
+    use bar::agenda::{Agenda, Day, Item};
+    let item = |title: &str, when: &str, rgb: (u8, u8, u8)| Item {
+        title: title.to_owned(),
+        when: when.to_owned(),
+        color: Some(iced::Color::from_rgb8(rgb.0, rgb.1, rgb.2)),
+    };
+    let (blue, red, grey) = ((0x34, 0xAA, 0xDC), (0xFF, 0x29, 0x68), (0x8E, 0x8E, 0x93));
+    let agenda = Agenda::Days(vec![
+        Day {
+            label: String::from("Aujourd'hui"),
+            items: vec![item("Appel avec Léa", "22:00 – 22:30", blue)],
+        },
+        Day {
+            label: String::from("Demain"),
+            items: vec![
+                item("Point d'équipe", "09:30 – 10:00", red),
+                item(
+                    "Dîner chez Léa et Marc, au restaurant du port",
+                    "19:30 – 22:00",
+                    blue,
+                ),
+            ],
+        },
+        Day {
+            label: String::from("jeu. 26 nov."),
+            items: vec![item("Anniversaire de Marc", "Journée", grey)],
+        },
+    ]);
+    for (which, suffix) in [(Theme::Dark, ""), (Theme::Light, "-light")] {
+        in_theme(which, || {
+            let mut state = sample();
+            state.panel_margins = panel::margins(false);
+            state.month = Some(Month {
+                year: 2026,
+                month: 11,
+            });
+            state.history = board_history();
+            state.agenda = agenda.clone();
+            panel::reserve_agenda(state.agenda.lines());
+            assert_eq!(panel::agenda_lines(), 7);
+            let size = panel_size(&state, Panel::Calendar);
+            let ui = Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Calendar));
+            assert_written(capture(ui, &format!("calendar-icloud{suffix}")));
+        });
+    }
+    in_theme(Theme::Dark, || {
+        let mut state = sample();
+        state.panel_margins = panel::margins(false);
+        state.history = board_history();
+        state.agenda = Agenda::Days(vec![
+            Day {
+                label: String::from("Aujourd'hui"),
+                items: Vec::new(),
+            },
+            Day {
+                label: String::from("ven. 27 nov."),
+                items: vec![item("Revue du budget", "14:00 – 15:30", red)],
+            },
+        ]);
+        panel::reserve_agenda(state.agenda.lines());
+        let size = panel_size(&state, Panel::Calendar);
+        let ui = Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Calendar));
+        assert_written(capture(ui, "calendar-icloud-free"));
+    });
+}
+
 /// The panels in each theme: `calendar` (the calendar over the board's notifications),
 /// `control-centre` (the board's quick settings), `control-centre-keyboard` (the same with a
 /// keyboard backlight), `control-centre-empty` (no service: what a

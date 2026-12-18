@@ -23,6 +23,12 @@ pub const SEND_FAILED_BODY: Tr = Tr("android-send-failed-body");
 /// The name of a file the phone sent without one.
 pub const FILE: Tr = Tr("android-file");
 
+/// What an MMS without text shows in the list of conversations (lot AN-08).
+pub const SMS_PHOTO: Tr = Tr("android-sms-photo");
+pub const SMS_VIDEO: Tr = Tr("android-sms-video");
+pub const SMS_AUDIO: Tr = Tr("android-sms-audio");
+pub const SMS_ATTACHMENT: Tr = Tr("android-sms-attachment");
+
 /// « 3 fichiers ».
 pub fn files(count: usize) -> String {
     crate::t!("android-files", count = count)

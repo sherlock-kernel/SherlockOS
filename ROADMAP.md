@@ -795,7 +795,7 @@ FUSE, the state of each file, a fake iCloud server for every test.
 | IC-08 | iCloud Photos' calls: the library by pages, the smart albums, the user's albums, the originals, the Live Photos' videos, the renderings; against the fake server | Done (#1391) |
 | IC-09 | « Photos iCloud » in the file system and Evidence: « Photothèque » by month, « Favoris », « Vidéos », the albums, thumbnails from Apple's renderings, HEIC and Live Photos | Planned |
 | IC-10 | Advanced Data Protection: the approval on a trusted device (`enableDeviceConsentForPCS`, `requestPCS`), asked again when it expires | Planned |
-| IC-11 | Calendars: CalDAV with an app-specific password, the events in the bar's calendar panel | Planned |
+| IC-11 | Calendars: CalDAV with an app-specific password, the events in the bar's calendar panel | Done (#1418) |
 | IC-12 | Contacts: CardDAV with the same password, in the launcher's search | Planned |
 | IC-13 | The owner's test plan on his account (`docs/icloud-test-plan.md`) | Planned |
 
@@ -817,7 +817,7 @@ group conversation, no media.
 | PL-05 | Contacts: PBAP through obexd, in memory, the names on messages and calls; tested against a fake obexd | Done |
 | PL-06 | Calls: HFP's hands-free role through PipeWire's `org.pipewire.Telephony`, the incoming call's notification with « Répondre » and « Refuser », dialling, hanging up, « Muet », the keypad; tested against a fake telephony service | Done |
 | PL-07 | « Téléphone », the application: conversations and replies with iOS' limits said, calls and the dial pad, the call window; captures | Done |
-| PL-08 | Control Room › « Téléphone »: the guided set-up (pairing, the iPhone's « Afficher les notifications » and « Synchroniser les contacts »), the state and switch of each part, the iPhone's applications each with « Muet », « Tout effacer »; the owner's test plan | Planned |
+| PL-08 | Control Room › « Téléphone »: the guided set-up (pairing, the iPhone's « Afficher les notifications » and « Synchroniser les contacts »), the state and switch of each part, the iPhone's applications each with « Muet », « Tout effacer »; the owner's test plan | Done |
 | PL-09 | The iPhone's battery (BlueZ's `Battery1`: HFP's `battchg`, or the BLE Battery Service; charging unknown) fed into the desktop's shared « Batteries » surface once it lands | Done |
 
 ## Android phones
@@ -838,11 +838,11 @@ Room page as the iPhone's (ADR 0078). Quick Share for files with Android phones,
 | AN-05 | Control Room › « Téléphone », Android: the set-up in French (the QR code to KDE Connect, the same Wi-Fi, the eight characters), the phones nearby, « Ajouter par adresse IP », the paired phone's state and parts, « Faire sonner », the applications muted, « Oublier ce téléphone »; the phone's signal (`kdeconnect.connectivity_report`) | Planned |
 | AN-06 | The battery with its charging fed into the shared « Batteries » surface (`org.sherlockos.BatterySource.KdeConnect`, PH-01), listed while the phone is linked; « Faire sonner » (`Ring` on `org.sherlockos.Android1`, the button in AN-05's page) | Done |
 | AN-07 | The phone's music on the desktop: the phone's player that plays as an MPRIS player of the session (`org.mpris.MediaPlayer2.kdeconnect_<device>`), shown by the bar's card and driven by its buttons, the media keys and the earbuds' | Done |
-| AN-07b | The clipboard both ways (a switch, on), which needs the compositor to give the shell socket the copied text and take one (`sherlock_clipboard_history_v1` version 2); the desktop's players on the phone | Planned |
-| AN-08 | Messages: the SMS and MMS history and sending, in « Téléphone » as a backend beside MAP (after PL-04, PL-07) | Planned |
+| AN-07b | The clipboard both ways (a switch, on), which needs the compositor to give the shell socket the copied text and take one (`sherlock_clipboard_history_v1` version 2); the desktop's players on the phone | Done |
+| AN-08 | Messages: the SMS and MMS history and sending, in « Téléphone » as a backend beside MAP (after PL-04, PL-07) | Done |
 | AN-09 | Calls: ringing, missed, the caller's name, « Couper la sonnerie »; answering stays HFP's (after PL-06) | Planned |
 | AN-10 | Files over KDE Connect: received into « Téléchargements » (a bar, « Afficher dans Evidence »), texts and links shown; sent from the sharing agent's picker, where the linked phones come first beside the Apple devices, reached by « Envoyer à un appareil… » in Evidence, the desktop and the launcher | Done |
-| AN-11 | The phone as touchpad and keyboard through the compositor; the commands the phone may run, listed by the user | Planned |
+| AN-11 | The phone as touchpad and keyboard through the compositor; the commands the phone may run, listed by the user | Done |
 | AN-12 | The `quick-share` library: the mDNS service and endpoint, UKEY2, the secure channel, the frames, the four-digit code; tested against a fake peer | Planned |
 | AN-13 | Quick Share receiving in `sherlockos-share`: the same « Recevoir » window as AirDrop's, the BLE advertisement for its length only, the request's sheet with the code | Planned |
 | AN-14 | Quick Share sending: Android devices beside Apple ones in the same picker, from Evidence, the launcher and the Dock | Planned |
@@ -985,7 +985,7 @@ Room's search, kept in its program's settings file, and keeps today's look by de
 | PZ-14 | The video's power: paused under a fullscreen or maximized window on every screen, while a game shows, in the game mode, on battery (`video-on-battery`: always, below a percentage, never); a lower frame rate (`video-fps`); its cost measured (`measure_the_cost_of_a_video_wallpaper`) | Done (#1393) |
 | PZ-15 | « Apparence »: « Ajouter une vidéo… » (file chooser), the still and a short preview made by mpv in its sandbox, video tiles animated on hover, « Retirer de la liste », « Vidéo sur batterie », « Fluidité de la vidéo », found by search | Done (#1398) |
 | PZ-16 | « Ajouter depuis un lien… »: yt-dlp downloads the video alone, at the screen's height at most, without cookies, into a cache of its own, in bubblewrap's sandbox with the home folder hidden, with its progress and its errors in French; the cache's size, « Supprimer » | Done (#1405) |
-| PZ-17 | A collection of free animated wallpapers, if their licences are clean and their size reasonable; otherwise none | Planned |
+| PZ-17 | A collection of free animated wallpapers, if their licences are clean and their size reasonable; otherwise none: none, the licences found forbid redistribution or are not loops, and the size would weigh on every image (`docs/appearance.md`) | Done (#1417) |
 
 ## Beyond the first beta
 
