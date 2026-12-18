@@ -18,6 +18,20 @@ test with his iPhone is at its end.
 
 The same limits as Microsoft's Phone Link for iPhone (ADR 0078, « Benchmark »).
 
+## The library (`desktop/phone`, lot PL-02)
+
+Standard library only, no Bluetooth: what the phone sends is read by hand, with bounds, and
+given back as plain values. `cargo test -p phone` runs it on frames and files written as an
+iPhone writes them (`desktop/phone/tests/fixtures`).
+
+| Module | What it reads or writes | Its bounds |
+| --- | --- | --- |
+| `ancs` | The Notification Source's 8-byte events (added, modified, removed; flags « silent », « important », « pre-existing », positive and negative action; the category; the UID); the Control Point's commands (a notification's attributes, an application's name, Perform Notification Action); the Data Source's answers, put back together across GATT notifications for one command at a time (`Answers`) | 4 KiB per answer, an answer to another command or to none refused; title and subtitle asked at 128 bytes, the message at 1 KiB, the actions' labels kept at 64 |
+| `bmessage` | MAP's bMessage 1.0: the type, the status, the folder, the originator's name and number, the recipients, the text (several `MSG` parts joined); a reply written for `PushMessage` (`TYPE:SMS_GSM`, UTF-8, `LENGTH` counted) | 64 KiB read, 8 KiB of text kept, 8 levels of blocks; a reply of 4 KiB at most, its number checked (`number::dialable`), a line of its text that could end a block indented |
+| `vcard` | PBAP's vCards 2.1 and 3.0: `FN`, else `N` as « Given Family », and `TEL`; folded lines, quoted-printable, escapes; nothing else read | 8 MiB, 5 000 contacts, 16 numbers each, 4 KiB per line (a photo's line is skipped) |
+| `number` | Numbers compared on their last nine digits (`06 12 34 56 78` is `+33 6 12 34 56 78`), a number made dialable (`+`, digits, `*`, `#`), the book of names by number (`Book`) | 32 characters dialled |
+| `text` | A text of the phone before it is shown: invalid UTF-8 replaced, control characters and bidirectional overrides dropped, at most two line breaks in a row, cut with « … »; the markup of the desktop's notifications escaped | Its caller's |
+
 ## Privacy
 
 - The conversations, the calls and the contacts are kept **in memory only**, by the session

@@ -760,7 +760,7 @@ group conversation, no media.
 | ID | Item | State |
 | --- | --- | --- |
 | PL-01 | ADR 0078 and the benchmark (Phone Link, Intel Unison, KDE Connect, ancs4linux): the profiles iOS gives, PipeWire's telephony for the HF role, obexd for MAP and PBAP, memory only, the lots | Done |
-| PL-02 | The `phone` library: ANCS's events, commands and answers (reassembled), bMessage read and written, vCards, phone numbers compared; every input from the phone bounded, tests on recorded frames | Planned |
+| PL-02 | The `phone` library: ANCS's events, commands and answers (reassembled), bMessage read and written, vCards, phone numbers compared; every input from the phone bounded, tests on recorded frames | Done |
 | PL-03 | `sherlockos-phone`, notifications: the phone chosen (`phone.conf`), the LE advertisement that solicits ANCS, the GATT client through BlueZ, the desktop's notifications with the iPhone's actions, every application by default, the muted ones dropped (`muted`); `org.sherlockos.Phone1`; tested on a private bus against a fake BlueZ and a fake iPhone's ANCS | Planned |
 | PL-04 | Messages: MAP through obexd (`bluez-obex` in `sherlockos-hardware`), the new messages fetched and shown with « Répondre », the reply pushed, the conversations in memory; tested against a fake obexd | Planned |
 | PL-05 | Contacts: PBAP through obexd, in memory, the names on messages and calls; tested against a fake obexd | Planned |

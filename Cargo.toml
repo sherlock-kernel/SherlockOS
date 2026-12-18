@@ -39,6 +39,7 @@ members = [
     "desktop/notifications",
     "desktop/notifications-config",
     "desktop/owly-session",
+    "desktop/phone",
     "desktop/share-agent",
     "desktop/portal",
     "desktop/remote-hosts",
