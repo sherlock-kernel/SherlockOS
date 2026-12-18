@@ -112,6 +112,7 @@ dependencies = [
  "libc",
  "serde",
  "serde_json",
+ "shell-protocol",
  "sherlock-ui",
  "system-services",
  "tracing",

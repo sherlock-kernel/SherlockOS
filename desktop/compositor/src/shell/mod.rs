@@ -16,6 +16,7 @@ mod appmenu;
 mod clipboard;
 mod dialogs;
 mod gtk_shell;
+mod remote_input;
 mod toplevels;
 mod workspaces;
 
@@ -85,6 +86,7 @@ impl Shell {
         gtk_shell::create_global(dh);
         clipboard::create_global(dh);
         dialogs::create_global(dh);
+        remote_input::create_global(dh);
         Self::default()
     }
 

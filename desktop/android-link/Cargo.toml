@@ -25,6 +25,9 @@ system-services = { path = "../system-services" }
 sherlock-ui = { path = "../sherlock-ui", default-features = false }
 # The keys while they pass through the service (the version the workspace pins).
 zeroize = "=1.9.1"
+# The pointer and the keyboard driven through the compositor, for the phone's touchpad and
+# keyboard (workspace crate).
+shell-protocol = { path = "../shell-protocol", features = ["remote-input"] }
 # The desktop's settings folder, where phone.conf is (workspace crate).
 desktop-config = { path = "../desktop-config" }
 # The packets of the plugins: the version the workspace pins.

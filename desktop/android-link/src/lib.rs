@@ -13,8 +13,10 @@
 
 pub mod battery;
 pub mod bus;
+pub mod commands;
 pub mod files;
 pub mod media;
+pub mod mousepad;
 pub mod network;
 pub mod notice;
 pub mod notifications;

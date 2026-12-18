@@ -7,8 +7,10 @@ use std::sync::mpsc::channel;
 use std::time::Duration;
 
 use android_link::battery::Battery;
+use android_link::commands::Commands;
 use android_link::files::{self, Files};
 use android_link::media::Media;
+use android_link::mousepad::{self, Mousepad};
 use android_link::notifications::{self, Notifications};
 use android_link::service::{Config, Plugin};
 use android_link::{bus, network, vault};
@@ -73,6 +75,10 @@ fn main() {
         }))),
         // Files both ways: received into « Téléchargements », sent from the sharing picker.
         Box::new(Files::new(session.clone(), files::Places::session())),
+        // The phone as touchpad and keyboard, through the compositor.
+        Box::new(Mousepad::new(Box::new(mousepad::Compositor::default()))),
+        // The commands the user listed in phone-commands.conf, run from the phone.
+        Box::new(Commands::session()),
     ];
     let (events, receiver) = channel();
     if let Err(error) =

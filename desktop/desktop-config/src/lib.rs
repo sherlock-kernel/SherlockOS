@@ -22,6 +22,7 @@ pub mod keyboard;
 pub mod locale;
 pub mod lock;
 pub mod phone;
+pub mod phone_commands;
 pub mod pointer;
 pub mod power;
 pub mod recent_apps;

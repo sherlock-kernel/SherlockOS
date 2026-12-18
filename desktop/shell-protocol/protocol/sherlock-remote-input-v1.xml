@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="sherlock_remote_input_v1">
+  <description summary="the pointer and the keyboard driven by a paired device">
+    Private protocol between the compositor and a service of the session that drives the
+    pointer and the keyboard for a device the user paired: the Android phone as touchpad and
+    keyboard (ADR 0079, lot AN-11). Like sherlock_shell_v1, its global is only offered to the
+    clients of the shell socket (ADR 0021): no application can move the pointer nor type.
+
+    The compositor takes each request as an event of its own mouse or keyboard, through the
+    same path (the focus, the shortcuts, the pointer's constraints), and refuses, doing nothing:
+    every request while the session is locked or while Sherlock's consent window is shown, so
+    that a device never unlocks the session nor answers for the user; a button other than the
+    three of a mouse; a key outside the list below; the keys of the session (Control + Alt with
+    F1 to F12, Backspace or Delete: the console switch and the way out).
+
+    Versioning follows sherlock_shell_v1: a backward compatible change adds requests, events
+    or enum entries and bumps the version; an incompatible one renames the interface with a new
+    suffix.
+  </description>
+
+  <interface name="sherlock_remote_input_v1" version="1">
+    <enum name="modifiers">
+      <description summary="the modifiers held around a key or a text, summed"/>
+      <entry name="none" value="0"/>
+      <entry name="shift" value="1"/>
+      <entry name="ctrl" value="2"/>
+      <entry name="alt" value="4"/>
+      <entry name="super" value="8"/>
+    </enum>
+
+    <request name="destroy" type="destructor">
+      <description summary="stop">
+        A button this object pressed and did not release is released. The same when the
+        client goes.
+      </description>
+    </request>
+
+    <request name="motion">
+      <description summary="the pointer moves by a step">
+        As a mouse's motion, in logical pixels, already accelerated: at most 2000 a request
+        on each axis, more is cut.
+      </description>
+      <arg name="dx" type="fixed"/>
+      <arg name="dy" type="fixed"/>
+    </request>
+
+    <request name="button">
+      <description summary="a button is pressed or released">
+        button is Linux's code: BTN_LEFT (0x110), BTN_RIGHT (0x111) or BTN_MIDDLE (0x112);
+        another is refused. Pressed: 1, released: 0.
+      </description>
+      <arg name="button" type="uint"/>
+      <arg name="pressed" type="uint"/>
+    </request>
+
+    <request name="scroll">
+      <description summary="a scroll, as with two fingers on a touchpad">
+        In logical pixels, at most 2000 a request on each axis.
+      </description>
+      <arg name="dx" type="fixed"/>
+      <arg name="dy" type="fixed"/>
+    </request>
+
+    <request name="key">
+      <description summary="a key pressed and released">
+        code is Linux's key code, one of: Escape, Backspace, Tab, Return, Control, Shift, Alt,
+        Super, the arrows, Page Up, Page Down, Home, End, Delete, Insert, Print, Scroll Lock,
+        Line Feed and F1 to F12 (KDE Connect's special keys). The modifiers are held around it.
+      </description>
+      <arg name="code" type="uint"/>
+      <arg name="modifiers" type="uint" summary="the sum of the entries of modifiers"/>
+    </request>
+
+    <request name="text">
+      <description summary="a text typed">
+        Each character is typed with the key that gives it in the keyboard layout in use,
+        with Shift or AltGr when its level asks, and the modifiers held around it. A character
+        no key gives is left out. 256 characters at most a request.
+      </description>
+      <arg name="text" type="string"/>
+      <arg name="modifiers" type="uint" summary="the sum of the entries of modifiers"/>
+    </request>
+  </interface>
+</protocol>

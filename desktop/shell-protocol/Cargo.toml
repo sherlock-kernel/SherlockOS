@@ -12,6 +12,8 @@ publish.workspace = true
 # take `client`.
 client = ["dep:wayland-client"]
 server = ["dep:wayland-server"]
+# `remote`: the pointer and the keyboard driven for a paired phone (lot AN-11).
+remote-input = ["client"]
 
 [dependencies]
 # Generates the bindings from the XML at build time. The versions are those the workspace
