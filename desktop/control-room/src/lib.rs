@@ -21,6 +21,7 @@ pub mod energy;
 pub mod fans;
 pub mod follow;
 pub mod graphics;
+pub mod icloud;
 pub mod instance;
 pub mod keylight;
 pub(crate) mod lists;

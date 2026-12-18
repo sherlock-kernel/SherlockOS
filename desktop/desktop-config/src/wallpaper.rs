@@ -28,6 +28,8 @@
 //! video-on-battery = pause
 //! # Frames per second at most: native (default, the video's own), or a number such as 30.
 //! video-fps = native
+//! # The videos of the user's offered in Control Room's picker (lot PZ-15), most recent first.
+//! videos = /home/me/Videos/waves.mp4;/home/me/.cache/sherlockos/wallpaper-videos/rain.webm
 //! ```
 
 use sherlock_ui::wallpapers::{self, ThemeVariant};
@@ -121,6 +123,9 @@ pub struct Config {
     pub on_battery: OnBattery,
     /// Frames per second the video shows at most, `None` for its own (lot PZ-14).
     pub video_fps: Option<u32>,
+    /// The videos of the user's offered in Control Room's picker (lot PZ-15), most recent
+    /// first, `MAX_OWN` at most.
+    pub videos: Vec<PathBuf>,
 }
 
 /// What a video wallpaper does while the machine runs on its battery (lot PZ-14).
@@ -363,6 +368,7 @@ impl Default for Config {
             video: None,
             on_battery: OnBattery::default(),
             video_fps: None,
+            videos: Vec::new(),
         }
     }
 }
@@ -487,6 +493,14 @@ impl Config {
                     .map_err(|_| format!("expected true or false, not {value:?}"))?;
             }
             "mode" => self.mode = value.parse()?,
+            "videos" => {
+                self.videos = value
+                    .split(OWN_SEPARATOR)
+                    .filter(|p| p.starts_with('/'))
+                    .map(PathBuf::from)
+                    .take(MAX_OWN)
+                    .collect();
+            }
             "own" => {
                 self.own = value
                     .split(OWN_SEPARATOR)
@@ -550,9 +564,14 @@ impl Config {
     }
 
     /// Each key and its value as written in the file; an absent one is an empty value.
-    fn values(&self) -> [(&'static str, String); 12] {
+    fn values(&self) -> [(&'static str, String); 13] {
         let path = self.path.as_ref().map(|p| p.display().to_string());
         let own: Vec<String> = self.own.iter().map(|p| p.display().to_string()).collect();
+        let videos: Vec<String> = self
+            .videos
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect();
         let light = self.path_light.as_ref().map(|p| p.display().to_string());
         let video = self.video.as_ref().map(|p| p.display().to_string());
         let fps = self
@@ -576,6 +595,7 @@ impl Config {
             ("video", video.unwrap_or_default()),
             ("video-on-battery", self.on_battery.to_string()),
             ("video-fps", fps),
+            ("videos", videos.join(&OWN_SEPARATOR.to_string())),
         ]
     }
 
@@ -583,6 +603,7 @@ impl Config {
     /// that the list cannot hold (with the separator, or relative) is shown without being kept.
     pub fn show_own(&mut self, image: &Path) {
         self.path = Some(image.to_owned());
+        self.video = None;
         let text = image.to_string_lossy();
         if !image.is_absolute() || text.contains(OWN_SEPARATOR) {
             return;
@@ -590,6 +611,31 @@ impl Config {
         self.own.retain(|p| p != image);
         self.own.insert(0, image.to_owned());
         self.own.truncate(MAX_OWN);
+    }
+
+    /// Shows the video `video` over its still `still` (lot PZ-15), kept first among the own
+    /// videos; the slideshow stops. A path the list cannot hold is shown without being kept.
+    pub fn show_video(&mut self, video: &Path, still: &Path) {
+        self.video = Some(video.to_owned());
+        self.path = Some(still.to_owned());
+        self.path_light = None;
+        self.slideshow = Slideshow::Off;
+        let text = video.to_string_lossy();
+        if !video.is_absolute() || text.contains(OWN_SEPARATOR) {
+            return;
+        }
+        self.videos.retain(|p| p != video);
+        self.videos.insert(0, video.to_owned());
+        self.videos.truncate(MAX_OWN);
+    }
+
+    /// Takes `video` out of the own videos; shown, the collection's wallpaper comes back.
+    pub fn forget_video(&mut self, video: &Path) {
+        self.videos.retain(|p| p != video);
+        if self.video.as_deref() == Some(video) {
+            self.video = None;
+            self.path = None;
+        }
     }
 
     /// Takes `image` out of the own images; shown, the collection's wallpaper comes back.
@@ -1022,6 +1068,26 @@ mod tests {
         ));
         assert!(Config::parse("video = waves.webm").is_err());
         assert_eq!(Config::default().video, None);
+    }
+
+    /// Lot PZ-15: the own videos, shown over their still, kept, forgotten; a picture chosen
+    /// stops the video.
+    #[test]
+    fn own_videos_are_kept_in_the_picker() {
+        let mut config = Config::default();
+        config.show_video(Path::new("/v/sea.mp4"), Path::new("/cache/sea.png"));
+        config.show_video(Path::new("/v/rain.webm"), Path::new("/cache/rain.png"));
+        assert_eq!(config.video.as_deref(), Some(Path::new("/v/rain.webm")));
+        assert_eq!(config.path.as_deref(), Some(Path::new("/cache/rain.png")));
+        assert_eq!(config.videos.len(), 2);
+        assert_eq!(Config::parse(&config.write_into("")).unwrap(), config);
+        config.forget_video(Path::new("/v/rain.webm"));
+        assert_eq!((config.video.clone(), config.path.clone()), (None, None));
+        assert_eq!(config.videos, [PathBuf::from("/v/sea.mp4")]);
+        config.show_video(Path::new("/v/sea.mp4"), Path::new("/cache/sea.png"));
+        config.show_own(Path::new("/walls/hill.png"));
+        assert_eq!(config.video, None);
+        assert_eq!(config.videos.len(), 1);
     }
 
     /// Lot PZ-14: the video's power, read and written back; nothing written by default.

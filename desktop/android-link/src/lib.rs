@@ -12,6 +12,7 @@
 
 pub mod battery;
 pub mod bus;
+pub mod media;
 pub mod network;
 pub mod notice;
 pub mod notifications;
