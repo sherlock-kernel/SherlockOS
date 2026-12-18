@@ -126,6 +126,7 @@ pub const SOURCES: &[(Language, &str, &str)] = domains![
     "share",
     "dynamic-lock",
     "phone-settings",
+    "icloud",
     "desktop",
     "phone",
 ];

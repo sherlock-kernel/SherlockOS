@@ -98,6 +98,56 @@ minutes after it was asked, or a 401 on the code's step, is « expired ». `Erro
 which ones leave Apple alone for a while; `Error::id` names each case on the bus. Anything else
 is `Unexpected`: the step, the status and Apple's code, cleaned, for the log.
 
+## `sherlockos-icloud`, the service
+
+`desktop/icloud-agent` (lot IC-04). `sherlockos-session` starts and keeps it in the desktop
+mode; a second one finds `org.sherlockos.ICloud1` taken and stops. Signed out, it asks nothing
+of Apple.
+
+**The bus.** `org.sherlockos.ICloud1` at `/org/sherlockos/ICloud1` on the session bus:
+
+| Method | What it does |
+| --- | --- |
+| `SignIn(s apple_id, s password)` | Signs in; the password is dropped once Apple answered |
+| `SendCode(s code, u phone)` | The code of a trusted device (`phone` 0) or of the text message sent to `phone` |
+| `SendSms(u phone)` | Sends the code by text message to this number instead |
+| `Retry()` | After ADP, the web access, Apple refusing or the network: asks again with the kept session |
+| `SignOut()` | Forgets everything (below) |
+
+The methods return at once; the answer comes as the properties change, each announced by
+`PropertiesChanged`: `State` (`signed-out`, `signing-in`, `needs-code`, `ready`, `offline`,
+`needs-password`, `blocked`), `AppleId`, `Name`, `Error` (`icloud::Error::id`, empty for
+none), `Phones` (`a(us)`, the numbers as Apple hides them), `CodeSent` (`device`, `sms:<id>`),
+`Drive`, `Photos`, `PausedUntil` (seconds since the epoch: nothing is asked to Apple before),
+`Kept` (the session is in the keyring).
+
+**The states.** A wrong password leaves `signed-out` with the error; a wrong or expired code
+stays on `needs-code`. ADP, the web access off and new terms are `blocked`: the session is kept,
+and « Réessayer » (`Retry`) comes back without the password once the user changed the setting.
+Apple refusing pauses every call for 15 minutes (`PausedUntil`); a sign-in in that time is
+answered `refused` without asking Apple.
+
+**The session in the keyring.** One item of schema `org.sherlockos.ICloud` (attributes
+`xdg:schema`, `service=icloud`) in the default collection, labelled « Compte Apple (iCloud) »:
+the JSON of `SessionData` (the trust token, the session token, the cookies, the services'
+addresses). Never the password. A locked keyring is not asked to open: the session then lives in
+the service's memory (`Kept` false) and the next session asks the password again.
+
+**The renewal.** At the start, after the computer wakes up (logind's `PrepareForSleep`), every
+6 hours, and every 5 minutes while offline: `validate`, then `accountLogin` with the kept tokens
+when the web session ended. When Apple refuses the tokens too, the state becomes
+`needs-password` and a notification says « Reconnecte-toi à ton compte Apple »; a click opens
+Control Room on « Appareils Apple ». The password alone is enough: the trust token spares the
+code.
+
+**« Se déconnecter ».** `logout` to Apple when it can be reached, the keyring item deleted, the
+cache `~/.cache/sherlockos/icloud` deleted, the memory emptied. The next sign-in asks the code
+again.
+
+**The log.** The state and the error's identifier, never the Apple ID, a password, a code or a
+token: `tests/log.rs` signs in, renews, fails and signs out under a subscriber that records
+everything, and looks for each.
+
 ## Tests
 
 No test contacts Apple. The fake server (`icloud::fake`, feature `fake`) listens on
@@ -115,6 +165,12 @@ The fake drive (`fake_drive.rs`) holds a tree in memory (« Documents/Notes.txt 
 steps of an upload (with the form's bytes checked), and the folder, rename, move and trash
 calls with etags; it can flood a listing, send a download longer than announced and answer as
 without ADP's approval. `tests/drive.rs` covers each.
+
+`desktop/icloud-agent/tests/agent.rs` runs the service's states against the fake server with
+the keyring in memory (a code, a text message, a wrong password, Apple refusing and the pause,
+ADP then « Réessayer », the session ended by Apple, offline, a locked keyring, « Se
+déconnecter »); `tests/bus.rs` signs in and out through `org.sherlockos.ICloud1` on a private
+`dbus-daemon`, never the user's bus nor keyring.
 
 `desktop/icloud/tests/sign_in.rs` runs each case end to end, and checks what must never
 travel: the password in any request, Apple's sign-in cookies sent to iCloud, iCloud's sent to
