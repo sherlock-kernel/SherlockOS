@@ -78,7 +78,7 @@ _programs=(
   notifications lock autostart dynamic-lock
   evidence control-room portal sherlockd toolkit-theme greeter install-engine installer
   sherlock-app sherlock-conversations games-app gpu-run terminal lab store sandbox-engine
-  earbuds icloud-agent
+  earbuds icloud-agent android-link
 )
 
 prepare() {
@@ -175,7 +175,7 @@ package_sherlockos-shell() {
   cd "sherlockos-$pkgver"
   _install_programs bar dock desktop-icons launcher sherlockos-apps sherlockos-gpu-run sherlockos-clipboard sherlockos-companion \
     sherlockos-share sherlockos-dynamic-lock notifications sherlockos-autostart sherlock-app \
-    sherlock-conversations sherlockos-games sherlockos-earbuds sherlockos-phone sherlockos-icloud
+    sherlock-conversations sherlockos-games sherlockos-earbuds sherlockos-phone sherlockos-phone-app sherlockos-icloud sherlockos-android
   _install_private_programs sherlockos-auth sherlockos-lock
   # The sharing agent (ADR 0072), started by the session bus when the bar first asks it; it
   # offers nothing unless Owly (sherlockos-hardware) says the card can.
@@ -204,6 +204,10 @@ package_sherlockos-shell() {
   ln -s ../lib/sherlockos/sherlock-app "$pkgdir/usr/bin/sherlock-app"
   install -Dm644 desktop/sherlock-app/sherlock-app.desktop \
     "$pkgdir/usr/share/applications/sherlock-app.desktop"
+  # The Phone application, Phone Link's application (lot PL-07): in the PATH too, its desktop entry runs
+  # `sherlockos-phone-app`; the service starts it beside itself.
+  ln -s ../lib/sherlockos/sherlockos-phone-app "$pkgdir/usr/bin/sherlockos-phone-app"
+  install -Dm644 desktop/phone-app/phone.desktop "$pkgdir/usr/share/applications/phone.desktop"
   # The application icons, a hicolor theme that only the session sees.
   install -d "$pkgdir/usr/share/sherlockos/icons"
   cp -r --no-preserve=ownership desktop/sherlock-ui/icons/hicolor \

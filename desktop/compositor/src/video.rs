@@ -14,6 +14,7 @@
 //! video plays; paused, mpv decodes nothing. See "Video wallpapers" in `docs/compositor.md`.
 
 use std::{
+    cell::Cell,
     ffi::OsString,
     io::{ErrorKind, Read as _, Write as _},
     os::{
@@ -99,7 +100,7 @@ pub fn mpv_arguments(video: &Path, ipc: i32, largest: (i32, i32), paused: bool) 
         // Wayland's EGL only: never the screens themselves (DRM) nor X11. One context: mpv
         // 0.37 (Ubuntu 24.04's) takes no list here.
         "--gpu-context=wayland",
-        "--msg-level=all=error",
+        "--msg-level=all=error,vd=info",
     ]
     .into_iter()
     .map(OsString::from)
@@ -230,12 +231,42 @@ pub struct Hidden {
     pub locked: bool,
     /// The screens are dark, or going.
     pub dark: bool,
+    /// Every screen is covered: a fullscreen or maximized window on each (lot PZ-14).
+    pub covered: bool,
+    /// A game's window is shown: the GPU is the game's (lot PZ-14).
+    pub game: bool,
+    /// On battery, as `video-on-battery` asks (lot PZ-14).
+    pub battery: bool,
 }
 
 impl Hidden {
     /// Whether the video waits.
     pub fn pauses(self) -> bool {
-        self.locked || self.dark
+        self.locked || self.dark || self.covered || self.game || self.battery
+    }
+}
+
+/// Where the kernel lists the power supplies, read for the battery rule.
+pub const POWER_SUPPLIES: &str = system_services::battery::SYSFS;
+
+/// The battery's charge when the machine runs on it, `None` plugged in or without one.
+pub fn on_battery(root: &Path) -> Option<u8> {
+    let battery = system_services::battery::read(root)?;
+    (battery.state == system_services::battery::State::Discharging).then_some(battery.percent)
+}
+
+/// The time between two frames of a video shown at `fps` frames per second at most.
+pub fn frame_interval(fps: Option<u32>) -> Option<Duration> {
+    fps.filter(|f| *f > 0)
+        .map(|f| Duration::from_secs_f64(1.0 / f64::from(f)))
+}
+
+/// Whether a frame callback is due at `now`, the last one sent at `last`: at most one per
+/// `interval`, give or take a quarter (the screens' blanks do not fall on it exactly).
+pub fn frame_due(last: Option<Duration>, now: Duration, interval: Option<Duration>) -> bool {
+    match (last, interval) {
+        (Some(last), Some(interval)) => now.saturating_sub(last) >= interval * 3 / 4,
+        _ => true,
     }
 }
 
@@ -262,6 +293,12 @@ pub struct Video {
     surface: Option<ToplevelSurface>,
     /// What the player was last told: paused or playing.
     paused: Option<bool>,
+    /// On battery as `video-on-battery` asks, read with the 2-second check (lot PZ-14).
+    battery: bool,
+    /// The folder of the power supplies, the tests' otherwise.
+    power_supplies: Option<PathBuf>,
+    /// When its last frame callback was sent, for the frame rate at most (lot PZ-14).
+    last_frame: Cell<Option<Duration>>,
     /// Its window has entered the screens (after its first frame).
     entered: bool,
 }
@@ -346,6 +383,9 @@ impl State {
         let Some(video) = self.video.wanted.clone() else {
             return;
         };
+        let root = self.video.power_supplies.clone();
+        let root = root.as_deref().unwrap_or(Path::new(POWER_SUPPLIES));
+        self.video.battery = self.wallpaper.on_battery.pauses(on_battery(root));
         let due = self.video.retry_at.is_none_or(|at| Instant::now() >= at);
         if self.video.player.is_none() && due && self.video.attempts < MAX_ATTEMPTS {
             self.video.attempts += 1;
@@ -507,7 +547,7 @@ impl State {
     }
 
     /// Stops the player, its connection and its window: the still shows again.
-    pub(crate) fn stop_video_player(&mut self) {
+    pub fn stop_video_player(&mut self) {
         let Some(mut player) = self.video.player.take() else {
             return;
         };
@@ -534,7 +574,37 @@ impl State {
         Hidden {
             locked: self.is_locked(),
             dark: self.power_phase() != crate::power::Phase::On,
+            covered: self.screens_covered(),
+            game: self
+                .space
+                .elements()
+                .any(|w| self.is_visible(w) && crate::game_front::is_game(w)),
+            battery: self.video.battery,
         }
+    }
+
+    /// Every screen has a fullscreen or maximized window of the active workspace over its
+    /// wallpaper: nothing of the video shows but a blur behind the bar. Mission Control and
+    /// « Afficher le bureau » show it.
+    pub fn screens_covered(&self) -> bool {
+        let outputs = self.outputs();
+        if outputs.is_empty() || self.overview_open() || self.desktop_shown() {
+            return false;
+        }
+        outputs.iter().all(|output| {
+            self.space.elements().any(|w| {
+                let arrangement = crate::handlers::Arrangement::of(w);
+                (arrangement.fullscreen || arrangement.maximized)
+                    && self.is_visible(w)
+                    && crate::has_buffer(w)
+                    && self.window_output(w).as_ref() == Some(output)
+            })
+        })
+    }
+
+    /// The folder of the power supplies the battery rule reads (the tests).
+    pub fn set_video_power_supplies(&mut self, root: PathBuf) {
+        self.video.power_supplies = Some(root);
     }
 
     /// At each turn of the loop: the player paused or playing as the desktop asks, and its
@@ -627,6 +697,13 @@ impl State {
         if !self.video.playing() {
             return;
         }
+        // The frame rate at most (lot PZ-14): mpv shows the frames that are due when its
+        // callback comes, and drops the others.
+        let interval = frame_interval(self.wallpaper.video_fps);
+        if !frame_due(self.video.last_frame.get(), time, interval) {
+            return;
+        }
+        self.video.last_frame.set(Some(time));
         if let Some(surface) = self.video.surface() {
             // Not before its first frame.
             let drawn =
@@ -717,6 +794,36 @@ mod tests {
     }
 
     #[test]
+    fn the_frame_rate_is_capped_when_asked() {
+        let ms = Duration::from_millis;
+        assert_eq!(frame_interval(None), None);
+        let thirty = frame_interval(Some(30));
+        assert_eq!(thirty, Some(Duration::from_secs_f64(1.0 / 30.0)));
+        // At 60 Hz, one blank in two: 16.7 ms is too early, 33.3 ms is due.
+        assert!(frame_due(None, ms(0), thirty));
+        assert!(!frame_due(Some(ms(1000)), ms(1017), thirty));
+        assert!(frame_due(Some(ms(1000)), ms(1033), thirty));
+        // Native: at every frame.
+        assert!(frame_due(Some(ms(1000)), ms(1001), None));
+    }
+
+    #[test]
+    fn the_battery_is_read_only_when_discharging() {
+        let dir = std::env::temp_dir().join(format!("video-battery-{}", std::process::id()));
+        let bat = dir.join("BAT0");
+        std::fs::create_dir_all(&bat).unwrap();
+        std::fs::write(bat.join("type"), "Battery\n").unwrap();
+        std::fs::write(bat.join("capacity"), "42\n").unwrap();
+        std::fs::write(bat.join("status"), "Discharging\n").unwrap();
+        assert_eq!(on_battery(&dir), Some(42));
+        std::fs::write(bat.join("status"), "Charging\n").unwrap();
+        assert_eq!(on_battery(&dir), None);
+        // A desktop: no battery.
+        assert_eq!(on_battery(&dir.join("none")), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn the_video_waits_while_locked_or_dark() {
         assert!(!Hidden::default().pauses());
         let locked = Hidden {
@@ -729,5 +836,21 @@ mod tests {
             ..Hidden::default()
         };
         assert!(dark.pauses());
+        for hidden in [
+            Hidden {
+                covered: true,
+                ..Hidden::default()
+            },
+            Hidden {
+                game: true,
+                ..Hidden::default()
+            },
+            Hidden {
+                battery: true,
+                ..Hidden::default()
+            },
+        ] {
+            assert!(hidden.pauses(), "{hidden:?}");
+        }
     }
 }
