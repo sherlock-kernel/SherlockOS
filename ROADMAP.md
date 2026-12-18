@@ -745,6 +745,7 @@ come from Phone Link (PL-*) and KDE Connect (AN-*) through the interface of PH-0
 | PH-03 | A device's battery running low: a notification at 20 % and at 10 %, once each on the way down, never while it charges; « Batteries » in Control Room › Bluetooth with every device and « Prévenir quand un appareil est presque vide » | Done (#1373) |
 | PH-04 | Peripherals at the level of Windows 11 and macOS: the type's icon of each device in the bar's and Control Room's lists, connect and disconnect from the bar, a headset's codec and profile (« Haute qualité (AAC) », « Appel (mSBC) » while its microphone is used), AirPods' own settings over AAP (wear detection, press speed and hold duration, the modes of the long press) | Planned |
 | PH-04a | The captures no reference names: `visual-check check` lists them, keeps them in `screenshots-diff` and fails, unless `references/unreferenced.txt` lists them with why (`docs/ci.md`); `control-room-bluetooth-batteries-wide-dark` of PH-03, never compared, gets its reference | Done (#1386) |
+| PH-04b | Each device's icon in the bar's and Control Room's lists and the batteries: earbuds (AirPods by Apple's product, LE appearances), headphones, a headset, a speaker, a watch (classes and appearances BlueZ leaves vague), mouse, keyboard, phone, controller (`docs/batteries.md`) | Done (#1387) |
 
 ## Files with Apple devices
 

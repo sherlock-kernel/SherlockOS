@@ -901,7 +901,7 @@ fn the_rows_spin_while_they_connect_and_say_how_they_failed() {
                     powered: true,
                     connected: 1,
                     devices: vec![
-                        device("dev_1", "Casque", Kind::Audio, true, true),
+                        device("dev_1", "Casque", Kind::Headphones, true, true),
                         device("dev_2", "Souris", Kind::Mouse, true, false),
                         device("dev_3", "Clavier", Kind::Keyboard, false, false),
                     ],
@@ -1477,7 +1477,7 @@ fn the_bluetooth_devices_render_in_both_themes() {
                     powered: true,
                     connected: 1,
                     devices: vec![
-                        device("dev_1", "Casque", Kind::Audio, true, true, Some(80)),
+                        device("dev_1", "Casque", Kind::Headphones, true, true, Some(80)),
                         device("dev_2", "Souris", Kind::Mouse, true, false, None),
                         device("dev_3", "Clavier", Kind::Keyboard, false, false, None),
                     ],
@@ -1555,7 +1555,7 @@ fn the_earbuds_render_in_both_themes() {
                     powered: true,
                     connected: 1,
                     devices: vec![
-                        device("dev_1", "Écouteurs", Kind::Audio, true),
+                        device("dev_1", "Écouteurs", Kind::Earbuds, true),
                         device("dev_2", "Souris", Kind::Mouse, false),
                     ],
                     beacons: Default::default(),
