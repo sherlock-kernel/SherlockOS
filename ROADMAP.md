@@ -728,7 +728,7 @@ calls that keep the earbuds in listening quality when the computer has a microph
 | EB-08 | Other families: Fast Pair's battery over its Message Stream; the common base for the rest | Done (#1214) |
 | EB-09 | Wear detection on real AirPods: a log line at each step, the earbuds' sink in every naming, a fallback to the players that play on the default earbuds, the minimum handshake for AirPods without the adaptive mode | Done (#1288) |
 | EB-10 | The earbuds' battery in the bar: the lowest earbud's level or each one's, a popup with the case's, a click to their settings, « Afficher la batterie des écouteurs » in Control Room › « Barre » | Done (#1290) |
-| EB-11 | The headphones' buttons (the owner, 18 December: « les raccourcis AirPods genre skip music marchent pas »): no AVRCP player was registered with BlueZ, so AirPods sent no next or previous; the earbuds' service registers one that sends play, pause, next and previous to the session's player through MPRIS and shows BlueZ its status and track (`docs/earbuds.md`) | In review |
+| EB-11 | The headphones' buttons (the owner, 18 December: « les raccourcis AirPods genre skip music marchent pas »): no AVRCP player was registered with BlueZ, so AirPods sent no next or previous; the earbuds' service registers one that sends play, pause, next and previous to the session's player through MPRIS and shows BlueZ its status and track (`docs/earbuds.md`) | Done (#1365) |
 
 ## Peripherals and their batteries
 
