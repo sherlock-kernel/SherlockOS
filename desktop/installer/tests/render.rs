@@ -244,13 +244,13 @@ mod tests {
         use installer::model::DiskMode;
         i18n::set_thread_language(Some(i18n::Language::French));
         let probe = |state| Probe {
-            device: PathBuf::from("/dev/nvme0n1"),
             windows: vec![Windows {
                 partition: PathBuf::from("/dev/nvme0n1p3"),
                 bytes: 600 * GIB,
                 state,
                 minimum: (state == WindowsState::Ready).then_some(180 * GIB),
             }],
+            ..Probe::empty(PathBuf::from("/dev/nvme0n1"))
         };
         let mut installer = installer();
         installer.show(Page::Disk);

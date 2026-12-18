@@ -135,7 +135,8 @@ mod tests {
             items[0]
         );
         assert!(animating, "the highlight slides");
-        // Enter: duplicated; the projector, at 0.75, shows the whole of the laptop's screen.
+        // Enter: duplicated; the projector, the smaller, keeps its scale of 1 and is the
+        // desktop both show, centred on the laptop's screen, which mirrors it (lot Q-322).
         h.tap(KEY_ENTER);
         assert!(!h.state.projection_open());
         assert_eq!(h.state.projection_now(), Some(Projection::Duplicate));
@@ -144,8 +145,8 @@ mod tests {
             Some(Rectangle::from_size((1920, 1200).into()))
         );
         let projector = h.geometry("virtual-2").unwrap();
-        assert_eq!(projector.size, (2560, 1440).into());
-        assert_eq!(projector.loc, (-320, -120).into());
+        assert_eq!(projector.size, (1920, 1080).into());
+        assert_eq!(projector.loc, (0, 60).into());
         // Escape closes without a change.
         h.key(KEY_SUPER, true);
         h.tap(KEY_P);
@@ -243,10 +244,12 @@ mod tests {
             names(h.state.screen_for_layer("launcher")).as_deref(),
             Some("virtual-2")
         );
+        // Duplicated, the laptop's screen mirrors the smaller projector: the notifications go
+        // to the desktop both show (lot Q-322).
         h.state.project(Projection::Duplicate, false);
         assert_eq!(
             names(h.state.screen_for_layer("notifications")).as_deref(),
-            Some("virtual-1")
+            Some("virtual-2")
         );
         // Back to the laptop's screen alone: no presentation any more.
         h.state.project(Projection::Laptop, false);
@@ -378,5 +381,222 @@ mod tests {
             .pointer_button(0x110, smithay::backend::input::ButtonState::Pressed, 10);
         assert!(h.state.projection_open(), "« Changer » opens the panel");
         assert!(h.state.plugged_layout(&main).is_none());
+    }
+
+    /// The author's laptop, 1920 × 1080, and the classroom's projector, 1024 × 768 (4:3), to
+    /// its right; `displays.conf` in the test's folder, with `saved` in it first.
+    fn classroom(name: &str, saved: &str) -> (Harness, PathBuf) {
+        let event_loop = EventLoop::try_new().unwrap();
+        let mut state = State::new(&event_loop).unwrap();
+        let dir = std::env::temp_dir().join(format!("projection-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let displays = dir.join("displays.conf");
+        std::fs::write(&displays, saved).unwrap();
+        state.remember_screens(Some(displays.clone()));
+        state.add_output((1920, 1080).into(), 1.0);
+        state.add_output((1024, 768).into(), 1.0);
+        let mut h = Harness {
+            event_loop,
+            state,
+            dir,
+            time: 0,
+        };
+        h.turn();
+        (h, displays)
+    }
+
+    fn output(h: &Harness, name: &str) -> Output {
+        h.outputs().into_iter().find(|o| o.name() == name).unwrap()
+    }
+
+    fn scale(h: &Harness, name: &str) -> f64 {
+        output(h, name).current_scale().fractional_scale()
+    }
+
+    /// Lot Q-322: « Dupliquer » on the projector of 1024 × 768. The projector is the desktop at
+    /// scale 1, sharp, centred on the laptop's screen; the laptop's mirrors it, scaled up to its
+    /// height with black bars on the sides; the bar's screen, the pointer and the windows go to
+    /// the projector. Before, the projector was put at 0.5 and showed the laptop's 1920 × 1080
+    /// shrunk into 960 × 540, its text 6 pixels high.
+    #[test]
+    fn duplicated_on_the_classrooms_projector_the_projector_is_the_sharp_desktop() {
+        let (mut h, _) = classroom("q322-duplicate", "");
+        let (laptop, projector) = (output(&h, "virtual-1"), output(&h, "virtual-2"));
+        // A window in the laptop screen's corner, which the projector does not cover.
+        h.state.pointer_motion((100.0, 100.0).into(), 1);
+        h.state.project(Projection::Duplicate, false);
+        assert_eq!(h.state.projection_now(), Some(Projection::Duplicate));
+        assert_eq!(scale(&h, "virtual-2"), 1.0, "the projector at 1");
+        assert_eq!(scale(&h, "virtual-1"), 1.0, "the laptop's keeps its own");
+        assert_eq!(
+            h.geometry("virtual-2"),
+            Some(Rectangle::new((448, 156).into(), (1024, 768).into()))
+        );
+        assert_eq!(h.state.mirror_of(&laptop), Some(projector.clone()));
+        assert_eq!(h.state.mirror_of(&projector), None);
+        // The laptop's screen draws the projector's scene, 1440 × 1080, bars of 240 on the
+        // sides; the projector draws its own at 1, pixel for pixel.
+        let views = h.state.views();
+        let view = |o: &Output| views.iter().find(|(v, _)| v == o).unwrap().1;
+        let (shown, mirror) = h.state.shown_as(&laptop, view(&laptop));
+        assert_eq!(shown, projector);
+        assert_eq!(mirror.frame.size, (1440, 1080).into());
+        assert_eq!(mirror.frame.loc.x - view(&laptop).frame.loc.x, 240);
+        assert!((mirror.scale - 1.406_25).abs() < 1e-9);
+        let (own, sharp) = h.state.shown_as(&projector, view(&projector));
+        assert_eq!((own, sharp.scale), (projector.clone(), 1.0));
+        // The bar, the notifications, the chooser and the pointer: on the projector.
+        assert_eq!(h.state.main_screen(), Some(projector.clone()));
+        assert_eq!(
+            h.state.screen_for_layer("notifications"),
+            Some(projector.clone())
+        );
+        assert_eq!(h.state.projection_main(), Some(projector.clone()));
+        let pointer = h.state.seat.get_pointer().unwrap().current_location();
+        let area = h.geometry("virtual-2").unwrap().to_f64();
+        assert!(area.contains(pointer), "{pointer:?} on the projector");
+        assert_eq!(h.state.pointer_output(), Some(projector));
+    }
+
+    /// Lot Q-322: « Étendre » after « Dupliquer » gives the projector its own scale, never the
+    /// mirror's: 1, its 1024 × 768 points to the right of the laptop's screen.
+    #[test]
+    fn extend_after_duplicate_does_not_inherit_the_scale() {
+        let (mut h, _) = classroom("q322-extend", "");
+        h.state.project(Projection::Duplicate, false);
+        h.state.project(Projection::Extend, false);
+        assert_eq!(h.state.projection_now(), Some(Projection::Extend));
+        assert_eq!(scale(&h, "virtual-2"), 1.0);
+        assert_eq!(
+            h.geometry("virtual-2"),
+            Some(Rectangle::new((1920, 0).into(), (1024, 768).into()))
+        );
+        let laptop = output(&h, "virtual-1");
+        assert_eq!(h.state.mirror_of(&laptop), None);
+        assert_eq!(h.state.main_screen(), Some(laptop));
+        // And back again: the same.
+        h.state.project(Projection::Duplicate, false);
+        h.state.project(Projection::Second, false);
+        assert_eq!(scale(&h, "virtual-2"), 1.0);
+    }
+
+    /// Lot Q-322: `displays.conf` never keeps a scale under 1 for a screen other than the
+    /// laptop's. The 0.5 the « Dupliquer » of before saved is left aside when the projector
+    /// comes back, which is duplicated again the new way; what is saved then is 1; and a client
+    /// asking for 0.5 is refused.
+    #[test]
+    fn displays_conf_never_keeps_a_scale_under_1_for_another_screen() {
+        let saved = "[screen]\nmake = compositor\nmodel = virtual\nserial = 1\n\
+                     mode = 1024x768@60.000\nscale = 0.5\nposition = -64,-228\n\
+                     transform = normal\nenabled = true\nprojection = duplicate\n";
+        let (mut h, displays) = classroom("q322-saved", saved);
+        assert_eq!(scale(&h, "virtual-2"), 1.0, "the saved 0.5 left aside");
+        assert_eq!(h.state.projection_now(), Some(Projection::Duplicate));
+        assert_eq!(
+            h.geometry("virtual-2"),
+            Some(Rectangle::new((448, 156).into(), (1024, 768).into())),
+            "duplicated again, the new way"
+        );
+        let projector = output(&h, "virtual-2");
+        let refused = h.state.apply_screens(&[compositor::displays::Wanted {
+            output: projector,
+            on: Some(compositor::displays::Setting {
+                scale: Some(0.5),
+                ..Default::default()
+            }),
+        }]);
+        assert!(refused.is_err(), "{refused:?}");
+        h.state.save_screens();
+        let text = h.wait_for(&displays, "position = 448,156");
+        let (config, _) = desktop_config::displays::Config::parse_lenient(&text);
+        assert!(!config.screens.is_empty(), "{text}");
+        for screen in &config.screens {
+            assert!(screen.scale >= 1.0, "{text}");
+        }
+    }
+
+    /// Lot Q-323: the projector crops the borders (its EDID says so). Its connector offers
+    /// nothing (NVIDIA's driver): the compositor draws it inset by 2.5 % on each side. Told the
+    /// picture is a computer's (`content type`) and nothing more: whole. With the card's
+    /// underscan (amdgpu): the card is asked, out of the backend's way. « Ajuster les bords »
+    /// in `screen-edges.conf` decides over all of it, and is followed at once.
+    #[test]
+    fn the_projectors_edges_are_kept_on_the_wall() {
+        use compositor::overscan::{Edges, Offers, Sink};
+        use std::{cell::RefCell, rc::Rc};
+        let (mut h, _) = classroom("q323-edges", "");
+        let projector = output(&h, "virtual-2");
+        let crops = Sink {
+            cea: true,
+            crops: true,
+        };
+        h.state
+            .set_screen_sink(&projector, crops, Offers::default());
+        assert_eq!(
+            h.state.screen_edges_of(&projector),
+            Edges::Inset { percent: 2.5 }
+        );
+        let views = h.state.views();
+        let view = views.iter().find(|(o, _)| *o == projector).unwrap().1;
+        let (_, inset) = h.state.shown_as(&projector, view);
+        assert_eq!(inset.frame.size, (973, 730).into());
+        assert_eq!(inset.frame.loc - view.frame.loc, (25, 19).into());
+        assert!((inset.scale - 0.95).abs() < 1e-9);
+        // `content type` alone: the projector is told, nothing more.
+        let content_type = Offers {
+            content_type: true,
+            underscan: false,
+        };
+        h.state.set_screen_sink(&projector, crops, content_type);
+        assert_eq!(h.state.screen_edges_of(&projector), Edges::None);
+        assert_eq!(h.state.shown_as(&projector, view).1, view);
+        // The card's underscan: asked of the card, never drawn inset.
+        let asked = Rc::new(RefCell::new(Vec::new()));
+        let seen = asked.clone();
+        h.state.set_edges_driver(Box::new(move |output, percent| {
+            seen.borrow_mut().push((output.name(), percent));
+            Ok(())
+        }));
+        let amdgpu = Offers {
+            content_type: true,
+            underscan: true,
+        };
+        h.state.set_screen_sink(&projector, crops, amdgpu);
+        h.turn();
+        assert_eq!(*asked.borrow(), [("virtual-2".to_owned(), 2.5)]);
+        assert_eq!(h.state.shown_as(&projector, view).1, view);
+        // « Ajuster les bords »: 4 %, then none.
+        let file = h.dir.join("screen-edges.conf");
+        let write = |edges: &str| {
+            let text = format!(
+                "[screen]\nmake = compositor\nmodel = virtual\nserial = 1\nedges = {edges}\n"
+            );
+            std::fs::write(&file, text).unwrap();
+        };
+        write("4");
+        let handle = h.event_loop.handle();
+        h.state.watch_screen_edges(&handle, Some(file.clone()));
+        assert_eq!(
+            h.state.screen_edges_of(&projector),
+            Edges::Underscan { percent: 4.0 }
+        );
+        h.turn();
+        assert_eq!(asked.borrow().last(), Some(&("virtual-2".to_owned(), 4.0)));
+        // Rewritten: followed by the next look (the length changes, whatever the clock).
+        write("0.0");
+        let until = std::time::Instant::now() + Duration::from_secs(10);
+        while h.state.screen_edges_of(&projector) != Edges::None
+            && std::time::Instant::now() < until
+        {
+            h.turn();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(h.state.screen_edges_of(&projector), Edges::None);
+        h.turn();
+        assert_eq!(asked.borrow().last(), Some(&("virtual-2".to_owned(), 0.0)));
+        // The laptop's screen, which crops nothing, was never touched.
+        let laptop = output(&h, "virtual-1");
+        assert_eq!(h.state.screen_edges_of(&laptop), Edges::None);
     }
 }

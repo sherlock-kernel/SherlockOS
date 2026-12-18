@@ -64,10 +64,21 @@ pub struct Details {
     pub modes: Vec<Mode>,
     /// It can be rotated: never a slice of the host window.
     pub rotates: bool,
+    /// Whether it crops the borders, from its EDID, and what its connector lets the card do
+    /// about it (lot Q-323).
+    pub sink: crate::overscan::Sink,
+    pub offers: crate::overscan::Offers,
 }
 
-/// Modes of a virtual screen without a host window (`--headless` and the tests).
-const VIRTUAL_MODES: [(i32, i32); 4] = [(1280, 800), (1440, 900), (1920, 1080), (2560, 1440)];
+/// Modes of a virtual screen without a host window (`--headless` and the tests), besides its
+/// own size; 1024 × 768 is a classroom's projector, 4:3 (lot Q-322).
+const VIRTUAL_MODES: [(i32, i32); 5] = [
+    (1024, 768),
+    (1280, 800),
+    (1440, 900),
+    (1920, 1080),
+    (2560, 1440),
+];
 
 /// Where a screen draws: its area of the space, its rectangle of the frame, its scale, and the
 /// size of the whole frame. Everything the renderer needs to turn space coordinates into frame
@@ -127,6 +138,7 @@ impl State {
                         modes
                     }),
                 rotates: true,
+                ..Details::default()
             },
         };
         output.change_current_state(Some(mode(size.into())), None, None, None);
@@ -151,7 +163,14 @@ impl State {
     ) {
         self.queue_redraw();
         let saved = self.saved_screen(&details.identity);
-        let scale = saved.as_ref().map_or(scale, |s| s.scale);
+        // A scale under 1 saved for a screen other than the laptop's is the « Dupliquer » of
+        // before lot Q-322, never a choice: left aside.
+        let internal = crate::projection::internal(&output);
+        let scale = saved
+            .as_ref()
+            .map(|s| s.scale)
+            .filter(|s| *s >= 1.0 || internal)
+            .unwrap_or(scale);
         let transform = saved
             .as_ref()
             .filter(|_| details.rotates)
@@ -170,6 +189,11 @@ impl State {
         });
         self.place_screens();
         self.home_pointer();
+        // A television or a projector is not cropped (lot Q-323).
+        if let Some(screen) = self.screens.last() {
+            let output = screen.output.clone();
+            self.apply_screen_edges(&output);
+        }
         // A second screen is projected on as it was last time (lot D-39).
         if let Some(screen) = self.screens.last() {
             let output = screen.output.clone();
@@ -404,23 +428,60 @@ impl State {
             .collect()
     }
 
-    /// The screen `output` mirrors (lot Q-82): with « Dupliquer », the second screen shows the
-    /// laptop's, its area over it. Its own place in the space is then never used: it draws the
-    /// laptop's scene, layers included, fitted to its size, and the pointer, the anchored
-    /// surfaces and the windows only know the laptop's screen.
+    /// The screen `output` mirrors (lot Q-82): with « Dupliquer », both screens over the same
+    /// place, the larger one in points shows the smaller (lot Q-322, `projection::duplicate`):
+    /// a projector of 1024 × 768 is the desktop, at its own scale, and the laptop's screen
+    /// mirrors it; a television larger than the laptop's mirrors the laptop's. The mirror's own
+    /// place in the space is then never used: it draws the other's scene, layers included,
+    /// fitted to its size, and the pointer, the anchored surfaces and the windows only know the
+    /// screen shown.
     pub fn mirror_of(&self, output: &Output) -> Option<Output> {
         let (laptop, second) = self.projection_screens()?;
-        if *output != second {
+        if *output != laptop && *output != second {
             return None;
         }
         let laptop_area = self.space.output_geometry(&laptop)?;
         let second_area = self.space.output_geometry(&second)?;
-        laptop_area.overlaps(second_area).then_some(laptop)
+        if !laptop_area.overlaps(second_area) {
+            return None;
+        }
+        let size = |r: Rectangle<i32, Logical>| (r.size.w, r.size.h);
+        let (shown, mirror) =
+            match crate::projection::second_shown(size(laptop_area), size(second_area)) {
+                true => (second, laptop),
+                false => (laptop, second),
+            };
+        (*output == mirror).then_some(shown)
     }
 
     /// What `output` shows through `view`: its own scene, or the scene of the screen it mirrors,
-    /// fitted into its frame and centred, the rest left to the background (lot Q-82).
+    /// fitted into its frame and centred, the rest left to the background (lot Q-82); inset by
+    /// its edges when the compositor makes them (lot Q-323, `overscan`).
     pub fn shown_as(&self, output: &Output, view: View) -> (Output, View) {
+        let (source, view) = self.mirrored_as(output, view);
+        let percent = self.screen_inset(output);
+        if percent <= 0.0 {
+            return (source, view);
+        }
+        let shrink = 1.0 - 2.0 * percent / 100.0;
+        let frame = view.frame;
+        let size: Size<i32, Physical> = (
+            (f64::from(frame.size.w) * shrink).round() as i32,
+            (f64::from(frame.size.h) * shrink).round() as i32,
+        )
+            .into();
+        let loc =
+            frame.loc + Point::from(((frame.size.w - size.w) / 2, (frame.size.h - size.h) / 2));
+        let view = View {
+            frame: Rectangle::new(loc, size),
+            scale: view.scale * shrink,
+            ..view
+        };
+        (source, view)
+    }
+
+    /// `shown_as` without the edges.
+    fn mirrored_as(&self, output: &Output, view: View) -> (Output, View) {
         let Some(source) = self.mirror_of(output) else {
             return (output.clone(), view);
         };
@@ -428,18 +489,11 @@ impl State {
             return (output.clone(), view);
         };
         let frame = view.frame;
-        let fit = (f64::from(frame.size.w) / f64::from(area.size.w.max(1)))
-            .min(f64::from(frame.size.h) / f64::from(area.size.h.max(1)));
-        let size: Size<i32, Physical> = (
-            (f64::from(area.size.w) * fit).round() as i32,
-            (f64::from(area.size.h) * fit).round() as i32,
-        )
-            .into();
-        let loc =
-            frame.loc + Point::from(((frame.size.w - size.w) / 2, (frame.size.h - size.h) / 2));
+        let (fit, (x, y, w, h)) =
+            crate::projection::fitted((frame.size.w, frame.size.h), (area.size.w, area.size.h));
         let view = View {
             area,
-            frame: Rectangle::new(loc, size),
+            frame: Rectangle::new(frame.loc + Point::from((x, y)), (w, h).into()),
             scale: fit,
             frame_size: view.frame_size,
         };
@@ -489,9 +543,10 @@ impl State {
     /// Screen of a window: the one under its center, or the pointer's.
     pub fn window_output(&self, window: &Window) -> Option<Output> {
         let geometry = self.space.element_geometry(window)?;
+        // Never a mirror, which shows another screen's windows (lot Q-322).
         self.space
             .output_under(center(geometry))
-            .next()
+            .find(|o| self.mirror_of(o).is_none())
             .cloned()
             .or_else(|| self.pointer_output())
     }

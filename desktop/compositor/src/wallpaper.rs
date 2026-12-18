@@ -103,6 +103,9 @@ pub struct Wallpaper {
     now: Option<i64>,
     /// The video played over the still, if any (lot PZ-13, `video.rs`).
     video: Option<PathBuf>,
+    /// What it does on battery, and its frame rate at most (lot PZ-14).
+    pub on_battery: config::OnBattery,
+    pub video_fps: Option<u32>,
 }
 
 impl Wallpaper {
@@ -228,6 +231,8 @@ impl Wallpaper {
         };
         self.mode = setting.mode;
         self.video = setting.video.clone();
+        self.on_battery = setting.on_battery;
+        self.video_fps = setting.video_fps;
         self.slot = self.slot_of(&setting);
         self.slideshow = (setting.slideshow != Slideshow::Off).then_some(setting.interval);
         let source = resolve(setting.shown(self.theme, &self.dirs, self.slot), &self.dirs);

@@ -5,6 +5,7 @@ exclude = ["third_party"]
 resolver = "3"
 members = [
     "desktop/app-catalog",
+    "desktop/android-link",
     "desktop/app-search",
     "desktop/appearance-config",
     "desktop/auth-agent",
@@ -43,6 +44,7 @@ members = [
     "desktop/notifications-config",
     "desktop/owly-session",
     "desktop/phone",
+    "desktop/phone-app",
     "desktop/share-agent",
     "desktop/portal",
     "desktop/remote-hosts",

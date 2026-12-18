@@ -280,7 +280,7 @@ impl Page {
             Self::Bluetooth => Icon::Bluetooth,
             Self::Apple => Icon::Download,
             // Drawn for the page (lot PL-08).
-            Self::Phone => Icon::Phone,
+            Self::Phone => Icon::Smartphone,
             Self::Network => Icon::Network,
             Self::Energy => Icon::Battery,
             Self::Fans => Icon::Fan,

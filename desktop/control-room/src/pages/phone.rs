@@ -211,7 +211,7 @@ impl App {
             step(2, second, texts::STEP_IPHONE.get(), iphone),
             step(3, third, texts::STEP_LINK.get(), parts),
         ];
-        self.card_with_icon(Icon::Phone, texts::SETUP.get(), steps)
+        self.card_with_icon(Icon::Smartphone, texts::SETUP.get(), steps)
     }
 
     /// The iPhone's applications, each with « Muet ».
