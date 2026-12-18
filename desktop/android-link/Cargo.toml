@@ -32,6 +32,8 @@ serde_json = "=1.0.154"
 # The networks' broadcast addresses (getifaddrs), the computer's name: the version the
 # workspace pins.
 libc = "=0.2.191"
+# The text copied, followed and given through the compositor's shell socket (workspace crate).
+shell-protocol = { path = "../shell-protocol", features = ["clipboard-text"] }
 # The signals of the notifications, read as a stream: the version system-services pins.
 futures-lite = { version = "=2.6.1", default-features = false, features = ["std"] }
 tracing = "=0.1.44"

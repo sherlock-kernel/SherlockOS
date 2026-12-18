@@ -24,7 +24,8 @@ pub enum Step {
     /// Without an image: the signed index of the repository downloaded and checked, pacman's
     /// keyring of the installation made (ADR 0055). Nothing is written on the disk before it.
     Index,
-    /// Windows' NTFS file system, then its partition, shrunk (`ntfsresize`, ADR 0049).
+    /// The other system's file system, then its partition, shrunk: Windows' NTFS
+    /// (`ntfsresize`, ADR 0049), another Linux system's ext4 (`resize2fs`) or btrfs (lot S-41b).
     Shrink,
     /// A new GPT partition table: EFI, then SherlockOS; or, beside another system, a partition
     /// for SherlockOS in the disk's largest free space.
@@ -279,7 +280,7 @@ fn beside(plan: &Plan, shrink: Option<&Shrink>) -> Vec<Operation> {
         op(
             Step::Bootloader,
             false,
-            "install GRUB beside Windows' boot manager, both in GRUB's menu".to_owned(),
+            "install GRUB beside the other systems' loaders, all in GRUB's menu".to_owned(),
         ),
         op(Step::Finish, false, "copy the journal, unmount".to_owned()),
     ]);
@@ -558,6 +559,35 @@ pub fn dry_run_refusal(output: &str, succeeded: bool) -> Option<String> {
         ));
     };
     state.refusal().map(str::to_owned)
+}
+
+/// The bytes another system's ext4 or btrfs is shrunk to for a partition of `bytes`: rounded
+/// down to 1 MiB, so that it fits the partition, rounded up to 1 MiB ([`sectors_for`]).
+pub fn filesystem_bytes(bytes: u64) -> u64 {
+    bytes / Table::ALIGN * Table::ALIGN
+}
+
+/// Why the installer does not shrink a partition of this file system (lot S-41b): it says what
+/// to do instead, the free space being taken as it is.
+pub fn shrink_refusal(fstype: &str) -> String {
+    match fstype {
+        "xfs" => "XFS cannot be shrunk: make room from the other system, then install SherlockOS \
+                  in the free space"
+            .to_owned(),
+        "crypto_LUKS" => "the partition is encrypted (LUKS), which the installer does not shrink: \
+                          shrink it from the other system's own tools, then install SherlockOS in \
+                          the free space"
+            .to_owned(),
+        "LVM2_member" => "the partition holds LVM's volumes, which the installer does not shrink: \
+                          shrink them from the other system's own tools, then install SherlockOS \
+                          in the free space"
+            .to_owned(),
+        "" => "the partition holds no file system the installer knows".to_owned(),
+        other => format!(
+            "{other} is not shrunk by the installer (NTFS, ext4 and btrfs are): make room from the \
+             other system, then install SherlockOS in the free space"
+        ),
+    }
 }
 
 /// The free room an EFI partition must have to be shared: GRUB and its modules.
@@ -985,6 +1015,26 @@ mod tests {
             graphics_report(Some(&names(&["sherlockos-hw-asus"])), &[])
                 .starts_with("graphics: nothing named")
         );
+    }
+
+    #[test]
+    fn a_shrunk_file_system_fits_its_partition() {
+        const MIB: u64 = 1 << 20;
+        for bytes in [16 << 30, (16 << 30) + 1, (20 << 30) + 4095, 17_179_869_185] {
+            let fs = filesystem_bytes(bytes);
+            assert_eq!(fs % MIB, 0);
+            assert!(fs <= bytes && bytes - fs < MIB);
+            assert!(sectors_for(bytes, 512) * 512 >= fs);
+        }
+    }
+
+    #[test]
+    fn what_is_not_shrunk_says_what_to_do() {
+        for fstype in ["xfs", "crypto_LUKS", "LVM2_member", "f2fs"] {
+            assert!(shrink_refusal(fstype).contains("free space"), "{fstype}");
+        }
+        assert!(shrink_refusal("xfs").contains("cannot be shrunk"));
+        assert!(shrink_refusal("crypto_LUKS").contains("encrypted"));
     }
 
     #[test]
