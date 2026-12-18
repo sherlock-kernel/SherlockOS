@@ -13,6 +13,7 @@ use crate::proto::connections::{ConnectionRequestFrame, FrameType, Medium, Respo
 use crate::proto::sharing::{
     self, FileMetadata, FileType, IntroductionFrame, PairedKeyResultFrame, PairedKeyStatus, Status,
 };
+use crate::qr::QrKey;
 use crate::receive::{SILENCE, STEP, send_paired_key};
 use crate::secure::Role;
 use crate::ukey2;
@@ -104,12 +105,26 @@ pub fn send(
     answer_within: Duration,
     host: &mut dyn Host,
 ) -> Result<(), Error> {
+    send_signed(address, own, files, answer_within, None, host)
+}
+
+/// Sends to a device that scanned the QR code of `code` (lot AN-15): the same, signed with the
+/// code's key so the phone receives without asking.
+pub fn send_signed(
+    address: SocketAddr,
+    own: &Endpoint,
+    files: &[PathBuf],
+    answer_within: Duration,
+    code: Option<&QrKey>,
+    host: &mut dyn Host,
+) -> Result<(), Error> {
     let outgoing = prepare(files)?;
     let stream = TcpStream::connect_timeout(&address, Duration::from_secs(5))?;
     let mut connection = Connection::new(stream)?;
     let done = handshake(&mut connection, own)?;
     host.pin(&done.pin());
-    introduce(&mut connection, &outgoing)?;
+    let signed = code.and_then(|code| code.sign(&done.auth[..]));
+    introduce(&mut connection, &outgoing, signed)?;
     match wait_for_answer(&mut connection, answer_within, host) {
         Ok(()) => {}
         Err(Error::Cancelled) => {
@@ -205,8 +220,12 @@ fn handshake(connection: &mut Connection, own: &Endpoint) -> Result<ukey2::Done,
 }
 
 /// The paired keys, then the introduction once the receiver's result came.
-fn introduce(connection: &mut Connection, outgoing: &[Outgoing]) -> Result<(), Error> {
-    send_paired_key(connection)?;
+fn introduce(
+    connection: &mut Connection,
+    outgoing: &[Outgoing],
+    signed: Option<Vec<u8>>,
+) -> Result<(), Error> {
+    send_paired_key(connection, signed)?;
     let deadline = Instant::now() + STEP;
     let (mut got_key, mut got_result) = (false, false);
     while !(got_key && got_result) {

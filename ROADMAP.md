@@ -846,7 +846,7 @@ Room page as the iPhone's (ADR 0078). Quick Share for files with Android phones,
 | AN-12 | The `quick-share` library: the mDNS service and endpoint, UKEY2, the secure channel, the frames, the four-digit code; receiving and sending; tested against itself and a fake phone on the loopback | Done |
 | AN-13 | Quick Share receiving in `sherlockos-share`: the same « Recevoir » window and tile as AirDrop's, on every computer (no card needed); mDNS (`mdns-sd`) and the BLE `FE2C` advertisement for its length only; the request's sheet with the four digits; « Recevoir de quel appareil ? » when one card would cut the Wi-Fi Quick Share needs; tested on the loopback, BLE against a fake BlueZ | Done |
 | AN-14 | Quick Share sending: Android devices found by mDNS (the BLE advertisement waking the phones) beside the linked phones and the Apple devices in the same picker, the four digits while the device answers; « Envoyer à un appareil… » offered on every computer (Evidence, the desktop, the launcher) | Done |
-| AN-15 | Quick Share with Galaxy phones: the QR code | Planned |
+| AN-15 | Quick Share with Galaxy phones: « Afficher un code QR » in the picker, the phone that scans it (visible, or hidden and its name sealed) recognized on the network and sent the files at once, signed with the code's key so it receives without asking | Done |
 | AN-16 | Samsung's extras (`scrcpy`, the set-up's advice for One UI), what is not possible said, the owner's test plan with an Android phone and a Galaxy | Planned |
 
 ## Interface and experience

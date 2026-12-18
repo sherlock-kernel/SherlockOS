@@ -163,6 +163,20 @@ mod tests {
                 theme,
                 Language::French,
             );
+            // Lot AN-15: the QR code a Galaxy scans; a fixed key so the capture stays the same.
+            let (sheet, _) = self::sheet(Show::Send(Shown::Code {
+                count: 2,
+                url: format!(
+                    "{}AAICxqJv7gK3l0mY5mY0c1nq0u3cJ3fJ1Gd3m3cVxkqf3w",
+                    quick_share::qr::URL
+                ),
+            }));
+            capture(
+                &format!("share-sheet-code-{suffix}"),
+                &sheet,
+                theme,
+                Language::French,
+            );
             let (sheet, _) = self::sheet(Show::Send(Shown::Progress {
                 name: String::from("Pixel 9 de Louis"),
                 accepted: false,

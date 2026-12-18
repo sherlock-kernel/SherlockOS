@@ -198,9 +198,10 @@ impl Sinks for Live {
         address: std::net::SocketAddr,
         own: quick_share::Endpoint,
         files: Vec<PathBuf>,
+        code: Option<quick_share::QrKey>,
         commands: Sender<Command>,
     ) -> std::io::Result<nearby_send::Sending> {
-        nearby_send::Sending::start(address, own, files, commands)
+        nearby_send::Sending::start(address, own, files, code, commands)
     }
 
     fn decode(&mut self, id: u64, bytes: Vec<u8>) {
