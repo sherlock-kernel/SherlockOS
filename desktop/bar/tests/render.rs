@@ -901,7 +901,7 @@ fn the_rows_spin_while_they_connect_and_say_how_they_failed() {
                     powered: true,
                     connected: 1,
                     devices: vec![
-                        device("dev_1", "Casque", Kind::Audio, true, true),
+                        device("dev_1", "Casque", Kind::Headphones, true, true),
                         device("dev_2", "Souris", Kind::Mouse, true, false),
                         device("dev_3", "Clavier", Kind::Keyboard, false, false),
                     ],
@@ -1477,7 +1477,7 @@ fn the_bluetooth_devices_render_in_both_themes() {
                     powered: true,
                     connected: 1,
                     devices: vec![
-                        device("dev_1", "Casque", Kind::Audio, true, true, Some(80)),
+                        device("dev_1", "Casque", Kind::Headphones, true, true, Some(80)),
                         device("dev_2", "Souris", Kind::Mouse, true, false, None),
                         device("dev_3", "Clavier", Kind::Keyboard, false, false, None),
                     ],
@@ -1555,7 +1555,7 @@ fn the_earbuds_render_in_both_themes() {
                     powered: true,
                     connected: 1,
                     devices: vec![
-                        device("dev_1", "Écouteurs", Kind::Audio, true),
+                        device("dev_1", "Écouteurs", Kind::Earbuds, true),
                         device("dev_2", "Souris", Kind::Mouse, false),
                     ],
                     beacons: Default::default(),
@@ -1699,6 +1699,40 @@ fn sound_devices() -> bar::quick::sound::Devices {
     }
 }
 
+/// Every device's battery (lot PH-02): a phone charging, AirPods, a mouse low, a controller.
+fn sample_batteries() -> Vec<system_services::batteries::Device> {
+    use system_services::batteries::{Device, Kind, Level, Origin, Part};
+    let device = |name: &str, kind: Kind, levels: &[(Part, u8, bool)]| Device {
+        id: name.to_owned(),
+        name: name.to_owned(),
+        kind,
+        levels: levels
+            .iter()
+            .map(|&(part, percent, charging)| Level {
+                part,
+                percent,
+                charging,
+            })
+            .collect(),
+        origin: Origin::UPower,
+        bluez: None,
+    };
+    vec![
+        device("iPhone de Dorian", Kind::Phone, &[(Part::Main, 64, true)]),
+        device(
+            "AirPods de Dorian",
+            Kind::Earbuds,
+            &[
+                (Part::Left, 78, false),
+                (Part::Right, 79, false),
+                (Part::Case, 60, true),
+            ],
+        ),
+        device("MX Master 3", Kind::Mouse, &[(Part::Main, 18, false)]),
+        device("Manette Xbox", Kind::Gamepad, &[(Part::Main, 55, false)]),
+    ]
+}
+
 /// What the earbuds' service reports of a pair: left, right and the case charging.
 fn earbuds_entry(left: u8, right: u8, case: u8) -> earbuds::bus::Entry {
     earbuds::bus::Entry {
@@ -1724,7 +1758,8 @@ fn with_earbuds(state: &mut Bar, entry: earbuds::bus::Entry) {
 
 /// The earbuds' battery among the indicators (lot EB-10), in each theme: `bar-earbuds`, the
 /// lowest earbud at 78 %; `bar-earbuds-apart`, each earbud's, the left one low in amber;
-/// `earbuds-tip`, the popup under it with the left, right and case gauges.
+/// `earbuds-tip`, the popup under it, « Batteries » (lot PH-02): the phone, the earbuds' left,
+/// right and case, a mouse low in amber, a controller.
 #[test]
 fn the_earbuds_battery_shows_in_the_bar_in_both_themes() {
     for (which, suffix) in [(Theme::Dark, ""), (Theme::Light, "-light")] {
@@ -1743,9 +1778,18 @@ fn the_earbuds_battery_shows_in_the_bar_in_both_themes() {
             assert_written(capture(ui, &format!("bar-earbuds-apart{suffix}")));
 
             with_earbuds(&mut state, earbuds_entry(78, 79, 60));
-            let size = bar::app::earbuds::tip_size(3);
+            let _ = state.update(Message::Batteries(sample_batteries()));
+            let size = bar::app::earbuds::tip_size(&state.tip_rows());
             let mut ui = Simulator::with_size(bar::settings(), size, state.view_earbuds_tip());
-            for text in ["Gauche", "Droite", "Boîtier", "60\u{202F}%"] {
+            for text in [
+                "BATTERIES",
+                "iPhone de Dorian",
+                "AirPods de Dorian",
+                "Boîtier",
+                "60\u{202F}%",
+                "MX Master 3",
+                "18\u{202F}%",
+            ] {
                 assert!(ui.find(text).is_ok(), "{text} missing from the popup");
             }
             assert_written(capture(ui, &format!("earbuds-tip{suffix}")));

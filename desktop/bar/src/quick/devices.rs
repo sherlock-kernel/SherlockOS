@@ -276,7 +276,12 @@ impl Quick {
             ui::icon_button(Icon::Trash, words::FORGET.get(), Some(ask)).into()
         });
         let click = Some(Message::Device(device.path.clone()));
-        let line = panels::device_row(glyph(device.kind), &device.name, line, busy, click, forget);
+        // Earbuds the service talks to are earbuds, whatever BlueZ calls them (lot PH-04b).
+        let glyph = match self.earbuds_of(&device.path) {
+            Some(_) => Glyph::Earbuds,
+            None => glyph(device.kind),
+        };
+        let line = panels::device_row(glyph, &device.name, line, busy, click, forget);
         // Earbuds the session service talks to: their batteries and mode under the line.
         let line = match self.earbuds_view(&device.path) {
             Some(earbuds) if device.connected => column![line, earbuds].into(),
@@ -364,17 +369,9 @@ fn switch_bluetooth(_: bool) -> Message {
     Message::ToggleBluetooth
 }
 
-/// The glyph of a kind of device.
+/// The glyph of a kind of device, as in the batteries' list and Control Room (lot PH-04b).
 fn glyph(kind: Kind) -> Glyph {
-    match kind {
-        Kind::Audio => Glyph::Headphones,
-        Kind::Mouse => Glyph::Mouse,
-        Kind::Keyboard => Glyph::Keyboard,
-        Kind::Phone => Glyph::Phone,
-        Kind::Computer => Glyph::Computer,
-        Kind::Gamepad => Glyph::Gamepad,
-        Kind::Other => Glyph::Bluetooth,
-    }
+    sherlock_ui::earbuds::glyph_of(system_services::batteries::Kind::of_bluetooth(kind).id())
 }
 
 #[cfg(test)]
