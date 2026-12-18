@@ -7,6 +7,7 @@ use std::sync::mpsc::channel;
 use std::time::Duration;
 
 use android_link::battery::Battery;
+use android_link::media::Media;
 use android_link::notifications::{self, Notifications};
 use android_link::service::{Config, Plugin};
 use android_link::{bus, network, vault};
@@ -65,6 +66,10 @@ fn main() {
         Box::new(Notifications::new(session.clone(), settings, pictures)),
         // The phone's level and charging, in the desktop's « Batteries ».
         Box::new(Battery::new(session.clone())),
+        // The phone's music as a player of the session: the bar's card, the media keys.
+        Box::new(Media::new(Box::new(|| {
+            zbus::block_on(zbus::connection::Builder::session()?.build())
+        }))),
     ];
     let (events, receiver) = channel();
     if let Err(error) =

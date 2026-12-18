@@ -139,6 +139,7 @@ parcel for « SherlockOS », « Arch Linux » and « Applications », the chip f
 | « Apparence » | Theme: Sombre, Clair, Auto, and the hours of Auto (half-hour steps) | `$XDG_CONFIG_HOME/appearance/appearance.conf` | « Every program (`appearance-config`) » |
 | « Apparence » | « Couleur d'accentuation »: eight colours or the wallpaper's (lot PZ-01, `docs/appearance.md`); « Personnaliser aussi » leads to « Bureau », « Dock », « Barre », « Accessibilité » and « Utilisateurs » | `$XDG_CONFIG_HOME/appearance/appearance.conf` (`Accent`, `AccentColor`) | « Every program (`appearance-config`) », « live » |
 | « Apparence » | The user's pictures (« Ajouter une image… », « Retirer de la liste »), « Remplissage » (lot PZ-03) | `$XDG_CONFIG_HOME/sherlockos/wallpaper.conf` (`path`, `own`, `mode`) | « Compositor » |
+| « Apparence » | The user's videos (« Ajouter une vidéo… », « Retirer de la liste »), « Vidéo sur batterie », « Fluidité de la vidéo » (lot PZ-15) | `$XDG_CONFIG_HOME/sherlockos/wallpaper.conf` (`video`, `path`, `videos`, `video-on-battery`, `video-fps`) | « Compositor » |
 | « Apparence » | « Fenêtres »: « Coins des fenêtres », « Verre », « Flou derrière le verre », « Le focus suit le pointeur »; « Vitesse des animations » on « Accessibilité » (lot PZ-05, `docs/appearance.md`) | `$XDG_CONFIG_HOME/appearance/appearance.conf` (`WindowCorners`, `Glass`, `Blur`, `FocusFollowsPointer`, `AnimationSpeed`) | « Every program (`appearance-config`) », « the compositor », « live » |
 | « Apparence » | « Faire défiler » (no, the collection, a folder chosen through the file chooser), « Changer d'image » (5 minutes to a day, or at each session), « Ordre aléatoire »; « Pour le thème clair »: a picture of the user's for the day (lot PZ-04). A picture chosen in the picker stops the slideshow | `$XDG_CONFIG_HOME/sherlockos/wallpaper.conf` (`slideshow`, `interval`, `shuffle`, `path-light`) | « Compositor », « live » |
 | « Apparence » | « Écran de verrouillage »: SherlockOS's picture or one of the user's (lot PZ-03) | `$XDG_CONFIG_HOME/sherlockos/lock.conf` (`background`) | « The lock screen », « the compositor's curtain, live » |
@@ -373,6 +374,25 @@ its colour to « Celle du fond d'écran ». « Retirer de la liste » takes the 
 collection's coming back. « Remplissage » writes `mode` (« Remplir », « Ajuster »,
 « Centrer »). « Écran de verrouillage » writes `background` in `lock.conf`, or empties it with
 « Celle de SherlockOS ».
+
+The user's videos come before their pictures (lot PZ-15). « Ajouter une vidéo… » asks the
+file chooser for a video or an animated picture (mp4, webm, mkv, mov, avi, gif, webp, apng:
+`desktop_config::wallpaper_video::MIME_TYPES`). Before it shows, its stills are made off the
+interface thread (`wallpaper_video::make`): mpv, in bubblewrap's sandbox (no network, the
+system read only, only the stills' folder writable, 30 seconds at most), writes its first frame
+and a preview of 12 frames at 6 a second, 320 pixels wide, into
+`$XDG_CACHE_HOME/sherlockos/wallpaper-videos/stills/<key>/`, the key drawn from the video's
+path, size and date. The video is then shown (`video`) over its still (`path`, which the lock
+screen, the accent and the compositor's first frames use) and kept first in `videos` (twelve at
+most). A file mpv cannot read says « Cette vidéo ne peut pas être lue : choisis-en une autre. »,
+and a missing mpv says so; nothing changes. Its tile, marked « Vidéo », plays the preview while
+the pointer stays over it (the frames of the window, only then). « Retirer de la liste » takes
+the one shown out, the collection's coming back; a picture of the collection, an image of the
+user's or a slideshow chosen stops the video. « Vidéo sur batterie » writes `video-on-battery`
+(« Toujours en pause », the default, « En pause sous 50 % », « En pause sous 20 % »,
+« Jamais en pause ») and « Fluidité de la vidéo » `video-fps` (« D'origine », « 30 i/s »,
+« 15 i/s »); both wait for a video. The search finds them (« vidéo », « fond animé », « gif »,
+« batterie vidéo », « images par seconde »).
 
 ### Bluetooth (D-26o)
 

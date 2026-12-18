@@ -637,6 +637,26 @@ pub mod texts {
     pub const ADD_IMAGE: Tr = Tr("cr-add-image");
     pub const ADD_IMAGE_TITLE: Tr = Tr("cr-add-image-title");
     pub const FORGET_IMAGE: Tr = Tr("cr-forget-image");
+    /// The video wallpapers (lot PZ-15).
+    pub const OWN_VIDEOS: Tr = Tr("cr-own-videos");
+    pub const OWN_VIDEOS_HELP: Tr = Tr("cr-own-videos-help");
+    pub const OWN_VIDEOS_WORDS: Tr = Tr("cr-own-videos-words");
+    pub const ADD_VIDEO: Tr = Tr("cr-add-video");
+    pub const ADD_VIDEO_TITLE: Tr = Tr("cr-add-video-title");
+    pub const VIDEOS: Tr = Tr("cr-videos");
+    pub const VIDEO_BADGE: Tr = Tr("cr-video-badge");
+    pub const VIDEO_PREPARING: Tr = Tr("cr-video-preparing");
+    pub const VIDEO_UNREADABLE: Tr = Tr("cr-video-unreadable");
+    pub const VIDEO_NO_PLAYER: Tr = Tr("cr-video-no-player");
+    pub const VIDEO_BATTERY: Tr = Tr("cr-video-battery");
+    pub const VIDEO_BATTERY_HELP: Tr = Tr("cr-video-battery-help");
+    pub const VIDEO_BATTERY_WORDS: Tr = Tr("cr-video-battery-words");
+    pub const VIDEO_BATTERY_PAUSE: Tr = Tr("cr-video-battery-pause");
+    pub const VIDEO_BATTERY_PLAY: Tr = Tr("cr-video-battery-play");
+    pub const VIDEO_FPS: Tr = Tr("cr-video-fps");
+    pub const VIDEO_FPS_HELP: Tr = Tr("cr-video-fps-help");
+    pub const VIDEO_FPS_WORDS: Tr = Tr("cr-video-fps-words");
+    pub const VIDEO_FPS_NATIVE: Tr = Tr("cr-video-fps-native");
     pub const FIT: Tr = Tr("cr-fit");
     pub const FIT_HELP: Tr = Tr("cr-fit-help");
     pub const FIT_WORDS: Tr = Tr("cr-fit-words");
@@ -2211,6 +2231,16 @@ pub mod texts {
             Some(m) if m % 60 == 0 => crate::t!("cr-every-hours", hours = m / 60),
             Some(m) => crate::t!("cr-every-minutes", minutes = m),
         }
+    }
+
+    /// A video wallpaper on battery (lot PZ-15): paused below `percent`.
+    pub fn video_battery_below(percent: u8) -> String {
+        crate::t!("cr-video-battery-below", percent = percent)
+    }
+
+    /// A video's frame rate at most (lot PZ-15): « 30 i/s ».
+    pub fn video_fps(fps: u32) -> String {
+        crate::t!("cr-video-fps-value", fps = fps)
     }
 
     /// Hour of the day as the menus show it: « 07:30 ».
