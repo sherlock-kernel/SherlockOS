@@ -584,6 +584,41 @@ pub mod text {
         }
     }
 
+    /// How sound goes to a headset now (lot PH-04c), after its line: « Haute qualité (AAC) »,
+    /// « Appel (mSBC) » while its microphone is used, « LE Audio (LC3) ».
+    pub fn link_line(link: Link, codec: Option<&str>) -> String {
+        let kind = match link {
+            Link::Listening => LINK_LISTENING.get(),
+            Link::Call => LINK_CALL.get(),
+            Link::LeAudio => LINK_LE_AUDIO.get(),
+        };
+        match codec {
+            Some(codec) => format!("{kind} ({codec})"),
+            None => kind.to_owned(),
+        }
+    }
+
+    /// A device's line, then its link when it has one: « Connecté · 80 % · Appel (mSBC) ».
+    pub fn with_link(line: String, link: Option<(Link, Option<&str>)>) -> String {
+        match link {
+            Some((link, codec)) if line.is_empty() => link_line(link, codec),
+            Some((link, codec)) => format!("{line} · {}", link_line(link, codec)),
+            None => line,
+        }
+    }
+
+    pub const LINK_LISTENING: Tr = Tr("panel-link-listening");
+    pub const LINK_CALL: Tr = Tr("panel-link-call");
+    pub const LINK_LE_AUDIO: Tr = Tr("panel-link-le-audio");
+
+    /// The profile of a headset's link, as `system_services::audio::Profile` says it.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Link {
+        Listening,
+        Call,
+        LeAudio,
+    }
+
     /// What the panel says while a device pairs, and the code it shows.
     pub fn confirm_code(name: &str) -> String {
         crate::t!("panel-confirm-code", name = name)
