@@ -32,6 +32,105 @@ iPhone writes them (`desktop/phone/tests/fixtures`).
 | `number` | Numbers compared on their last nine digits (`06 12 34 56 78` is `+33 6 12 34 56 78`), a number made dialable (`+`, digits, `*`, `#`), the book of names by number (`Book`) | 32 characters dialled |
 | `text` | A text of the phone before it is shown: invalid UTF-8 replaced, control characters and bidirectional overrides dropped, at most two line breaks in a row, cut with « … »; the markup of the desktop's notifications escaped | Its caller's |
 
+## The service (`sherlockos-phone`, lot PL-03)
+
+A program of the session, started and kept by `sherlockos-session` in the desktop mode, as the
+user, without privilege; a second one finds `org.sherlockos.Phone` taken and stops. One loop
+(`phone::service`) follows BlueZ's signals on the system bus, the desktop's notifications, the
+setting and the readers' requests, with a tick of 250 ms for time and BlueZ's bursts.
+
+**The setting**, `$XDG_CONFIG_HOME/sherlockos/phone.conf` (`desktop_config::phone`), read again
+when it changes:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `phone` | none: the first paired device whose icon is `phone` | The phone, by its Bluetooth address |
+| `notifications`, `messages`, `calls`, `contacts` | `true` | Each part on or off |
+| `muted` | empty | The iPhone's applications whose notifications are dropped, bundle identifiers, comma-separated |
+
+**Notifications (ANCS).**
+
+1. While notifications are on and no ANCS link is up, an LE advertisement is registered with
+   BlueZ (`/org/sherlockos/phone/advertisement`: `peripheral`, the adapter's name,
+   `SolicitUUIDs` = ANCS's service), so that the iPhone lists the computer and connects to it
+   over BLE; it is withdrawn once the link is up or the switch is off.
+2. The ANCS characteristics of a connected device (the phone's own, else any connected one:
+   over BLE an iPhone may be a device object of its own): when it is **paired**, `StartNotify`
+   on the Data Source, then on the Notification Source, on a thread (the first may wait for
+   the pairing the user confirms). When it is **not paired**, `Device1.Pair` once: the
+   session's agent shows the code, nothing pairs without « Confirmer ».
+3. Each event (`phone::center`): its attributes asked, then its application's name once per
+   application, one command at a time, an answer given up after 2 s. Every application is
+   shown, none filtered; a muted one is dropped and listed (`Apps`). Pre-existing ones show
+   without sound and at low urgency; an incoming call is urgent and stays after a button.
+4. The desktop's notification: the application's name as the sender, the title as the summary
+   (the application's name without one), the subtitle and the message as the body (markup
+   escaped), the iPhone's icon (`phone`), the actions' labels as buttons `positive` and
+   `negative`, which send Perform Notification Action. Removed on the iPhone, closed on the
+   desktop; at most 64 open, the oldest closed first.
+
+**`org.sherlockos.Phone1`** at `/org/sherlockos/Phone` on the session bus:
+
+| Member | What |
+| --- | --- |
+| `Phone`, `Address`, `Connected` | The phone's name, address, whether it is linked |
+| `Notifications` | `off`, `waiting` (no ANCS link yet), `pairing`, `on`, `unavailable` (no adapter) |
+| `Battery` | BlueZ's `Battery1` of the phone (or of its BLE device), 0 to 100; -1 unknown |
+| `Apps()` | The iPhone's applications seen since the session began: bundle identifier and name, by name |
+| `ClearAll()` | « Tout effacer »: the phone's notifications closed, everything the service holds forgotten |
+| `Changed` | A signal: something changed, read again |
+
+**Tests** (`cargo test -p phone`), on a private bus of their own (`tests/common`): a fake BlueZ
+(an adapter and its advertising manager, the iPhone's device and battery, its ANCS service whose
+Control Point answers on the Data Source in parts of 20 bytes, as an iPhone with a small MTU),
+and a fake notification daemon. The advertisement registered with its solicitation, the
+subscriptions in Apple's order, a message shown with its button, the button sent back, a muted
+application listed and not shown, a removal closing, « Tout effacer »; an unpaired iPhone asked
+to pair once and not listened to; nothing advertised nor listened to with notifications off.
+
+## Messages (MAP through obexd, lot PL-04)
+
+1. While the phone is connected, paired and messages are on, a MAP session with it, on a
+   thread: `org.bluez.obex.Client1.CreateSession(address, {Target: map})`, then
+   `SetFolder("telecom/msg")`. obexd registers for the phone's events itself. Failed, it is
+   tried again after 15 s; the phone gone, the session is removed.
+2. A message obexd announces under the session (`InterfacesAdded`, `Message1`) in a folder of
+   `inbox` or `sent` is fetched with `Get` into a new file of
+   `$XDG_RUNTIME_DIR/sherlockos-phone` (0700; emptied when the service starts); when its
+   transfer is `complete`, the file is read (64 KiB at most) and removed at once, then parsed
+   (`bmessage`) and filed in its conversation (`messages`), with the computer's time.
+3. **Shown**: a message of the inbox gets a notification, « Messages », the correspondent's
+   name or number, the text, « Répondre » (a click on the bubble too), which starts
+   « Téléphone » on the conversation (`sherlockos-phone-app --conversation <key>`, beside the
+   session's programs). While ANCS is up, the iPhone's own notification of Messages is the one
+   shown, with « Répondre » added before its buttons; MAP's is then not shown, so nothing comes
+   twice. A message of `sent` (typed on the iPhone) is filed as sent, without a notification.
+4. **A reply** (`Send(number, text)`, checked at once: a number that can be written to, a text of
+   1 byte to 4 KiB): filed « sending », its bMessage written to a file of the runtime folder
+   (0600), pushed with `PushMessage(file, "outbox", {Charset: utf8})`, the file removed when the
+   transfer ends; « sent » or « failed », and `Retry(id)` sends a failed one again.
+
+**Kept in memory only** (`messages::Store`): 200 messages per conversation, 2 000 in all, 500
+conversations, the oldest dropped; filed by number compared on its last nine digits, so that a
+reply and the answer to it meet. `ClearAll` empties it and closes its notifications.
+
+`org.sherlockos.Phone1` gains:
+
+| Member | What |
+| --- | --- |
+| `Messages` | `off`, `waiting` (no MAP session yet), `on`, `unavailable` (no runtime folder or no adapter) |
+| `Conversations()` | The most recent first: key, number, title (the contact's name or the number), last time (seconds since the epoch), last text, whether it went out, unread count |
+| `MessagesOf(key)` | The oldest first: id, time, whether it went out, text, status (`received`, `sending`, `sent`, `failed`) |
+| `Send(number, text)` | A reply through the phone; `InvalidArgs` when it cannot be written |
+| `Retry(id)`, `MarkRead(key)` | A failed reply sent again; a conversation read |
+
+**Tests**: `tests/messages.rs` (the store: filed by number, bounded, cleaned) and `tests/map.rs`
+on a private bus with a fake obexd (sessions, new messages, transfers that end 50 ms after they
+start, pushes that can fail): a message fetched, shown with « Répondre », its file removed;
+« Répondre » starting a fake « Téléphone » with the conversation's key; a reply pushed to the
+outbox then sent; a refused one failed then sent again; a message typed on the iPhone filed as
+sent; « Tout effacer ».
+
 ## Privacy
 
 - The conversations, the calls and the contacts are kept **in memory only**, by the session

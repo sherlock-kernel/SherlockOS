@@ -174,7 +174,7 @@ package_sherlockos-shell() {
   cd "sherlockos-$pkgver"
   _install_programs bar dock desktop-icons launcher sherlockos-apps sherlockos-gpu-run sherlockos-clipboard sherlockos-companion \
     sherlockos-share sherlockos-dynamic-lock notifications sherlockos-autostart sherlock-app \
-    sherlock-conversations sherlockos-games sherlockos-earbuds sherlockos-icloud
+    sherlock-conversations sherlockos-games sherlockos-earbuds sherlockos-phone sherlockos-icloud
   _install_private_programs sherlockos-auth sherlockos-lock
   # The sharing agent (ADR 0072), started by the session bus when the bar first asks it; it
   # offers nothing unless Owly (sherlockos-hardware) says the card can.
@@ -830,6 +830,8 @@ package_sherlockos-hardware() {
   # in the disk's list, so it reaches the systems already installed with their next update.
   # owly (ours, distro/packages/owly) and hostapd, its hidden access point: files with Apple
   # devices (ADR 0072), offered only where the card can; owlyd starts only when called.
+  # bluez-obex: obexd, the OBEX client of Phone Link's messages (MAP) and contacts (PBAP), started
+  # by D-Bus for the session that asks (ADR 0078).
   # docs/hardware.md.
   depends=(
     amd-ucode intel-ucode
@@ -837,7 +839,7 @@ package_sherlockos-hardware() {
     linux-firmware-mediatek linux-firmware-realtek linux-firmware-atheros
     linux-firmware-broadcom linux-firmware-cirrus linux-firmware-ti linux-firmware-other
     linux-firmware-nvidia
-    wireless-regdb sof-firmware alsa-ucm-conf bluez bluez-utils power-profiles-daemon fwupd
+    wireless-regdb sof-firmware alsa-ucm-conf bluez bluez-utils bluez-obex power-profiles-daemon fwupd
     libnotify polkit pciutils usbutils xdg-user-dirs
     owly hostapd
   )

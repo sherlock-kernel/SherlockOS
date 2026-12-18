@@ -538,6 +538,8 @@ pub enum Change {
     GamesOnDesktop(bool),
     /// « Mettre en pause quand tu retires un écouteur » (ADR 0073, `earbuds.conf`).
     PauseOnRemoval(bool),
+    /// « Prévenir quand un appareil est presque vide » (lot PH-03, `bar.conf`).
+    LowBattery(bool),
     /// « Micro pour les appels » (ADR 0073, lot EB-06, `earbuds.conf`).
     CallMicrophone(desktop_config::earbuds::CallMicrophone),
     MainCard(MainCardChoice),
@@ -2092,6 +2094,7 @@ pub(crate) fn file_of(change: Change) -> File {
         | Change::BarSeconds(_)
         | Change::BarPercent(_)
         | Change::BarEarbuds(_)
+        | Change::LowBattery(_)
         | Change::BarClock(_)
         | Change::BarNetwork(_)
         | Change::BarBluetooth(_)
@@ -2221,6 +2224,7 @@ fn apply(s: &mut Settings, change: Change) {
         Change::BarSeconds(on) => s.bar.show_seconds = on,
         Change::BarPercent(on) => s.bar.battery_percent = on,
         Change::BarEarbuds(on) => s.bar.earbuds_battery = on,
+        Change::LowBattery(on) => s.bar.low_battery = on,
         Change::BarClock(clock) => s.bar.clock = clock,
         Change::BarNetwork(on) => s.bar.show_network = on,
         Change::BarBluetooth(on) => s.bar.show_bluetooth = on,
