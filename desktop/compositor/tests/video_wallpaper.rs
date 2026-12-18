@@ -482,7 +482,8 @@ mod tests {
 
     #[test]
     fn the_real_player_plays_a_generated_video() {
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("video-wallpaper");
+        // In `/tmp`, which the sandbox replaces with its own: the video must still be seen.
+        let dir = std::env::temp_dir().join(format!("video-wallpaper-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let video = which("mpv").and_then(|_| generated_video(&dir));
         let Some(video) = video else {
@@ -530,6 +531,7 @@ mod tests {
         state.wallpaper.check();
         state.sync_video();
         assert!(state.video.surface().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The processor time, in seconds, of the process `pid` and its threads so far.
