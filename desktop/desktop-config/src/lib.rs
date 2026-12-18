@@ -25,6 +25,7 @@ pub mod phone;
 pub mod pointer;
 pub mod power;
 pub mod recent_apps;
+pub mod screen_edges;
 pub mod session;
 pub mod sherlock;
 pub mod sounds;

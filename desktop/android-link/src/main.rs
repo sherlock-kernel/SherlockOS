@@ -1,0 +1,75 @@
+//! `sherlockos-android`: the session service of Android phones (ADR 0079). Started by the
+//! session; a second one finds the name taken and stops.
+
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::Arc;
+use std::sync::mpsc::channel;
+use std::time::Duration;
+
+use android_link::battery::Battery;
+use android_link::notifications::{self, Notifications};
+use android_link::service::{Config, Plugin};
+use android_link::{bus, network, vault};
+use kdeconnect::identity::{MAX_TCP_PORT, MIN_TCP_PORT, UDP_PORT};
+
+fn main() {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .with_writer(std::io::stderr)
+        .init();
+    sherlock_ui::i18n::init();
+    let session = zbus::block_on(async {
+        zbus::connection::Builder::session()?
+            .name(bus::NAME)?
+            .build()
+            .await
+    });
+    let session = match session {
+        Ok(session) => session,
+        Err(error) => {
+            tracing::info!(%error, "another service holds the name, or no session bus");
+            return;
+        }
+    };
+    let vault = match vault::SecretService::session() {
+        Ok(vault) => vault,
+        Err(error) => {
+            tracing::error!(%error, "no session bus for the keyring");
+            return;
+        }
+    };
+    // NetworkManager says whether the network is private; without it, the service stays silent.
+    let system = zbus::blocking::Connection::system().ok();
+    let config = Config {
+        udp: SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), UDP_PORT),
+        tcp_ip: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+        tcp_ports: MIN_TCP_PORT..=MAX_TCP_PORT,
+        hello_port: UDP_PORT,
+        peer_ports: MIN_TCP_PORT..=MAX_TCP_PORT,
+        targets: Box::new(|| network::broadcast_targets(UDP_PORT)),
+        private: Box::new(move || network::private_now(system.as_ref())),
+        name: network::computer_name(),
+        device_type: network::device_type(),
+        announce_every: Duration::from_secs(60),
+        retry_every: Duration::from_secs(10),
+    };
+    // Every notification of the phone, but the applications muted in phone.conf.
+    let settings = desktop_config::config_dir(|key| std::env::var_os(key))
+        .map(|dir| dir.join(notifications::SETTINGS));
+    let pictures = notifications::pictures_dir()
+        .unwrap_or_else(|| std::env::temp_dir().join("sherlockos-android"));
+    let plugins: Vec<Box<dyn Plugin>> = vec![
+        Box::new(Notifications::new(session.clone(), settings, pictures)),
+        // The phone's level and charging, in the desktop's « Batteries ».
+        Box::new(Battery::new(session.clone())),
+    ];
+    let (events, receiver) = channel();
+    if let Err(error) =
+        android_link::serve(session, config, Arc::new(vault), events, receiver, plugins)
+    {
+        tracing::error!(%error, "the service could not be served");
+    }
+}

@@ -59,6 +59,7 @@ pub mod options;
 pub mod osd;
 pub mod output;
 pub mod output_management;
+pub mod overscan;
 pub mod pacing;
 pub mod perf;
 pub mod picture;
@@ -256,6 +257,8 @@ pub struct State {
     pointer_home: Option<Output>,
     /// Screens switched off, and the saved setting of each screen (ADR 0025).
     displays: displays::Displays,
+    /// The edges of televisions and projectors, by the card or inset (lot Q-323).
+    screen_edges: overscan::ScreenEdges,
     /// `wlr-output-management`: the clients that read and change the screens (lot D-26b).
     output_management: output_management::OutputManagement,
     gesture: Option<input::Gesture>,
@@ -553,6 +556,7 @@ impl State {
             screens: Vec::new(),
             pointer_home: None,
             displays: displays::Displays::default(),
+            screen_edges: overscan::ScreenEdges::default(),
             output_management: {
                 output_management::create_global(&dh);
                 output_management::OutputManagement::default()
