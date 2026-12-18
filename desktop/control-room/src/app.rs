@@ -1799,7 +1799,29 @@ impl App {
                 }
             }
             Message::Catalog(catalog) => self.catalog = Some(catalog),
-            Message::Displays(change) => self.update_displays(change),
+            Message::Displays(change) => {
+                // The edges chosen by hand are read as the page connects (lot Q-324).
+                let ready = matches!(
+                    change,
+                    DisplayChange::Event(crate::displays::Event::Ready(_))
+                );
+                self.update_displays(change);
+                if ready {
+                    let path = self.paths.screen_edges.clone();
+                    return Task::perform(
+                        async move {
+                            match desktop_config::screen_edges::Config::read(&path) {
+                                Ok((config, _)) => config,
+                                Err(error) => {
+                                    tracing::warn!(%error, "screen edges not read");
+                                    desktop_config::screen_edges::Config::default()
+                                }
+                            }
+                        },
+                        |config| Message::Displays(DisplayChange::EdgesRead(config)),
+                    );
+                }
+            }
             Message::SetTimeZone(zone) => {
                 if !system_services::time::valid(&zone) {
                     return Task::none();
