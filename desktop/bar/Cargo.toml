@@ -47,6 +47,9 @@ sherlock-state = { path = "../../sherlock/sherlock-state" }
 desktop-config = { path = "../desktop-config" }
 # Sound and brightness, shared with the media keys of the compositor (workspace crate).
 system-services = { path = "../system-services" }
+# The devices' batteries read again 300 ms after a burst of signals (lot PH-02): the version
+# system-services pins.
+async-io = "=2.6.0"
 # The earbuds' batteries and listening mode, from their session service (ADR 0073, workspace
 # crate).
 earbuds = { path = "../earbuds" }

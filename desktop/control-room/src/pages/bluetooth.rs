@@ -49,6 +49,7 @@ impl App {
             first.push(error_line(failure.as_str()));
         }
         let mut cards = vec![self.card(None, first)];
+        cards.push(self.batteries_card(width));
         cards.push(self.earbuds_card(width));
         if !read.powered {
             let note =
@@ -229,6 +230,44 @@ impl App {
             block = block.push(error_line(look::MODE_FAILED.get()));
         }
         Some(block.into())
+    }
+
+    /// « Batteries » (lot PH-03): every connected device's level, as the bar's popup, and
+    /// « Prévenir quand un appareil est presque vide », which the bar reads live.
+    fn batteries_card(&self, width: f32) -> Element<'_, Message> {
+        let devices = &self.bluetooth.batteries;
+        let list: Element<'_, Message> = if devices.is_empty() {
+            ui::description(sherlock_ui::earbuds::BATTERIES_NONE.get()).into()
+        } else {
+            let rows: Vec<sherlock_ui::earbuds::DeviceRow> = devices
+                .iter()
+                .map(|d| {
+                    let parts: Vec<(&str, u8, bool)> = d
+                        .levels
+                        .iter()
+                        .map(|l| (l.part.id(), l.percent, l.charging))
+                        .collect();
+                    sherlock_ui::earbuds::DeviceRow::of(d.kind.id(), &d.name, &parts)
+                })
+                .collect();
+            sherlock_ui::earbuds::devices(&rows)
+        };
+        let switch = ui::toggle(
+            self.settings.bar.low_battery,
+            self.enabled(File::Bar, |on| Message::Set(Change::LowBattery(on))),
+        );
+        let row = self.row(
+            Setting::LowBattery,
+            width,
+            sherlock_ui::earbuds::BATTERIES_WARN_HELP.get(),
+            switch.into(),
+            false,
+        );
+        let list = container(list).padding([metrics::GAP_ICON, 0.0]);
+        self.card(
+            Some(sherlock_ui::earbuds::BATTERIES.get()),
+            vec![list.into(), row],
+        )
     }
 
     /// « Mettre en pause quand tu retires un écouteur » (ADR 0073): the earbuds' service reads
