@@ -888,15 +888,25 @@ pub async fn choose_image(
     title: &str,
     filter: &str,
 ) -> Result<Option<PathBuf>, Failure> {
-    choose(bus, title, filter, false).await
+    choose(bus, title, filter, Choosing::Image).await
 }
 
-/// `choose_image`, or a folder when `folder` (a slideshow's, lot PZ-04).
+/// What the file chooser offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Choosing {
+    Image,
+    /// A folder (a slideshow's, lot PZ-04).
+    Folder,
+    /// A video or an animated picture (lot PZ-15).
+    Video,
+}
+
+/// `choose_image`, a folder or a video, as `what` asks.
 pub async fn choose(
     bus: &Connection,
     title: &str,
     filter: &str,
-    folder: bool,
+    what: Choosing,
 ) -> Result<Option<PathBuf>, Failure> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let token = format!(
@@ -920,10 +930,17 @@ pub async fn choose(
     let mut options: HashMap<&str, Value<'_>> = HashMap::new();
     options.insert("handle_token", Value::from(token.as_str()));
     options.insert("modal", Value::from(true));
-    if folder {
+    let types: Vec<(u32, &str)> = match what {
+        Choosing::Folder => Vec::new(),
+        Choosing::Image => vec![(1, "image/png"), (1, "image/jpeg")],
+        Choosing::Video => desktop_config::wallpaper_video::MIME_TYPES
+            .iter()
+            .map(|mime| (1, *mime))
+            .collect(),
+    };
+    if what == Choosing::Folder {
         options.insert("directory", Value::from(true));
     } else {
-        let types = vec![(1_u32, "image/png"), (1_u32, "image/jpeg")];
         options.insert("filters", Value::from(vec![(filter, types)]));
     }
     bus.call_method(

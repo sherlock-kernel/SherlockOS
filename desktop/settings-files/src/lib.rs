@@ -61,6 +61,8 @@ pub struct Paths {
     pub locales: Vec<String>,
     /// The `pactl` the sound page runs.
     pub pactl: OsString,
+    /// The cache of the video wallpapers (lot PZ-15): their stills, the videos downloaded.
+    pub video_cache: PathBuf,
 }
 
 impl Paths {
@@ -98,6 +100,9 @@ impl Paths {
             desktops: Vec::new(),
             locales: Vec::new(),
             pactl: OsString::from("pactl"),
+            video_cache: config_home
+                .join("cache")
+                .join(desktop_config::wallpaper_video::CACHE_SUBDIR),
         }
     }
 
@@ -135,6 +140,7 @@ impl Paths {
             desktops,
             locales: locales(),
             pactl: OsString::from("pactl"),
+            video_cache: desktop_config::wallpaper_video::cache_dir(var)?,
             appearance: appearance_config::path()?,
             dock: dock_config::path()?,
             wallpaper: wallpaper::config_file(var)?,
