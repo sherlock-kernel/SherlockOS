@@ -114,6 +114,7 @@ dependencies = [
  "phone",
  "serde",
  "serde_json",
+ "shell-protocol",
  "sherlock-ui",
  "system-services",
  "tracing",
@@ -4804,6 +4805,7 @@ dependencies = [
 name = "shell-protocol"
 version = "2027.0.0"
 dependencies = [
+ "rustix 1.1.6",
  "wayland-backend",
  "wayland-client",
  "wayland-scanner",

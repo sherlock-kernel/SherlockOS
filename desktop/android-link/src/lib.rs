@@ -7,7 +7,7 @@
 //! - `bus`: `org.sherlockos.Android1`.
 //! - `notice`: the pairing a phone asks, as a notification.
 //! - The plugins, a part of the phone each: `notifications`, `battery`, `media`, `files`,
-//!   `messages` and `calls` (with `telephone`, what « Téléphone » reads).
+//!   `messages` and `calls` (with `telephone`, what « Téléphone » reads), `clipboard`, `players`.
 //!
 //! `serve` puts them together on a session bus; the tests give their own bus, vault and
 //! surroundings.
@@ -15,12 +15,14 @@
 pub mod battery;
 pub mod bus;
 pub mod calls;
+pub mod clipboard;
 pub mod files;
 pub mod media;
 pub mod messages;
 pub mod network;
 pub mod notice;
 pub mod notifications;
+pub mod players;
 pub mod service;
 pub mod telephone;
 pub mod vault;
