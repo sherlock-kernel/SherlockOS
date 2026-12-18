@@ -2172,7 +2172,7 @@ mod tests {
             powered: true,
             connected: 1,
             devices: vec![
-                device("dev_1", "Casque", Kind::Audio, true, true, Some(80)),
+                device("dev_1", "Casque", Kind::Headphones, true, true, Some(80)),
                 device("dev_2", "Souris", Kind::Mouse, true, false, None),
                 device("dev_3", "Clavier", Kind::Keyboard, false, false, None),
             ],

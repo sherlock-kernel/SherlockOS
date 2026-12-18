@@ -198,9 +198,12 @@ impl DeviceRow {
 pub fn glyph_of(kind: &str) -> crate::panels::Glyph {
     use crate::panels::Glyph;
     match kind {
-        "phone" | "tablet" | "watch" => Glyph::Phone,
+        "phone" | "tablet" => Glyph::Phone,
+        "watch" => Glyph::Watch,
         "earbuds" => Glyph::Earbuds,
-        "headphones" | "headset" | "speaker" => Glyph::Headphones,
+        "headphones" => Glyph::Headphones,
+        "headset" => Glyph::Headset,
+        "speaker" => Glyph::Speaker,
         "mouse" | "touchpad" | "pen" => Glyph::Mouse,
         "keyboard" | "remote" => Glyph::Keyboard,
         "gamepad" => Glyph::Gamepad,

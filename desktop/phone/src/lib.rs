@@ -33,5 +33,6 @@ pub mod messages;
 pub mod number;
 pub mod obex;
 pub mod service;
+pub mod telephony;
 pub mod text;
 pub mod vcard;

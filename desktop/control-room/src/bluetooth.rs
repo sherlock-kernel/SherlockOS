@@ -18,7 +18,7 @@ use iced::futures::stream::{self, BoxStream};
 use iced::futures::{Future, StreamExt};
 use sherlock_ui::control_room::texts as t;
 use system_services::Problem;
-use system_services::bluetooth::{self, Asked, Bluetooth, Device, Kind, Pairing, Reply, Trouble};
+use system_services::bluetooth::{self, Asked, Bluetooth, Device, Pairing, Reply, Trouble};
 use zbus::Connection;
 
 /// Longest wait for a read, and for an action (polkit may ask the user).
@@ -291,8 +291,8 @@ pub fn failure(problem: &Problem, device: Option<&Device>) -> String {
         Trouble::InProgress => return t::BT_IN_PROGRESS.get().to_owned(),
         Trouble::NoAnswer => match device {
             Some(d) if d.paired => t::BT_NO_ANSWER,
-            Some(d) if d.apple && d.kind == Kind::Audio => t::BT_NO_ANSWER_APPLE,
-            Some(d) if d.kind == Kind::Audio => t::BT_NO_ANSWER_AUDIO,
+            Some(d) if d.apple && d.kind.is_audio() => t::BT_NO_ANSWER_APPLE,
+            Some(d) if d.kind.is_audio() => t::BT_NO_ANSWER_AUDIO,
             _ => t::BT_NO_ANSWER_PAIRING,
         },
         Trouble::Rejected => t::BT_REJECTED,
@@ -641,7 +641,7 @@ mod tests {
         let device = |path: &str, name: &str, paired, connected| Device {
             path: path.to_owned(),
             name: name.to_owned(),
-            kind: Kind::Audio,
+            kind: Kind::Headset,
             paired,
             connected,
             battery: Some(80),
@@ -669,7 +669,7 @@ mod tests {
         let headset = |apple| Device {
             path: String::from("/dev/9"),
             name: String::from("AirPods Pro"),
-            kind: Kind::Audio,
+            kind: Kind::Headset,
             paired: false,
             connected: false,
             battery: None,
