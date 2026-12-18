@@ -1,11 +1,13 @@
 //! The session service `sherlockos-phone` (ADR 0078): one loop that follows BlueZ, the
 //! desktop's notifications, the setting and the readers' requests, and keeps the phone's parts
-//! running. Lot PL-03: the notifications (ANCS); lot PL-04: the messages (MAP, `messaging`).
+//! running. Lot PL-03: the notifications (ANCS); lot PL-04: the messages (MAP, `messaging`); lot PL-05: the contacts
+//! (PBAP, `contacts`).
 //!
 //! `serve` takes the system and session connections and the paths it uses (`Paths`), so that
 //! the tests give it a private bus with a fake BlueZ, a fake obexd and a fake notification
 //! daemon.
 
+mod contacts;
 mod messaging;
 
 use std::collections::HashSet;
@@ -29,6 +31,8 @@ use crate::number::Book;
 use crate::obex;
 use crate::{advertising, ancs};
 
+/// The longest a call to BlueZ, obexd or PipeWire may wait for its reply.
+pub const CALL_TIMEOUT: Duration = Duration::from_secs(90);
 /// How often the loop looks at time, the setting and BlueZ's changes.
 const TICK: Duration = Duration::from_millis(250);
 /// A failed advertisement or ANCS subscription is tried again after this.
@@ -45,6 +49,8 @@ enum Input {
     Obex(zbus::Message),
     /// A thread opened a MAP session with the phone at this address, or failed to.
     MapSession(String, Result<String, String>),
+    /// A thread opened a PBAP session with the phone at this address, or failed to.
+    PbapSession(String, Result<String, String>),
 }
 
 /// The files the service uses.
@@ -113,6 +119,9 @@ struct Service {
     store: Arc<Mutex<Store>>,
     /// The contacts' names, in memory (lot PL-05).
     book: Book,
+    contacts: contacts::Contacts,
+    /// The contacts themselves, for the search of « Téléphone ».
+    contacts_list: Arc<Mutex<Vec<crate::vcard::Contact>>>,
 }
 
 /// BlueZ's signals: properties under `/org/bluez`, objects added and removed.
@@ -187,6 +196,7 @@ pub async fn serve(system: Connection, session: Connection, paths: Paths) -> Res
     let (asked, asks) = mpsc::unbounded::<Request>();
     let state = Arc::new(Mutex::new(State::default()));
     let store = Arc::new(Mutex::new(Store::default()));
+    let contacts_list = Arc::new(Mutex::new(Vec::new()));
     if let Some(folder) = &paths.folder
         && let Err(error) = folder.prepare()
     {
@@ -199,6 +209,7 @@ pub async fn serve(system: Connection, session: Connection, paths: Paths) -> Res
             bus::Phone {
                 state: state.clone(),
                 store: store.clone(),
+                contacts: contacts_list.clone(),
                 requests: asked,
             },
         )
@@ -249,6 +260,8 @@ pub async fn serve(system: Connection, session: Connection, paths: Paths) -> Res
         messaging: messaging::Messaging::default(),
         store,
         book: Book::default(),
+        contacts: contacts::Contacts::default(),
+        contacts_list,
     };
     service.read_settings();
     while let Some(input) = all.next().await {
@@ -276,6 +289,7 @@ impl Service {
             }
             Input::Obex(message) => self.obex(message).await,
             Input::MapSession(address, created) => self.map_session(address, created).await,
+            Input::PbapSession(address, created) => self.pbap_session(address, created).await,
             Input::Request(Request::Send { number, text }) => self.send(&number, &text, None).await,
             Input::Request(Request::Retry(id)) => self.retry(id).await,
             Input::Request(Request::MarkRead(key)) => {
@@ -289,7 +303,7 @@ impl Service {
                 let now = Instant::now();
                 let due =
                     |at: Option<Instant>| at.is_some_and(|at| now.duration_since(at) >= RETRY);
-                if self.messaging.due(now) {
+                if self.messaging.due(now) || self.contacts.due(now) {
                     self.dirty = true;
                 }
                 if due(self.failed.as_ref().map(|f| f.1)) || due(self.advertise_failed) {
@@ -317,6 +331,8 @@ impl Service {
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .clear();
+                // The contacts come back at the next connection of the phone.
+                self.forget_contacts();
                 for id in std::mem::take(&mut self.messaging.notes).into_keys() {
                     let _ = desktop::close(&self.session, id).await;
                 }
@@ -487,6 +503,7 @@ impl Service {
         }
         self.advertise(now).await;
         self.reconcile_messages().await;
+        self.reconcile_contacts();
         self.publish().await;
     }
 
@@ -687,6 +704,12 @@ impl Service {
                 || self.link.as_ref().is_some_and(|l| l.subscribed),
             notifications,
             messages: self.messages_part(),
+            contacts: self.contacts_part(),
+            contacts_count: self
+                .contacts_list
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .len() as u32,
             battery: phone
                 .and_then(|p| p.battery)
                 .or_else(|| self.view.ancs.as_ref().and_then(|a| a.battery)),
