@@ -134,6 +134,8 @@ jobs:
       # libheif-examples gives heif-dec (heif-convert before 1.17), with which Evidence, the
       # sharing agent and sherlockd decode an iPhone's HEIC, and libheif-plugin-libde265 its
       # HEVC decoder (lot Q-307): their tests fail without them on the CI.
+      # mpv plays the video wallpapers (lot PZ-13), and ffmpeg makes the tiny video its test
+      # plays: the compositor's test fails without them on the CI.
       # btrfs-progs, cryptsetup-bin and dosfstools make the disk images of the installer's probe
       # of other systems (lot S-41a, with e2fsprogs and util-linux, already there).
       # Keep this list in line with the prerequisites of CONTRIBUTING.md and docs/ci.md.
@@ -144,7 +146,7 @@ jobs:
             libudev-dev libinput-dev libseat-dev libgbm-dev libdrm-dev xwayland libegl1 libegl-mesa0 \
             dbus-daemon mesa-vulkan-drivers bubblewrap libarchive-tools \
             gvfs gvfs-backends gvfs-fuse fuse3 rclone python3-pyftpdlib openssh-server \
-            libheif-examples libheif-plugin-libde265 btrfs-progs cryptsetup-bin dosfstools
+            libheif-examples libheif-plugin-libde265 mpv ffmpeg btrfs-progs cryptsetup-bin dosfstools
           heif-dec --version || heif-convert --version || true
           # bwrap runs the sandboxes server's tests (lot A-29), which fail on the CI without it.
           # Ubuntu 24.04 lets AppArmor refuse an unprivileged user namespace: allowed here, as
