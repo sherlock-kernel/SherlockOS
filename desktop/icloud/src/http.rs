@@ -43,6 +43,10 @@ pub struct Endpoints {
     pub setup: String,
     /// iCloud.com: the origin of every call.
     pub home: String,
+    /// Calendars' CalDAV, with the app-specific password: `https://caldav.icloud.com`.
+    pub caldav: String,
+    /// Contacts' CardDAV: `https://contacts.icloud.com`.
+    pub carddav: String,
     /// The fake server of the tests, in plain HTTP on 127.0.0.1.
     local: bool,
 }
@@ -63,6 +67,8 @@ impl Endpoints {
             auth: "https://idmsa.apple.com/appleauth/auth".to_owned(),
             setup: "https://setup.icloud.com/setup/ws/1".to_owned(),
             home: "https://www.icloud.com".to_owned(),
+            caldav: "https://caldav.icloud.com".to_owned(),
+            carddav: "https://contacts.icloud.com".to_owned(),
             local: false,
         }
     }
@@ -74,6 +80,8 @@ impl Endpoints {
             auth: format!("{base}/appleauth/auth"),
             setup: format!("{base}/setup/ws/1"),
             home: base.to_owned(),
+            caldav: format!("{base}/caldav"),
+            carddav: format!("{base}/carddav"),
             local: true,
         }
     }
@@ -236,6 +244,31 @@ pub(crate) enum Method {
     Get,
     Post,
     Put,
+    /// WebDAV's (RFC 4918) and CalDAV's (RFC 4791), for calendars and contacts.
+    Propfind,
+    Report,
+}
+
+impl Method {
+    fn of(
+        self,
+        client: &reqwest::blocking::Client,
+        url: &str,
+    ) -> reqwest::blocking::RequestBuilder {
+        match self {
+            Self::Get => client.get(url),
+            Self::Post => client.post(url),
+            Self::Put => client.put(url),
+            Self::Propfind => client.request(
+                reqwest::Method::from_bytes(b"PROPFIND").unwrap_or(reqwest::Method::GET),
+                url,
+            ),
+            Self::Report => client.request(
+                reqwest::Method::from_bytes(b"REPORT").unwrap_or(reqwest::Method::GET),
+                url,
+            ),
+        }
+    }
 }
 
 /// One call.
@@ -315,12 +348,7 @@ impl Http {
         body: Option<Streamed<'_>>,
         time: Duration,
     ) -> Result<reqwest::blocking::Response, Error> {
-        let mut request = match method {
-            Method::Get => self.client.get(url),
-            Method::Post => self.client.post(url),
-            Method::Put => self.client.put(url),
-        }
-        .timeout(time);
+        let mut request = method.of(&self.client, url).timeout(time);
         if let Some((body, content_type, scope, jar)) = body {
             if let Some(cookies) = jar.header(scope) {
                 request = request.header("Cookie", cookies);
@@ -336,11 +364,7 @@ impl Http {
     /// Sends `call`, its cookies with it; takes the cookies of the answer, and reads it within
     /// its bound. A network failure is `Offline`; an answer too long is unexpected.
     pub fn send(&self, call: Call<'_>) -> Result<Answer, Error> {
-        let mut request = match call.method {
-            Method::Get => self.client.get(&call.url),
-            Method::Post => self.client.post(&call.url),
-            Method::Put => self.client.put(&call.url),
-        };
+        let mut request = call.method.of(&self.client, &call.url);
         for (name, value) in &call.headers {
             request = request.header(*name, value);
         }

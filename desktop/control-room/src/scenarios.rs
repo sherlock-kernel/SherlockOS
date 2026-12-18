@@ -860,6 +860,62 @@ fn captures_of_the_apple_account() {
     assert!(capture(&app, "apple-account-adp-narrow-dark", SIZES[1].0).exists());
 }
 
+/// « Calendriers et contacts » in the account's card (lot IC-11): not connected, with the
+/// password pasted and Apple's refusal; connected to two calendars; offline;
+/// `apple-calendars-<state>-<size>-dark`.
+#[test]
+fn captures_of_the_apple_calendars() {
+    use crate::icloud::{Calendars, Msg, Read};
+    let _theme = in_theme(Theme::Dark);
+    let (_tmp, mut app) = bench("capture-apple-calendars", Vec::new());
+    let _ = app.update(Message::Go(Page::Apple));
+    let read = Read {
+        state: String::from("ready"),
+        apple_id: String::from("ada@example.org"),
+        name: String::from("Ada Lovelace"),
+        kept: true,
+        ..Read::default()
+    };
+    let _ = app.update(Message::Icloud(Msg::Read(Some(read))));
+    let calendars = |state: &str, error: &str| Calendars {
+        state: state.to_owned(),
+        error: error.to_owned(),
+        calendars: match state {
+            "off" => Vec::new(),
+            _ => vec![
+                (String::from("Maison"), String::from("#34AADC")),
+                (String::from("Travail"), String::from("#FF2968")),
+                (String::from("Anniversaires"), String::from("#8E8E93")),
+            ],
+        },
+    };
+    let _ = app.update(Message::Icloud(Msg::Calendars(Some(calendars(
+        "off",
+        "wrong-password",
+    )))));
+    let _ = app.update(Message::Icloud(Msg::AppPassword(String::from(
+        "abcd-efgh-ijkl-mnop",
+    ))));
+    assert!(app.icloud.calendars_ready());
+    app.settle();
+    assert!(capture(&app, "apple-calendars-off-wide-dark", SIZES[0].0).exists());
+    assert!(capture(&app, "apple-calendars-off-narrow-dark", SIZES[1].0).exists());
+
+    let _ = app.update(Message::Icloud(Msg::Calendars(Some(calendars(
+        "ready", "",
+    )))));
+    assert!(app.icloud.app_password.is_empty());
+    app.settle();
+    assert!(capture(&app, "apple-calendars-ready-wide-dark", SIZES[0].0).exists());
+    assert!(capture(&app, "apple-calendars-ready-narrow-dark", SIZES[1].0).exists());
+
+    let _ = app.update(Message::Icloud(Msg::Calendars(Some(calendars(
+        "offline", "",
+    )))));
+    app.settle();
+    assert!(capture(&app, "apple-calendars-offline-wide-dark", SIZES[0].0).exists());
+}
+
 /// The Bluetooth page (lot D-26o) with what BlueZ would give: a headset connected at 80 %, a
 /// mouse paired, a speaker around while the scan runs; then the question of a pairing. Both
 /// sizes, both themes: `bluetooth-<size>-<theme>`, `bluetooth-pairing-wide-dark`; the headset
