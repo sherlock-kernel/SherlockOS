@@ -1,11 +1,15 @@
 //! `sherlockos-icloud`, the session service of iCloud (ADR 0077): the Apple account, its
-//! session kept in the keyring and renewed, `org.sherlockos.ICloud1` on the session bus. See
+//! session kept in the keyring and renewed, `org.sherlockos.ICloud1` on the session bus, the
+//! calendars over CalDAV (`dav`, lot IC-11). See
 //! `docs/icloud.md` and `docs/icloud-threat-model.md`.
 
 pub mod agent;
 pub mod bus;
+pub mod dav;
+pub mod dav_bus;
 pub mod status;
 pub mod vault;
+pub mod zones;
 
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant, SystemTime};
