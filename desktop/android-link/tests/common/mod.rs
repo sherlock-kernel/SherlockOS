@@ -1,6 +1,11 @@
 //! A private session bus for the tests: its own `dbus-daemon`, socket in a folder of its own,
 //! killed on drop. Never the machine's bus.
 
+#[allow(dead_code)]
+pub mod fake;
+#[allow(dead_code)]
+pub mod notifications;
+
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
