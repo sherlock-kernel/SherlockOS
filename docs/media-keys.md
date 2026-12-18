@@ -48,6 +48,11 @@ under Plasma): the compositor never changes the sound of the session it runs in.
   bus (`BUS_TIMEOUT`).
 - **Players.** The command goes, on the session bus, to the MPRIS player that plays, else to one
   that is paused, else to the first one by name. No pill for them.
+- **Headphones' buttons.** A Bluetooth headset's play, pause, next and previous buttons do not
+  come here while the earbuds' service runs: it registers a player with BlueZ, which gives them
+  to it, and it sends them to the same player through MPRIS (lot EB-11, `docs/earbuds.md`). Its
+  other buttons, and all of them in the game mode, come as keys of BlueZ's « (AVRCP) » input
+  device.
 - **Never in the loop.** The commands and the bus calls run on a thread of their own
   (`media-keys`), one key after the other, in the order pressed. What changed comes back to the
   event loop by a calloop channel and shows in the pill. A slow `pactl` or a bus that does not

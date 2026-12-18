@@ -16,11 +16,13 @@ pub const PATH: &str = "/org/mpris/MediaPlayer2";
 pub const ROOT: &str = "org.mpris.MediaPlayer2";
 pub const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
 
-/// What a media key asks of the player.
+/// What a media key, or a headphone's button (lot EB-11), asks of the player.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     PlayPause,
+    Play,
     Pause,
+    Stop,
     Next,
     Previous,
 }
@@ -30,7 +32,9 @@ impl Command {
     pub fn method(self) -> &'static str {
         match self {
             Self::PlayPause => "PlayPause",
+            Self::Play => "Play",
             Self::Pause => "Pause",
+            Self::Stop => "Stop",
             Self::Next => "Next",
             Self::Previous => "Previous",
         }
@@ -47,8 +51,8 @@ pub fn choose(players: &[(String, String)]) -> Option<&str> {
         .map(|(name, _)| name.as_str())
 }
 
-/// Sends `command` to the player of the session that should get it. Returns its bus name.
-pub async fn send(bus: &Connection, command: Command) -> Result<String> {
+/// The players of the session with their `PlaybackStatus` (empty when unreadable), by name.
+pub async fn players(bus: &Connection) -> Result<Vec<(String, String)>> {
     let dbus = zbus::fdo::DBusProxy::new(bus).await?;
     let mut players = Vec::new();
     for name in dbus.list_names().await? {
@@ -56,22 +60,33 @@ pub async fn send(bus: &Connection, command: Command) -> Result<String> {
         if !name.as_str().starts_with(PREFIX) {
             continue;
         }
-        let status = bus
-            .call_method(
-                Some(name.as_str()),
-                PATH,
-                Some("org.freedesktop.DBus.Properties"),
-                "Get",
-                &(PLAYER, "PlaybackStatus"),
-            )
+        let status = property(bus, name.as_str(), "PlaybackStatus")
             .await
-            .ok()
-            .and_then(|reply| reply.body().deserialize::<OwnedValue>().ok())
             .and_then(|value| String::try_from(value).ok())
             .unwrap_or_default();
         players.push((name.to_string(), status));
     }
     players.sort();
+    Ok(players)
+}
+
+/// A property of the player `name`'s `org.mpris.MediaPlayer2.Player`, `None` when unreadable.
+pub async fn property(bus: &Connection, name: &str, property: &str) -> Option<OwnedValue> {
+    bus.call_method(
+        Some(name),
+        PATH,
+        Some("org.freedesktop.DBus.Properties"),
+        "Get",
+        &(PLAYER, property),
+    )
+    .await
+    .ok()
+    .and_then(|reply| reply.body().deserialize::<OwnedValue>().ok())
+}
+
+/// Sends `command` to the player of the session that should get it. Returns its bus name.
+pub async fn send(bus: &Connection, command: Command) -> Result<String> {
+    let players = players(bus).await?;
     let Some(player) = choose(&players).map(str::to_owned) else {
         return Err(Problem::Absent(String::from("no media player")));
     };
