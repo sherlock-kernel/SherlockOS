@@ -1,7 +1,8 @@
 //! The conversation with one pair of AirPods, on a thread of its own (lot EB-03): the handshake,
 //! the capabilities, the request for notifications, then every frame read into a `Tracker`, each
-//! change sent as an `Update`, each listening mode asked sent as its frame. It ends when the
-//! channel closes, when it is told to stop, or when the earbuds do not answer the handshake.
+//! change sent as an `Update`, each listening mode or setting asked (`Command`) sent as its
+//! frame. It ends when the channel closes, when it is told to stop, or when the earbuds do not
+//! answer the handshake.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use crate::aap::{self, Change, Keys, Tracker};
 use crate::link::{self, Link, Received};
-use crate::model::{Mode, State, Wear};
+use crate::model::{Mode, Setting, State, Wear};
 
 /// How long a read waits before the driver looks at its commands and its timers.
 const TICK: Duration = Duration::from_millis(200);
@@ -21,6 +22,15 @@ const CAPABILITIES_TIMEOUT: Duration = Duration::from_secs(1);
 /// Without a battery report within this after the request, it is sent once more (LibrePods does
 /// the same, after 2 s).
 const NOTIFICATIONS_RETRY: Duration = Duration::from_secs(3);
+
+/// What the service asks of the earbuds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    /// A listening mode: shown once the earbuds confirm it.
+    Mode(Mode),
+    /// One of their own settings (lot PH-04d): taken as the current one once sent.
+    Setting(Setting),
+}
 
 /// What the driver tells the service.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,11 +71,11 @@ fn ask_notifications(link: &Link) -> std::io::Result<()> {
 }
 
 /// Talks to the earbuds on `link` until the end. `product` is the device's (`aap::product`),
-/// `commands` the modes asked, `stop` set by the service to end it. Each update goes to `send`.
+/// `commands` the modes and settings asked, `stop` set by the service to end it. Each update goes to `send`.
 pub fn drive(
     link: &Link,
     product: Option<u16>,
-    commands: &Receiver<Mode>,
+    commands: &Receiver<Command>,
     stop: &Arc<AtomicBool>,
     mut send: impl FnMut(Update),
 ) -> Ended {
@@ -85,12 +95,22 @@ pub fn drive(
         if stop.load(Ordering::Relaxed) {
             return Ended::Stopped;
         }
-        while let Ok(mode) = commands.try_recv() {
-            if step == Step::Handshake {
-                continue;
-            }
-            if let Err(e) = link.send(&aap::mode_frame(mode)) {
+        // Nothing is sent before the handshake: what is asked meanwhile waits for it.
+        while step != Step::Handshake
+            && let Ok(command) = commands.try_recv()
+        {
+            let frame = match command {
+                Command::Mode(mode) => aap::mode_frame(mode),
+                Command::Setting(setting) => aap::setting_frame(setting),
+            };
+            if let Err(e) = link.send(&frame) {
                 return failed(e);
+            }
+            // A setting's echo is not documented: the one sent is the current one.
+            if let Command::Setting(setting) = command
+                && tracker.sent(setting)
+            {
+                send(Update::State(tracker.state.clone()));
             }
         }
         let frame = match link.receive(TICK) {
@@ -130,7 +150,9 @@ pub fn drive(
                     step = Step::Notifications { retried: false };
                     since = Instant::now();
                 }
-                Ok(Change::Batteries | Change::Mode) => send(Update::State(tracker.state.clone())),
+                Ok(Change::Batteries | Change::Mode | Change::Settings) => {
+                    send(Update::State(tracker.state.clone()))
+                }
                 Ok(Change::Wear(before, after)) => {
                     send(Update::State(tracker.state.clone()));
                     send(Update::Wear(before, after));
@@ -250,7 +272,9 @@ mod tests {
                 && state.mode == Some(Mode::Transparency)
                 && state.wear.map(|w| w.in_ears()) == Some(1)
             {
-                commands_tx.send(Mode::NoiseCancellation).unwrap();
+                commands_tx
+                    .send(Command::Mode(Mode::NoiseCancellation))
+                    .unwrap();
             }
             if let Update::State(state) = &u
                 && state.mode == Some(Mode::NoiseCancellation)
@@ -319,6 +343,52 @@ mod tests {
             ]
         );
         assert!(!sent.contains(&aap::CAPABILITIES.to_vec()));
+    }
+
+    /// Lot PH-04d: a setting reported is read; one asked is sent after the handshake, even when
+    /// asked before it, and taken as the current one without an echo.
+    #[test]
+    fn a_setting_asked_is_sent_and_taken() {
+        use crate::model::{Setting, Step};
+        let (computer, other) = Link::pair().unwrap();
+        let fake = earbuds(other, vec![hex("04 00 04 00 09 00 0a 01 00 00 00")], false);
+        let (commands_tx, commands) = mpsc::channel();
+        // Asked before the handshake: it waits for it.
+        commands_tx
+            .send(Command::Setting(Setting::PressSpeed(Step::Most)))
+            .unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopper = stop.clone();
+        let mut states = Vec::new();
+        let ended = drive(&computer, Some(0x2027), &commands, &stop, |u| {
+            if let Update::State(state) = u {
+                if state.settings.ear_detection == Some(true) {
+                    commands_tx
+                        .send(Command::Setting(Setting::EarDetection(false)))
+                        .unwrap();
+                }
+                if state.settings.ear_detection == Some(false) {
+                    stopper.store(true, Ordering::Relaxed);
+                }
+                states.push(state);
+            }
+        });
+        assert_eq!(ended, Ended::Stopped);
+        drop(computer);
+        let sent = fake.join().unwrap();
+        assert_eq!(
+            sent[..4],
+            [
+                aap::HANDSHAKE.to_vec(),
+                aap::NOTIFICATIONS.to_vec(),
+                aap::KEYS_REQUEST.to_vec(),
+                aap::setting_frame(Setting::PressSpeed(Step::Most)).to_vec(),
+            ]
+        );
+        assert!(sent.contains(&hex("04 00 04 00 09 00 0a 02 00 00 00")));
+        let last = states.last().unwrap();
+        assert_eq!(last.settings.ear_detection, Some(false));
+        assert_eq!(last.settings.press_speed, Some(Step::Most));
     }
 
     #[test]

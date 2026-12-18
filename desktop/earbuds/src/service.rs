@@ -230,7 +230,11 @@ pub async fn serve(
                     }
                     Event::Update(Update::State(state)) => {
                         let entry = Entry::of(&path, bus::APPLE, &state);
-                        let put = shared.lock().unwrap_or_else(PoisonError::into_inner).put(entry);
+                        let put = {
+                            let mut published = shared.lock().unwrap_or_else(PoisonError::into_inner);
+                            // Both: AirPods' own settings (lot PH-04d) beside the entry.
+                            published.put(entry) | published.put_settings(&path, state.settings)
+                        };
                         if put {
                             changed().await;
                         }
@@ -342,7 +346,7 @@ fn spawn(
     candidate: Candidate,
     number: u64,
     open: Opener,
-    commands: std::sync::mpsc::Receiver<crate::model::Mode>,
+    commands: std::sync::mpsc::Receiver<driver::Command>,
     stop: Arc<AtomicBool>,
     events: mpsc::UnboundedSender<(String, u64, Event)>,
 ) {

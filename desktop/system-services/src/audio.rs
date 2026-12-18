@@ -263,6 +263,141 @@ impl Pactl {
     }
 }
 
+impl Pactl {
+    /// How each Bluetooth headset is linked now (lot PH-04c): its sinks' and sources' profile
+    /// and codec, from `pactl list sinks` and `pactl list sources`.
+    pub fn bluetooth_links(&self) -> Result<Vec<Link>> {
+        let sinks = self.run(&["list", "sinks"])?;
+        let sources = self.run(&["list", "sources"])?;
+        Ok(links(&format!("{sinks}\n{sources}")))
+    }
+}
+
+/// How sound goes to a Bluetooth device: the profile WirePlumber chose, which changes while an
+/// application uses its microphone (`bluetooth.autoswitch-to-headset-profile`, lot EB-06).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Profile {
+    /// A2DP: listening quality, no microphone.
+    Listening,
+    /// HFP or HSP: a call, the headset's microphone open, a narrower sound.
+    Call,
+    /// LE Audio (BAP): listening and the microphone at once.
+    LeAudio,
+}
+
+/// A Bluetooth device's link, as PipeWire's nodes give it (`api.bluez5.*`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    /// Its address, `AA:BB:CC:DD:EE:FF`.
+    pub address: String,
+    pub profile: Profile,
+    /// The codec as people know it: `AAC`, `SBC`, `mSBC`, `LC3`… `None` when PipeWire does not
+    /// say, or says something unknown.
+    pub codec: Option<&'static str>,
+}
+
+impl Profile {
+    /// From `api.bluez5.profile`: `a2dp-sink`, `headset-head-unit`, `bap-sink`…
+    pub fn of(profile: &str) -> Option<Self> {
+        if profile.starts_with("a2dp") {
+            Some(Self::Listening)
+        } else if profile.starts_with("headset")
+            || profile.starts_with("hfp")
+            || profile.starts_with("hsp")
+        {
+            Some(Self::Call)
+        } else if profile.starts_with("bap") {
+            Some(Self::LeAudio)
+        } else {
+            None
+        }
+    }
+}
+
+/// The codec's usual name from `api.bluez5.codec`, PipeWire's word.
+pub fn codec_name(codec: &str) -> Option<&'static str> {
+    Some(match codec {
+        "sbc" => "SBC",
+        "sbc_xq" => "SBC XQ",
+        "aac" => "AAC",
+        "aac_eld" => "AAC-ELD",
+        "aptx" => "aptX",
+        "aptx_hd" => "aptX HD",
+        "aptx_ll" | "aptx_ll_duplex" => "aptX LL",
+        "faststream" | "faststream_duplex" => "FastStream",
+        "ldac" => "LDAC",
+        "lc3plus_h3" => "LC3plus",
+        "lc3" => "LC3",
+        "msbc" => "mSBC",
+        "cvsd" => "CVSD",
+        "lc3_swb" => "LC3-SWB",
+        c if c.starts_with("opus") => "Opus",
+        _ => return None,
+    })
+}
+
+/// The Bluetooth links in the output of `pactl list sinks` and `pactl list sources`, one per
+/// address: a call's sink and source are one link, the sink's word kept. Monitors are left out,
+/// and a node without an address or a profile it knows.
+pub fn links(list: &str) -> Vec<Link> {
+    #[derive(Default)]
+    struct Node {
+        address: Option<String>,
+        profile: Option<Profile>,
+        codec: Option<&'static str>,
+        monitor: bool,
+    }
+    let mut nodes: Vec<Node> = Vec::new();
+    for line in list.lines().map(str::trim) {
+        if line.starts_with("Sink #") || line.starts_with("Source #") {
+            nodes.push(Node::default());
+            continue;
+        }
+        let Some(node) = nodes.last_mut() else {
+            continue;
+        };
+        if let Some(sink) = line.strip_prefix("Monitor of Sink:") {
+            node.monitor = sink.trim() != "n/a";
+            continue;
+        }
+        let Some((key, value)) = line.split_once(" = ") else {
+            continue;
+        };
+        let value = value.trim().trim_matches('"');
+        match key.trim() {
+            "api.bluez5.address" => node.address = Some(value.to_ascii_uppercase()),
+            "api.bluez5.profile" => node.profile = Profile::of(value),
+            "api.bluez5.codec" => node.codec = codec_name(value),
+            _ => {}
+        }
+    }
+    let mut found: Vec<Link> = Vec::new();
+    for node in nodes.into_iter().filter(|n| !n.monitor) {
+        let (Some(address), Some(profile)) = (node.address, node.profile) else {
+            continue;
+        };
+        if found.iter().any(|l| l.address == address) || found.len() >= MAX_LINKS {
+            continue;
+        }
+        found.push(Link {
+            address,
+            profile,
+            codec: node.codec,
+        });
+    }
+    found
+}
+
+/// The link of the BlueZ device at `path` (`/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF`).
+pub fn link_of<'a>(links: &'a [Link], path: &str) -> Option<&'a Link> {
+    let (_, device) = path.rsplit_once("/dev_")?;
+    let address = device.replace('_', ":").to_ascii_uppercase();
+    links.iter().find(|link| link.address == address)
+}
+
+/// Bluetooth links read at most: more devices than a computer connects.
+const MAX_LINKS: usize = 16;
+
 /// The ids of the streams `pactl list short sink-inputs` (or `source-outputs`) lists: the first
 /// column of each line, digits only.
 fn stream_ids(listed: &str) -> Vec<&str> {
@@ -440,6 +575,88 @@ mod tests {
         // Without a description, the name.
         let bare = endpoints("Sink #1\n\tName: plain\n");
         assert_eq!(bare[0].description, "plain");
+    }
+
+    /// Lot PH-04c: what PipeWire says of each Bluetooth headset, as `pactl` writes it.
+    #[test]
+    fn the_profile_and_codec_of_each_headset_are_read() {
+        let list = "Sink #63
+\tState: RUNNING
+\tName: bluez_output.AA_BB_CC_DD_EE_FF.1
+\tDescription: AirPods Pro
+\tProperties:
+\t\tapi.bluez5.address = \"aa:bb:cc:dd:ee:ff\"
+\t\tapi.bluez5.codec = \"aac\"
+\t\tapi.bluez5.profile = \"a2dp-sink\"
+\t\tdevice.bus = \"bluetooth\"
+Sink #64
+\tName: alsa_output.pci-0000_00_1f.3.analog-stereo
+\tProperties:
+\t\tdevice.bus = \"pci\"
+Sink #70
+\tName: bluez_output.11_22_33_44_55_66.1
+\tProperties:
+\t\tapi.bluez5.address = \"11:22:33:44:55:66\"
+\t\tapi.bluez5.codec = \"msbc\"
+\t\tapi.bluez5.profile = \"headset-head-unit\"
+
+Source #71
+\tName: bluez_input.11_22_33_44_55_66.0
+\tProperties:
+\t\tapi.bluez5.address = \"11:22:33:44:55:66\"
+\t\tapi.bluez5.codec = \"msbc\"
+\t\tapi.bluez5.profile = \"headset-head-unit\"
+Source #72
+\tName: bluez_output.AA_BB_CC_DD_EE_FF.1.monitor
+\tMonitor of Sink: bluez_output.AA_BB_CC_DD_EE_FF.1
+\tProperties:
+\t\tapi.bluez5.address = \"AA:BB:CC:DD:EE:FF\"
+\t\tapi.bluez5.profile = \"headset-head-unit\"
+Sink #80
+\tProperties:
+\t\tapi.bluez5.address = \"77:88:99:AA:BB:CC\"
+\t\tapi.bluez5.codec = \"lc3\"
+\t\tapi.bluez5.profile = \"bap-sink\"
+Sink #81
+\tProperties:
+\t\tapi.bluez5.address = \"DD:DD:DD:DD:DD:DD\"
+\t\tapi.bluez5.codec = \"something-new\"
+\t\tapi.bluez5.profile = \"a2dp-sink\"
+Sink #82
+\tProperties:
+\t\tapi.bluez5.address = \"EE:EE:EE:EE:EE:EE\"
+\t\tapi.bluez5.profile = \"off\"
+";
+        let link = |address: &str, profile, codec| Link {
+            address: address.to_owned(),
+            profile,
+            codec,
+        };
+        assert_eq!(
+            links(list),
+            [
+                link("AA:BB:CC:DD:EE:FF", Profile::Listening, Some("AAC")),
+                link("11:22:33:44:55:66", Profile::Call, Some("mSBC")),
+                link("77:88:99:AA:BB:CC", Profile::LeAudio, Some("LC3")),
+                link("DD:DD:DD:DD:DD:DD", Profile::Listening, None),
+            ]
+        );
+        assert_eq!(codec_name("sbc"), Some("SBC"));
+        assert_eq!(codec_name("opus_05_duplex"), Some("Opus"));
+        assert_eq!(Profile::of("headset-audio-gateway"), Some(Profile::Call));
+        assert!(links("").is_empty());
+        let read = links(list);
+        let found = link_of(&read, "/org/bluez/hci0/dev_11_22_33_44_55_66");
+        assert_eq!(found.map(|l| l.profile), Some(Profile::Call));
+        assert_eq!(
+            link_of(&read, "/org/bluez/hci0/dev_00_00_00_00_00_00"),
+            None
+        );
+        assert_eq!(link_of(&read, "/org/bluez/hci0"), None);
+        let many: String = (0..40)
+            .map(|i| format!("Sink #{i}\n api.bluez5.address = \"00:00:00:00:00:{i:02}\"\n api.bluez5.profile = \"a2dp-sink\"\n"))
+            .collect();
+        assert_eq!(links(&many).len(), MAX_LINKS);
     }
 
     #[test]
