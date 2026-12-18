@@ -22,7 +22,7 @@ serde = { version = "=1.0.229", features = ["derive"] }
 # How a Wi-Fi is protected, the notifications (workspace crate).
 system-services = { path = "../system-services" }
 # The texts of the notifications and of the keyring's items (workspace crate).
-sherlock-ui = { path = "../sherlock-ui" }
+sherlock-ui = { path = "../sherlock-ui", default-features = false }
 # The keys while they pass through the service (the version the workspace pins).
 zeroize = "=1.9.1"
 # The networks' broadcast addresses (getifaddrs), the computer's name: the version the
