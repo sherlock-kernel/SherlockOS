@@ -2605,6 +2605,7 @@ dependencies = [
  "hmac",
  "icloud",
  "reqwest",
+ "roxmltree",
  "rustls",
  "rustls-platform-verifier",
  "serde",
@@ -2621,6 +2622,8 @@ name = "icloud-agent"
 version = "2027.0.0"
 dependencies = [
  "icloud",
+ "serde",
+ "serde_json",
  "sherlock-ui",
  "system-services",
  "tracing",

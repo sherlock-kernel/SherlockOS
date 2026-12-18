@@ -7,6 +7,8 @@ use crate::i18n::Tr;
 pub const APP: Tr = Tr("icloud-app");
 /// The label of the session's item in the keyring (Seahorse shows it).
 pub const KEYRING_LABEL: Tr = Tr("icloud-keyring-label");
+/// The label of the app-specific password's item in the keyring (lot IC-11).
+pub const KEYRING_DAV_LABEL: Tr = Tr("icloud-keyring-dav-label");
 /// The notification when the kept session cannot be renewed.
 pub const NEEDS_PASSWORD: Tr = Tr("icloud-needs-password");
 pub const NEEDS_PASSWORD_BODY: Tr = Tr("icloud-needs-password-body");

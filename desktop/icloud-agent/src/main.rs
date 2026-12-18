@@ -4,11 +4,14 @@
 
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
 
 use icloud::Endpoints;
 use icloud_agent::agent::{Agent, Command, Effect};
 use icloud_agent::bus;
+use icloud_agent::dav::{self, Ask};
+use icloud_agent::dav_bus;
 use icloud_agent::vault::{Memory, SecretService, Vault};
 use tracing_subscriber::EnvFilter;
 
@@ -64,18 +67,91 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
     wake_ups(sender);
+    let calendars = calendars(&served.bus)?;
     let session = served.bus.clone();
+    let mut account = None;
     icloud_agent::run(
         &mut agent,
         &commands,
         icloud_agent::RENEW_EVERY,
         icloud_agent::RETRY_EVERY,
-        &mut |status| served.publish(status),
+        &mut |status| {
+            served.publish(status);
+            // The calendars follow the account: signed in, signed out, another one.
+            let now = Some((status.state, status.apple_id.clone()));
+            if now != account {
+                account = now;
+                let _ = calendars.send(Ask::Account(status.clone()));
+            }
+        },
         &mut |effect| match effect {
             Effect::NeedsPassword => needs_password(session.clone()),
         },
     );
     Ok(())
+}
+
+/// The calendars (lot IC-11): their worker on a thread of its own, `org.sherlockos.ICloud1.Dav`
+/// on `bus`, read again when the network or the computer comes back. The sender of its asks.
+fn calendars(bus: &zbus::blocking::Connection) -> zbus::Result<Sender<Ask>> {
+    let zones: Arc<dyn icloud::ical::Zones + Send + Sync> =
+        Arc::new(icloud_agent::zones::SystemZones::system());
+    let shared = dav::Shared::new(zones.clone());
+    let (sender, asks) = mpsc::channel::<Ask>();
+    dav_bus::serve(bus, sender.clone(), shared.clone())?;
+    let vault: Box<dyn Vault> = match SecretService::for_item(icloud_agent::vault::DAV) {
+        Ok(keyring) => Box::new(keyring),
+        Err(_) => Box::new(Memory::default()),
+    };
+    let mut worker = dav::Worker::new(
+        Endpoints::apple(),
+        vault,
+        sherlock_ui::icloud::KEYRING_DAV_LABEL.get().to_owned(),
+        cache(),
+        zones,
+    );
+    let bus = bus.clone();
+    std::thread::spawn(move || {
+        dav::run(&mut worker, &asks, &mut |data| {
+            dav_bus::publish(&bus, &shared, data);
+        });
+    });
+    // NetworkManager connected again (`StateChanged` to 70, « global »), the computer awake.
+    on_system_signal(sender.clone(), "org.freedesktop.NetworkManager", "StateChanged", |m| {
+        m.body().deserialize::<u32>().is_ok_and(|state| state == 70)
+    });
+    on_system_signal(sender.clone(), "org.freedesktop.login1", "PrepareForSleep", |m| {
+        m.body().deserialize::<bool>().is_ok_and(|going| !going)
+    });
+    Ok(sender)
+}
+
+/// `Refresh` sent to `sender` each time `member` of `service` on the system bus passes `when`.
+fn on_system_signal(
+    sender: Sender<Ask>,
+    service: &'static str,
+    member: &'static str,
+    when: fn(&zbus::Message) -> bool,
+) {
+    std::thread::spawn(move || {
+        let listen = || -> zbus::Result<()> {
+            let system = zbus::blocking::Connection::system()?;
+            let rule = zbus::MatchRule::builder()
+                .msg_type(zbus::message::Type::Signal)
+                .sender(service)?
+                .member(member)?
+                .build();
+            for message in zbus::blocking::MessageIterator::for_match_rule(rule, &system, None)? {
+                if when(&message?) && sender.send(Ask::Refresh).is_err() {
+                    break;
+                }
+            }
+            Ok(())
+        };
+        if let Err(error) = listen() {
+            tracing::info!(%error, service, "icloud: no signal for the calendars");
+        }
+    });
 }
 
 /// The session renewed after the computer wakes up (logind's `PrepareForSleep(false)`).

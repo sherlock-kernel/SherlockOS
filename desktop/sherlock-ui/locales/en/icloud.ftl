@@ -2,6 +2,7 @@
 
 icloud-app = iCloud
 icloud-keyring-label = Apple Account (iCloud)
+icloud-keyring-dav-label = Apple Account (iCloud calendars and contacts)
 icloud-needs-password = Sign in to your Apple Account again
 icloud-needs-password-body = iCloud Drive and iCloud Photos are paused. Your password is enough: no code needed.
 icloud-open = Open
