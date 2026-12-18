@@ -179,7 +179,15 @@ mod tests {
                         args.extend(["--subvol", subvolume]);
                     }
                     args.push(&shown);
-                    must("mkfs.btrfs", &args, None);
+                    let (ok, said) = run("mkfs.btrfs", &args, None);
+                    // btrfs-progs before 6.13 (Ubuntu 24.04's 6.6) has no `--subvol`: the same
+                    // folders as plain folders, which the probe reads the same way.
+                    if !ok && said.contains("--subvol") {
+                        let plain = ["-q", "-f", "--rootdir", &tree_shown, &shown];
+                        must("mkfs.btrfs", &plain, None);
+                    } else {
+                        assert!(ok, "mkfs.btrfs {args:?}: {said}");
+                    }
                 }
                 Fs::Swap | Fs::Hibernated => {
                     must("mkswap", &[&shown], None);
