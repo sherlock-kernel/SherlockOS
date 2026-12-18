@@ -312,6 +312,7 @@ pub enum Setting {
     Refresh,
     Scale,
     Rotation,
+    Edges,
     MainDisplay,
     MainCard,
     DisplayOn,
@@ -328,6 +329,8 @@ pub enum Setting {
     FanSpeed,
     FanProfile,
     FanCurve,
+    /// « Compte Apple » (lot IC-05).
+    AppleAccount,
     AppleReceive,
     AppleName,
     AppleWho,
@@ -528,12 +531,13 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 211] = [
+    pub const ALL: [Self; 212] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
         Self::Scale,
         Self::Rotation,
+        Self::Edges,
         Self::MainDisplay,
         Self::MainCard,
         Self::DisplayOn,
@@ -550,6 +554,7 @@ impl Setting {
         Self::FanSpeed,
         Self::FanProfile,
         Self::FanCurve,
+        Self::AppleAccount,
         Self::AppleReceive,
         Self::AppleName,
         Self::AppleWho,
@@ -751,6 +756,7 @@ impl Setting {
             Self::Refresh => (Displays, t::REFRESH.get(), t::DISPLAY_WORDS.get()),
             Self::Scale => (Displays, t::SCALE.get(), t::DISPLAY_WORDS.get()),
             Self::Rotation => (Displays, t::ROTATION.get(), t::DISPLAY_WORDS.get()),
+            Self::Edges => (Displays, t::EDGES.get(), t::EDGES_WORDS.get()),
             Self::MainDisplay => (Displays, t::MAIN_DISPLAY.get(), t::DISPLAY_WORDS.get()),
             Self::MainCard => (Graphics, t::MAIN_CARD.get(), t::GRAPHICS_WORDS.get()),
             Self::DisplayOn => (Displays, t::DISPLAY_ON.get(), t::DISPLAY_WORDS.get()),
@@ -775,6 +781,11 @@ impl Setting {
             Self::FanSpeed => (Fans, t::FAN_SPEED.get(), t::FANS_WORDS.get()),
             Self::FanProfile => (Fans, t::FAN_PROFILE.get(), t::FANS_WORDS.get()),
             Self::FanCurve => (Fans, t::FAN_CURVE.get(), t::FANS_WORDS.get()),
+            Self::AppleAccount => (
+                Apple,
+                sherlock_ui::icloud::ACCOUNT.get(),
+                sherlock_ui::icloud::ACCOUNT_WORDS.get(),
+            ),
             Self::AppleReceive => (Apple, t::APPLE_RECEIVE.get(), t::APPLE_WORDS.get()),
             Self::AppleName => (Apple, t::APPLE_NAME.get(), t::APPLE_WORDS.get()),
             Self::AppleWho => (Apple, t::APPLE_WHO.get(), t::APPLE_WORDS.get()),
