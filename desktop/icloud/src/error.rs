@@ -49,6 +49,10 @@ pub enum Error {
     /// The account has no iCloud Drive or no iCloud Photos.
     #[error("no such service")]
     NoService,
+    /// iCloud Photos is still indexing the library (`CheckIndexingState` not `FINISHED`): its
+    /// photos come later, without anything to do.
+    #[error("library still indexing")]
+    Indexing,
     /// The item is not there anymore.
     #[error("gone")]
     Gone,
@@ -121,6 +125,7 @@ impl Error {
             Self::NotSigningIn => "not-signing-in",
             Self::Expired => "expired",
             Self::NoService => "no-service",
+            Self::Indexing => "indexing",
             Self::Gone => "gone",
             Self::Conflict => "conflict",
             Self::Exists => "exists",
@@ -146,6 +151,7 @@ impl Error {
             "not-signing-in" => Self::NotSigningIn,
             "expired" => Self::Expired,
             "no-service" => Self::NoService,
+            "indexing" => Self::Indexing,
             "gone" => Self::Gone,
             "conflict" => Self::Conflict,
             "exists" => Self::Exists,
@@ -177,6 +183,7 @@ mod tests {
             Error::NotSigningIn,
             Error::Expired,
             Error::NoService,
+            Error::Indexing,
             Error::Gone,
             Error::Conflict,
             Error::Exists,
