@@ -9,8 +9,9 @@ has two parts:
   language, keyboard, network, disk, account, summary, installation, end; it builds the plan and
   starts the engine with `pkexec`.
 
-For now the disk is erased whole, without encryption. The disk beside Windows or in free space,
-and LUKS, come next.
+SherlockOS takes the whole disk, erased, or goes beside the systems already on it: Windows
+(ADR 0049), another Linux system such as Pop!_OS, Ubuntu or Fedora (lot S-41), or the disk's free
+space; its own partition may be encrypted with LUKS2 (ADR 0050).
 
 ## The window
 
@@ -306,6 +307,30 @@ only `--force` is the read after SherlockOS's own shrink.
 
 **For the user:** at the first start of Windows after the installation, Windows checks its disk
 (chkdsk) once. This is normal: the shrink marks the volume for that check.
+
+### Beside another Linux system (lot S-41)
+
+**The probe** (lot S-41a, `install_engine::others`). `sherlockos-install probe <disk>` also reads
+the disk's Linux systems, as root, writing nothing:
+
+| What | How |
+| --- | --- |
+| Which system | Each file system of the disk mounted read-only a moment, on `/run/sherlockos-install/probe`, without replaying anything (ext4 `noload`, XFS `norecovery`, btrfs from its top, `subvolid=5`, with `rescue=nologreplay`): its `etc/os-release` (or `usr/lib/os-release`), at its top or in one of its first folders, a subvolume such as `@` (Ubuntu, Pop!_OS on btrfs) or `root` (Fedora); snapshots left out. A link is followed inside the file system only, an absolute one from the system's root: never the key's own file. `NAME` gives « À côté de Pop!_OS », `PRETTY_NAME` the details |
+| Its layout | The file system's type: ext4 and btrfs on one device may be shrunk; XFS cannot shrink; LUKS (Pop!_OS and Ubuntu encrypt with LVM inside) and LVM are not shrunk by the installer; a file system without `os-release` (another system's `/home`, data) is no system |
+| Its least size | ext4: `resize2fs -P` in blocks of `dumpe2fs -h`; btrfs: `bytes_used` of `btrfs inspect-internal dump-super`, a quarter more and 1 GiB |
+| Its state | A swap of the disk that blkid names `swsuspend` holds a hibernated memory: every system of the disk is « hibernated ». An ext4 whose state is not `clean`, or whose journal waits (`needs_recovery`), was not shut down cleanly: « unclean ». Neither is shrunk |
+| What starts it | Each EFI partition mounted read-only: in each folder of `EFI/`, `shimx64.efi` (shim, then GRUB: Ubuntu, Fedora, Debian, Mint), `grubx64.efi`, `systemd-bootx64.efi` (Pop!_OS, named by the title of its first entry of `loader/entries`), Windows' `bootmgfw.efi`; `EFI/BOOT`, SherlockOS's folder, Pop!_OS's kernels (`Pop_OS-…`) and recovery (`Recovery-…`) left out. A loader goes to the system whose file system's UUID its configuration names (`root=UUID=` of systemd-boot's entries, `search.fs_uuid` of GRUB's `grub.cfg`), else to the system of its folder's `ID`, else of an `ID_LIKE`. An encrypted system takes the name of a loader left over: Pop!_OS encrypted shows as « Pop!_OS » |
+| Pop!_OS's recovery | Its FAT partition (« RECOVERY ») and its entry of systemd-boot are kept as they are: it is no system of its own, and nothing of it changes |
+| The free space | The largest space of the GPT table no partition holds, aligned on 1 MiB (`sfdisk --json`); none on an MBR table |
+| Secure Boot | On when the firmware's `SecureBoot` variable says 1; a system started through shim, or Windows, can start with it on |
+
+The probe's JSON keeps its older fields: `linux`, `loaders`, `free`, `gpt` and `secure_boot` are
+new, and read as empty from an older engine. Tests: `cargo test -p install-engine --test others`
+makes disk images as Pop!_OS (EFI 1 GiB with systemd-boot, its recovery, ext4, swap), Ubuntu
+(shim, ext4, 20 GiB free after it), Fedora (btrfs, subvolumes `root` and `home`), Pop!_OS
+encrypted (LUKS), a hibernated swap, an ext4 not shut down cleanly, and free space alone, with
+`sfdisk`, `mkfs.ext4 -d`, `mkfs.btrfs --rootdir`, `cryptsetup` and `mkswap`; the file systems are
+read by `debugfs` and `btrfs restore` where the machine mounts them.
 
 ### Encrypted (ADR 0050, proposed)
 
