@@ -573,6 +573,18 @@ fn the_panels_render_in_both_themes() {
             let ui = Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Control));
             assert_written(capture(ui, &format!("control-centre{suffix}")));
 
+            // Lot AN-13: « Recevoir » beside « Ne pas déranger », on every computer once the
+            // sharing agent runs (Quick Share needs no card of its own).
+            state.quick.apple = bar::apple::Apple {
+                available: true,
+                phase: bar::apple::Phase::Closed,
+                until: 0,
+                wifi_cut: false,
+            };
+            let ui = Simulator::with_size(bar::settings(), size, state.view_panel(Panel::Control));
+            assert_written(capture(ui, &format!("control-centre-receive{suffix}")));
+            state.quick.apple = bar::apple::Apple::default();
+
             // The sound's page (Q-72): the output's slider over its devices, the microphone's
             // with its mute button over its own, the ones in use checked.
             let _ = state

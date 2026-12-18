@@ -554,3 +554,67 @@ sender stopping while waiting), then a fake phone written from the pieces: a lin
 text, its control characters gone; a chunk past the file's size, a file not offered, a file that
 ends short, each refused with nothing left; a Wi-Fi password alone answered « unsupported »; a
 frame announced at 5 MiB; a `ClientInit` without P-256 answered by an alert.
+
+## Quick Share: receiving (lot AN-13)
+
+As Quick Share's « Tout le monde pendant 10 minutes » on a phone, and as Google's Quick Share
+for Windows: the computer is visible to the Android devices of its network while the user
+asks, never all the time. It is the same « Recevoir » as AirDrop's (`docs/apple-devices.md`),
+in the sharing agent (`sherlockos-share`, `nearby.rs`, `beacon.rs`).
+
+- **The tile.** « Recevoir », in the control centre beside « Ne pas déranger », on every
+  computer: Quick Share needs no card of its own, so the bar starts the agent when the control
+  centre opens, Wi-Fi or not (it asks Owly's card only where there is a Wi-Fi interface). Its
+  lines are AirDrop's (« Désactivé », « Visible · 9:42 », « Réception… »); the bar's indicator
+  says « Réception · 9:42 ».
+- **The window.** A click opens it for 10 minutes: a TCP port the system gives, on every
+  address; the service `_FC9F5ED42C8A._tcp` announced by mDNS (`mdns-sd`, no runtime) with the
+  window's own endpoint id, its port and its TXT `n` (a laptop, the computer's name); the host
+  name announced is `sherlockos-<id>.local`, not the computer's. Then nothing new is accepted
+  and the announcement says goodbye; what was accepted may still come for 5 minutes, then it
+  is stopped. « Arrêter » (the tile, the indicator) stops it, and asks first while files come.
+- **With AirDrop.** A card that keeps the Wi-Fi opens both windows at once, shown as one (the
+  later end counted). **A card that would cut the Wi-Fi** Quick Share needs (one card, one
+  radio: Owly's exclusive modes) asks first, « Recevoir de quel appareil ? »:
+  « Téléphone ou tablette Android » (the Wi-Fi kept, 10 minutes) or « iPhone, iPad ou Mac »
+  (the Wi-Fi cut for AirDrop's minute, its own sheet not asked again); « Annuler », or nothing
+  after 30 s. Without a card that can, Quick Share opens alone.
+- **BLE.** While the window is open, the advertisement Quick Share's senders listen for is
+  registered with BlueZ: a broadcast with the service data of `FE2C` that rquickshare sends,
+  its `Timeout` the window's length so that BlueZ withdraws it whatever happens, withdrawn at
+  the end. Without a powered adapter nothing is advertised: the network is enough.
+- **A request.** Its sheet, drawn as AirDrop's: who sends (« Un appareil Android » when the
+  phone hides its name), the four digits as large as a Bluetooth code, « Vérifie que l'appareil
+  affiche le même code. », the first four names, where they go; « Refuser » at once,
+  « Accepter » once the sheet has shown for `access::ARMING`. Unanswered for 60 s, the phone is
+  told « timed out ». Files larger than the disk's free room are answered « not enough room »
+  without a sheet, and « Pas assez d'espace » is said. Eight devices at most at once.
+- **What comes.** Files into « Téléchargements » (or the desktop, as AirDrop's, when
+  `desktop.conf` says so), each written only after « Accepter », as a hidden `.part` renamed
+  once whole (the library); « Fichier reçu » with « Afficher dans Evidence ». Links: « Lien
+  reçu », shown and never opened. A text, an address, a phone number: « Texte reçu », the text
+  escaped and cut to 400 characters. A transfer that breaks or that the phone stops after
+  « Accepter »: « Réception interrompue ». A Wi-Fi network's password or an application is
+  never shown (the library answers « unsupported »).
+- **On the bus.** `Available` is true wherever the agent runs (Quick Share); `State`, `Until`,
+  are both windows as one. The marker `$XDG_RUNTIME_DIR/sherlockos-share/available`, which
+  Evidence's « Envoyer à un appareil… » and Control Room's « Appareils Apple » follow, still
+  says the card can do AirDrop.
+
+**What Google's Quick Share for Windows does that this does not yet:** « Vos appareils » (the
+same Google account, accepted without asking) and « Contacts », which need Google's servers;
+sending (AN-14); a progress bar for what comes (the notification says the end).
+
+**Tests.** `controller.rs`, on the loopback with the library's sender as the phone: without a
+card, the window announced and open, a request with its name, its file and the same four digits
+on both sides, accepted and the file whole in the folder, then stopped with its beacon; a
+refusal and a disk too full, each told to the phone, nothing written; a card that cuts the
+Wi-Fi asking which devices, Android keeping the Wi-Fi and taking no radio, Apple cutting it
+without its own sheet, the question going after its wait; a card that keeps the Wi-Fi opening
+both; the window ending by itself. `beacon.rs`: the mDNS record read back as a phone reads it
+(type, instance name, port, TXT). `tests/ble.rs`, a fake BlueZ on a private bus: the broadcast
+registered with Quick Share's service data and the window's timeout, withdrawn at the end;
+nothing without a powered adapter. `tests/sheets.rs`: the choice answering by its rows once
+armed, a request accepted and refused, the captures `share-sheet-choose-*` and
+`share-sheet-quick-share-*`. The bar: `control-centre-receive`. Nothing touches the machine's
+Wi-Fi or Bluetooth: the real mDNS daemon and BlueZ are only started in the session.
