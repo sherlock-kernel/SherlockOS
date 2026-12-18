@@ -10,6 +10,8 @@
 //! messages = true
 //! calls = true
 //! contacts = true
+//! # The clipboard shared with a paired Android phone, both ways (ADR 0079, lot AN-07b).
+//! clipboard = true
 //! # The iPhone's applications muted, by their bundle identifiers, comma-separated.
 //! muted = com.facebook.Messenger, com.burbn.instagram
 //! ```
@@ -46,6 +48,8 @@ pub struct Config {
     pub messages: bool,
     pub calls: bool,
     pub contacts: bool,
+    /// The clipboard shared with a paired Android phone, both ways (`sherlockos-android`).
+    pub clipboard: bool,
     /// The bundle identifiers of the applications muted, sorted, without duplicates.
     pub muted: Vec<String>,
 }
@@ -59,6 +63,7 @@ impl Default for Config {
             messages: true,
             calls: true,
             contacts: true,
+            clipboard: true,
             muted: Vec::new(),
         }
     }
@@ -110,6 +115,7 @@ impl Config {
                     "messages" => config.messages = flag(value)?,
                     "calls" => config.calls = flag(value)?,
                     "contacts" => config.contacts = flag(value)?,
+                    "clipboard" => config.clipboard = flag(value)?,
                     "muted" => {
                         // The whole line or nothing.
                         let mut muted = Self::default();
@@ -154,6 +160,7 @@ impl Config {
                 ("messages", c.messages.to_string()),
                 ("calls", c.calls.to_string()),
                 ("contacts", c.contacts.to_string()),
+                ("clipboard", c.clipboard.to_string()),
                 ("muted", c.muted.join(", ")),
             ]
         };
@@ -186,6 +193,7 @@ mod tests {
         assert!(problems.is_empty());
         assert_eq!(config, Config::default());
         assert!(config.notifications && config.messages && config.calls && config.contacts);
+        assert!(config.clipboard);
         assert!(config.phone.is_none() && config.muted.is_empty());
         let missing = std::env::temp_dir().join("desktop-config-no-phone.conf");
         assert_eq!(Config::read_lenient(&missing).unwrap().0, Config::default());
@@ -194,7 +202,7 @@ mod tests {
     #[test]
     fn a_wrong_line_is_left_out() {
         let (config, problems) = Config::parse_lenient(
-            "phone = 00:11:22:AA:BB:CC\nmessages = no\ncalls = false\nmuted = a.b, c d\nfuture = 1\n",
+            "phone = 00:11:22:AA:BB:CC\nmessages = no\ncalls = false\nclipboard = false\nmuted = a.b, c d\nfuture = 1\n",
         );
         assert_eq!(
             config.phone.map(|a| a.to_string()).as_deref(),
@@ -202,6 +210,7 @@ mod tests {
         );
         assert!(config.messages);
         assert!(!config.calls);
+        assert!(!config.clipboard);
         assert!(config.muted.is_empty());
         assert_eq!(problems.len(), 3);
     }
