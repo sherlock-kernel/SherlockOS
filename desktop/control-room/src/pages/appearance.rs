@@ -188,8 +188,10 @@ impl App {
     fn own_videos(&self, width: f32) -> Element<'_, Message> {
         let can = self.can_change(File::Wallpaper);
         let preparing = self.video_status == VideoStatus::Preparing;
-        let mut buttons = Row::new()
-            .spacing(metrics::GAP_ICON)
+        // One above the other: beside them, the help would be a column of words.
+        let mut buttons = Column::new()
+            .spacing(metrics::GAP_TIGHT)
+            .align_x(Alignment::End)
             .push(ui::secondary_button(
                 t::ADD_VIDEO.get(),
                 (can && !preparing).then_some(Message::Choose(PictureFor::Video)),
@@ -215,7 +217,9 @@ impl App {
         if let Some(link) = &self.link {
             control = control.push(self.link_panel(link, can));
         }
-        self.row(Setting::OwnVideos, width, help, control.into(), false)
+        // The link's field wide, under the help in a narrow page.
+        let wide = self.link.is_some();
+        self.row(Setting::OwnVideos, width, help, control.into(), wide)
     }
 
     /// « Ajouter depuis un lien… » open (lot PZ-16): the link, « Télécharger » and « Annuler »;
@@ -244,14 +248,12 @@ impl App {
                     can.then_some(|text| Message::Link(LinkMsg::Edit(text)));
                 let field = ui::text_field(t::LINK_PLACEHOLDER.get(), &link.text, on_input)
                     .on_submit(Message::Link(LinkMsg::Start))
-                    .width(cr::LINK_FIELD_WIDTH);
+                    .width(Length::Fill);
                 let start =
                     (can && !link.text.trim().is_empty()).then_some(Message::Link(LinkMsg::Start));
-                panel = panel.push(
+                panel = panel.push(field).push(
                     Row::new()
                         .spacing(metrics::GAP_ICON)
-                        .align_y(Alignment::Center)
-                        .push(field)
                         .push(ui::secondary_button(t::LINK_DOWNLOAD.get(), start))
                         .push(cancel),
                 );

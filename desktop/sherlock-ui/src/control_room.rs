@@ -42,8 +42,6 @@ pub const SLIDER_WIDTH: f32 = 220.0;
 pub const HOUR_WIDTH: f32 = 110.0;
 /// Width of the menu of a slideshow's interval (lot PZ-04): « À chaque ouverture de session ».
 pub const INTERVAL_WIDTH: f32 = 260.0;
-/// The field of a video wallpaper's link (lot PZ-16).
-pub const LINK_FIELD_WIDTH: f32 = 300.0;
 /// Below this width of the page, a control goes under its label.
 pub const STACK_WIDTH: f32 = 560.0;
 
