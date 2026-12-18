@@ -32,21 +32,37 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 
 type Secret = (OwnedObjectPath, Vec<u8>, Vec<u8>, String);
 
-fn attributes() -> HashMap<&'static str, &'static str> {
-    HashMap::from([("xdg:schema", SCHEMA), ("service", "icloud")])
-}
+/// The item of the session.
+pub const SESSION: &str = "icloud";
+/// The item of the app-specific password of calendars and contacts (lots IC-11 and IC-12).
+pub const DAV: &str = "icloud-dav";
 
-/// The Secret Service of the session bus.
+/// The Secret Service of the session bus, for one item: the session's (`SESSION`) or the
+/// app-specific password's (`DAV`).
 pub struct SecretService {
     connection: Connection,
+    service: &'static str,
 }
 
 impl SecretService {
+    /// The session's item.
     pub fn new() -> zbus::Result<Self> {
+        Self::for_item(SESSION)
+    }
+
+    /// The item of attribute `service`.
+    pub fn for_item(service: &'static str) -> zbus::Result<Self> {
         let connection = zbus::blocking::connection::Builder::session()?
             .method_timeout(TIMEOUT)
             .build()?;
-        Ok(Self { connection })
+        Ok(Self {
+            connection,
+            service,
+        })
+    }
+
+    fn attributes(&self) -> HashMap<&'static str, &'static str> {
+        HashMap::from([("xdg:schema", SCHEMA), ("service", self.service)])
     }
 
     /// A plain session: the bus is the user's own.
@@ -60,7 +76,7 @@ impl SecretService {
     fn items(&self) -> zbus::Result<Vec<OwnedObjectPath>> {
         let service = Proxy::new(&self.connection, SERVICE, PATH, INTERFACE)?;
         let (unlocked, _locked): (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) =
-            service.call("SearchItems", &(attributes(),))?;
+            service.call("SearchItems", &(self.attributes(),))?;
         Ok(unlocked)
     }
 }
@@ -93,7 +109,7 @@ impl Vault for SecretService {
                 ("org.freedesktop.Secret.Item.Label", Value::from(label)),
                 (
                     "org.freedesktop.Secret.Item.Attributes",
-                    Value::from(attributes()),
+                    Value::from(self.attributes()),
                 ),
             ]);
             let secret: Secret = (

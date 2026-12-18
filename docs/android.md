@@ -299,6 +299,128 @@ plays as the phone asks, its buttons, an action that is not one refused, the vol
 `Seek` and `SetPosition`, a pause reaching the phone, a cover not the player's refused and its own
 fetched over TLS, a second player with the same name, then gone.
 
+## Messages (lot AN-08)
+
+As Phone Link's « Messages » for Android: the phone's SMS and MMS, their history, the group
+conversations and the photos, read and answered in « Téléphone » (`docs/phone.md`), beside the
+iPhone's. The `messages` plugin speaks KDE Connect's `sms` and `contacts` packets and serves
+`org.sherlockos.Android1.Phone` on the service's object, shaped as `org.sherlockos.Phone1` (lot
+PL-04) so that the window reads both phones the same way.
+
+The packets, as kdeconnect-android (`SMSPlugin.kt`, `SmsMmsUtils.kt`, `ContactsPlugin.kt`,
+master `b5bdeedc`) and kdeconnect-kde (`plugins/sms/conversationsdbusinterface.cpp`,
+`plugins/sms/smsplugin.cpp`, `plugins/contacts/contactsplugin.cpp`, master `4468596f`) write them,
+December 2026:
+
+| Packet | Fields | When |
+| --- | --- | --- |
+| `kdeconnect.sms.request_conversations` | none | At each link: the phone answers with the last message of each conversation |
+| `kdeconnect.sms.request_conversation` | `threadID`, `numberToRequest` (200), `rangeStartTimestamp` | A conversation opened the first time in the link: its history, the newest first |
+| `kdeconnect.sms.messages` | `version` 2, `messages`: `addresses` (`[{address}]`), `body`, `date` (ms, a number or a string), `type` (1 received, 2 sent, 4 outbox, 5 failed, 6 queued), `read` (0/1 or a bool), `thread_id`, `_id`, `sub_id`, `event`, `attachments` (`part_id`, `mime_type`, `encoded_thumbnail`, `unique_identifier`) | The answers, and each message the phone receives or sends afterwards (Android sends those only once the computer has asked once, which the request at the link does) |
+| `kdeconnect.sms.request` | `version` 2, `addresses`, `messageBody` | « Envoyer »: there is no acknowledgement; the message comes back as `sms.messages` with `type` 2 once the phone filed it |
+| `kdeconnect.sms.request_attachment` | `part_id`, `unique_identifier` | « Enregistrer » under an MMS's picture |
+| `kdeconnect.sms.attachment_file` | `filename`, the payload | The file, fetched as AN-10's files into « Téléchargements », « Fichier reçu » |
+| `kdeconnect.contacts.request_all_uids_timestamps` → `response_uids_timestamps` | `uids` | At each link |
+| `kdeconnect.contacts.request_vcards_by_uid` → `response_vcards` | `uids`, each uid's vCard | The names and numbers, read with PL-04's vCard reader, kept in memory only |
+
+**What the service keeps.** In memory only, per phone, and forgotten at the unpairing: 500
+conversations, 200 messages each, a thumbnail of 64 KiB at most (PNG or JPEG only, as Android
+sends a 100 × 100 PNG). The link gone, the conversations stay shown and sending waits. A
+conversation's key is `android:` and its numbers' keys (PL-04's, the last nine digits) sorted and
+joined, so that a reply to a new number meets the thread the phone opens for it and a group is one
+conversation. A message sent is « Envoi… » until the phone's echo is matched (the same conversation, the
+same text, a reply not yet matched), « Échec » if the phone says so (`type` 5) or says nothing
+for two minutes, with « Réessayer ».
+
+| `org.sherlockos.Android1.Phone` | |
+| --- | --- |
+| `Device` | The phone it holds (linked last), `""` without one |
+| `Messages`, `Contacts` | `on`, or `waiting` until the phone answered once |
+| `ContactsCount` | The contacts read |
+| `Conversations() → a(ssssxbu)`, `MessagesOf(key) → a(txbssa(xsay))` | As `Phone1`'s, the messages with their attachments (part, type, thumbnail) |
+| `Send(number, text)`, `Retry(id)`, `MarkRead(key)`, `SaveAttachment(id, part)` | `number` is one or several, separated by commas; a phone not linked is an error |
+| `SearchContacts(query)`, `ContactName(number)` | From the contacts read |
+| `Changed` | At each change, coalesced |
+
+**Why a backend in « Téléphone » and not a window of its own.** Phone Link and Link to Windows
+show one phone at a time in one window, whatever the phone; GSConnect and KDE Connect's own
+SMS application are separate windows that duplicate a messaging client. « Téléphone » already
+has the conversations, the bubbles, the reply and the contacts (PL-07): the Android phone is a
+second source of the same shapes, read through the same calls, and the window shows the one
+chosen in its column, the other a card away. KDE Connect cannot dial nor answer (« Not
+possible » above): calls stay HFP's, so the same phone paired over Bluetooth too (its name the
+same) is one card, its messages KDE Connect's and its calls HFP's; an Android phone not paired
+over Bluetooth says how to do it in « Appels ». iOS' limits are not said for the Android phone,
+which has none of them.
+
+**Contacts.** Android's KDE Connect sends them once « Contacts » is allowed for the computer in
+its settings of the device; until then, « Nouveau message » takes a number typed and the
+conversations show the phone's numbers.
+
+**Tests** (`tests/messages.rs`, the fake phone and a fake notification daemon on a private bus):
+the requests at the link and the parts `waiting` then `on`, the contacts' uids then vCards, three
+conversations (a name, a group MMS whose last message is a photo, a sender's name), a history
+asked once, `MarkRead`, a reply matched with its echo, a new number's conversation kept one, a
+failure from the phone and from silence each sent again, invalid sends refused, the thumbnail
+given, `SaveAttachment` fetching the file into the downloads, the link gone and the unpairing,
+`Changed` heard. The window's in `docs/phone.md`.
+
+## Calls (lot AN-09)
+
+As Phone Link's calls for Android, within what KDE Connect gives: a call that rings is shown on
+the computer with the caller's name, « Couper la sonnerie » mutes the phone, and « Téléphone »
+lists the calls of the session. **Answering stays HFP's** (« Not possible » above): the same phone
+paired over Bluetooth too answers and dials from the computer (PL-06), and its call is then
+named as the phone names it. The `calls` plugin, on the same `org.sherlockos.Android1.Phone` as
+the messages.
+
+The packets, as kdeconnect-android's `TelephonyPlugin.kt` (master `b5bdeedc`) sends them and
+kdeconnect-kde's `plugins/telephony/telephonyplugin.cpp` (master `4468596f`) reads them,
+December 2026:
+
+| Packet | Fields | When |
+| --- | --- | --- |
+| `kdeconnect.telephony` `ringing` | `phoneNumber`, `contactName` (the phone's contact; the number itself without the contacts' permission), `phoneThumbnail` (the contact's photo, Base64) | A call rings |
+| `kdeconnect.telephony` `talking` | the same; often no number for a call dialled | Answered or dialled on the phone |
+| the last packet again, `isCancel` `"true"` | Android writes a string; kdeconnect-kde reads a boolean, so both are read | The call is over |
+| `kdeconnect.telephony` `missedCall` | `phoneNumber`, `contactName` | After the cancel of a call that rang |
+| `kdeconnect.telephony.request_mute` | `action` `mute` | « Couper la sonnerie »: Android mutes its ringer until the call ends |
+
+**The notification.** A call that rings is a critical, resident notification from
+« Téléphone »: the caller's name (else the number, else « Numéro masqué »), « Appel entrant sur
+« Galaxy S24 » » and the number, « Couper la sonnerie » (then « Sonnerie coupée », without the
+button), a click opens « Téléphone » on the call. It closes when the call is answered, ends or the
+link goes. It shows only after 1.5 s in which `sherlockos-phone` does not ring the same number over
+HFP: then HFP's notification, which answers, is the one shown, never both. Android's own
+notification of the call does not come (KDE Connect's `NotificationsPlugin.kt` does not forward
+ongoing notifications, and the dialer's ringing one is). **No notification of a missed call** from here: the phone's
+dialer posts one, which AN-04 shows; a second would double it.
+
+**In « Téléphone ».** `CallList() → a(sssbxay)` (number, name, `ringing` or `talking`, whether its
+ringer was muted from here, since, the photo) and `Recent() → a(sssx)` (number, name, `missed`,
+`incoming` or `outgoing`, time), `SilenceRinger()`. The phone's call shows as a call of the window:
+over the other sections a strip with « Couper la sonnerie » and « Afficher l'appel »; in « Appels »
+the caller, « Appel entrant » and « Couper la sonnerie », with « Réponds sur le téléphone » and how
+to answer here (pair it over Bluetooth too); under way, « En communication sur le téléphone » then
+its duration, without « Raccrocher », which KDE Connect cannot do. When HFP has the same call, it
+is one call: HFP's « Répondre » and « Refuser », the phone's name for the caller, and « Couper la
+sonnerie ». « Appels » lists the calls of the session beside the keypad (or « Appels par
+Bluetooth »): the name or number, « Manqué » in red, « Reçu » or « Émis », the time; a click writes
+to the number, « Appeler » when HFP dials this phone. KDE Connect gives no call history, so the
+list starts when the phone is linked; 50 calls a phone are kept, in memory only, forgotten at the
+unpairing.
+
+**Not yet**: the contact's photo is read and served (`CallList`) but neither the notification nor
+the window shows it.
+
+**Tests** (`tests/calls.rs`, the fake phone, a fake notification daemon and a fake
+`sherlockos-phone` on a private bus): a call that rings with its name, its notification critical
+with « Couper la sonnerie », the click sending `request_mute` and the notification replaced without
+the button, the call answered (the notification closed) then over and listed as answered, a call
+without a name missed with the cancel and `missedCall` (no notification of ours for it), the same
+call ringing over HFP shown by HFP's notification only, `SilenceRinger` from « Téléphone », the
+link lost ending the call and keeping the list. The window's in `docs/phone.md`.
+
 ## Files both ways (lot AN-10)
 
 As Phone Link's « Fichiers » and KDE Connect's sharing: what the phone shares with « Partager ›

@@ -340,6 +340,8 @@ pub enum Setting {
     FanCurve,
     /// « Compte Apple » (lot IC-05).
     AppleAccount,
+    /// « Calendriers et contacts », in the account's card (lot IC-11).
+    AppleCalendars,
     AppleReceive,
     AppleName,
     AppleWho,
@@ -551,7 +553,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 221] = [
+    pub const ALL: [Self; 222] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -575,6 +577,7 @@ impl Setting {
         Self::FanProfile,
         Self::FanCurve,
         Self::AppleAccount,
+        Self::AppleCalendars,
         Self::AppleReceive,
         Self::AppleName,
         Self::AppleWho,
@@ -813,6 +816,11 @@ impl Setting {
                 Apple,
                 sherlock_ui::icloud::ACCOUNT.get(),
                 sherlock_ui::icloud::ACCOUNT_WORDS.get(),
+            ),
+            Self::AppleCalendars => (
+                Apple,
+                sherlock_ui::icloud::CALENDARS.get(),
+                sherlock_ui::icloud::CALENDARS_WORDS.get(),
             ),
             Self::AppleReceive => (Apple, t::APPLE_RECEIVE.get(), t::APPLE_WORDS.get()),
             Self::AppleName => (Apple, t::APPLE_NAME.get(), t::APPLE_WORDS.get()),

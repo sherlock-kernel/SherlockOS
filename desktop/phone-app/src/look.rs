@@ -28,6 +28,8 @@ pub const BUBBLE_MAX_WIDTH: f32 = 440.0;
 pub const BUBBLE_PADDING: (f32, f32) = (8.0, 12.0);
 pub const BUBBLE_RADIUS: f32 = metrics::WINDOW_RADIUS;
 pub const BUBBLE_GAP: f32 = metrics::STATUS_ICON_GAP;
+/// The side of an MMS's picture in its bubble.
+pub const THUMBNAIL: f32 = 160.0;
 /// A moment written over the messages after this long without one, in seconds.
 pub const STAMP_AFTER: i64 = 15 * 60;
 /// A key of the keypad, and the keypad's gap.

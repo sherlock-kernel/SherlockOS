@@ -84,4 +84,49 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn the_calendars_log_no_password_and_no_event() {
+        use icloud_agent::dav::{Ask, Worker};
+        use icloud_agent::status::{State, Status};
+        let log = Log::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_writer(move || writer.clone())
+            .finish();
+        let server = Server::start(Fake::new(vec![FakeAccount::ada()]));
+        let app = icloud::fake_dav::APP_PASSWORD;
+        tracing::subscriber::with_default(subscriber, || {
+            let mut worker = Worker::new(
+                server.endpoints(),
+                Arc::new(Memory::default()),
+                String::new(),
+                None,
+                Arc::new(icloud::ical::Utc),
+            );
+            let now = 1_797_595_200;
+            let status = Status {
+                state: State::Ready,
+                apple_id: ADA.to_owned(),
+                ..Status::default()
+            };
+            worker.handle(Ask::Account(status), now, &mut |_| {});
+            for typed in ["abcd-efgh-ijkl-mnoq", app] {
+                worker.handle(
+                    Ask::Connect(Zeroizing::new(typed.to_owned())),
+                    now,
+                    &mut |_| {},
+                );
+            }
+            server.state().dav.password = "wxyz-wxyz-wxyz-wxyz".to_owned();
+            worker.handle(Ask::Refresh, now, &mut |_| {});
+            worker.handle(Ask::Account(Status::default()), now, &mut |_| {});
+        });
+        let written = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        assert!(written.contains("calendars connected"), "{written}");
+        for secret in [app, "abcd", "mnoq", ADA, "Dîner", "Lilas", "Basic"] {
+            assert!(!written.contains(secret), "{secret} in {written}");
+        }
+    }
 }
