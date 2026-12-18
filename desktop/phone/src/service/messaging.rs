@@ -149,24 +149,28 @@ impl Service {
             return;
         }
         self.messaging.creating = true;
-        let session = zbus::blocking::Connection::from(self.session.clone());
+        // On the connection's executor, not a thread of its own: the phone may take its time to
+        // answer, the loop goes on meanwhile.
+        let session = self.session.clone();
         let inputs = self.inputs.clone();
-        let spawned = std::thread::Builder::new()
-            .name("phone-map".into())
-            .spawn(move || {
-                let created = obex::create_session(&session, &address, "map").and_then(|path| {
-                    obex::set_folder(&session, &path, "telecom/msg")?;
-                    Ok(path)
-                });
-                let _ = inputs.unbounded_send(Input::MapSession(
-                    address,
-                    created.map_err(|e| e.to_string()),
-                ));
-            });
-        if let Err(error) = spawned {
-            tracing::warn!(%error, "no thread for MAP");
-            self.messaging.creating = false;
-        }
+        self.session
+            .executor()
+            .spawn(
+                async move {
+                    let created = async {
+                        let path = obex::create_session(&session, &address, "map").await?;
+                        obex::set_folder(&session, &path, "telecom/msg").await?;
+                        Ok::<_, zbus::Error>(path)
+                    }
+                    .await;
+                    let _ = inputs.unbounded_send(Input::MapSession(
+                        address,
+                        created.map_err(|e| e.to_string()),
+                    ));
+                },
+                "phone-map",
+            )
+            .detach();
     }
 
     pub(super) async fn map_session(&mut self, address: String, created: Result<String, String>) {

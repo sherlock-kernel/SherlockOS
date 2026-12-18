@@ -24,12 +24,13 @@ use smithay::{
     backend::{
         allocator::Fourcc,
         renderer::{
-            ImportMem as _,
+            ImportMem as _, Renderer as _, Texture as _,
             element::{
                 Kind,
                 texture::{TextureBuffer, TextureRenderElement},
             },
             gles::{GlesRenderer, GlesTexture},
+            utils::{CommitCounter, import_surface_tree, with_renderer_surface_state},
         },
     },
     reexports::calloop::{
@@ -37,6 +38,7 @@ use smithay::{
         channel::{self, Sender},
         timer::{TimeoutAction, Timer},
     },
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Physical, Point, Rectangle, Size, Transform},
 };
 
@@ -99,6 +101,11 @@ pub struct Wallpaper {
     session: Option<u64>,
     /// The time, in seconds since 1970, that the tests set; the clock's otherwise.
     now: Option<i64>,
+    /// The video played over the still, if any (lot PZ-13, `video.rs`).
+    video: Option<PathBuf>,
+    /// What it does on battery, and its frame rate at most (lot PZ-14).
+    pub on_battery: config::OnBattery,
+    pub video_fps: Option<u32>,
 }
 
 impl Wallpaper {
@@ -126,6 +133,8 @@ impl Wallpaper {
                 if (state.wallpaper.generation, state.wallpaper.mode) != before {
                     state.queue_redraw();
                 }
+                // The video of the setting, its player started, stopped or started again.
+                state.sync_video();
                 TimeoutAction::ToDuration(RELOAD_EVERY)
             })
             .map_err(|err| err.error)?;
@@ -138,6 +147,11 @@ impl Wallpaper {
         };
         wallpaper.reload();
         Ok(wallpaper)
+    }
+
+    /// The video of the setting, played over its still (lot PZ-13).
+    pub fn video(&self) -> Option<&Path> {
+        self.video.as_deref()
     }
 
     /// The desktop changes theme: a wallpaper that follows it changes to its pendant.
@@ -216,6 +230,9 @@ impl Wallpaper {
             None => Config::default(),
         };
         self.mode = setting.mode;
+        self.video = setting.video.clone();
+        self.on_battery = setting.on_battery;
+        self.video_fps = setting.video_fps;
         self.slot = self.slot_of(&setting);
         self.slideshow = (setting.slideshow != Slideshow::Off).then_some(setting.interval);
         let source = resolve(setting.shown(self.theme, &self.dirs, self.slot), &self.dirs);
@@ -372,6 +389,10 @@ pub struct Textures {
     shown: HashMap<String, PathBuf>,
     /// The image of an older source each screen still shows, until it has faded to the new one.
     outgoing: HashMap<String, Outgoing<Texture>>,
+    /// The video's frame (lot PZ-13), made from the player's buffer at a commit of its surface,
+    /// and when its first frame showed, to fade it in over the still.
+    video: Option<(CommitCounter, Texture)>,
+    video_since: Option<Duration>,
 }
 
 impl Textures {
@@ -410,6 +431,37 @@ impl Textures {
         }
     }
 
+    /// Follows the video's surface (lot PZ-13): its buffer, imported (a dmabuf without a copy),
+    /// becomes the texture of a new frame at each commit; the same commit keeps its texture,
+    /// so a paused video damages nothing. Without a surface, or before its first buffer, the
+    /// still shows.
+    pub fn update_video(&mut self, renderer: &mut GlesRenderer, surface: Option<&WlSurface>) {
+        let Some(surface) = surface else {
+            self.video = None;
+            return;
+        };
+        if let Err(err) = import_surface_tree(renderer, surface) {
+            tracing::debug!("video: its frame: {err}");
+            return;
+        }
+        let context = renderer.context_id();
+        let found = with_renderer_surface_state(surface, |state| {
+            let texture = state.texture::<GlesTexture>(context.clone())?.clone();
+            Some((state.current_commit(), texture))
+        })
+        .flatten();
+        let Some((commit, texture)) = found else {
+            return;
+        };
+        if self.video.as_ref().is_some_and(|(seen, _)| *seen == commit) {
+            return;
+        }
+        let size = texture.size();
+        let size = (size.w.max(1) as u32, size.h.max(1) as u32);
+        let buffer = TextureBuffer::from_texture(renderer, texture, 1, Transform::Normal, None);
+        self.video = Some((commit, Texture { buffer, size }));
+    }
+
     /// The images to draw on the screen `screen`, front to back with their opacity, at `now`,
     /// `path` being the variant it should show (`Wallpaper::image_for`); and whether a fade
     /// runs. Empty: the board's background.
@@ -432,11 +484,25 @@ impl Textures {
             }
         }
         let mut outgoing = self.outgoing.remove(screen);
-        let layers = blend(&mut outgoing, new, now);
+        let (mut layers, mut fading) = blend(&mut outgoing, new, now);
         if let Some(outgoing) = outgoing {
             self.outgoing.insert(screen.to_owned(), outgoing);
         }
-        layers
+        // The video over the still, faded in from its first frame (lot PZ-13).
+        match &self.video {
+            Some((_, video)) => {
+                let since = *self.video_since.get_or_insert(now);
+                let fade = Fade::new(0.0, 1.0, since, THEME_FADE);
+                if fade.is_done(now) || layers.is_empty() {
+                    layers = vec![(video.clone(), 1.0)];
+                } else {
+                    layers.insert(0, (video.clone(), fade.value(now)));
+                    fading = true;
+                }
+            }
+            None => self.video_since = None,
+        }
+        (layers, fading)
     }
 
     /// Keeps only the textures drawn in this frame: a variant no screen shows any more goes

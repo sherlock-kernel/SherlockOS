@@ -11,13 +11,27 @@
 < 04 00 04 00 04 00 03 04 01 52 02 01 02 01 4e 02 01 08 01 00 04 01
 < 04 00 04 00 06 00 00 00
 < 04 00 04 00 09 00 0d 03 00 00 00
-# A control command not used here (conversation awareness).
+# Conversation awareness on, reported once after the notifications (lot PH-04d).
 < 04 00 04 00 09 00 28 01 00 00 00
+# AirPods' own settings (lot PH-04d): ear detection on, the press speed and the hold duration by
+# default, the long press through off, noise cancellation and transparency, both stems on the
+# listening modes; then an identifier not read here, ignored.
+< 04 00 04 00 09 00 0a 01 00 00 00
+< 04 00 04 00 09 00 17 00 00 00 00
+< 04 00 04 00 09 00 18 00 00 00 00
+< 04 00 04 00 09 00 1a 07 00 00 00
+< 04 00 04 00 09 00 16 01 01 00 00
+< 04 00 04 00 09 00 1b 07 00 00 00
 # The device information frame, strings not used.
 < 04 00 04 00 1d 00 02 d5 00 04 00 41 69 72 50 6f 64 73 00
 # Noise cancellation asked, then confirmed.
 > 04 00 04 00 09 00 0d 02 00 00 00
 < 04 00 04 00 09 00 0d 02 00 00 00
+# Ear detection off and the slowest presses, set by the computer: no echo documented, taken.
+> 04 00 04 00 09 00 0a 02 00 00 00
+> 04 00 04 00 09 00 17 02 00 00 00
+# The long press reported again by the earbuds, without « Désactivé ».
+< 04 00 04 00 09 00 1a 06 00 00 00
 # The secondary earbud taken out, then put back.
 < 04 00 04 00 06 00 00 01
 < 04 00 04 00 06 00 00 00
@@ -32,6 +46,10 @@
 ! 04 00 04 00 09 00 0d 09 00 00 00
 ! 04 00 04 00 04 00 01 04 01 c8 02 01
 ! ff ff ff ff ff ff
+! 04 00 04 00 09 00 0a 05 00 00 00
+! 04 00 04 00 09 00 1a 30 00 00 00
+! 04 00 04 00 09 00 16 01 02 00 00
+! 04 00 04 00 09 00 17 01 00 00
 # Both put in the case: the case comes back in reach, charging.
 < 04 00 04 00 06 00 02 02
 < 04 00 04 00 04 00 03 02 01 4d 01 01 04 01 52 01 01 08 01 3c 01 01

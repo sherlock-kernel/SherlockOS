@@ -67,6 +67,7 @@ Without it, the compositor still starts, and only Wayland applications show up.
 | `src/blur.rs` | The blur behind glass (lot D-37): its element, the dual Kawase passes and their cache, the veil without blur |
 | `src/decorations/` | Server-side decorations (lot D-08): who gets one (`protocol.rs`), the frame and its bar, the pointer on the bar and its buttons, the bar drawn into a texture (`raster.rs`) |
 | `src/wallpaper.rs` | Wallpaper: setting read again when it changes, images decoded on a thread, one texture per variant in use, placement on each screen |
+| `src/video.rs` | Video wallpaper (lot PZ-13): mpv started in its sandbox on connections of its own, its window taken as the wallpaper's image, paused while hidden |
 | `../desktop-config` | Settings shared with Control Room: `wallpaper.conf`, choice of the variant, cover / contain / center geometry; the variant generator `wallpaper-variants`; `touchpad.conf` (lot D-31) |
 | `src/shaders/` | The four GLSL programs of the renderer: `shape.frag`, `shadow.frag`, `clip.frag`, `genie.frag` |
 | `src/genie.rs` | Minimize effect (lot D-19): the genie into the dock icon, the scale effect without one, the setting |
@@ -2449,6 +2450,12 @@ slideshow = /home/me/Images/Walls
 interval = 30
 # true: shuffled; false (default): by name.
 shuffle = false
+# A video played in a loop without sound over `path`, its still (lot PZ-13).
+video = /home/me/.cache/sherlockos/wallpaper-videos/waves.webm
+# On battery (lot PZ-14): pause (default), play, or the percentage below which it pauses.
+video-on-battery = pause
+# Frames per second at most (lot PZ-14): native (default) or a number, such as 30 or 15.
+video-fps = native
 ```
 
 - Without a file, or without `path` and `wallpaper`: the default pair, which follows the theme.
@@ -2578,6 +2585,94 @@ XDG_DATA_HOME=/tmp/wallpaper-test/share cargo run -p compositor -- --nested
 
 Then write `wallpaper = ring` and `mode = contain` in `~/.config/sherlockos/wallpaper.conf`: the
 wallpaper changes within 2 seconds.
+
+### Video wallpapers (lot PZ-13, ADR 0080)
+
+`video = <file>` in `wallpaper.conf` plays a video of the user's as the wallpaper, in a loop and
+without sound, over the still of `path`, its first frame (its poster). Every other reader of the
+setting (the lock screen's picture, the backdrops, the accent drawn from the wallpaper, Control
+Room's tile) takes the still: only the compositor knows there is a video. The video comes
+before a slideshow (`Config::shown`).
+
+- **The player.** The compositor never decodes a video: a file from the Web is untrusted, and a
+  demuxer is a large surface in the process whose crash ends the session. `video.rs` starts mpv
+  for it (`mpv_arguments`): no configuration, script, `yt-dlp`, reference nor playlist entry
+  followed, no sound (`--audio=no --ao=null`), no subtitles, no screensaver held, looped
+  (`--loop-file=inf`), decoded on the GPU when it can (`--hwdec=auto-safe`: VA-API on AMD and
+  Intel, NVDEC on NVIDIA, the processor otherwise), drawn by libplacebo on OpenGL, else into
+  shared memory (`--vo=gpu-next,gpu,wlshm`), on Wayland's EGL only (`--gpu-context=wayland`:
+  never the screens themselves through DRM, which mpv tries last by default; one context, as
+  mpv 0.37 takes no list there). The video is the last argument, after `--`. Its window is no larger than the
+  largest screen (`--autofit-larger`): a 4K video on a 1080p screen is scaled down once, by mpv. Its first
+  configure has no size but the largest screen as its bounds, and the first screen's scale; its
+  window enters the screens only once it shows its first frame, and is called back only from
+  then: entered sooner, mpv sizes a window it has not sized yet to nothing, which its viewport
+  refuses. `--gpu-sw` keeps `gpu-next` on a software renderer rather than a second output.
+- **Its sandbox.** With bubblewrap installed (a dependency of the package), mpv runs in it
+  (`sandbox_arguments`): the system read only, `/dev` for the GPU, a `/tmp` of its own, no
+  network, its own processes, gone with the compositor (`--die-with-parent`).
+- **Its connections.** A Wayland socket of its own, `$XDG_RUNTIME_DIR/sherlockos-video-<pid>/wayland`
+  (`WAYLAND_DISPLAY`), which accepts only the player's processes (`SO_PEERCRED`, the process or
+  one of its descendants, `descends_from`): mpv opens more than one connection (its clipboard,
+  its output), which one `WAYLAND_SOCKET` would not give it. Its control socket is a socket pair
+  (`--input-ipc-client=fd://N`); its events are turned off, and what it says is read and dropped.
+- **Its window is the wallpaper.** The player's `xdg_toplevel` is never a window: not in the
+  space, never focused, never in the dock nor Mission Control (`take_video_surface`). Configured
+  at its first commit without a size, it takes the video's. At each frame, its buffer is imported
+  (a dmabuf, without a copy) and becomes the wallpaper's texture (`Textures::update_video`),
+  placed by `wallpaper::placement` with the setting's `mode` (cover, contain, center), on each
+  screen, zoomed at the opening and in Mission Control's thumbnails as a picture is. A new
+  texture is made at each commit of the surface: a paused video damages nothing. Its first frame
+  fades in over the still in `motion::THEME_FADE`; then the still is no longer drawn.
+- **Its pace.** The frame callbacks of the player's window are sent after a frame of a screen,
+  only while it plays (`send_video_frames`), and with `video-fps` no more often than that rate
+  (`frame_due`, a quarter of a frame early at most, as the blanks of a 60 Hz screen do not fall
+  on 30 Hz exactly): mpv shows the frame due when its callback comes and drops the others, and
+  the compositor draws the screen that much less often. It waits (`set_property pause`, `Hidden`)
+  and plays again at the next turn (`video_tick`); paused, mpv decodes nothing and keeps its last
+  frame, which stays shown. It waits:
+  - while the session is locked, and while the screens are dark or coming back;
+  - while every screen has a fullscreen or maximized window of the active workspace over it
+    (`screens_covered`), unless Mission Control or « Afficher le bureau » shows the desktop;
+  - while a game's window is shown (`game_front::is_game`): the GPU is the game's;
+  - on battery, as `video-on-battery` asks: always (the default), below a percentage, or never;
+    the battery is read with the 2-second check (`system_services::battery`, discharging only);
+  - in the game mode it is not even started.
+- **Its cost (lot PZ-14).** `measure_the_cost_of_a_video_wallpaper` (ignored; `cargo test -p
+  compositor --test video_wallpaper -- --ignored --nocapture measure`) plays a 10-second H.264
+  video at 1080p then 2160p, 30 frames a second, made by ffmpeg, through the real mpv in its
+  sandbox, the screen of its size drawn at 60 Hz when something changed, and prints mpv's and the
+  compositor's processor time, the video's frames and the GPU's load when its driver says it
+  (`nvidia-smi`, AMD's `gpu_busy_percent`). On the test desktop (RTX 3060 Ti, Ryzen), on 18
+  December 2026, NVIDIA's driver had been updated without a restart: neither its EGL nor CUDA
+  answered, so mpv decoded and drew on the processor and the compositor drew with llvmpipe,
+  the worst case:
+
+  | Video | State | mpv, % of a core | Compositor, % of a core | Frames in 10 s |
+  | --- | --- | ---: | ---: | ---: |
+  | 1080p30 H.264 | playing | 705 | 169 | 300 |
+  | 1080p30 H.264 | paused | 0 | 4 (the test's loop) | 1 |
+  | 2160p30 H.264 | playing | 1433 | 337 | 140 |
+  | 2160p30 H.264 | paused | 0 | 4 (the test's loop) | 1 |
+
+  Paused, the video costs nothing. Without its GPU, a video wallpaper is not worth its cost:
+  the figures with the GPU (VA-API or NVDEC, and the compositor on the GPU) are to be taken on
+  the reference laptop and on the desktop once restarted, with the same command, and written
+  here; `vd=info` in mpv's log says which decoder it took (`Using hardware decoding (nvdec)`).
+- **When it fails.** The setting is followed with the 2-second check (`sync_video`): a new
+  video stops the player and starts another, no video stops it. A player that dies is started
+  again after 2, 10 then 60 seconds, three times at most; a missing file, mpv not installed, or
+  three deaths leave the still. Never in the login screen nor the game mode.
+- **Blur.** The video is an element of the scene as a picture is: the glass behind the bar and
+  the dock blurs it live, each new frame making it compute its blur again (`blur::track`).
+
+Tests: `video.rs` (unit: mpv's options, the sandbox, the player's processes, the retries, the
+pauses, the frame rate, the battery), `tests/video_wallpaper.rs`: a fullscreen window over the
+only screen pauses the video and it plays again once the window leaves fullscreen; the test's own client on the player's connections is never a
+window, gets its frame callbacks while it plays and none while the screens are dark, where it is
+told to pause, and is drawn as the wallpaper, red above and green below with `cover`, once faded
+in; then mpv itself plays a two-second VP9 video made by ffmpeg (`testsrc2`), five frames at
+least, and goes when the setting goes back to a picture. The CI installs mpv and ffmpeg.
 
 ## Theme (lot D-05c)
 
