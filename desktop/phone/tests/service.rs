@@ -44,15 +44,16 @@ fn start(bus: &Bus, settings: PathBuf) {
 
 /// A property of the service; `None` while it is not on the bus yet.
 fn try_property(bus: &zbus::blocking::Connection, name: &str) -> Option<OwnedValue> {
-    let reply = bus
-        .call_method(
+    let reply = common::read(|| {
+        bus.call_method(
             Some(phone::bus::NAME),
             phone::bus::PATH,
             Some("org.freedesktop.DBus.Properties"),
             "Get",
             &(phone::bus::INTERFACE, name),
         )
-        .ok()?;
+    })
+    .ok()?;
     reply.body().deserialize().ok()
 }
 
@@ -67,13 +68,15 @@ fn notifications_state(bus: &zbus::blocking::Connection) -> String {
 }
 
 fn apps(bus: &zbus::blocking::Connection) -> Vec<(String, String)> {
-    bus.call_method(
-        Some(phone::bus::NAME),
-        phone::bus::PATH,
-        Some(phone::bus::INTERFACE),
-        "Apps",
-        &(),
-    )
+    common::read(|| {
+        bus.call_method(
+            Some(phone::bus::NAME),
+            phone::bus::PATH,
+            Some(phone::bus::INTERFACE),
+            "Apps",
+            &(),
+        )
+    })
     .unwrap()
     .body()
     .deserialize()
@@ -192,15 +195,16 @@ fn the_iphones_notifications_reach_the_desktop_with_their_buttons() {
     wait_for("the close", || got.lock().unwrap().closed == [asked.id]);
 
     // « Tout effacer »: the applications seen forgotten.
-    reader
-        .call_method(
+    common::act(|| {
+        reader.call_method(
             Some(phone::bus::NAME),
             phone::bus::PATH,
             Some(phone::bus::INTERFACE),
             "ClearAll",
             &(),
         )
-        .unwrap();
+    })
+    .unwrap();
     wait_for("everything forgotten", || apps(&reader).is_empty());
 }
 
@@ -243,13 +247,15 @@ type Given = (
 );
 
 fn batteries(bus: &zbus::blocking::Connection) -> Option<Vec<Given>> {
-    bus.call_method(
-        Some("org.sherlockos.BatterySource.PhoneLink"),
-        "/org/sherlockos/BatterySource",
-        Some("org.sherlockos.BatterySource1"),
-        "Devices",
-        &(),
-    )
+    common::read(|| {
+        bus.call_method(
+            Some("org.sherlockos.BatterySource.PhoneLink"),
+            "/org/sherlockos/BatterySource",
+            Some("org.sherlockos.BatterySource1"),
+            "Devices",
+            &(),
+        )
+    })
     .ok()
     .and_then(|r| r.body().deserialize().ok())
 }
