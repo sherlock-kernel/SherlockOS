@@ -27,3 +27,6 @@ earbuds-connect = Connecter
 earbuds-pairing = Écouteurs prêts à être appairés
 earbuds-pairing-body = Leur boîtier est ouvert à côté de l'ordinateur.
 earbuds-pair = Appairer
+
+# The devices' batteries (lot PH-02): the bar's popup and Control Room's section.
+batteries-title = Batteries
