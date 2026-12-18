@@ -28,7 +28,7 @@ use sherlock_ui::surface::{Elevation, shadowed};
 use sherlock_ui::{color, metrics, typography};
 
 use crate::controller::{Command, Show};
-use crate::outgoing::Shown;
+use crate::outgoing::{Apple, Shown};
 
 #[to_layer_message(multi)]
 #[derive(Debug, Clone)]
@@ -91,8 +91,11 @@ impl Card {
             // « Continuer »: nothing to say.
             Card::AskStop => (Some(Command::StopConfirmed), None),
             // « Chercher de nouveau » once the looking ended; « Annuler ».
-            Card::Send(Shown::Picker { searching, .. }) => (
-                (!searching).then_some(Command::SearchAgain),
+            // « Chercher les appareils Apple » too (lot AN-10): the same command.
+            Card::Send(Shown::Picker {
+                searching, apple, ..
+            }) => (
+                (!searching && *apple != Apple::None).then_some(Command::SearchAgain),
                 Some(Command::CancelSend),
             ),
             Card::Send(Shown::Progress { .. }) => (None, Some(Command::CancelSend)),
@@ -493,8 +496,10 @@ impl Sheet {
             Shown::Picker {
                 count,
                 wifi_cut,
+                phones,
                 devices,
                 searching,
+                apple,
             } => {
                 content = content.push(title(texts::send_title(*count)));
                 if *wifi_cut {
@@ -505,19 +510,27 @@ impl Sheet {
                     );
                 }
                 let mut list = column![].spacing(metrics::GAP_TIGHT).width(Length::Fill);
-                for device in devices {
+                // The Android phones linked first (lot AN-10), then the Apple devices found.
+                let phones = phones.iter().map(|phone| {
+                    let id = format!("{}{}", crate::outgoing::PHONE, phone.id);
+                    (Icon::Phone, phone, id)
+                });
+                let apples = devices
+                    .iter()
+                    .map(|device| (Icon::Person, device, device.id.clone()));
+                for (glyph, device, id) in phones.chain(apples) {
                     let name = if device.name.is_empty() {
                         texts::SOMEONE.get().to_owned()
                     } else {
                         device.name.clone()
                     };
                     let row = row![
-                        ui::icon(Icon::Person, metrics::ICON_SIZE_SMALL, p.accent_text),
+                        ui::icon(glyph, metrics::ICON_SIZE_SMALL, p.accent_text),
                         ui::body(name).wrapping(text::Wrapping::None),
                     ]
                     .spacing(metrics::GAP_ICON)
                     .align_y(Alignment::Center);
-                    let pick = armed.then(|| Message::Pick(device.id.clone()));
+                    let pick = armed.then(|| Message::Pick(id));
                     // It sinks under a press, as the kit's controls do (lot UX-32c).
                     list = list.push(ui::pressable(
                         iced::widget::button(row)
@@ -537,12 +550,20 @@ impl Sheet {
                         .spacing(metrics::GAP_ICON)
                         .align_y(Alignment::Center),
                     );
-                } else if devices.is_empty() {
+                } else if *apple == Apple::Waiting {
+                    list = list.push(ui::description(texts::SEARCH_APPLE_CUTS.get()));
+                } else if devices.is_empty() && *apple == Apple::Looked {
                     list = list.push(ui::description(texts::SEND_NONE.get()));
                 }
                 content = content.push(list);
-                main = (!searching)
-                    .then(|| (texts::SEARCH_AGAIN.get(), armed.then_some(Message::Primary)));
+                let again = match apple {
+                    Apple::Waiting => Some(texts::SEARCH_APPLE.get()),
+                    Apple::Looked => Some(texts::SEARCH_AGAIN.get()),
+                    Apple::None => None,
+                };
+                main = again
+                    .filter(|_| !searching)
+                    .map(|label| (label, armed.then_some(Message::Primary)));
             }
             Shown::Progress {
                 name,
@@ -741,8 +762,10 @@ mod tests {
             Show::Send(Shown::Picker {
                 count: 1,
                 wifi_cut: true,
+                phones: Vec::new(),
                 devices,
                 searching,
+                apple: Apple::Looked,
             })
         };
         sheet.origin = Instant::now();

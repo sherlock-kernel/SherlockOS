@@ -368,6 +368,18 @@ impl State {
             }
         }
         self.set_screens(&targets, &before);
+        // The card's underscan is counted in pixels: made again at a new mode (lot Q-323).
+        for (output, target) in &targets {
+            let old = before
+                .iter()
+                .find(|(o, _)| o == output)
+                .and_then(|(_, l)| *l);
+            if let (Some(old), Some(new)) = (old, target)
+                && old.mode != new.mode
+            {
+                self.screen_mode_changed(output);
+            }
+        }
         self.save_screens_later();
         Ok(())
     }

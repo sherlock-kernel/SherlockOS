@@ -107,7 +107,8 @@ pub fn sent(ended: &crate::outgoing::Ended) -> Option<Said> {
             text::SEND_FAILED.get().to_owned(),
             text::SEND_FAILED_BODY.get(),
         ),
-        Ended::Cancelled => return None,
+        // Cancelled: nothing to say; handed to the phone's service, it tells how it goes.
+        Ended::Cancelled | Ended::Handed => return None,
     };
     Some(Said {
         summary,

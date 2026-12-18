@@ -312,6 +312,7 @@ pub enum Setting {
     Refresh,
     Scale,
     Rotation,
+    Edges,
     MainDisplay,
     MainCard,
     DisplayOn,
@@ -328,6 +329,8 @@ pub enum Setting {
     FanSpeed,
     FanProfile,
     FanCurve,
+    /// « Compte Apple » (lot IC-05).
+    AppleAccount,
     AppleReceive,
     AppleName,
     AppleWho,
@@ -342,6 +345,10 @@ pub enum Setting {
     Wallpaper,
     /// The user's images, the fit, the lock screen's picture (lot PZ-03).
     OwnWallpaper,
+    /// The user's videos, their power (lot PZ-15).
+    OwnVideos,
+    VideoOnBattery,
+    VideoFps,
     WallpaperFit,
     LockPicture,
     /// The text (lot PZ-06).
@@ -524,12 +531,13 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 208] = [
+    pub const ALL: [Self; 212] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
         Self::Scale,
         Self::Rotation,
+        Self::Edges,
         Self::MainDisplay,
         Self::MainCard,
         Self::DisplayOn,
@@ -546,6 +554,7 @@ impl Setting {
         Self::FanSpeed,
         Self::FanProfile,
         Self::FanCurve,
+        Self::AppleAccount,
         Self::AppleReceive,
         Self::AppleName,
         Self::AppleWho,
@@ -558,6 +567,9 @@ impl Setting {
         Self::Accent,
         Self::Wallpaper,
         Self::OwnWallpaper,
+        Self::OwnVideos,
+        Self::VideoOnBattery,
+        Self::VideoFps,
         Self::WallpaperFit,
         Self::LockPicture,
         Self::TextSize,
@@ -744,6 +756,7 @@ impl Setting {
             Self::Refresh => (Displays, t::REFRESH.get(), t::DISPLAY_WORDS.get()),
             Self::Scale => (Displays, t::SCALE.get(), t::DISPLAY_WORDS.get()),
             Self::Rotation => (Displays, t::ROTATION.get(), t::DISPLAY_WORDS.get()),
+            Self::Edges => (Displays, t::EDGES.get(), t::EDGES_WORDS.get()),
             Self::MainDisplay => (Displays, t::MAIN_DISPLAY.get(), t::DISPLAY_WORDS.get()),
             Self::MainCard => (Graphics, t::MAIN_CARD.get(), t::GRAPHICS_WORDS.get()),
             Self::DisplayOn => (Displays, t::DISPLAY_ON.get(), t::DISPLAY_WORDS.get()),
@@ -768,6 +781,11 @@ impl Setting {
             Self::FanSpeed => (Fans, t::FAN_SPEED.get(), t::FANS_WORDS.get()),
             Self::FanProfile => (Fans, t::FAN_PROFILE.get(), t::FANS_WORDS.get()),
             Self::FanCurve => (Fans, t::FAN_CURVE.get(), t::FANS_WORDS.get()),
+            Self::AppleAccount => (
+                Apple,
+                sherlock_ui::icloud::ACCOUNT.get(),
+                sherlock_ui::icloud::ACCOUNT_WORDS.get(),
+            ),
             Self::AppleReceive => (Apple, t::APPLE_RECEIVE.get(), t::APPLE_WORDS.get()),
             Self::AppleName => (Apple, t::APPLE_NAME.get(), t::APPLE_WORDS.get()),
             Self::AppleWho => (Apple, t::APPLE_WHO.get(), t::APPLE_WORDS.get()),
@@ -780,6 +798,13 @@ impl Setting {
             Self::Accent => (Appearance, t::ACCENT.get(), t::ACCENT_WORDS.get()),
             Self::Wallpaper => (Appearance, t::WALLPAPER.get(), t::WALLPAPER_WORDS.get()),
             Self::OwnWallpaper => (Appearance, t::OWN_IMAGES.get(), t::OWN_IMAGES_WORDS.get()),
+            Self::OwnVideos => (Appearance, t::OWN_VIDEOS.get(), t::OWN_VIDEOS_WORDS.get()),
+            Self::VideoOnBattery => (
+                Appearance,
+                t::VIDEO_BATTERY.get(),
+                t::VIDEO_BATTERY_WORDS.get(),
+            ),
+            Self::VideoFps => (Appearance, t::VIDEO_FPS.get(), t::VIDEO_FPS_WORDS.get()),
             Self::WallpaperFit => (Appearance, t::FIT.get(), t::FIT_WORDS.get()),
             Self::WindowCorners => (Appearance, t::CORNERS.get(), t::CORNERS_WORDS.get()),
             Self::TextSize => (Appearance, t::TEXT_SIZE.get(), t::TEXT_SIZE_WORDS.get()),
