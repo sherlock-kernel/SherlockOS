@@ -2,8 +2,14 @@
 //! `owly` processes it asks for, gives them their time limits, and tells the interface, the bus,
 //! the notifications and the system what to do. Nothing here draws or speaks D-Bus itself: the
 //! `Sinks` do, so that the tests drive it with a fake `owly` and a recorder.
+//!
+//! The same window receives from Android devices through Quick Share (ADR 0079, lot AN-13,
+//! `nearby`): opened with AirDrop's when the card keeps the Wi-Fi, alone without a card that
+//! can, and, when AirDrop's mode would cut the Wi-Fi Quick Share needs, after a sheet that asks
+//! which devices to receive from.
 
 use std::collections::{HashMap, VecDeque};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -11,8 +17,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use owly_session::card::{Availability, Report, Unable};
 use owly_session::event::{Event, Request};
 use owly_session::process::{Item, Owly, Running};
-use owly_session::window::{Input, Notice, Output, Phase, Window};
+use owly_session::window::{CONFIRM_WAIT, Input, Notice, Output, Phase, Window};
+use quick_share::{Answer, Endpoint};
 
+use crate::nearby::{self, Beacons, Heard, Nearby};
+use crate::notice::Said;
 use crate::outgoing::{self, Ended, Outgoing};
 use crate::preview::Picture;
 
@@ -60,8 +69,24 @@ pub enum Command {
     CancelSend,
     /// An `owly` process said something: read it now rather than at the next tick.
     Wake,
+    /// The answer of the sheet that asks which devices to receive from (lot AN-13).
+    Choose(Choice),
+    /// A Quick Share connection said something (lot AN-13).
+    Nearby(Heard),
+    /// The answer of a Quick Share request's sheet.
+    NearbyAnswer { id: u64, accept: bool },
     /// The session ends.
     Quit,
+}
+
+/// Which devices to receive from, when AirDrop's mode would cut the Wi-Fi Quick Share needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Choice {
+    /// Quick Share: the Wi-Fi kept.
+    Android,
+    /// AirDrop: the Wi-Fi cut for its window.
+    Apple,
+    Cancel,
 }
 
 /// What the interface shows.
@@ -82,6 +107,14 @@ pub enum Show {
     /// The picker or the progress of a sending; its end.
     Send(outgoing::Shown),
     CloseSend,
+    /// Which devices to receive from, AirDrop's window lasting `minutes` (lot AN-13).
+    Choose {
+        minutes: u64,
+    },
+    CloseChoose,
+    /// A Quick Share request with its four digits; its end.
+    NearbyRequest(nearby::Request),
+    CloseNearby(u64),
 }
 
 /// What the agent says of itself on the bus.
@@ -98,6 +131,8 @@ pub struct Status {
     pub wifi_cut: bool,
     /// A sending is under way.
     pub sending: bool,
+    /// Quick Share receives (lot AN-13): the feature is offered without a card that can.
+    pub quick_share: bool,
 }
 
 impl Status {
@@ -109,11 +144,19 @@ impl Status {
             receiving: false,
             wifi_cut: false,
             sending: false,
+            quick_share: false,
         }
     }
 
-    /// Whether the feature is offered: the desktop shows nothing of it otherwise.
+    /// Whether receiving is offered: Quick Share, or a card that can. The desktop shows
+    /// nothing of it otherwise.
     pub fn available(&self) -> bool {
+        self.quick_share || self.apple()
+    }
+
+    /// Whether the card can do AirDrop: what Evidence's « Envoyer à un appareil… » and Control
+    /// Room's « Appareils Apple » follow (the marker).
+    pub fn apple(&self) -> bool {
         self.report
             .as_ref()
             .is_some_and(|report| matches!(report.availability, Availability::Ready(_)))
@@ -188,6 +231,15 @@ pub trait Sinks: Send {
     fn phones(&mut self) -> Vec<owly_session::event::Device>;
     /// Hands `files` to `sherlockos-android` for the phone `device`: whether it took them.
     fn send_to_phone(&mut self, device: &str, files: &[PathBuf]) -> bool;
+    /// The listener of a Quick Share window (lot AN-13).
+    fn nearby_listener(&mut self) -> std::io::Result<TcpListener>;
+    /// Announces the window of `endpoint` on `port` (mDNS, BLE), off this thread, each beacon
+    /// put in `beacons`.
+    fn announce(&mut self, endpoint: &Endpoint, port: u16, beacons: Beacons);
+    /// The bytes free in `folder`.
+    fn free_space(&mut self, folder: &Path) -> Option<u64>;
+    /// A notification of its own (a text received, no room).
+    fn say(&mut self, said: Said);
 }
 
 /// A process and when it started.
@@ -233,6 +285,15 @@ pub struct Controller<S: Sinks> {
     wifi_after_send: bool,
     /// When things happened, for the timing lines of the journal.
     times: Times,
+    /// Whether Quick Share receives (lot AN-13).
+    quick_share: bool,
+    /// The Quick Share window, and its end in seconds since the epoch.
+    nearby: Option<Nearby>,
+    nearby_until: u64,
+    /// Since when the sheet asks which devices to receive from.
+    choosing: Option<Instant>,
+    /// AirDrop was chosen on that sheet: its own sheet is not shown again.
+    chosen: bool,
 }
 
 /// The moments of a window, logged with their durations (lot AD-09): where the time goes
@@ -331,7 +392,18 @@ impl<S: Sinks> Controller<S> {
             outgoing_shown: None,
             wifi_after_send: false,
             times: Times::default(),
+            quick_share: true,
+            nearby: None,
+            nearby_until: 0,
+            choosing: None,
+            chosen: false,
         }
+    }
+
+    /// Whether Quick Share receives too (on in the session).
+    pub fn with_quick_share(mut self, on: bool) -> Self {
+        self.quick_share = on;
+        self
     }
 
     pub fn sinks(&mut self) -> &mut S {
@@ -399,31 +471,110 @@ impl<S: Sinks> Controller<S> {
         let input = match command {
             Command::Receive => {
                 let mode = self.report.as_ref().and_then(Report::mode);
-                match (mode, self.phase()) {
-                    (Some(mode), Phase::Closed) if self.outgoing.is_none() => {
-                        tracing::info!(?mode, "receiving: opened");
-                        self.times = Times {
-                            opened: Some(now),
-                            ..Times::default()
-                        };
-                        self.window = Some(Window::new(mode, now));
-                        Input::Open
-                    }
-                    _ => return,
+                if self.phase() != Phase::Closed
+                    || self.outgoing.is_some()
+                    || self.nearby.is_some()
+                    || self.choosing.is_some()
+                {
+                    return;
                 }
+                match mode {
+                    // One card cannot do both: which devices, asked (lot AN-13).
+                    Some(mode) if !mode.keeps_wifi() && self.quick_share => {
+                        self.choosing = Some(now);
+                        let minutes = mode.policy().window.as_secs().div_ceil(60);
+                        self.sinks.show(Show::Choose { minutes });
+                        self.publish(now);
+                        return;
+                    }
+                    Some(mode) => {
+                        if self.quick_share {
+                            self.open_nearby(now);
+                        }
+                        self.open_window(mode, now)
+                    }
+                    None if self.quick_share => {
+                        self.open_nearby(now);
+                        self.publish(now);
+                        return;
+                    }
+                    None => return,
+                }
+            }
+            Command::Choose(choice) => {
+                if self.choosing.take().is_none() {
+                    return;
+                }
+                self.sinks.show(Show::CloseChoose);
+                tracing::info!(?choice, "receiving: chosen");
+                let mode = self.report.as_ref().and_then(Report::mode);
+                match (choice, mode) {
+                    (Choice::Android, _) => self.open_nearby(now),
+                    (Choice::Apple, Some(mode)) => {
+                        // Chosen knowing the Wi-Fi is cut: AirDrop's sheet is not asked again.
+                        self.chosen = true;
+                        let open = self.open_window(mode, now);
+                        self.pending.push_back(open);
+                        self.pending.push_back(Input::Confirm(true));
+                        self.drain(now);
+                    }
+                    _ => {}
+                }
+                self.publish(now);
+                return;
+            }
+            Command::Nearby(heard) => {
+                self.heard(heard);
+                self.publish(now);
+                return;
+            }
+            Command::NearbyAnswer { id, accept } => {
+                if let Some(nearby) = &mut self.nearby
+                    && nearby.asked(id)
+                {
+                    tracing::info!(id, accept, "Quick Share: answered");
+                    nearby.answer(
+                        id,
+                        if accept {
+                            Answer::Accept
+                        } else {
+                            Answer::Reject
+                        },
+                    );
+                }
+                self.publish(now);
+                return;
             }
             Command::Stop if self.outgoing.is_some() => {
                 self.end_send(Ended::Cancelled, now);
                 return;
             }
-            Command::Stop => Input::Stop { confirmed: false },
-            Command::StopConfirmed => Input::Stop { confirmed: true },
+            Command::Stop => {
+                if self.choosing.take().is_some() {
+                    self.sinks.show(Show::CloseChoose);
+                    self.publish(now);
+                    return;
+                }
+                let receiving = self.nearby.as_ref().is_some_and(Nearby::receiving)
+                    || self.window.as_ref().is_some_and(Window::receiving);
+                if receiving {
+                    self.sinks.show(Show::AskStop);
+                    return;
+                }
+                self.stop_nearby();
+                Input::Stop { confirmed: true }
+            }
+            Command::StopConfirmed => {
+                self.stop_nearby();
+                Input::Stop { confirmed: true }
+            }
             Command::Confirm(yes) => Input::Confirm(yes),
             Command::Answer { id, accept } => Input::Answer { id, accept },
             Command::Sleep => {
                 if self.outgoing.is_some() {
                     self.end_send(Ended::Cancelled, now);
                 }
+                self.stop_nearby();
                 Input::Sleep
             }
             Command::WifiBack(back) if self.wifi_after_send && self.phase() == Phase::Closed => {
@@ -581,7 +732,146 @@ impl<S: Sinks> Controller<S> {
         if self.phase() != Phase::Closed {
             self.pending.push_back(Input::Tick);
         }
+        if self
+            .choosing
+            .is_some_and(|since| now.saturating_duration_since(since) >= CONFIRM_WAIT)
+        {
+            self.choosing = None;
+            self.sinks.show(Show::CloseChoose);
+        }
+        if let Some(nearby) = &mut self.nearby {
+            for id in nearby.tick(now) {
+                self.sinks.show(Show::CloseNearby(id));
+            }
+            if !nearby.busy() {
+                self.nearby = None;
+            }
+        }
         self.drain(now);
+    }
+
+    /// Opens AirDrop's window: what to hand it.
+    fn open_window(&mut self, mode: owly_session::card::Mode, now: Instant) -> Input {
+        tracing::info!(?mode, "receiving: opened");
+        self.times = Times {
+            opened: Some(now),
+            ..Times::default()
+        };
+        self.window = Some(Window::new(mode, now));
+        Input::Open
+    }
+
+    /// Opens Quick Share's window (lot AN-13): the listener, its announcement.
+    fn open_nearby(&mut self, now: Instant) {
+        let folder = self.landing();
+        let listener = std::fs::create_dir_all(&folder).and_then(|()| self.sinks.nearby_listener());
+        let endpoint = Endpoint::new(&self.name, quick_share::Kind::Laptop);
+        let opened = listener.and_then(|listener| {
+            Nearby::open(listener, endpoint, folder, self.commands.clone(), now)
+        });
+        match opened {
+            Ok(nearby) => {
+                self.sinks
+                    .announce(&nearby.endpoint, nearby.port, nearby.beacons());
+                let epoch = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default();
+                self.nearby_until = (epoch + nearby::WINDOW).as_secs();
+                self.nearby = Some(nearby);
+            }
+            Err(error) => {
+                tracing::warn!(%error, "Quick Share: no listener");
+                self.sinks.notify(Notice::NotStarted, &self.receiving);
+            }
+        }
+    }
+
+    /// Stops Quick Share's window and what is under way, said when files were coming.
+    fn stop_nearby(&mut self) {
+        let Some(mut nearby) = self.nearby.take() else {
+            return;
+        };
+        let receiving = nearby.receiving();
+        for id in nearby.stop() {
+            self.sinks.show(Show::CloseNearby(id));
+        }
+        if receiving {
+            self.sinks.notify(Notice::Interrupted, &nearby.folder);
+        }
+        tracing::info!("Quick Share: stopped");
+    }
+
+    /// What a Quick Share connection said.
+    fn heard(&mut self, heard: Heard) {
+        let Some(nearby) = &mut self.nearby else {
+            return;
+        };
+        match heard {
+            Heard::Offered { id, offer } => {
+                if !nearby.offered(id) {
+                    return;
+                }
+                let size = offer.size();
+                let folder = nearby.folder.clone();
+                if self
+                    .sinks
+                    .free_space(&folder)
+                    .is_some_and(|free| size > free)
+                {
+                    tracing::info!(id, size, "Quick Share: not enough room");
+                    if let Some(nearby) = &mut self.nearby {
+                        nearby.answer(id, Answer::NoRoom);
+                    }
+                    self.sinks.say(crate::notice::no_room());
+                    return;
+                }
+                let request = nearby::Request::of(id, &offer);
+                tracing::info!(
+                    id,
+                    items = request.count,
+                    bytes = size,
+                    "Quick Share: a request, its sheet shown"
+                );
+                self.sinks.show(Show::NearbyRequest(request));
+            }
+            Heard::Progress { id, done, total } => {
+                tracing::debug!(id, done, total, "Quick Share: progress");
+            }
+            Heard::Ended { id, outcome } => {
+                if nearby.asked(id) {
+                    self.sinks.show(Show::CloseNearby(id));
+                }
+                let accepted = nearby.ended(id);
+                let folder = nearby.folder.clone();
+                if !nearby.busy() {
+                    self.nearby = None;
+                }
+                tracing::info!(id, ?outcome, "Quick Share: over");
+                match outcome {
+                    nearby::Outcome::Received(received) => {
+                        if !received.files.is_empty() {
+                            self.sinks.notify(Notice::Received(received.files), &folder);
+                        }
+                        let (links, texts): (Vec<_>, Vec<_>) = received
+                            .texts
+                            .into_iter()
+                            .partition(|(kind, _)| *kind == quick_share::receive::TextKind::Link);
+                        if !links.is_empty() {
+                            let links = links.into_iter().map(|(_, link)| link).collect();
+                            self.sinks.notify(Notice::Links(links), &folder);
+                        }
+                        for (_, text) in texts {
+                            self.sinks.say(crate::notice::text(&text));
+                        }
+                    }
+                    nearby::Outcome::NoRoom => self.sinks.say(crate::notice::no_room()),
+                    nearby::Outcome::PeerCancelled | nearby::Outcome::Failed if accepted => {
+                        self.sinks.notify(Notice::Failed, &folder);
+                    }
+                    _ => {}
+                }
+            }
+        }
     }
 
     fn read_processes(&mut self, now: Instant) {
@@ -675,6 +965,8 @@ impl<S: Sinks> Controller<S> {
 
     fn output(&mut self, output: Output, now: Instant) {
         match output {
+            Output::AskConfirm if self.chosen => {}
+            Output::CloseConfirm if self.chosen => self.chosen = false,
             Output::AskConfirm => {
                 let minutes = self
                     .window
@@ -781,18 +1073,35 @@ impl<S: Sinks> Controller<S> {
 
     fn status(&self) -> Status {
         let window = self.window.as_ref();
+        let owly = self.phase();
+        let nearby = self.nearby.as_ref();
+        let listening = nearby.is_some_and(Nearby::listening);
+        // Both windows as one: open while either listens.
+        let phase = match (owly, nearby) {
+            _ if self.choosing.is_some() => Phase::Asking,
+            (Phase::Closed, Some(_)) if listening => Phase::Open,
+            (Phase::Closed, Some(_)) => Phase::Finishing,
+            (Phase::Finishing, Some(_)) if listening => Phase::Open,
+            (phase, _) => phase,
+        };
+        let until = match phase {
+            Phase::Open => {
+                let owly = if owly == Phase::Open { self.until } else { 0 };
+                let nearby = if listening { self.nearby_until } else { 0 };
+                owly.max(nearby)
+            }
+            _ => 0,
+        };
         Status {
             report: self.report.clone(),
-            phase: self.phase(),
-            until: if self.phase() == Phase::Open {
-                self.until
-            } else {
-                0
-            },
-            receiving: window.is_some_and(Window::receiving),
+            phase,
+            until,
+            receiving: window.is_some_and(Window::receiving)
+                || nearby.is_some_and(Nearby::receiving),
             wifi_cut: window.is_some_and(Window::wifi_cut)
                 || self.outgoing.as_ref().is_some_and(|o| o.wifi_cut),
             sending: self.outgoing.is_some(),
+            quick_share: self.quick_share,
         }
     }
 
@@ -809,6 +1118,9 @@ impl<S: Sinks> Controller<S> {
         if let Some(outgoing) = self.outgoing.take() {
             outgoing.stop();
         }
+        if let Some(mut nearby) = self.nearby.take() {
+            let _ = nearby.stop();
+        }
         self.stop_processes();
         self.sinks.release_sleep();
         self.window = None;
@@ -819,6 +1131,7 @@ impl<S: Sinks> Controller<S> {
 mod tests {
     use super::*;
     use std::fs;
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc;
 
@@ -833,6 +1146,8 @@ mod tests {
         Doctor,
         Decode(u64),
         Sent(Ended),
+        Announced(u16),
+        Said(String),
     }
 
     #[derive(Default)]
@@ -842,6 +1157,9 @@ mod tests {
         /// The Android phones linked (lot AN-10), and what was handed to them.
         phones: Vec<owly_session::event::Device>,
         handed: Vec<(String, Vec<PathBuf>)>,
+        /// The beacons of Quick Share's windows stopped (lot AN-13), the room on the disk.
+        beacons_stopped: Arc<AtomicUsize>,
+        free: Option<u64>,
     }
 
     impl Sinks for Recorder {
@@ -878,6 +1196,28 @@ mod tests {
         fn send_to_phone(&mut self, device: &str, files: &[PathBuf]) -> bool {
             self.handed.push((device.to_owned(), files.to_vec()));
             true
+        }
+        fn nearby_listener(&mut self) -> std::io::Result<TcpListener> {
+            TcpListener::bind(("127.0.0.1", 0))
+        }
+        fn announce(&mut self, _: &Endpoint, port: u16, beacons: Beacons) {
+            self.did.push(Did::Announced(port));
+            beacons.add(Box::new(Beacon(self.beacons_stopped.clone())));
+        }
+        fn free_space(&mut self, _: &Path) -> Option<u64> {
+            self.free
+        }
+        fn say(&mut self, said: Said) {
+            self.did.push(Did::Said(said.summary));
+        }
+    }
+
+    /// A beacon that counts its stops.
+    struct Beacon(Arc<AtomicUsize>);
+
+    impl nearby::Beacon for Beacon {
+        fn stop(self: Box<Self>) {
+            self.0.fetch_add(1, Ordering::Relaxed);
         }
     }
 
@@ -935,7 +1275,8 @@ mod tests {
                 self.dir.join("Downloads"),
                 String::from("test"),
                 true,
-            );
+            )
+            .with_quick_share(false);
             let json = format!(
                 r#"{{"station":"wlan0","driver":"mt7921e","device":"14c3:7961","status":"tested","mode":"{mode}","channel":44,"hardware":true,"missing":[]}}"#
             );
@@ -986,7 +1327,8 @@ mod tests {
             fake.dir.clone(),
             String::new(),
             false,
-        );
+        )
+        .with_quick_share(false);
         controller.refresh(Instant::now());
         assert!(!controller.sinks.did.contains(&Did::Doctor));
         let status = controller.status();
@@ -1332,5 +1674,295 @@ mod tests {
         controller.refresh(t0 + DOCTOR_AGAIN * 2);
         assert_eq!(asked(&controller), 1, "not while a window is under way");
         controller.shutdown();
+    }
+
+    /// A controller whose commands are kept, for Quick Share's threads to reach it (lot AN-13);
+    /// `mode` the card's, or none.
+    fn nearby_controller(
+        fake: &Fake,
+        mode: Option<&str>,
+    ) -> (Controller<Recorder>, mpsc::Receiver<Command>) {
+        let (commands, heard) = mpsc::channel();
+        let mut controller = Controller::new(
+            fake.owly.clone(),
+            Recorder::default(),
+            commands,
+            fake.dir.join("Downloads"),
+            String::from("Bureau de Camille"),
+            mode.is_some(),
+        );
+        match mode {
+            Some(mode) => {
+                let json = format!(
+                    r#"{{"station":"wlan0","driver":"mt7921e","device":"14c3:7961","status":"tested","mode":"{mode}","channel":44,"hardware":true,"missing":[]}}"#
+                );
+                controller.command(Command::Doctor(Report::parse(&json)), Instant::now());
+            }
+            None => controller.refresh(Instant::now()),
+        }
+        (controller, heard)
+    }
+
+    /// Hands what Quick Share's threads said to the controller until `done`, 10 s at most.
+    fn pump(
+        controller: &mut Controller<Recorder>,
+        heard: &mpsc::Receiver<Command>,
+        done: impl Fn(&Controller<Recorder>) -> bool,
+    ) {
+        let limit = Instant::now() + Duration::from_secs(10);
+        while !done(controller) {
+            assert!(Instant::now() < limit, "{:?}", controller.sinks.did);
+            while let Ok(command) = heard.try_recv() {
+                controller.command(command, Instant::now());
+            }
+            controller.step(Instant::now());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn port(controller: &Controller<Recorder>) -> u16 {
+        controller
+            .sinks
+            .did
+            .iter()
+            .find_map(|did| match did {
+                Did::Announced(port) => Some(*port),
+                _ => None,
+            })
+            .expect("announced")
+    }
+
+    fn request(controller: &Controller<Recorder>) -> Option<nearby::Request> {
+        controller.sinks.did.iter().rev().find_map(|did| match did {
+            Did::Show(Show::NearbyRequest(request)) => Some(request.clone()),
+            _ => None,
+        })
+    }
+
+    /// A fake Android phone sending through Quick Share on the loopback: what it saw.
+    #[derive(Default)]
+    struct Phone {
+        pin: String,
+        accepted: bool,
+    }
+
+    impl quick_share::send::Host for Phone {
+        fn pin(&mut self, pin: &str) {
+            self.pin = pin.to_owned();
+        }
+        fn accepted(&mut self) {
+            self.accepted = true;
+        }
+        fn progress(&mut self, _: u64, _: u64) {}
+        fn cancelled(&mut self) -> bool {
+            false
+        }
+    }
+
+    type Sending = std::thread::JoinHandle<(Result<(), quick_share::Error>, Phone)>;
+
+    /// The phone sends `files` to the window's port, on a thread.
+    fn phone_sends(port: u16, files: Vec<PathBuf>) -> Sending {
+        std::thread::spawn(move || {
+            let mut phone = Phone::default();
+            let own = Endpoint::new("Galaxy S24", quick_share::Kind::Phone);
+            let result = quick_share::send(
+                std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+                &own,
+                &files,
+                Duration::from_secs(10),
+                &mut phone,
+            );
+            (result, phone)
+        })
+    }
+
+    /// Lot AN-13: without a card that can, Quick Share receives alone. The window is announced,
+    /// open for ten minutes; a phone's request shows its name, its files and the four digits
+    /// both screens show; accepted, the file lands whole in « Téléchargements » and is said;
+    /// stopped, the announcement stops.
+    #[test]
+    fn without_a_card_an_android_phone_sends_through_quick_share() {
+        let fake = Fake::new();
+        let (mut controller, heard) = nearby_controller(&fake, None);
+        assert!(controller.status().available() && !controller.status().apple());
+        assert_eq!(controller.status().card(), "no-card");
+        controller.command(Command::Receive, Instant::now());
+        assert_eq!(controller.status().state(), "open");
+        assert!(controller.status().until > 0);
+        assert!(!controller.status().wifi_cut);
+        assert!(!fake.log().contains("radio"), "no radio: {}", fake.log());
+        let photo = fake.dir.join("photo.jpg");
+        let bytes: Vec<u8> = (0..700_000u32).map(|i| (i % 251) as u8).collect();
+        fs::write(&photo, &bytes).expect("written");
+        let sending = phone_sends(port(&controller), vec![photo]);
+        pump(&mut controller, &heard, |c| request(c).is_some());
+        let shown = request(&controller).expect("a request");
+        assert_eq!(shown.sender, "Galaxy S24");
+        assert_eq!(shown.items, ["photo.jpg"]);
+        assert_eq!(shown.pin.len(), 4);
+        controller.command(
+            Command::NearbyAnswer {
+                id: shown.id,
+                accept: true,
+            },
+            Instant::now(),
+        );
+        pump(&mut controller, &heard, |c| {
+            c.sinks
+                .did
+                .iter()
+                .any(|did| matches!(did, Did::Notify(Notice::Received(_))))
+        });
+        let (result, phone) = sending.join().expect("the phone");
+        assert!(result.is_ok(), "{result:?}");
+        assert!(phone.accepted);
+        assert_eq!(phone.pin, shown.pin, "the same four digits on both sides");
+        let landed = fake.dir.join("Downloads").join("photo.jpg");
+        assert_eq!(fs::read(&landed).expect("received"), bytes);
+        assert_eq!(controller.status().state(), "open", "still open for others");
+        controller.command(Command::Stop, Instant::now());
+        assert_eq!(controller.status().state(), "closed");
+        let stopped = controller.sinks.beacons_stopped.clone();
+        let limit = Instant::now() + Duration::from_secs(5);
+        while stopped.load(Ordering::Relaxed) == 0 {
+            assert!(Instant::now() < limit, "the beacon was not stopped");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Lot AN-13: « Refuser » tells the phone; a disk too full answers « not enough room » on
+    /// its own and says so; nothing is written either way.
+    #[test]
+    fn a_request_refused_or_too_big_writes_nothing() {
+        let fake = Fake::new();
+        let (mut controller, heard) = nearby_controller(&fake, None);
+        controller.command(Command::Receive, Instant::now());
+        let file = fake.dir.join("notes.txt");
+        fs::write(&file, b"hello").expect("written");
+        let sending = phone_sends(port(&controller), vec![file.clone()]);
+        pump(&mut controller, &heard, |c| request(c).is_some());
+        let id = request(&controller).expect("shown").id;
+        controller.command(Command::NearbyAnswer { id, accept: false }, Instant::now());
+        let (result, phone) = sending.join().expect("the phone");
+        assert!(
+            matches!(result, Err(quick_share::Error::Declined)),
+            "{result:?}"
+        );
+        assert!(!phone.accepted);
+
+        controller.sinks.free = Some(2);
+        let sending = phone_sends(port(&controller), vec![file]);
+        let (result, _) = loop {
+            while let Ok(command) = heard.try_recv() {
+                controller.command(command, Instant::now());
+            }
+            if sending.is_finished() {
+                break sending.join().expect("the phone");
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert!(
+            matches!(result, Err(quick_share::Error::NoRoom)),
+            "{result:?}"
+        );
+        assert!(
+            controller
+                .sinks
+                .did
+                .iter()
+                .any(|did| matches!(did, Did::Said(_))),
+            "{:?}",
+            controller.sinks.did
+        );
+        assert!(
+            fs::read_dir(fake.dir.join("Downloads"))
+                .expect("the folder")
+                .next()
+                .is_none()
+        );
+        controller.shutdown();
+    }
+
+    /// Lot AN-13: one card that would cut the Wi-Fi Quick Share needs: a sheet asks which
+    /// devices. Android keeps the Wi-Fi and takes no radio; Apple cuts it without asking again.
+    #[test]
+    fn one_card_that_cannot_do_both_asks_which_devices() {
+        let fake = Fake::new();
+        let (mut controller, _heard) = nearby_controller(&fake, Some("exclusive"));
+        controller.command(Command::Receive, Instant::now());
+        assert!(shown(&controller, &Show::Choose { minutes: 1 }));
+        assert_eq!(controller.status().state(), "asking");
+        controller.command(Command::Choose(Choice::Android), Instant::now());
+        assert!(shown(&controller, &Show::CloseChoose));
+        assert_eq!(controller.status().state(), "open");
+        assert!(!controller.status().wifi_cut);
+        assert!(!fake.log().contains("radio"), "{}", fake.log());
+        controller.command(Command::Stop, Instant::now());
+        assert_eq!(controller.status().state(), "closed");
+
+        controller.command(Command::Receive, Instant::now());
+        controller.command(Command::Choose(Choice::Apple), Instant::now());
+        assert!(
+            !controller
+                .sinks
+                .did
+                .iter()
+                .any(|did| matches!(did, Did::Show(Show::Confirm { .. }))),
+            "AirDrop's sheet is not asked again"
+        );
+        assert_eq!(controller.phase(), Phase::Starting);
+        assert!(controller.nearby.is_none());
+        assert!(controller.status().wifi_cut);
+        controller.shutdown();
+
+        // Not answered: the sheet goes after its wait, nothing opened.
+        let fake = Fake::new();
+        let (mut controller, _heard) = nearby_controller(&fake, Some("exclusive"));
+        let t0 = Instant::now();
+        controller.command(Command::Receive, t0);
+        controller.step(t0 + CONFIRM_WAIT);
+        assert!(shown(&controller, &Show::CloseChoose));
+        assert_eq!(controller.status().state(), "closed");
+    }
+
+    /// Lot AN-13: a card that keeps the Wi-Fi opens both windows at once, as one.
+    #[test]
+    fn a_card_that_keeps_the_wifi_receives_from_both_at_once() {
+        let fake = Fake::new();
+        let (mut controller, _heard) = nearby_controller(&fake, Some("shared"));
+        controller.command(Command::Receive, Instant::now());
+        assert!(
+            !controller
+                .sinks
+                .did
+                .iter()
+                .any(|did| matches!(did, Did::Show(Show::Choose { .. })))
+        );
+        assert!(controller.nearby.is_some());
+        until(&mut controller, |c| c.phase() == Phase::Open);
+        assert_eq!(controller.status().state(), "open");
+        controller.command(Command::Stop, Instant::now());
+        assert!(controller.nearby.is_none());
+        assert_eq!(controller.status().state(), "closed");
+    }
+
+    /// Lot AN-13: the window ends by itself after ten minutes, its announcement with it.
+    #[test]
+    fn the_quick_share_window_ends_by_itself() {
+        let fake = Fake::new();
+        let (mut controller, _heard) = nearby_controller(&fake, None);
+        let t0 = Instant::now();
+        controller.command(Command::Receive, t0);
+        controller.step(t0 + nearby::WINDOW - Duration::from_secs(1));
+        assert_eq!(controller.status().state(), "open");
+        controller.step(t0 + nearby::WINDOW);
+        assert!(controller.nearby.is_none());
+        assert_eq!(controller.status().state(), "closed");
+        let limit = Instant::now() + Duration::from_secs(5);
+        while controller.sinks.beacons_stopped.load(Ordering::Relaxed) == 0 {
+            assert!(Instant::now() < limit, "the beacon was not stopped");
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 }

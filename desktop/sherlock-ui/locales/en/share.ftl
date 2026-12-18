@@ -1,7 +1,8 @@
-# The texts of the sharing agent, files with Apple devices (ADR 0072, lot AD-04). AirDrop is
-# Apple's trademark: it is named only to say what the feature is compatible with.
+# The texts of the sharing agent, files with Apple devices (ADR 0072, lot AD-04) and Android devices
+# (ADR 0079, lot AN-13). AirDrop and Quick Share are their owners' trademarks: they are named only to
+# say what the feature is compatible with.
 
-share-app = Apple devices
+share-app = Nearby sharing
 share-received = { $count ->
     [one] File received
    *[other] { $count } files received
@@ -53,7 +54,7 @@ share-continue = Continue
 share-stop = Stop
 
 # The bar (lot AD-05): the tile of the control centre, its line, the indicator, the Wi-Fi.
-share-tile = Apple devices
+share-tile = Receive
 share-tile-off = Off
 share-tile-asking = Confirming…
 share-tile-starting = Turning on…
@@ -61,8 +62,8 @@ share-tile-starting = Turning on…
 share-tile-open = Visible · { $time }
 share-tile-receiving = Receiving…
 share-tile-restoring = Reconnecting Wi-Fi…
-share-indicator = Apple devices · { $time }
-share-indicator-starting = Apple devices
+share-indicator = Receiving · { $time }
+share-indicator-starting = Receiving
 share-indicator-stop = Stop receiving
 share-wifi-cut = Wi-Fi off while receiving
 share-wifi-cut-short = Off while receiving
@@ -90,3 +91,20 @@ share-declined-body = The files were not sent.
 share-send-failed = Could not send
 share-send-failed-body = The device did not answer. Check that it is unlocked and near the computer, then try again.
 share-indicator-sending = Sending…
+
+# Receiving from Android devices (lot AN-13): the sheet that asks which devices when one card cannot
+# do both, a request with its four digits, the notifications.
+share-choose-title = Receive from which device?
+share-choose-body = Your Wi-Fi card cannot receive from both at once.
+share-choose-android = Android phone or tablet
+share-choose-android-line = The Wi-Fi stays connected, for 10 minutes
+share-choose-apple = iPhone, iPad or Mac
+share-choose-apple-line = { $minutes ->
+    [one] The Wi-Fi is cut for one minute
+   *[other] The Wi-Fi is cut for { $minutes } minutes
+}
+share-nearby-someone = An Android device
+share-code-check = Check that the device shows the same code.
+share-text-received = Text received
+share-no-room = Not enough space
+share-no-room-body = The files were not received: the disk does not have enough free space.

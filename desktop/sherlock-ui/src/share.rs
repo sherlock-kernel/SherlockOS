@@ -1,4 +1,5 @@
-//! Files with Apple devices (ADR 0072, `docs/apple-devices.md`): the texts of the sharing agent,
+//! Files with Apple devices (ADR 0072, `docs/apple-devices.md`) and Android devices (ADR 0079,
+//! `docs/android.md`): the texts of the sharing agent,
 //! `sherlockos-share`, and of what shows it (the bar, Evidence, Control Room). Its sheets take
 //! the password sheet's measures (`auth`) until lot UX-07 makes the sheet a component.
 
@@ -126,6 +127,30 @@ pub mod text {
     pub const SEND_FAILED: Tr = Tr("share-send-failed");
     pub const SEND_FAILED_BODY: Tr = Tr("share-send-failed-body");
     pub const INDICATOR_SENDING: Tr = Tr("share-indicator-sending");
+
+    /// Receiving from Android devices (lot AN-13): which devices when one card cannot do both.
+    pub const CHOOSE_TITLE: Tr = Tr("share-choose-title");
+    pub const CHOOSE_BODY: Tr = Tr("share-choose-body");
+    pub const CHOOSE_ANDROID: Tr = Tr("share-choose-android");
+    pub const CHOOSE_ANDROID_LINE: Tr = Tr("share-choose-android-line");
+    pub const CHOOSE_APPLE: Tr = Tr("share-choose-apple");
+    pub fn choose_apple_line(minutes: u64) -> String {
+        crate::t!("share-choose-apple-line", minutes = minutes)
+    }
+    /// A Quick Share request: who sends (`sender` empty when hidden), its four digits.
+    pub fn nearby_title(sender: &str, count: usize) -> String {
+        let sender = if sender.is_empty() {
+            NEARBY_SOMEONE.get()
+        } else {
+            sender
+        };
+        crate::t!("share-request-title", sender = sender, count = count)
+    }
+    pub const NEARBY_SOMEONE: Tr = Tr("share-nearby-someone");
+    pub const CODE_CHECK: Tr = Tr("share-code-check");
+    pub const TEXT_RECEIVED: Tr = Tr("share-text-received");
+    pub const NO_ROOM: Tr = Tr("share-no-room");
+    pub const NO_ROOM_BODY: Tr = Tr("share-no-room-body");
 
     /// A device's name, « Un appareil Apple » when it gave none.
     fn named(name: &str) -> &str {

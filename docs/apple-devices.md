@@ -133,7 +133,7 @@ sheets nothing could be accepted.
 | `Stop()` | Stops it; a sheet asks first when a file is under way; stops a sending |
 | `Send(as)` | Sends these files: the picker of the devices nearby, then the progress (AD-06) |
 | `Refresh()` | Asks the card again (not within 10 s of the last time, nor during a window) |
-| `Available` (b) | The card can: the desktop shows the feature only then |
+| `Available` (b) | Receiving is offered: the card can, or Quick Share (lot AN-13, `docs/android.md`), so wherever the agent runs |
 | `State` (s) | `checking`, `unavailable`, `closed`, `asking`, `starting`, `open`, `receiving`, `finishing`, `restoring`, `sending` |
 | `Until` (t) | The end of the window, seconds since the epoch, while `open` or `receiving`; 0 otherwise |
 | `WifiCut` (b) | The Wi-Fi is cut because of the window (the bar's Wi-Fi menu says so) |
@@ -208,17 +208,18 @@ or that could not start, the Wi-Fi back or not.
 `desktop/bar/src/apple.rs` (lot AD-05) follows the agent: its properties read with `GetAll`
 only when the agent runs (`NameHasOwner` first), then `PropertiesChanged` and
 `NameOwnerChanged`. The bar never starts the agent by following it. Opening the quick settings
-calls `Refresh()`, which starts the agent through the bus, only on a machine with a Wi-Fi
-interface (`/sys/class/net/*/wireless`): a machine without one never runs the agent nor
-`owlyd`; a machine with a card Owly cannot use runs them once for one report, and `owlyd`
-holds nothing (it has no idle exit).
+calls `Refresh()`, which starts the agent through the bus, on every machine since Quick Share
+needs no card (lot AN-13): the agent itself asks `owlyd` only where there is a Wi-Fi interface
+(`/sys/class/net/*/wireless`); a machine with a card Owly cannot use runs it once for one
+report, and `owlyd` holds nothing (it has no idle exit).
 
-- **The tile.** « Appareils Apple », in the half slot beside « Ne pas déranger », only while
-  `Available`: « Désactivé », « Confirmation… », « Activation… », « Visible · m:ss »,
+- **The tile.** « Recevoir » (« Appareils Apple » before lot AN-13, which added Android devices
+  through Quick Share to the same window), in the half slot beside « Ne pas déranger », only
+  while `Available`: « Désactivé », « Confirmation… », « Activation… », « Visible · m:ss »,
   « Réception… », « Reconnexion du Wi-Fi… », « Envoi… » while files go to a device (AD-06). A
   click calls `Receive()`, or `Stop()` when lit (which also stops a sending).
 - **The indicator.** While devices may send (`starting`, `open`, `receiving`, `finishing`): a
-  dot and « Appareils Apple · m:ss » (« Réception… » while a file comes), before the pinned
+  dot and « Réception · m:ss » (« Réception… » while a file comes), before the pinned
   item, unfolding as the screen-share indicator; a click calls `Stop()`.
 - **The Wi-Fi.** While `WifiCut`, the Wi-Fi tile's line is « Coupé pendant la réception » and
   its menu says « Wi-Fi coupé pendant la réception ».
