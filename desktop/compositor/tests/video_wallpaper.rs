@@ -384,9 +384,6 @@ mod tests {
         let event_loop = calloop::EventLoop::try_new().unwrap();
         let mut state = State::new(&event_loop).unwrap();
         let output = state.add_output(SCREEN.into(), 1.0);
-        let _ = tracing_subscriber::fmt()
-            .with_env_filter("debug")
-            .try_init();
         let conf = dir.join("wallpaper.conf");
         std::fs::write(&conf, format!("video = {}\n", video.display())).unwrap();
         state.wallpaper =
