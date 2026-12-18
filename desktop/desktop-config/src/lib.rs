@@ -30,6 +30,7 @@ pub mod sounds;
 pub mod time;
 pub mod touchpad;
 pub mod wallpaper;
+pub mod wallpaper_video;
 
 #[cfg(feature = "variants")]
 pub mod variants;

@@ -2456,6 +2456,8 @@ video = /home/me/.cache/sherlockos/wallpaper-videos/waves.webm
 video-on-battery = pause
 # Frames per second at most (lot PZ-14): native (default) or a number, such as 30 or 15.
 video-fps = native
+# The user's videos offered by Control Room's picker (lot PZ-15), most recent first.
+videos = /home/me/Videos/waves.mp4
 ```
 
 - Without a file, or without `path` and `wallpaper`: the default pair, which follows the theme.
