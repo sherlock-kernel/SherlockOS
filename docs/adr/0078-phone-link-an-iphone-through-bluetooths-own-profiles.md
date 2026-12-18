@@ -137,8 +137,18 @@ paired iPhone works without a setting. Each part has a switch in `phone.conf`
   (its display name), then a notification of the desktop: the application's name and « iPhone »
   as its origin, the title, the message, the actions' labels as buttons. A button sends Perform
   Notification Action; a notification removed on the iPhone closes the desktop's.
-- What another part shows better is not shown twice: a notification of Messages
-  (`com.apple.MobileSMS`) while MAP runs, and an incoming call while the HFP link is up.
+- **Every notification the iPhone sends reaches the desktop, no application filtered by
+  default** (the owner, 18 December). Where another part does better, the notification stays and
+  its buttons go there: a notification of Messages (`com.apple.MobileSMS`) gets « Répondre »,
+  which opens the conversation in « Téléphone » (MAP's own notification of the same message is
+  then not shown, so nothing comes twice); an incoming call's « Accepter » and « Refuser »
+  answer and refuse through HFP while its link is up, so the call's audio comes to the computer
+  (HFP's own incoming-call notification is then not shown). Without ANCS, MAP and HFP show
+  their own.
+- **Muted per application**, as Phone Link: Control Room lists the iPhone's applications seen
+  (their display names from ANCS) with a switch each; a muted application's notifications are
+  dropped by the service. The muted bundle identifiers are kept in `phone.conf` (`muted`), the
+  only trace of the phone's applications on the disk; nothing is muted by default.
 - **Untrusted input**: every length bounded (an attribute 1 KiB, an answer 4 KiB in all,
   reassembly dropped after 2 s or on a mismatch), UTF-8 checked with replacements, no markup
   passed (the desktop's notifications reduce it to bold and italic anyway, and the service
@@ -188,6 +198,16 @@ calls and the dial pad's search; without contacts, the number.
   (`bluez5.telephony-dbus-service = false`), the calls part says « Appels indisponibles » and
   the rest works.
 
+### The phone's battery
+
+The iPhone's level is BlueZ's `org.bluez.Battery1` on its device: PipeWire's HF role reports
+HFP's `battchg` indicator there (0 to 5, so steps of 20 %), and BlueZ's battery plugin the BLE
+Battery Service when the iPhone serves it over the ANCS link (to the percent). The service
+publishes it on `org.sherlockos.Phone1` (`Battery`) and feeds the desktop's shared « Batteries »
+surface, the one every device's battery goes through, with no battery drawing of its own.
+Neither source says whether the phone charges: the charging state is « unknown », never
+guessed.
+
 ### The set-up, in Control Room › « Téléphone »
 
 Steps with their state checked live, each with what to do: 1. « Jumelle ton iPhone » (opens the
@@ -195,7 +215,8 @@ Bluetooth page's pairing, or shows the paired phone); 2. on the iPhone, « Régl
 (i) à côté de cet ordinateur »: turn on **« Afficher les notifications »** and **« Synchroniser
 les contacts »**; 3. « Autorise les notifications » when the iPhone asks; then a line per part,
 « Notifications », « Messages », « Appels », « Contacts », with « Actif », « En attente de
-l'iPhone » or what is missing, and its switch. « Tout effacer » empties the conversations, the
+l'iPhone » or what is missing, and its switch; under « Notifications », the iPhone's
+applications seen, each with its switch. « Tout effacer » empties the conversations, the
 calls and the contacts the service holds, and closes the phone's notifications.
 
 ### What never happens

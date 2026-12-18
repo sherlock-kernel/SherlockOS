@@ -10,9 +10,10 @@ test with his iPhone is at its end.
 
 | Part | What works | What iOS does not give |
 | --- | --- | --- |
-| Notifications | Those that arrive while the iPhone is linked, with their buttons where the application gives them (« Accepter », « Effacer »…) | The notifications already on the iPhone when it links; pictures |
+| Notifications | Every one that arrives while the iPhone is linked, from every application unless muted in Control Room, with their buttons where the application gives them (« Accepter », « Effacer »…) | The notifications already on the iPhone when it links; pictures |
 | Messages | SMS and iMessages received while the iPhone is connected; a reply, sent as the iPhone chooses (iMessage or SMS) | The history; group conversations (a group message arrives as a notification only); photos, videos, voice messages, reactions, read receipts |
 | Calls | Incoming calls with « Répondre » and « Refuser », dialling, « Muet », the keypad, the computer's speakers and microphone or the AirPods | Video calls (FaceTime); a call already under way on the iPhone keeps its audio there until « Utiliser l'ordinateur » |
+| Battery | The iPhone's level, in the desktop's « Batteries » | Whether it charges |
 | Contacts | The names on messages and calls, the dial pad's search | Contacts' pictures; anything written back to the iPhone |
 
 The same limits as Microsoft's Phone Link for iPhone (ADR 0078, « Benchmark »).
