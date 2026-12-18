@@ -246,6 +246,14 @@ mod tests {
         );
         assert!(events[3].6, "Congés is a day's event");
         assert_eq!(events[0].0, calendars[0].0);
+        // The contacts (lot IC-12), for the launcher, and their count, for Control Room.
+        #[allow(clippy::type_complexity)]
+        let contacts: Vec<(String, String, String, Vec<String>, Vec<String>)> =
+            proxy.call("Contacts", &()).unwrap();
+        let names: Vec<&str> = contacts.iter().map(|c| c.1.as_str()).collect();
+        assert_eq!(names, ["Grace Hopper", "Léa Martin", "Marc Dubois"]);
+        assert_eq!(contacts[1].3, ["lea.martin@example.org"]);
+        assert_eq!(proxy.get_property::<u32>("ContactCount").unwrap(), 3);
 
         let _: () = proxy.call("Disconnect", &()).unwrap();
         wait_for(&proxy, "State", "off");

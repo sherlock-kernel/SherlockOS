@@ -14,6 +14,7 @@ SherlockOS is not affiliated with Apple, and names iCloud only to say what it wo
 | `sherlockos-icloud` | `desktop/icloud-agent` | The session service: `org.sherlockos.ICloud1` on the session bus, the session in the keyring, the FUSE file system, the cache, the uploads | IC-04, IC-06, IC-09 |
 | Control Room | « Appareils Apple » › « Compte Apple » | Sign in, the code, the errors, « Se déconnecter » | IC-05 |
 | Calendars | `icloud`'s `dav`, `caldav`, `ical`, `rrule`; the service's `dav`; the bar's agenda | CalDAV with an app-specific password, the events under the bar's calendar, read-only | IC-11 |
+| Contacts | `icloud`'s `carddav`, `vcard`; the service's `dav`; the launcher's `contacts.rs` | CardDAV with the same password, the contacts in the launcher's search, read-only | IC-12 |
 | Evidence | The « iCloud » section of the sidebar | « iCloud Drive » and « Photos iCloud », the state of each file, the menu, the onboarding card | IC-07, IC-09 |
 
 ## The sign-in, step by step
@@ -286,6 +287,42 @@ forgotten by « Déconnecter », by « Se déconnecter » (with the events' cach
 refuses it (revoked at account.apple.com: the row then asks a new one). A locked keyring keeps
 nothing: the calendars last until the service stops.
 
+## Contacts (CardDAV)
+
+Lot IC-12. The same app-specific password opens the contacts: CardDAV at
+`contacts.icloud.com`, read with the calendars, kept with them, forgotten with them. **Read-only**
+as well.
+
+**What the user sees.** The row « Calendriers et contacts » says « Connecté, 3 calendriers ·
+214 contacts ». The launcher's search finds a contact by its name, its organisation, an address
+or a number (« 06 12 » finds `+33 6 12…`), in a section « Contacts » after the open windows:
+Enter writes to the first address, Ctrl + K offers to write, call (`mailto:` and `tel:` by
+`xdg-open`) or copy each address and number (`docs/launcher.md`).
+
+**The client** (`icloud::carddav`, `vcard`). `PROPFIND` of `current-user-principal` at
+`contacts.icloud.com/`, of `addressbook-home-set` at the principal (a home on a host of Apple's,
+`p42-contacts.icloud.com`), of the home's address books at depth 1 with their `getctag`; then,
+for each book, the cards' addresses (`PROPFIND` depth 1) and the cards by
+`addressbook-multiget`, 100 at a time, 20,000 at most. vCard 3.0 and 4.0: lines unfolded,
+Apple's groups of lines (`item1.EMAIL`), `FN`, else `N`'s given and family names, else the
+organisation; `ORG`, `EMAIL` (one `@`, no space, 254 characters), `TEL` (3 to 20 digits and the
+signs of a number), 8 of each, 128 characters each, control and bidirectional characters
+dropped. Apple's groups (`X-ADDRESSBOOKSERVER-KIND:group`) and a card without an address or a
+number are not contacts.
+
+**The service.** The contacts are read with the calendars, by the same worker, at the same
+moments; an address book whose `getctag` did not change keeps the contacts read before. A
+failure of the contacts alone (no address book, an unexpected answer) keeps those read before
+and the calendars; the password refused, Apple refusing or the network gone stop both. The
+contacts are kept in the same cache file (`calendars.json`, 0600), by name. On the bus:
+
+| Member | What it does |
+| --- | --- |
+| `Contacts() → a(sssasas)` | Uid, name, organisation, addresses, numbers, by name |
+| `ContactCount` (u) | How many contacts, for Control Room |
+
+`Changed()` also says the contacts changed.
+
 ## Tests
 
 No test contacts Apple. The fake server (`icloud::fake`, feature `fake`) listens on
@@ -314,6 +351,13 @@ photos' numbers (« Café/Plage.JPG » is 0045, the unnamed one 0046). The album
 the albums by pages, the lists by rank, the counts, the lookups and the resources' bytes at
 addresses that end with Apple's `${f}`; it can say the library is still indexing, refuse as with
 ADP, expire the addresses given and delete a photo. `tests/photos.rs` covers each.
+
+The fake CalDAV and CardDAV (`fake_dav.rs`) hold the calendars « Maison » and « Travail », a
+list of reminders, and an address book of « Léa Martin » (an organisation, an address in an
+`item1.` group, a mobile number), Marc Dubois (a number only), Grace Hopper (an address only)
+and Apple's group « Famille »; `tests/calendars.rs` and `tests/contacts.rs` cover them, and
+`icloud-agent`'s `tests/calendars.rs` the worker: the contacts read with the calendars, again
+only when their tag changes, forgotten by « Déconnecter ».
 
 `desktop/icloud-agent/tests/agent.rs` runs the service's states against the fake server with
 the keyring in memory (a code, a text message, a wrong password, Apple refusing and the pause,

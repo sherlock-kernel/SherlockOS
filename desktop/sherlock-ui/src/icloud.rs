@@ -74,6 +74,18 @@ pub fn calendars_count(count: usize) -> String {
     crate::t!("icloud-calendars-count", count = count)
 }
 
+/// « Connecté, 3 calendriers · 214 contacts » (lot IC-12); the calendars alone without contacts.
+pub fn calendars_and_contacts(calendars: usize, contacts: u32) -> String {
+    match contacts {
+        0 => calendars_count(calendars),
+        _ => format!(
+            "{} · {}",
+            calendars_count(calendars),
+            crate::t!("icloud-contacts-count", count = contacts)
+        ),
+    }
+}
+
 /// What an error of the calendars says (`dav::Data::error`); `None` for none.
 pub fn calendars_error(id: &str) -> Option<&'static str> {
     match id {
