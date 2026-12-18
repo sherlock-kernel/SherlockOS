@@ -86,8 +86,8 @@ The main ones:
 | `tokio`, `tracing`, `serde`, `serde_json` | Runtime, logs, data | MIT, or MIT OR Apache-2.0 |
 | `quick-xml`, `flate2` | The store's AppStream catalogs: XML read as a stream, gzip | MIT; MIT OR Apache-2.0 |
 | `hayro-jpeg2000`, `moxcms`, `pxfm` | The preview of a request from an Apple device (JPEG 2000) and its colors (ADR 0072) | MIT OR Apache-2.0; BSD-3-Clause OR Apache-2.0 |
-| `crypto-bigint`, `hkdf`, `aes`, `cbc` | The secret exchange of the keyring's prompter (RustCrypto); `aes` also resolves the private address of the earbuds' case opening with the pair's key (ADR 0073) | MIT OR Apache-2.0 |
-| `reqwest`, `hyper`, `hyper-rustls`, `rustls` and its crate of the platform's certificate check | HTTP and TLS of the user's MCP servers at an address (lot A-57, ADR 0075) | MIT; MIT OR Apache-2.0; Apache-2.0 OR ISC OR MIT |
+| `crypto-bigint`, `hkdf`, `aes`, `cbc`, `hmac` | The secret exchange of the keyring's prompter (RustCrypto); `aes` also resolves the private address of the earbuds' case opening with the pair's key (ADR 0073); `crypto-bigint` and `hmac` make iCloud's SRP sign-in and its PBKDF2 (ADR 0077) | MIT OR Apache-2.0 |
+| `reqwest`, `hyper`, `hyper-rustls`, `rustls` and its crate of the platform's certificate check | HTTP and TLS of the user's MCP servers at an address (lot A-57, ADR 0075) and of iCloud (ADR 0077) | MIT; MIT OR Apache-2.0; Apache-2.0 OR ISC OR MIT |
 | `aws-lc-rs`, `aws-lc-sys` | The cryptography under rustls, its post-quantum key exchange included (AWS-LC, built from C) | ISC AND (Apache-2.0 OR ISC); with MIT, BSD-3-Clause and Apache-2.0 parts |
 
 Apache-2.0 is compatible with version 3 of the GPL (not with version 2), which is one more
