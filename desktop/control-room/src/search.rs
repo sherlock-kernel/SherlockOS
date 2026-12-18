@@ -367,6 +367,8 @@ pub enum Setting {
     OwnVideos,
     VideoOnBattery,
     VideoFps,
+    /// The videos downloaded from links (lot PZ-16).
+    VideoDownloads,
     WallpaperFit,
     LockPicture,
     /// The text (lot PZ-06).
@@ -549,7 +551,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 220] = [
+    pub const ALL: [Self; 221] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -595,6 +597,7 @@ impl Setting {
         Self::OwnVideos,
         Self::VideoOnBattery,
         Self::VideoFps,
+        Self::VideoDownloads,
         Self::WallpaperFit,
         Self::LockPicture,
         Self::TextSize,
@@ -837,6 +840,7 @@ impl Setting {
                 t::VIDEO_BATTERY_WORDS.get(),
             ),
             Self::VideoFps => (Appearance, t::VIDEO_FPS.get(), t::VIDEO_FPS_WORDS.get()),
+            Self::VideoDownloads => (Appearance, t::DOWNLOADS.get(), t::DOWNLOADS_WORDS.get()),
             Self::WallpaperFit => (Appearance, t::FIT.get(), t::FIT_WORDS.get()),
             Self::WindowCorners => (Appearance, t::CORNERS.get(), t::CORNERS_WORDS.get()),
             Self::TextSize => (Appearance, t::TEXT_SIZE.get(), t::TEXT_SIZE_WORDS.get()),

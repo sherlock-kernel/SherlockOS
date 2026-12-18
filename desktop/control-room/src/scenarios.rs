@@ -3819,6 +3819,115 @@ fn own_videos_their_stills_their_preview_and_their_power() {
     }
 }
 
+/// Lot PZ-16: « Ajouter depuis un lien… »: a link that is not a web one refused, the
+/// download's progress, its failure said, the video downloaded made the wallpaper, what the
+/// downloads take and « Supprimer ». The download itself is `wallpaper_link`'s, tested there
+/// with a fake yt-dlp: no network here.
+#[test]
+fn a_video_from_a_link() {
+    use crate::app::{LinkMsg, PictureFor};
+    use desktop_config::{wallpaper_link as link, wallpaper_video};
+    let (tmp, mut app) = bench("video-link", Vec::new());
+    let size = (cr::WINDOW.0, 1600.0);
+    let messages: Vec<Message> = {
+        let mut ui = simulator(&app, size);
+        ui.click(t::ADD_LINK.get()).expect("add from a link");
+        ui.into_messages().collect()
+    };
+    assert!(matches!(
+        messages.as_slice(),
+        [Message::Link(LinkMsg::Open)]
+    ));
+    let _ = app.update(Message::Link(LinkMsg::Open));
+    // Not a web link: said, nothing downloaded.
+    let _ = app.update(Message::Link(LinkMsg::Edit("file:///etc/passwd".into())));
+    let _ = app.update(Message::Link(LinkMsg::Start));
+    assert!(app.link.as_ref().is_some_and(|l| l.downloading.is_none()));
+    assert!(simulator(&app, size).find(t::LINK_NOT_A_LINK.get()).is_ok());
+    // A web link: its progress, then the network's failure.
+    let _ = app.update(Message::Link(LinkMsg::Edit(
+        " https://example.org/v ".into(),
+    )));
+    let _ = app.update(Message::Link(LinkMsg::Start));
+    let downloading = app.link.as_ref().and_then(|l| l.downloading.clone());
+    assert_eq!(
+        downloading,
+        Some(("https://example.org/v".to_owned(), None))
+    );
+    assert!(simulator(&app, size).find(t::LINK_STARTING.get()).is_ok());
+    let _ = app.update(Message::Link(LinkMsg::Progress(Some(42))));
+    assert!(simulator(&app, size).find(t::link_progress(42)).is_ok());
+    let _ = app.update(Message::Link(LinkMsg::Done(Err(link::LinkError::Network))));
+    assert!(simulator(&app, size).find(t::LINK_NETWORK.get()).is_ok());
+    // Cancelled: nothing said.
+    let _ = app.update(Message::Link(LinkMsg::Start));
+    let _ = app.update(Message::Link(LinkMsg::Done(Err(
+        link::LinkError::Cancelled,
+    ))));
+    assert!(
+        app.link
+            .as_ref()
+            .is_some_and(|l| l.error.is_none() && l.downloading.is_none())
+    );
+    // Downloaded: in the cache, made the wallpaper as a file chosen.
+    let downloads = link::downloads_dir(&app.paths.video_cache);
+    fs::create_dir_all(&downloads).expect("downloads");
+    let video = downloads.join("abc.webm");
+    let made = std::process::Command::new("ffmpeg")
+        .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi"])
+        .args(["-i", "testsrc2=size=320x180:rate=25:duration=2"])
+        .args(["-c:v", "libvpx-vp9", "-b:v", "300k", "-an"])
+        .arg(&video)
+        .status()
+        .is_ok_and(|s| s.success());
+    if !made {
+        assert!(std::env::var_os("CI").is_none(), "the CI installs ffmpeg");
+        return;
+    }
+    let _ = app.update(Message::Link(LinkMsg::Start));
+    let _ = app.update(Message::Link(LinkMsg::Done(Ok(video.clone()))));
+    assert!(app.link.is_none());
+    assert_eq!(app.video_status, crate::app::VideoStatus::Preparing);
+    let stills = wallpaper_video::make(&app.paths.video_cache, &video).expect("stills");
+    let _ = app.update(Message::VideoReady(video.clone(), Ok(stills)));
+    assert_eq!(
+        app.settings.wallpaper.video.as_deref(),
+        Some(video.as_path())
+    );
+    let bytes = link::downloads_size(&app.paths.video_cache);
+    assert!(bytes > 0);
+    let _ = app.update(Message::Link(LinkMsg::Size(bytes)));
+    {
+        let mut ui = simulator(&app, size);
+        assert!(ui.find(t::downloads_help(bytes)).is_ok());
+        ui.click(t::DOWNLOADS_REMOVE.get()).expect("remove");
+        for message in ui.into_messages().collect::<Vec<_>>() {
+            let _ = app.update(message);
+        }
+    }
+    assert!(!video.exists());
+    assert_eq!(app.settings.wallpaper.video, None);
+    assert!(app.settings.wallpaper.videos.is_empty());
+    // A download that is not a video is not kept.
+    let bad = downloads.join("bad.webm");
+    fs::write(&bad, b"not a video").expect("bad");
+    let _ = app.update(Message::Chosen(PictureFor::Video, Some(bad.clone())));
+    let _ = app.update(Message::VideoReady(
+        bad.clone(),
+        Err(crate::app::VideoStatus::Unreadable),
+    ));
+    assert!(!bad.exists());
+    let _ = tmp;
+    for (query, setting) in [
+        ("youtube", Setting::OwnVideos),
+        ("lien video", Setting::OwnVideos),
+        ("videos telechargees", Setting::VideoDownloads),
+    ] {
+        let hits = crate::search::search(query);
+        assert!(hits.iter().any(|h| h.setting == setting), "{query}");
+    }
+}
+
 /// Lot PZ-04: a slideshow of the collection or of a folder chosen through the file chooser,
 /// its interval and its order, the light theme's own picture; a picture chosen stops it.
 #[test]

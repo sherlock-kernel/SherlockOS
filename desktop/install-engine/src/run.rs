@@ -14,7 +14,7 @@ use serde::Serialize;
 
 use crate::{
     disks::{self, Kind},
-    keylog,
+    keylog, others,
     plan::{Layout, Plan, Shrink},
     source::{self, Index, Source},
     steps::{self, Payload, Step, Table, WindowsState},
@@ -285,6 +285,8 @@ struct State {
     table: Option<Table>,
     /// The disk's EFI partition is too full to share: SherlockOS makes its own.
     new_efi: bool,
+    /// The file system of the partition shrunk beside another system: `ntfs`, `ext4`, `btrfs`.
+    shrunk_fs: String,
     /// The LUKS container's partition and UUID, once made.
     luks: Option<(String, String)>,
     /// The clear /boot partition of an encrypted system, and its file system's UUID.
@@ -400,6 +402,27 @@ impl Runner<'_> {
         text.push_str(&String::from_utf8_lossy(&output.stderr));
         let _ = self.journal.write_all(text.as_bytes());
         Ok((output.status.success(), text))
+    }
+
+    /// Runs a program for its exit status and both its outputs: `e2fsck` tells what it did by
+    /// its status (1: errors mended).
+    fn ask_code(
+        &mut self,
+        program: &str,
+        args: &[&str],
+    ) -> Result<(Option<i32>, String), RunError> {
+        let shown = format!("{program} {}", args.join(" "));
+        self.note(&format!("$ {shown}"));
+        let output = Command::new(program)
+            .args(args)
+            .env("LC_ALL", "C")
+            .stdin(Stdio::null())
+            .output()
+            .map_err(io_error(&shown))?;
+        let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+        text.push_str(&String::from_utf8_lossy(&output.stderr));
+        let _ = self.journal.write_all(text.as_bytes());
+        Ok((output.status.code(), text))
     }
 
     fn chroot(&mut self, args: &[&str]) -> Result<String, RunError> {
@@ -664,32 +687,33 @@ impl Runner<'_> {
         let mut table = self.read_table()?;
         if let Some(shrink) = shrink {
             let part = shrink.partition.display().to_string();
-            let windows = disk.partitions.iter().find(|p| p.path == shrink.partition);
-            let windows_state = match windows.and_then(|p| p.fstype.as_deref()) {
-                Some("ntfs") => {
-                    let (succeeded, said) = self.ask("ntfsfix", &["--no-action", &part])?;
-                    WindowsState::from_ntfsfix(&said, succeeded)
+            let fstype = disk
+                .partitions
+                .iter()
+                .find(|p| p.path == shrink.partition)
+                .and_then(|p| p.fstype.clone())
+                .unwrap_or_default();
+            // A swap holding a hibernated memory: a system of the disk waits to resume.
+            let hibernated = disk
+                .partitions
+                .iter()
+                .any(|p| p.fstype.as_deref() == Some("swsuspend"));
+            match fstype.as_str() {
+                "ntfs" | "BitLocker" => self.check_windows(&part, &fstype, shrink.bytes)?,
+                "ext4" | "btrfs" if hibernated => {
+                    let why = others::State::Hibernated.refusal().unwrap_or_default();
+                    return Err(RunError::Refused(format!("{part}: {why}")));
                 }
-                Some("BitLocker") => WindowsState::BitLocker,
-                _ => {
+                "ext4" => self.check_ext4(&part, shrink.bytes)?,
+                "btrfs" => self.check_btrfs(&part, shrink.bytes)?,
+                other => {
                     return Err(RunError::Refused(format!(
-                        "{part} is not an NTFS partition"
+                        "{part}: {}",
+                        steps::shrink_refusal(other)
                     )));
                 }
-            };
-            if let Some(why) = windows_state.refusal() {
-                return Err(RunError::Refused(format!("{part}: {why}")));
             }
-            // A dry run, never with --force: ntfsresize refuses a volume Windows left hibernated
-            // or marked for its check, and so does the installer, before writing anything.
-            let bytes = shrink.bytes.to_string();
-            let (dry_ok, dry_said) = self.ask(
-                "ntfsresize",
-                &["--no-action", "--no-progress-bar", "--size", &bytes, &part],
-            )?;
-            if let Some(why) = steps::dry_run_refusal(&dry_said, dry_ok) {
-                return Err(RunError::Refused(format!("{part}: {why}")));
-            }
+            state.shrunk_fs = fstype;
             table = table.shrunk(
                 &shrink.partition,
                 steps::sectors_for(shrink.bytes, table.sectorsize),
@@ -711,6 +735,80 @@ impl Runner<'_> {
         Ok(())
     }
 
+    /// Windows' NTFS partition may be shrunk to `bytes` (ADR 0049).
+    fn check_windows(&mut self, part: &str, fstype: &str, bytes: u64) -> Result<(), RunError> {
+        let windows_state = if fstype == "BitLocker" {
+            WindowsState::BitLocker
+        } else {
+            let (succeeded, said) = self.ask("ntfsfix", &["--no-action", part])?;
+            WindowsState::from_ntfsfix(&said, succeeded)
+        };
+        if let Some(why) = windows_state.refusal() {
+            return Err(RunError::Refused(format!("{part}: {why}")));
+        }
+        // A dry run, never with --force: ntfsresize refuses a volume Windows left hibernated
+        // or marked for its check, and so does the installer, before writing anything.
+        let bytes = bytes.to_string();
+        let (dry_ok, dry_said) = self.ask(
+            "ntfsresize",
+            &["--no-action", "--no-progress-bar", "--size", &bytes, part],
+        )?;
+        if let Some(why) = steps::dry_run_refusal(&dry_said, dry_ok) {
+            return Err(RunError::Refused(format!("{part}: {why}")));
+        }
+        Ok(())
+    }
+
+    /// Another system's ext4 may be shrunk to `bytes` (lot S-41b): shut down cleanly, its
+    /// journal replayed, its files holding in the new size as `resize2fs -P` estimates it.
+    fn check_ext4(&mut self, part: &str, bytes: u64) -> Result<(), RunError> {
+        let said = self.command("dumpe2fs", &["-h", part])?;
+        let header = others::ext4_header(&said)
+            .ok_or_else(|| RunError::Refused(format!("{part}: dumpe2fs said no header")))?;
+        if !header.clean || header.needs_recovery {
+            let why = others::State::Unclean.refusal().unwrap_or_default();
+            return Err(RunError::Refused(format!("{part}: {why}")));
+        }
+        let said = self.command("resize2fs", &["-P", part])?;
+        let least = others::ext4_minimum(&said, header.block_size)
+            .ok_or_else(|| RunError::Refused(format!("{part}: resize2fs -P said no size")))?;
+        let target = steps::filesystem_bytes(bytes);
+        if target < least {
+            return Err(RunError::Refused(format!(
+                "{part}: its files need {least} bytes, more than the {target} asked"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Another system's btrfs may be shrunk to `bytes` (lot S-41b): on one device, without
+    /// errors (`btrfs check --readonly`), its files holding in the new size.
+    fn check_btrfs(&mut self, part: &str, bytes: u64) -> Result<(), RunError> {
+        let said = self.command("btrfs", &["inspect-internal", "dump-super", part])?;
+        let block = others::btrfs_super(&said)
+            .ok_or_else(|| RunError::Refused(format!("{part}: no btrfs superblock read")))?;
+        if block.devices != 1 {
+            return Err(RunError::Refused(format!(
+                "{part}: btrfs on {} devices is not shrunk by the installer",
+                block.devices
+            )));
+        }
+        let least = others::btrfs_minimum(&block);
+        let target = steps::filesystem_bytes(bytes);
+        if target < least {
+            return Err(RunError::Refused(format!(
+                "{part}: its files need {least} bytes, more than the {target} asked"
+            )));
+        }
+        let (clean, _) = self.ask("btrfs", &["check", "--readonly", part])?;
+        if !clean {
+            return Err(RunError::Refused(format!(
+                "{part}: btrfs check finds errors: mend them from the other system first"
+            )));
+        }
+        Ok(())
+    }
+
     /// The free bytes of an EFI partition, mounted read-only a moment.
     fn efi_free(&mut self, efi: &str) -> Result<u64, RunError> {
         let probe = self.paths.target.with_extension("efi");
@@ -726,11 +824,17 @@ impl Runner<'_> {
             .unwrap_or(0))
     }
 
-    /// Shrinks NTFS, then its partition, keeping its start (ADR 0049).
+    /// Shrinks the other system's file system, then its partition, keeping its start: NTFS
+    /// (ADR 0049), ext4 or btrfs (lot S-41b).
     fn shrink(&mut self, state: &mut State) -> Result<(), RunError> {
         let Some(Some(shrink)) = self.beside().map(|s| s.cloned()) else {
             return Ok(());
         };
+        match state.shrunk_fs.as_str() {
+            "ext4" => return self.shrink_ext4(state, &shrink),
+            "btrfs" => return self.shrink_btrfs(state, &shrink),
+            _ => {}
+        }
         let part = shrink.partition.display().to_string();
         let bytes = shrink.bytes.to_string();
         // ntfsresize asks before it writes.
@@ -758,6 +862,71 @@ impl Runner<'_> {
             "ntfsresize",
             &["--info", "--force", "--no-progress-bar", &part],
         )?;
+        state.table = Some(self.read_table()?);
+        Ok(())
+    }
+
+    /// The partition of `shrink` made `shrink.bytes` long, rounded up to 1 MiB, from the same
+    /// start: nothing of the other system moves.
+    fn shrink_partition(&mut self, shrink: &Shrink) -> Result<(), RunError> {
+        let part = shrink.partition.display().to_string();
+        let table = self.read_table()?;
+        let sectors = steps::sectors_for(shrink.bytes, table.sectorsize);
+        let number = steps::partition_number(&shrink.partition)
+            .ok_or_else(|| RunError::Refused(format!("no number in {part}")))?
+            .to_string();
+        let device = self.device().display().to_string();
+        self.command_with_input(
+            "sfdisk",
+            &["-N", &number, &device],
+            Some(&format!(",{sectors}\n")),
+        )?;
+        self.command("udevadm", &["settle"])?;
+        wait_for(&shrink.partition)
+    }
+
+    /// ext4 shrunk unmounted (lot S-41b): checked whole first (`e2fsck -f`, which `resize2fs`
+    /// asks for), shrunk, its partition after it, then checked again without a change.
+    fn shrink_ext4(&mut self, state: &mut State, shrink: &Shrink) -> Result<(), RunError> {
+        let part = shrink.partition.display().to_string();
+        // -p mends what is safe to mend alone; 1 says it did. Anything else stops here, before
+        // the shrink.
+        let (code, said) = self.ask_code("e2fsck", &["-f", "-p", &part])?;
+        if !matches!(code, Some(0 | 1)) {
+            return Err(RunError::Command(
+                format!("e2fsck -f -p {part}"),
+                format!(
+                    "exit status {code:?}: {}",
+                    said.lines().last().unwrap_or_default()
+                ),
+            ));
+        }
+        let size = format!("{}K", steps::filesystem_bytes(shrink.bytes) / 1024);
+        self.command("resize2fs", &[&part, &size])?;
+        self.shrink_partition(shrink)?;
+        // Read only: the file system whole in its new partition.
+        self.command("e2fsck", &["-f", "-n", &part])?;
+        state.table = Some(self.read_table()?);
+        Ok(())
+    }
+
+    /// btrfs shrunk while mounted, as btrfs shrinks (lot S-41b): it moves its data out of the
+    /// end first, and a shrink it cannot do fails without a change. Then its partition, then a
+    /// check that reads it whole.
+    fn shrink_btrfs(&mut self, state: &mut State, shrink: &Shrink) -> Result<(), RunError> {
+        let part = shrink.partition.display().to_string();
+        let point = self.paths.target.with_extension("shrink");
+        let shown = point.display().to_string();
+        fs::create_dir_all(&point).map_err(io_error(&shown))?;
+        self.command("mount", &["-t", "btrfs", &part, &shown])?;
+        let bytes = steps::filesystem_bytes(shrink.bytes).to_string();
+        let resized = self.command("btrfs", &["filesystem", "resize", &bytes, &shown]);
+        let synced = self.command("sync", &[]);
+        self.command("umount", &[&shown])?;
+        resized?;
+        synced?;
+        self.shrink_partition(shrink)?;
+        self.command("btrfs", &["check", "--readonly", &part])?;
         state.table = Some(self.read_table()?);
         Ok(())
     }
