@@ -197,6 +197,7 @@ The sources answer in this order, each under its title (`launcher::arrange`, the
 | « Calculatrice » | `calc.rs` | The query is an expression with at least one operation |
 | « Applications » | `apps.rs` | As above |
 | « Fenêtres » | `open_windows.rs` | Every term starts a word of the window's title or its application's name, 3 at most (lot A-55) |
+| « Contacts » | `contacts.rs` | Every term is in the iCloud contact's name, organisation or an address, or the digits typed are in a number; 2 characters typed at least, 3 at most (lot IC-12) |
 | « Système » | `system.rs` | The query starts the command's name, or is one of its keywords in full |
 | « Réglages » | `settings.rs` | Control Room's pages, by their name and the words of the sentence under it, 2 at most (lot A-45) |
 | « Fichiers » | `files.rs` | Every term is inside the file's name |
@@ -238,6 +239,20 @@ take it (`Source::reserved`).
   as the panel. Enter puts it back on the clipboard (`paste` of the protocol, ADR 0030) for the
   next Ctrl + V. What the compositor keeps out of the history (a password manager's copies, lot
   D-42e) never reaches it.
+- **« Contacts »** (lot IC-12): the iCloud contacts, once the calendars and contacts are
+  connected in Control Room (`docs/icloud.md`). A thread reads them from the iCloud service
+  (`org.sherlockos.ICloud1.Dav.Contacts`) each time the sources are made, never the interface's
+  thread; the service keeps them offline. A contact is found by its name (a term that starts a
+  word first, the whole name best), its organisation or an address; a query of digits (3 at
+  least, spaces, `+`, dots and dashes allowed) by its numbers, the national 0 dropped
+  (« 06 12 » finds `+33 6 12…`). The row shows the person's glyph, the name, then the
+  organisation, the first address and the first number. Enter writes to the first address
+  (`xdg-open mailto:`), or copies the number of a contact without one. Ctrl + K offers, for
+  each address, « Écrire à » and « Copier l'adresse », and for each number « Appeler le »
+  (`xdg-open tel:`, the session's handler: a phone linked by KDE Connect, a softphone) and
+  « Copier le numéro ». A link holds the address alone: `?`, `#`, `&` and spaces are dropped,
+  so a card cannot add a recipient or a body. Read-only: the contacts are changed on the
+  iPhone or at icloud.com.
 - **« Émojis »**: 1,906 emoji with their French names and keywords, Unicode's (CLDR), without
   the skin tones, up to Emoji 16.0, the version the base's Noto Color Emoji draws
   (`locales/fr/emoji.tsv`, written by `locales/make-emoji.py` from `emoji-test.txt` and CLDR's

@@ -1,7 +1,7 @@
-//! iCloud's CalDAV in the fake server (lot IC-11): the principal, the home on another « host »
+//! iCloud's CalDAV and CardDAV in the fake server (lots IC-11 and IC-12): the principal, the home on another « host »
 //! (`/caldav-p42/`, as `p42-caldav.icloud.com`), the collections as iCloud lists them (the
 //! calendars, the inbox, the outbox, the notifications, a list of reminders) and the objects of
-//! a calendar. It answers with iCloud's shapes: unprefixed `DAV:` elements, Apple's colours with
+//! a calendar; the address book and its cards, a group among them. It answers with iCloud's shapes: unprefixed `DAV:` elements, Apple's colours with
 //! their opacity, `calendar-data` escaped. Only the app-specific password of the account opens it;
 //! the account's own password gets a 401, as at Apple.
 
@@ -40,6 +40,15 @@ pub struct FakeDav {
     pub calendars: Vec<FakeCalendar>,
     /// Answers 503, as Apple refusing.
     pub refuse: bool,
+    /// The address book's cards (lot IC-12): (name, vCard text), and its tag.
+    pub cards: Vec<(String, String)>,
+    pub cards_ctag: u32,
+}
+
+fn card(uid: &str, lines: &str) -> String {
+    format!(
+        "BEGIN:VCARD\r\nVERSION:3.0\r\nPRODID:-//Apple Inc.//iPhone OS 26.1//EN\r\n{lines}UID:{uid}\r\nEND:VCARD\r\n"
+    )
 }
 
 fn event(uid: &str, lines: &str) -> String {
@@ -125,6 +134,40 @@ impl FakeDav {
                 },
             ],
             refuse: false,
+            cards: vec![
+                (
+                    "lea.vcf".to_owned(),
+                    card(
+                        "LEA-1",
+                        "N:Martin;Léa;;;\r\nFN:Léa Martin\r\nORG:Atelier Martin;\r\n\
+                         item1.EMAIL;type=INTERNET;type=pref:lea.martin@example.org\r\n\
+                         TEL;type=CELL;type=VOICE;type=pref:+33 6 12 34 56 78\r\n",
+                    ),
+                ),
+                (
+                    "marc.vcf".to_owned(),
+                    card(
+                        "MARC-1",
+                        "N:Dubois;Marc;;;\r\nFN:Marc Dubois\r\nTEL;type=HOME:04 72 98 76 54\r\n",
+                    ),
+                ),
+                (
+                    "grace.vcf".to_owned(),
+                    card(
+                        "GRACE-1",
+                        "N:Hopper;Grace;;;\r\nFN:Grace Hopper\r\nEMAIL;type=INTERNET:grace@example.com\r\n",
+                    ),
+                ),
+                (
+                    "family.vcf".to_owned(),
+                    card(
+                        "GROUP-1",
+                        "FN:Famille\r\nN:Famille\r\nX-ADDRESSBOOKSERVER-KIND:group\r\n\
+                         X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:LEA-1\r\n",
+                    ),
+                ),
+            ],
+            cards_ctag: 1,
         }
     }
 
@@ -157,9 +200,13 @@ fn response(href: &str, props: &str) -> String {
     )
 }
 
-/// CalDAV's paths: `/caldav/` (the principal's discovery) and `/caldav-p42/` (the home).
+/// CalDAV's paths: `/caldav/` (the principal's discovery) and `/caldav-p42/` (the home);
+/// CardDAV's: `/carddav/` and `/carddav-p42/`.
 pub fn route(fake: &mut Fake, request: &Recorded) -> Option<Reply> {
     let path = request.path.clone();
+    if path.starts_with("/carddav") {
+        return Some(route_cards(fake, request));
+    }
     if !path.starts_with("/caldav/") && !path.starts_with("/caldav-p42/") && path != "/caldav" {
         return None;
     }
@@ -254,4 +301,81 @@ pub fn route(fake: &mut Fake, request: &Recorded) -> Option<Reply> {
         _ => Reply::empty(404),
     };
     Some(reply)
+}
+
+/// CardDAV (lot IC-12): the principal, the home on the shard, the address book `card/` and its
+/// cards, by `PROPFIND` and `addressbook-multiget`.
+fn route_cards(fake: &mut Fake, request: &Recorded) -> Reply {
+    let dav = &fake.dav;
+    if dav.refuse {
+        return Reply::empty(503);
+    }
+    if !dav.opens(request) {
+        return Reply::empty(401).with("WWW-Authenticate", "Basic realm=\"iCloud\"");
+    }
+    let home = format!("/carddav-p42/{DSID}/carddavhome/");
+    let book = format!("{home}card/");
+    match (request.method.as_str(), request.path.as_str()) {
+        ("PROPFIND", "/carddav/" | "/carddav") => multistatus(&response(
+            "/carddav/",
+            &format!(
+                "<current-user-principal><href>/carddav/{DSID}/principal/</href></current-user-principal>"
+            ),
+        )),
+        ("PROPFIND", p) if p == format!("/carddav/{DSID}/principal/") => multistatus(&response(
+            p,
+            &format!(
+                "<addressbook-home-set xmlns=\"urn:ietf:params:xml:ns:carddav\">\
+                 <href xmlns=\"DAV:\">{}{home}</href></addressbook-home-set>",
+                fake.base()
+            ),
+        )),
+        ("PROPFIND", p) if p == home => multistatus(&format!(
+            "{}{}",
+            response(&home, "<resourcetype><collection/></resourcetype>"),
+            response(
+                &book,
+                &format!(
+                    "<resourcetype><collection/><addressbook xmlns=\"urn:ietf:params:xml:ns:carddav\"/></resourcetype>\
+                     <getctag xmlns=\"http://calendarserver.org/ns/\">CARDS-{}</getctag>",
+                    dav.cards_ctag
+                ),
+            )
+        )),
+        ("PROPFIND", p) if p == book => {
+            let mut all = response(&book, "<resourcetype><collection/></resourcetype>");
+            for (name, _) in &dav.cards {
+                all.push_str(&response(
+                    &format!("{book}{name}"),
+                    &format!("<getetag>\"etag-{name}\"</getetag>"),
+                ));
+            }
+            multistatus(&all)
+        }
+        ("REPORT", p) if p == book => {
+            let body = String::from_utf8_lossy(&request.body).into_owned();
+            let asked: Vec<&str> = body
+                .split("<d:href>")
+                .skip(1)
+                .filter_map(|rest| rest.split("</d:href>").next())
+                .collect();
+            let all: String = dav
+                .cards
+                .iter()
+                .filter(|(name, _)| asked.contains(&format!("{book}{name}").as_str()))
+                .map(|(name, text)| {
+                    response(
+                        &format!("{book}{name}"),
+                        &format!(
+                            "<getetag>\"etag-{name}\"</getetag>\
+                             <address-data xmlns=\"urn:ietf:params:xml:ns:carddav\">{}</address-data>",
+                            escape(text)
+                        ),
+                    )
+                })
+                .collect();
+            multistatus(&all)
+        }
+        _ => Reply::empty(404),
+    }
 }

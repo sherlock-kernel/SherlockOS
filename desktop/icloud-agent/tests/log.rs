@@ -125,7 +125,18 @@ mod tests {
         });
         let written = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
         assert!(written.contains("calendars connected"), "{written}");
-        for secret in [app, "abcd", "mnoq", ADA, "Dîner", "Lilas", "Basic"] {
+        for secret in [
+            app,
+            "abcd",
+            "mnoq",
+            ADA,
+            "Dîner",
+            "Lilas",
+            "Basic",
+            "Martin",
+            "+33",
+            "example.org",
+        ] {
             assert!(!written.contains(secret), "{secret} in {written}");
         }
     }

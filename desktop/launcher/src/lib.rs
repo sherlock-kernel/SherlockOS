@@ -7,6 +7,7 @@ pub mod apps;
 pub mod ask;
 pub mod calc;
 pub mod clips;
+pub mod contacts;
 pub mod emoji;
 pub mod files;
 pub mod instance;
@@ -230,7 +231,24 @@ pub fn sources() -> app::Sources {
         open_windows::OpenWindows::new(open_windows::Live::session(), owners),
         clips::Clips::new(clips::Live::session()),
     );
+    with_contacts(
+        &mut sources,
+        contacts::Contacts::new(contacts::Live::session()),
+    );
     (sources, walked)
+}
+
+/// Adds the iCloud contacts (lot IC-12) after the open windows, or after the applications
+/// without them: a name typed finds a person before a setting or a file.
+pub fn with_contacts(sources: &mut Vec<Box<dyn source::Source>>, contacts: contacts::Contacts) {
+    let windows = sherlock_ui::launcher::text::WINDOWS.get();
+    let applications = sherlock_ui::launcher::text::APPLICATIONS.get();
+    let at = sources
+        .iter()
+        .position(|s| s.section() == windows)
+        .or_else(|| sources.iter().position(|s| s.section() == applications))
+        .map_or(sources.len(), |at| at + 1);
+    sources.insert(at, Box::new(contacts));
 }
 
 /// Adds the sources of the session to those of `arrange` (lot A-55): the open windows after
