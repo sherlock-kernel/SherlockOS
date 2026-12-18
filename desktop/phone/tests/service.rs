@@ -31,9 +31,11 @@ fn start(bus: &Bus, settings: PathBuf) {
             };
             let system = connect().await;
             let session = connect().await;
-            phone::service::serve(system, session, Some(settings))
-                .await
-                .unwrap();
+            let paths = phone::service::Paths {
+                settings: Some(settings),
+                folder: None,
+            };
+            phone::service::serve(system, session, paths).await.unwrap();
         })
     });
 }
