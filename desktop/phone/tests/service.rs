@@ -25,6 +25,7 @@ fn start(bus: &Bus, settings: PathBuf) {
             let connect = || async {
                 zbus::connection::Builder::address(address.as_str())
                     .unwrap()
+                    .method_timeout(std::time::Duration::from_secs(20))
                     .build()
                     .await
                     .unwrap()
