@@ -106,10 +106,12 @@ dependencies = [
 name = "android-link"
 version = "2027.0.0"
 dependencies = [
+ "base64 0.22.1",
  "desktop-config",
  "futures-lite",
  "kdeconnect",
  "libc",
+ "phone",
  "serde",
  "serde_json",
  "shell-protocol",
@@ -3931,6 +3933,7 @@ dependencies = [
  "iced_exwlshell",
  "iced_runtime",
  "iced_test",
+ "image",
  "mime-apps",
  "phone",
  "sherlock-ui",

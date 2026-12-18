@@ -11,6 +11,8 @@
 //!   address only, inside TLS with its pinned certificate, the phone told by a
 //!   `kdeconnect.share.request` with the file's name and size; a notification with a bar, then
 //!   « Envoyé à … » or what went wrong. The sharing agent's picker calls it (`docs/android.md`).
+//! - An MMS's attachment « Téléphone » asks (`kdeconnect.sms.attachment_file`, lot AN-08) is
+//!   received as a file the phone shares.
 //! - `$XDG_RUNTIME_DIR/sherlockos-android/linked` exists while a paired phone is linked: Evidence's
 //!   « Envoyer à un appareil… » reads it without waking anything.
 //!
@@ -80,7 +82,8 @@ pub enum Shared {
 
 impl Shared {
     pub fn parse(packet: &Packet) -> Option<Shared> {
-        if packet.kind != SHARE {
+        // An MMS's attachment asked from « Téléphone » (lot AN-08) comes as a shared file.
+        if packet.kind != SHARE && packet.kind != crate::messages::ATTACHMENT_FILE {
             return None;
         }
         let body = packet.body();
@@ -276,7 +279,7 @@ impl Files {
 
 impl Plugin for Files {
     fn incoming(&self) -> &'static [&'static str] {
-        &[SHARE, SHARE_UPDATE]
+        &[SHARE, SHARE_UPDATE, crate::messages::ATTACHMENT_FILE]
     }
 
     fn outgoing(&self) -> &'static [&'static str] {

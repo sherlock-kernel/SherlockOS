@@ -11,10 +11,12 @@ use android_link::clipboard::{self, Clipboard};
 use android_link::commands::Commands;
 use android_link::files::{self, Files};
 use android_link::media::Media;
+use android_link::messages::Messages;
 use android_link::mousepad::{self, Mousepad};
 use android_link::notifications::{self, Notifications};
 use android_link::players::Players;
 use android_link::service::{Config, Plugin};
+use android_link::telephone::Telephone;
 use android_link::{bus, network, vault};
 use kdeconnect::identity::{MAX_TCP_PORT, MIN_TCP_PORT, UDP_PORT};
 
@@ -81,6 +83,11 @@ fn main() {
         }))),
         // Files both ways: received into « Téléchargements », sent from the sharing picker.
         Box::new(Files::new(session.clone(), files::Places::session())),
+        // The SMS and MMS and the contacts, in « Téléphone ».
+        Box::new(Messages::new(
+            session.clone(),
+            Telephone::new(session.clone()),
+        )),
         // The clipboard both ways, through the compositor's shell socket; phone.conf's switch.
         Box::new({
             let (desktop, copied) = clipboard::shell();

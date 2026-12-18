@@ -1,4 +1,5 @@
-//! « Téléphone » end to end on a private bus, against a fake `sherlockos-phone`: the window's
+//! « Téléphone » end to end on a private bus, against a fake `sherlockos-phone` and a fake
+//! `sherlockos-android` (lot AN-08): the window's
 //! tasks run as iced runs them, its buttons pressed in iced's headless simulator, and what the
 //! fake was asked checked. Never the machine's buses.
 
@@ -7,12 +8,12 @@
 
 mod common;
 
-use common::{Bus, act, asked, changed, iphone, serve};
+use common::{Bus, act, android_asked, asked, changed, galaxy, iphone, serve, serve_android};
 use iced::futures::StreamExt;
 use iced_test::simulator::Simulator;
 use phone_app::app::{App, Message, Pane, Section};
 use phone_app::instance::{self, Open, Start};
-use phone_app::service::{CallState, Link, Status};
+use phone_app::service::{CallState, Kind, Link, Status};
 
 fn simulator(app: &App) -> Simulator<'_, Message> {
     Simulator::with_size(phone_app::settings(), phone_app::look::WINDOW, app.view())
@@ -299,4 +300,144 @@ fn a_second_window_hands_its_arguments_to_the_first() {
         zbus::block_on(asked.next()),
         Some(Open::Conversation("612345678".into()))
     );
+}
+
+#[test]
+fn the_android_phones_conversations_are_read_answered_and_their_photos_saved() {
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let mut bus = Bus::start("android");
+    let state = serve_android(&mut bus, galaxy());
+    let mut app = started(&bus, Open::Window);
+
+    // Without the iPhone's service, the Android phone is shown, without iOS' limits.
+    assert_eq!(app.kind, Kind::Android);
+    assert!(shows(&app, "Galaxy S24"));
+    assert!(shows(&app, "Ton téléphone Android sur l'ordinateur"));
+    assert!(shows(
+        &app,
+        "Les SMS et MMS du téléphone, avec leur historique, les conversations de groupe et les photos."
+    ));
+    assert!(!shows(
+        &app,
+        "Seuls les messages reçus pendant que l'iPhone est connecté s'affichent."
+    ));
+    assert_eq!(app.snapshot().map(|s| s.unread()), Some(1));
+
+    // Opened: its history, a photo's thumbnail, marked read.
+    click(&mut app, "Marie Curie");
+    assert_eq!(app.pane, Pane::Conversation("android:612345678".into()));
+    assert_eq!(android_asked(&state), ["MarkRead android:612345678"]);
+    assert_eq!(app.thread.len(), 3);
+    assert!(app.thread[2].attachments[0].thumbnail.is_some());
+    assert!(shows(&app, "Regarde"));
+
+    // The photo saved: asked of the phone.
+    click(&mut app, "Enregistrer");
+    assert_eq!(android_asked(&state), ["SaveAttachment 3 901"]);
+
+    // A reply, to the conversation's number.
+    act(&mut app, Message::Draft("J'arrive".into()));
+    click(&mut app, "Envoyer");
+    assert_eq!(android_asked(&state), ["Send 06 12 34 56 78 J'arrive"]);
+
+    // A group: no « Appeler ».
+    click(&mut app, "Paul Langevin, Irène Joliot");
+    assert!(!shows(&app, "Appeler"));
+
+    // Its contacts, searched on the Android phone.
+    click(&mut app, "Contacts");
+    assert!(shows(&app, "2 contacts du téléphone"));
+    assert_eq!(app.contacts.as_ref().map(Vec::len), Some(2));
+    act(&mut app, Message::ContactsQuery("paul".into()));
+    assert_eq!(app.contacts.as_ref().map(Vec::len), Some(1));
+
+    // KDE Connect cannot dial: said, with Bluetooth as the way.
+    click(&mut app, "Appels");
+    assert!(shows(&app, "Appels par Bluetooth"));
+    sherlock_ui::i18n::set_thread_language(None);
+}
+
+#[test]
+fn an_iphone_and_an_android_phone_each_have_their_card() {
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let mut bus = Bus::start("two");
+    let iphone_state = serve(&mut bus, iphone());
+    let android_state = serve_android(&mut bus, galaxy());
+    let mut app = started(&bus, Open::Window);
+
+    // Both connected: the iPhone first, the Android phone's card beside it.
+    assert_eq!(app.kind, Kind::Iphone);
+    assert_eq!(app.phones().len(), 2);
+    assert!(shows(&app, "iPhone de Camille"));
+    assert!(shows(&app, "Galaxy S24"));
+    assert!(shows(&app, "Paul Langevin"));
+
+    // Its card shows the Android phone, with its own conversations.
+    click(&mut app, "Galaxy S24");
+    assert_eq!(app.kind, Kind::Android);
+    assert!(shows(&app, "Paul Langevin, Irène Joliot"));
+    click(&mut app, "Marie Curie");
+    assert_eq!(
+        android_asked(&android_state),
+        ["MarkRead android:612345678"]
+    );
+    assert!(asked(&iphone_state).is_empty());
+
+    // Back to the iPhone: its conversation is not the Android phone's.
+    click(&mut app, "iPhone de Camille");
+    assert_eq!(app.kind, Kind::Iphone);
+    assert_eq!(app.pane, Pane::Empty);
+
+    // `--conversation` with an Android phone's key shows that phone.
+    act(
+        &mut app,
+        Message::Asked(Open::Conversation("android:612345678".into())),
+    );
+    assert_eq!(app.kind, Kind::Android);
+    assert_eq!(app.pane, Pane::Conversation("android:612345678".into()));
+
+    // The Android phone unpaired: the iPhone alone.
+    android_state.lock().unwrap().devices.clear();
+    act(&mut app, Message::Changed);
+    assert_eq!(app.kind, Kind::Iphone);
+    assert_eq!(app.phones().len(), 1);
+    sherlock_ui::i18n::set_thread_language(None);
+}
+
+#[test]
+fn the_android_phone_over_bluetooth_too_is_one_phone_that_dials() {
+    sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+    let mut bus = Bus::start("both-links");
+    let mut bluetooth = iphone();
+    bluetooth.phone = "Galaxy S24".into();
+    let bluetooth = serve(&mut bus, bluetooth);
+    let _android = serve_android(&mut bus, galaxy());
+    let mut app = started(&bus, Open::Window);
+
+    // One card: the messages KDE Connect's, the calls HFP's.
+    assert_eq!(app.phones().len(), 1);
+    assert_eq!(app.kind, Kind::Android);
+    assert!(shows(&app, "Paul Langevin, Irène Joliot"));
+    click(&mut app, "Appels");
+    assert!(!shows(&app, "Appels par Bluetooth"));
+    for key in "0612345678".chars() {
+        act(&mut app, Message::Key(key));
+    }
+    click(&mut app, "Appeler");
+    assert_eq!(asked(&bluetooth), ["Dial 0612345678"]);
+
+    // A call rings: HFP's, answered from the window.
+    bluetooth.lock().unwrap().calls.push((
+        "/org/pipewire/Telephony/ag0/call1".into(),
+        "+33612345678".into(),
+        "Marie Curie".into(),
+        "incoming".into(),
+    ));
+    act(&mut app, Message::Changed);
+    click(&mut app, "Répondre");
+    assert_eq!(
+        asked(&bluetooth),
+        ["Answer /org/pipewire/Telephony/ag0/call1"]
+    );
+    sherlock_ui::i18n::set_thread_language(None);
 }

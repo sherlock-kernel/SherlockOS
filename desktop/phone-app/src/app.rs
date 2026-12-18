@@ -1,6 +1,7 @@
-//! The state of « Téléphone »: the section shown, what the service said last, the conversation
-//! open and its messages, the fields being typed. Every request to the service runs in a task,
-//! off the interface thread; the service's `Changed` reads it again.
+//! The state of « Téléphone »: the phone shown (the iPhone of `sherlockos-phone`, or the Android
+//! phone of `sherlockos-android`), the section shown, what the services said last, the
+//! conversation open and its messages, the fields being typed. Every request to a service runs
+//! in a task, off the interface thread; a service's `Changed` reads both again.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -10,7 +11,7 @@ use sherlock_ui::color::{Theme, ThemeFade};
 use zbus::Connection;
 
 use crate::instance::Open;
-use crate::service::{self, Ask, CallState, Link, Refusal, Snapshot, Text, Unread};
+use crate::service::{self, Ask, CallState, Kind, Link, Refusal, Snapshot, Text, Unread};
 
 #[cfg(test)]
 mod tests;
@@ -87,6 +88,10 @@ pub enum Message {
     Connected(Result<Connection, String>),
     Changed,
     Read(Result<Box<Snapshot>, Unread>),
+    /// The Android phone read: `None` without `sherlockos-android` or a paired phone.
+    AndroidRead(Option<Box<Snapshot>>),
+    /// A phone's card clicked in the column: that phone shown.
+    Show(Kind),
     ThreadRead(String, Result<Vec<Text>, String>),
     Open(Section),
     /// « Messages »: a conversation opened, « Nouveau message », the text typed and sent, a
@@ -96,6 +101,8 @@ pub enum Message {
     Draft(String),
     SendDraft,
     Retry(u64),
+    /// « Enregistrer » under an MMS's picture: the message and the part.
+    SaveAttachment(u64, i64),
     /// The « À » field, a contact chosen in it, the choice undone.
     Recipient(String),
     Choose(String, String),
@@ -190,7 +197,12 @@ pub const SETTINGS: (&str, [&str; 2]) = ("control-room", ["--page", "phone"]);
 /// The application.
 pub struct App {
     pub section: Section,
+    /// `sherlockos-phone`: the iPhone, or a phone over Bluetooth.
     pub service: Service,
+    /// The Android phone of `sherlockos-android`, with HFP's calls (`service::combine`).
+    pub android: Option<Box<Snapshot>>,
+    /// The phone shown.
+    pub kind: Kind,
     pub pane: Pane,
     /// The messages of the conversation open, the oldest first, and its key.
     pub thread: Vec<Text>,
@@ -229,6 +241,14 @@ pub struct App {
     bus: Option<Connection>,
     reading: bool,
     again: bool,
+    /// The Android phone as its service said it, before `combine`; whether it was read once,
+    /// a read under way and another asked meanwhile.
+    android_said: Option<Box<Snapshot>>,
+    android_known: bool,
+    reading_android: bool,
+    again_android: bool,
+    /// The phone the user chose in the column, or a conversation opened asked for.
+    chosen: Option<Kind>,
     /// The conversation last marked read here, and its unread count then: marked once per new
     /// message, never in a loop with a service that keeps the count.
     marked: Option<(String, u32)>,
@@ -256,6 +276,8 @@ impl App {
         Self {
             section: Section::Messages,
             service: Service::Reading,
+            android: None,
+            kind: Kind::Iphone,
             pane: Pane::Empty,
             thread: Vec::new(),
             thread_key: None,
@@ -281,6 +303,11 @@ impl App {
             bus: None,
             reading: false,
             again: false,
+            android_said: None,
+            android_known: false,
+            reading_android: false,
+            again_android: false,
+            chosen: None,
             marked: None,
             asked: None,
             theme: ThemeFade::default(),
@@ -302,11 +329,60 @@ impl App {
         sherlock_ui::phone::app::NAME.get().to_owned()
     }
 
-    /// What the service said last, when it did.
+    /// What the service of the phone shown said last, when it did.
     pub fn snapshot(&self) -> Option<&Snapshot> {
-        match &self.service {
-            Service::Ready(snapshot) => Some(snapshot),
-            _ => None,
+        match self.kind {
+            Kind::Android => self.android.as_deref(),
+            Kind::Iphone => match &self.service {
+                Service::Ready(snapshot) => Some(snapshot),
+                _ => None,
+            },
+        }
+    }
+
+    /// The iPhone's card: `sherlockos-phone` with a phone, unless that phone is the Android
+    /// phone over Bluetooth (`service::same_phone`), which shows once.
+    pub fn iphone(&self) -> Option<&Snapshot> {
+        let Service::Ready(s) = &self.service else {
+            return None;
+        };
+        if s.phone.is_empty() && s.address.is_empty() {
+            return None;
+        }
+        let same = self
+            .android_said
+            .as_deref()
+            .is_some_and(|a| service::same_phone(s, a));
+        (!same).then_some(s)
+    }
+
+    /// The phones of the column: the iPhone, then the Android phone.
+    pub fn phones(&self) -> Vec<&Snapshot> {
+        self.iphone()
+            .into_iter()
+            .chain(self.android.as_deref())
+            .collect()
+    }
+
+    /// The phone to show: the one chosen while it is there (or not read yet), else the one
+    /// there, else the connected one, else the iPhone.
+    fn pick(&self) -> Kind {
+        let iphone = self.iphone();
+        let android = self.android.as_deref();
+        let there = |kind: Kind| match kind {
+            Kind::Iphone => iphone.is_some() || self.service == Service::Reading,
+            Kind::Android => android.is_some() || !self.android_known,
+        };
+        if let Some(kind) = self.chosen
+            && there(kind)
+        {
+            return kind;
+        }
+        match (iphone, android) {
+            (_, None) => Kind::Iphone,
+            (None, Some(_)) => Kind::Android,
+            (Some(i), Some(a)) if a.connected && !i.connected => Kind::Android,
+            (Some(_), Some(_)) => Kind::Iphone,
         }
     }
 
@@ -365,18 +441,30 @@ impl App {
             Message::Connected(Ok(bus)) => {
                 self.bus = Some(bus);
                 let read = self.read();
+                let android = self.read_android();
                 let asked = match self.asked.take() {
                     Some(open) => self.open(open),
                     None => Task::none(),
                 };
-                return Task::batch([read, asked]);
+                return Task::batch([read, android, asked]);
             }
             Message::Connected(Err(error)) => {
                 tracing::warn!(%error, "no session bus");
                 self.service = Service::Absent;
             }
-            Message::Changed => return Task::batch([self.read(), self.read_thread()]),
+            Message::Changed => {
+                return Task::batch([self.read(), self.read_android(), self.read_thread()]);
+            }
             Message::Read(read) => return self.took(read),
+            Message::AndroidRead(read) => return self.took_android(read),
+            Message::Show(kind) => {
+                self.chosen = Some(kind);
+                return Task::batch(self.settle(kind));
+            }
+            Message::SaveAttachment(id, part) => {
+                self.failure = None;
+                return self.ask(Ask::SaveAttachment { id, part });
+            }
             Message::ThreadRead(key, Ok(texts)) => {
                 if self.pane == Pane::Conversation(key.clone()) {
                     self.thread = texts;
@@ -558,7 +646,12 @@ impl App {
                 self.section = Section::Calls;
                 Task::none()
             }
-            Open::Conversation(key) => self.open_conversation(key),
+            Open::Conversation(key) => {
+                let kind = Kind::of_key(&key);
+                self.chosen = Some(kind);
+                self.kind = kind;
+                self.open_conversation(key)
+            }
         }
     }
 
@@ -601,6 +694,22 @@ impl App {
         )
     }
 
+    /// Reads `sherlockos-android`, once at a time.
+    fn read_android(&mut self) -> Task<Message> {
+        let Some(bus) = self.bus.clone() else {
+            return Task::none();
+        };
+        if self.reading_android {
+            self.again_android = true;
+            return Task::none();
+        }
+        self.reading_android = true;
+        Task::perform(
+            async move { service::read_android(&bus).await.map(Box::new) },
+            Message::AndroidRead,
+        )
+    }
+
     /// Reads the messages of the conversation open.
     fn read_thread(&self) -> Task<Message> {
         let (Some(bus), Pane::Conversation(key)) = (self.bus.clone(), &self.pane) else {
@@ -622,14 +731,18 @@ impl App {
         self.search_as(which, query, asked)
     }
 
-    /// A contacts' search for `which`, answered as `query` but asked as `asked`.
+    /// A contacts' search for `which` among the shown phone's, answered as `query` but asked
+    /// as `asked`.
     fn search_as(&self, which: Search, query: String, asked: String) -> Task<Message> {
         let Some(bus) = self.bus.clone() else {
             return Task::none();
         };
+        let kind = self.kind;
         Task::perform(
             async move {
-                let found = service::search(&bus, &asked).await.unwrap_or_default();
+                let found = service::search(&bus, kind, &asked)
+                    .await
+                    .unwrap_or_default();
                 Message::Found(which, query, found)
             },
             |message| message,
@@ -647,14 +760,15 @@ impl App {
         self.search_as(Search::Keypad, self.dialled.clone(), keypad_digits(&digits))
     }
 
-    /// Asks the service; its answer comes back as `Done`.
+    /// Asks the service of the phone that answers it; its answer comes back as `Done`.
     fn ask(&self, ask: Ask) -> Task<Message> {
         let Some(bus) = self.bus.clone() else {
             return Task::none();
         };
+        let kind = ask.target(self.kind);
         Task::perform(
             async move {
-                let done = service::ask(&bus, &ask).await;
+                let done = service::ask(&bus, kind, &ask).await;
                 (ask, done)
             },
             |(ask, done)| Message::Done(ask, done),
@@ -679,7 +793,7 @@ impl App {
                     self.dialled.clear();
                     self.dial_found.clear();
                 }
-                Task::batch([self.read(), self.read_thread()])
+                Task::batch([self.read(), self.read_android(), self.read_thread()])
             }
             Err(refusal) => {
                 // Marking read is quiet: the next read shows the count anyway.
@@ -691,78 +805,131 @@ impl App {
         }
     }
 
-    /// The service read: shown, the calls' durations followed, the conversation of a new
-    /// message opened once it is filed.
+    /// `sherlockos-phone` read.
     fn took(&mut self, read: Result<Box<Snapshot>, Unread>) -> Task<Message> {
         self.reading = false;
-        self.epoch = appearance_config::epoch_now();
-        let mut tasks = Vec::new();
+        let had_service = matches!(self.service, Service::Ready(_));
         match read {
-            Ok(snapshot) => {
-                let now = Instant::now();
-                self.now = now;
-                self.started.retain(|path, _| {
-                    snapshot.live_calls().any(|c| {
-                        &c.path == path && matches!(c.state, CallState::Active | CallState::Held)
-                    })
-                });
-                for call in snapshot.live_calls() {
-                    if call.state == CallState::Active {
-                        self.started.entry(call.path.clone()).or_insert(now);
-                    }
-                }
-                if snapshot.live_calls().next().is_none() {
-                    self.keypad = false;
-                    self.tones.clear();
-                }
-                let pending = self
-                    .pending
-                    .as_deref()
-                    .and_then(|n| snapshot.conversation_with(n))
-                    .map(|c| c.key.clone());
-                let gone = match &self.pane {
-                    Pane::Conversation(key) => snapshot.conversation(key).is_none(),
-                    _ => false,
-                };
-                // A message arriving in the conversation on screen is read.
-                let seen = match &self.pane {
-                    Pane::Conversation(key) if self.section == Section::Messages => snapshot
-                        .conversation(key)
-                        .filter(|c| c.unread > 0)
-                        .filter(|c| self.marked.as_ref() != Some(&(c.key.clone(), c.unread)))
-                        .map(|c| (c.key.clone(), c.unread)),
-                    _ => None,
-                };
-                let had_service = matches!(self.service, Service::Ready(_));
-                self.service = Service::Ready(snapshot);
-                if let Some(key) = pending {
-                    self.pending = None;
-                    tasks.push(self.open_conversation(key));
-                } else if gone && !self.thread.is_empty() {
-                    // Emptied by « Tout effacer »: nothing left to show.
-                    self.pane = Pane::Empty;
-                    self.thread.clear();
-                    self.thread_key = None;
-                }
-                if let Some((key, unread)) = seen {
-                    self.marked = Some((key.clone(), unread));
-                    tasks.push(self.ask(Ask::MarkRead(key)));
-                }
-                // The service came back: the searches are asked again.
-                if !had_service && self.contacts.is_some() {
-                    tasks.push(self.search(Search::Contacts, self.contacts_query.clone()));
-                }
-            }
+            Ok(snapshot) => self.service = Service::Ready(snapshot),
             Err(Unread::Absent) => self.service = Service::Absent,
             Err(Unread::Silent(error)) => {
                 tracing::warn!(%error, "the phone's service did not answer");
                 self.service = Service::Absent;
             }
         }
+        let mut tasks = self.settle(Kind::Iphone);
+        // The service came back: the searches are asked again.
+        if !had_service && matches!(self.service, Service::Ready(_)) && self.contacts.is_some() {
+            tasks.push(self.search(Search::Contacts, self.contacts_query.clone()));
+        }
         if std::mem::take(&mut self.again) {
             tasks.push(self.read());
         }
         Task::batch(tasks)
+    }
+
+    /// `sherlockos-android` read.
+    fn took_android(&mut self, read: Option<Box<Snapshot>>) -> Task<Message> {
+        self.reading_android = false;
+        self.android_known = true;
+        self.android_said = read;
+        let mut tasks = self.settle(Kind::Android);
+        if std::mem::take(&mut self.again_android) {
+            tasks.push(self.read_android());
+        }
+        Task::batch(tasks)
+    }
+
+    /// After a read of the service of `source`: the Android phone given HFP's calls, the phone
+    /// shown chosen, the calls' durations followed; then, when `source` is the phone shown,
+    /// what its read changes on screen: the conversation of a new message opened once it is
+    /// filed, a message on screen marked read.
+    fn settle(&mut self, source: Kind) -> Vec<Task<Message>> {
+        self.epoch = appearance_config::epoch_now();
+        let bluetooth = match &self.service {
+            Service::Ready(s) => Some(s.as_ref()),
+            _ => None,
+        };
+        self.android = self
+            .android_said
+            .as_deref()
+            .map(|a| Box::new(service::combine(bluetooth, a)));
+        let mut tasks = Vec::new();
+        let kind = self.pick();
+        if kind != self.kind {
+            self.kind = kind;
+            let kept = matches!(&self.pane, Pane::Conversation(key) if Kind::of_key(key) == kind);
+            if !kept {
+                self.pane = Pane::Empty;
+                self.thread.clear();
+                self.thread_key = None;
+                self.draft.clear();
+                self.to = None;
+                self.to_query.clear();
+                self.to_found.clear();
+                self.pending = None;
+            }
+            self.dial_found.clear();
+            self.contacts = None;
+            self.failure = None;
+            if self.section == Section::Contacts {
+                tasks.push(self.search(Search::Contacts, self.contacts_query.clone()));
+            }
+        }
+        let Some(snapshot) = self.snapshot().cloned() else {
+            return tasks;
+        };
+        let now = Instant::now();
+        self.now = now;
+        self.started.retain(|path, _| {
+            snapshot
+                .live_calls()
+                .any(|c| &c.path == path && matches!(c.state, CallState::Active | CallState::Held))
+        });
+        for call in snapshot.live_calls() {
+            if call.state == CallState::Active {
+                self.started.entry(call.path.clone()).or_insert(now);
+            }
+        }
+        if snapshot.live_calls().next().is_none() {
+            self.keypad = false;
+            self.tones.clear();
+        }
+        if source != self.kind {
+            return tasks;
+        }
+        let pending = self
+            .pending
+            .as_deref()
+            .and_then(|n| snapshot.conversation_with(n))
+            .map(|c| c.key.clone());
+        let gone = match &self.pane {
+            Pane::Conversation(key) => snapshot.conversation(key).is_none(),
+            _ => false,
+        };
+        // A message arriving in the conversation on screen is read.
+        let seen = match &self.pane {
+            Pane::Conversation(key) if self.section == Section::Messages => snapshot
+                .conversation(key)
+                .filter(|c| c.unread > 0)
+                .filter(|c| self.marked.as_ref() != Some(&(c.key.clone(), c.unread)))
+                .map(|c| (c.key.clone(), c.unread)),
+            _ => None,
+        };
+        if let Some(key) = pending {
+            self.pending = None;
+            tasks.push(self.open_conversation(key));
+        } else if gone && !self.thread.is_empty() {
+            // Emptied by « Tout effacer »: nothing left to show.
+            self.pane = Pane::Empty;
+            self.thread.clear();
+            self.thread_key = None;
+        }
+        if let Some((key, unread)) = seen {
+            self.marked = Some((key.clone(), unread));
+            tasks.push(self.ask(Ask::MarkRead(key)));
+        }
+        tasks
     }
 
     /// Whether a call is active: its duration counts each second.
