@@ -94,8 +94,6 @@ line, as in the bar's popup (`sherlock_ui::earbuds::devices`), or « Aucun appar
 donne le niveau de sa batterie. », then the switch, found by the search. The page reads the list
 when it opens and at each change of a source.
 
-![](../desktop/visual-check/references/control-room-bluetooth-batteries-wide-dark.png)
-
 ## Tests
 
 `system_services::batteries`: addresses read from a BlueZ path, a kernel supply and an address;
