@@ -3,27 +3,33 @@
 # screen size, a stand-in Windows entry and a stand-in snapshot in the boot menu (so that the
 # menu shows them, never booted), and the firmware's logo ignored by the kernel (bgrt_disable), so
 # that the splash shows without it. Runs in the build container of the bench (mtools). docs/boot-theme.md.
+# The theme's scale is sherlockos-boot-theme's for that screen (2 from 1600 lines); the language
+# English unless given (lot S-42).
 #
-#   disk-variant.sh <disk image> <copy> <WIDTHxHEIGHT>
+#   disk-variant.sh <disk image> <copy> <WIDTHxHEIGHT> [en|fr]
 set -euo pipefail
 
-[[ $# -eq 3 && -f "$1" && "$3" =~ ^[0-9]+x[0-9]+$ ]] || {
-    printf 'usage: disk-variant.sh <disk image> <copy> <WIDTHxHEIGHT>\n' >&2
+[[ ($# -eq 3 || $# -eq 4) && -f "$1" && "$3" =~ ^[0-9]+x[0-9]+$ && "${4:-en}" =~ ^(en|fr)$ ]] || {
+    printf 'usage: disk-variant.sh <disk image> <copy> <WIDTHxHEIGHT> [en|fr]\n' >&2
     exit 2
 }
 image="$1"
 copy="$2"
 size="$3"
+scale=1
+((${size#*x} < 1600)) || scale=2
+language="${4:-en}"
 # The EFI partition starts at 1 MiB (distro/disk/build.sh).
 esp="$copy@@1M"
 temp="$(mktemp -d)"
 trap 'rm -rf "$temp"' EXIT
 
 cp --sparse=always "$image" "$copy"
-mtype -i "$esp" ::/grub/sherlockos/settings.cfg | sed '/^set gfxmode=/d' >"$temp/settings.cfg"
+mtype -i "$esp" ::/grub/sherlockos/settings.cfg \
+    | sed '/^set gfxmode=/d; /^set sherlockos_scale=/d; /^set sherlockos_lang=/d' >"$temp/settings.cfg"
 # shellcheck disable=SC2016 # GRUB's variable.
-printf 'set gfxmode=%s\nset sherlockos_splash="${sherlockos_splash} bgrt_disable"\n' "$size" \
-    >>"$temp/settings.cfg"
+printf 'set gfxmode=%s\nset sherlockos_scale=%s\nset sherlockos_lang=%s\nset sherlockos_splash="${sherlockos_splash} bgrt_disable"\n' \
+    "$size" "$scale" "$language" >>"$temp/settings.cfg"
 cat >"$temp/other-systems.cfg" <<'CFG'
 # A stand-in for the bench's screenshots: no Windows is on this disk.
 set sherlockos_others=1
@@ -43,4 +49,5 @@ submenu '2026-11-28 12:00:00 | single | boot-test' --unrestricted {
 CFG
 mcopy -o -i "$esp" "$temp/settings.cfg" ::/grub/sherlockos/
 mcopy -o -i "$esp" "$temp/grub-btrfs.cfg" "$temp/other-systems.cfg" ::/grub/
-printf 'disk-variant: %s at %s, with a Windows entry and a snapshot\n' "$copy" "$size"
+printf 'disk-variant: %s at %s, scale %s, in %s, with a Windows entry and a snapshot\n' "$copy" "$size" \
+    "$scale" "$language"
