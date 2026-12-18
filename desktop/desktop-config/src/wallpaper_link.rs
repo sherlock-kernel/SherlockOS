@@ -153,9 +153,12 @@ pub fn arguments(link: &str, work: &Path, height: u32) -> Vec<OsString> {
     .into_iter()
     .map(OsString::from)
     .collect();
+    // yt-dlp's output templates, not text shown.
+    // check-language: allow-next-line
     arguments.push(format!("download:{PROGRESS} %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s").into());
     arguments.extend([
         "--print".into(),
+        // check-language: allow-next-line
         format!("after_move:{FILE} %(filepath)s").into(),
     ]);
     arguments.extend(["-f".into(), format.into()]);
