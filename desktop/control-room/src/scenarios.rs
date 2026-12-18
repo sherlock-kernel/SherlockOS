@@ -1463,6 +1463,7 @@ fn two_screens() -> Vec<crate::displays::Screen> {
             name: "eDP-1".into(),
             make: "BOE".into(),
             model: "Écran intégré".into(),
+            serial: String::new(),
             on: Some(Lit {
                 mode: laptop[0],
                 position: (0, 0),
@@ -1475,6 +1476,7 @@ fn two_screens() -> Vec<crate::displays::Screen> {
             name: "DP-1".into(),
             make: "DEL".into(),
             model: "Moniteur 27 pouces".into(),
+            serial: "ABC123".into(),
             on: Some(Lit {
                 mode: monitor[0],
                 position: (1280, 0),
@@ -1549,6 +1551,52 @@ fn a_screen_change_waits_for_keep_and_comes_back_without_it() {
             .position
     };
     assert_eq!((at("DP-1"), at("eDP-1")), ((0, 0), (-1280, 0)));
+}
+
+/// Lot Q-324: « Ajuster les bords » on the monitor, never on the laptop's own screen. The slider
+/// writes `screen-edges.conf` off the interface thread, by halves of a percent, under the
+/// screen's EDID names; « Automatique » gives it back to the compositor. The capture
+/// `displays-edges-wide-dark`, 3 % chosen.
+#[test]
+fn the_edges_of_a_screen_are_chosen_by_hand() {
+    use crate::displays::Event;
+    use crate::pages::displays::Change as Screens;
+    use desktop_config::screen_edges::{Config, Identity};
+    let _theme = in_theme(Theme::Dark);
+    let (_tmp, mut app) = bench("edges", Vec::new());
+    let _ = app.update(Message::Go(Page::Displays));
+    let (sender, _requests) = std::sync::mpsc::channel();
+    let event = |e| Message::Displays(Screens::Event(e));
+    let _ = app.update(event(Event::Ready(sender)));
+    let _ = app.update(event(Event::Screens(two_screens())));
+    let _ = app.update(Message::Displays(Screens::EdgesRead(Config::default())));
+    let file = app.paths.screen_edges.clone();
+    let monitor = Identity::new("DEL", "Moniteur 27 pouces", "ABC123");
+    let read = |wanted: Option<f64>| {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let found = Config::read(&file)
+                .map(|(c, _)| c.get(&monitor))
+                .ok()
+                .flatten();
+            if found == wanted || std::time::Instant::now() > until {
+                return found;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    };
+    // The laptop's own screen, shown first: no slider, nothing written.
+    let _ = app.update(Message::Displays(Screens::Edges(30)));
+    assert!(!file.exists());
+    let _ = app.update(Message::Displays(Screens::Select("DP-1".into())));
+    let _ = app.update(Message::Displays(Screens::Edges(23)));
+    assert_eq!(read(Some(2.5)), Some(2.5), "by halves");
+    let _ = app.update(Message::Displays(Screens::Edges(30)));
+    assert_eq!(read(Some(3.0)), Some(3.0));
+    app.settle();
+    capture(&app, "displays-edges-wide-dark", SIZES[0].0);
+    let _ = app.update(Message::Displays(Screens::EdgesAuto));
+    assert_eq!(read(None), None, "back to the compositor");
 }
 
 #[test]

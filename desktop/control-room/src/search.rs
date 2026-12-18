@@ -321,6 +321,7 @@ pub enum Setting {
     Refresh,
     Scale,
     Rotation,
+    Edges,
     MainDisplay,
     MainCard,
     DisplayOn,
@@ -548,12 +549,13 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 219] = [
+    pub const ALL: [Self; 220] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
         Self::Scale,
         Self::Rotation,
+        Self::Edges,
         Self::MainDisplay,
         Self::MainCard,
         Self::DisplayOn,
@@ -779,6 +781,7 @@ impl Setting {
             Self::Refresh => (Displays, t::REFRESH.get(), t::DISPLAY_WORDS.get()),
             Self::Scale => (Displays, t::SCALE.get(), t::DISPLAY_WORDS.get()),
             Self::Rotation => (Displays, t::ROTATION.get(), t::DISPLAY_WORDS.get()),
+            Self::Edges => (Displays, t::EDGES.get(), t::EDGES_WORDS.get()),
             Self::MainDisplay => (Displays, t::MAIN_DISPLAY.get(), t::DISPLAY_WORDS.get()),
             Self::MainCard => (Graphics, t::MAIN_CARD.get(), t::GRAPHICS_WORDS.get()),
             Self::DisplayOn => (Displays, t::DISPLAY_ON.get(), t::DISPLAY_WORDS.get()),

@@ -68,7 +68,7 @@ share-wifi-cut = Wi-Fi coupé pendant la réception
 share-wifi-cut-short = Coupé pendant la réception
 
 # Sending (lot AD-06): the menus, the picker, the progress, the notifications.
-share-send-to = Envoyer à un appareil Apple…
+share-send-to = Envoyer à un appareil…
 share-send-title = { $count ->
     [one] Envoyer un fichier à un appareil Apple
    *[other] Envoyer { $count } fichiers à un appareil Apple
@@ -77,6 +77,9 @@ share-send-searching = Recherche des appareils à proximité…
 share-send-none = Aucun appareil trouvé. Déverrouille l'appareil et ouvre son partage AirDrop, puis cherche de nouveau.
 share-send-wifi = Le Wi-Fi est coupé pendant l'envoi, puis se reconnecte tout seul.
 share-search-again = Chercher de nouveau
+# With an Android phone linked, when looking for Apple devices cuts the Wi-Fi (lot AN-10).
+share-search-apple = Chercher les appareils Apple
+share-search-apple-cuts = Chercher les appareils Apple coupe le Wi-Fi, et donc le téléphone, le temps de l'envoi.
 share-progress-title = Envoi à { $name }
 share-progress-waiting = En attente de l'accord de { $name }…
 share-progress-sending = Envoi en cours…
