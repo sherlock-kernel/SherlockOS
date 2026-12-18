@@ -16,6 +16,7 @@ mod appmenu;
 mod clipboard;
 mod dialogs;
 mod gtk_shell;
+mod remote_input;
 mod toplevels;
 mod workspaces;
 
@@ -69,6 +70,10 @@ pub(crate) struct Shell {
     clipboards: Vec<
         shell_protocol::clipboard::server::sherlock_clipboard_history_v1::SherlockClipboardHistoryV1,
     >,
+    /// Those of them that follow the text copied (version 2, lot AN-07b).
+    text_followers: Vec<
+        shell_protocol::clipboard::server::sherlock_clipboard_history_v1::SherlockClipboardHistoryV1,
+    >,
     /// The processes whose windows are dialogs of an application (lot Q-316).
     claims: dialogs::Claims,
 }
@@ -85,6 +90,7 @@ impl Shell {
         gtk_shell::create_global(dh);
         clipboard::create_global(dh);
         dialogs::create_global(dh);
+        remote_input::create_global(dh);
         Self::default()
     }
 
