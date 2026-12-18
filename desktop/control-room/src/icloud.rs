@@ -1,0 +1,413 @@
+//! « Compte Apple » on « Appareils Apple » (lot IC-05, ADR 0077, `docs/icloud.md`): Control
+//! Room's view of `sherlockos-icloud` on the session bus (`org.sherlockos.ICloud1`). It reads the
+//! account's properties, each call in a task with a time limit, and sends the form's Apple ID and
+//! password, the code, the text message asked, « Réessayer » and « Se déconnecter ». The service
+//! talks to Apple; nothing here does. The password is emptied from the form once sent.
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use iced::Task;
+use zbus::zvariant::OwnedValue;
+use zeroize::Zeroize;
+
+/// The service on the session bus.
+const NAME: &str = "org.sherlockos.ICloud1";
+const PATH: &str = "/org/sherlockos/ICloud1";
+
+/// Longest wait for a call.
+const TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The digits of a code.
+pub const CODE_LENGTH: usize = 6;
+
+/// What the service says.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Read {
+    /// `signed-out`, `signing-in`, `needs-code`, `ready`, `offline`, `needs-password`, `blocked`.
+    pub state: String,
+    pub apple_id: String,
+    pub name: String,
+    /// `icloud::Error::id`, empty for none.
+    pub error: String,
+    pub phones: Vec<(u32, String)>,
+    /// `device`, `sms:<id>` or empty.
+    pub code_sent: String,
+    pub kept: bool,
+}
+
+impl Read {
+    /// The number the text message went to, as Apple hides it.
+    pub fn sms_number(&self) -> Option<&str> {
+        let id: u32 = self.code_sent.strip_prefix("sms:")?.parse().ok()?;
+        self.phones
+            .iter()
+            .find(|(phone, _)| *phone == id)
+            .map(|(_, number)| number.as_str())
+    }
+
+    /// The phone the awaited code came to, 0 for a trusted device's.
+    pub fn sms_phone(&self) -> u32 {
+        self.code_sent
+            .strip_prefix("sms:")
+            .and_then(|id| id.parse().ok())
+            .unwrap_or(0)
+    }
+
+    /// Signed in, whatever iCloud allows: « Se déconnecter » is offered.
+    pub fn signed_in(&self) -> bool {
+        matches!(
+            self.state.as_str(),
+            "ready" | "offline" | "needs-password" | "blocked"
+        )
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum Msg {
+    /// Read again: the page opens, or a tick while it is shown.
+    Tick,
+    Read(Option<Read>),
+    AppleId(String),
+    Password(String),
+    SignIn,
+    Code(String),
+    SendCode,
+    Sms(u32),
+    Retry,
+    /// « Se déconnecter » asked: the confirmation shows.
+    AskSignOut,
+    /// The confirmation, or « Annuler » (`false`).
+    SignOut(bool),
+    /// « Annuler » while a code is awaited: the sign-in is dropped.
+    Cancel,
+    /// A call ended.
+    Done,
+}
+
+/// The card's state.
+#[derive(Debug, Default)]
+pub struct Icloud {
+    /// `None` while the service does not answer.
+    pub read: Option<Read>,
+    pub apple_id: String,
+    pub password: String,
+    pub code: String,
+    /// « Se déconnecter » waits for its confirmation.
+    pub asking_sign_out: bool,
+    /// A call was sent and its answer is not read yet: the buttons wait.
+    pub sent: bool,
+    /// The buttons « SMS au •• 42 », one per number Apple gave.
+    pub sms_labels: Vec<(u32, String)>,
+}
+
+impl Icloud {
+    /// The form can be sent: an Apple ID with an « @ » (or the account's own), a password.
+    pub fn ready(&self) -> bool {
+        let state = self.read.as_ref().map(|r| r.state.as_str());
+        let id = match state {
+            Some("needs-password") => true,
+            _ => self.apple_id.trim().contains('@'),
+        };
+        id && !self.password.is_empty() && !self.sent && state.is_some_and(|s| s != "signing-in")
+    }
+
+    pub fn update(&mut self, message: Msg) -> Task<Msg> {
+        match message {
+            Msg::Tick | Msg::Done => Task::perform(read(), Msg::Read),
+            Msg::Read(read) => {
+                if let Some(read) = &read {
+                    if read.state != "needs-code" {
+                        self.code.clear();
+                    }
+                    if read.state == "ready" {
+                        self.password.zeroize();
+                    }
+                    if read.signed_in() {
+                        self.apple_id.clone_from(&read.apple_id);
+                    }
+                    if read.state != "ready" {
+                        self.asking_sign_out &= read.signed_in();
+                    }
+                }
+                self.sent = false;
+                self.sms_labels = read
+                    .iter()
+                    .flat_map(|r| r.phones.iter())
+                    .map(|(id, number)| (*id, sherlock_ui::icloud::sms_to(number)))
+                    .collect();
+                self.read = read;
+                Task::none()
+            }
+            Msg::AppleId(id) => {
+                self.apple_id = id.chars().filter(|c| !c.is_control()).take(254).collect();
+                Task::none()
+            }
+            Msg::Password(mut password) => {
+                self.password.zeroize();
+                if password.len() <= 1024 {
+                    self.password = std::mem::take(&mut password);
+                }
+                password.zeroize();
+                Task::none()
+            }
+            Msg::SignIn => {
+                if !self.ready() {
+                    return Task::none();
+                }
+                let apple_id = match self.read.as_ref().filter(|r| r.state == "needs-password") {
+                    Some(read) => read.apple_id.clone(),
+                    None => self.apple_id.trim().to_owned(),
+                };
+                let password = std::mem::take(&mut self.password);
+                self.sent = true;
+                Task::perform(sign_in(apple_id, password), |()| Msg::Done)
+            }
+            Msg::Code(code) => {
+                self.code = code
+                    .chars()
+                    .filter(char::is_ascii_digit)
+                    .take(CODE_LENGTH)
+                    .collect();
+                // The sixth digit sends it, as on Apple's devices.
+                match self.code.len() == CODE_LENGTH {
+                    true => self.update(Msg::SendCode),
+                    false => Task::none(),
+                }
+            }
+            Msg::SendCode => {
+                if self.code.len() != CODE_LENGTH || self.sent {
+                    return Task::none();
+                }
+                let phone = self.read.as_ref().map_or(0, Read::sms_phone);
+                let code = std::mem::take(&mut self.code);
+                self.sent = true;
+                Task::perform(call(Call::Code(code, phone)), |()| Msg::Done)
+            }
+            Msg::Sms(phone) => {
+                self.code.clear();
+                Task::perform(call(Call::Sms(phone)), |()| Msg::Done)
+            }
+            Msg::Retry => {
+                self.sent = true;
+                Task::perform(call(Call::Retry), |()| Msg::Done)
+            }
+            Msg::AskSignOut => {
+                self.asking_sign_out = true;
+                Task::none()
+            }
+            Msg::SignOut(false) => {
+                self.asking_sign_out = false;
+                Task::none()
+            }
+            Msg::SignOut(true) | Msg::Cancel => {
+                self.asking_sign_out = false;
+                self.password.zeroize();
+                self.code.clear();
+                Task::perform(call(Call::SignOut), |()| Msg::Done)
+            }
+        }
+    }
+}
+
+/// The session bus, with the time limit.
+async fn bus() -> zbus::Result<zbus::Connection> {
+    zbus::connection::Builder::session()?
+        .method_timeout(TIMEOUT)
+        .build()
+        .await
+}
+
+/// The service's properties, when it runs: never started from here.
+async fn read() -> Option<Read> {
+    let bus = bus().await.ok()?;
+    let dbus = zbus::fdo::DBusProxy::new(&bus).await.ok()?;
+    let name = zbus::names::BusName::try_from(NAME).ok()?;
+    if !dbus.name_has_owner(name).await.ok()? {
+        return None;
+    }
+    let reply = bus
+        .call_method(
+            Some(NAME),
+            PATH,
+            Some("org.freedesktop.DBus.Properties"),
+            "GetAll",
+            &(NAME,),
+        )
+        .await
+        .ok()?;
+    let all: HashMap<String, OwnedValue> = reply.body().deserialize().ok()?;
+    Some(from_properties(&all))
+}
+
+/// The properties read, bounded: a property missing or of another type is empty.
+pub fn from_properties(all: &HashMap<String, OwnedValue>) -> Read {
+    let text = |key: &str| {
+        all.get(key)
+            .and_then(|v| String::try_from(v.clone()).ok())
+            .map(|s| s.chars().take(256).collect())
+            .unwrap_or_default()
+    };
+    let phones = all
+        .get("Phones")
+        .and_then(|v| Vec::<(u32, String)>::try_from(v.clone()).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .take(10)
+        .map(|(id, number)| (id, number.chars().take(32).collect()))
+        .collect();
+    Read {
+        state: text("State"),
+        apple_id: text("AppleId"),
+        name: text("Name"),
+        error: text("Error"),
+        phones,
+        code_sent: text("CodeSent"),
+        kept: all
+            .get("Kept")
+            .and_then(|v| bool::try_from(v.clone()).ok())
+            .unwrap_or(false),
+    }
+}
+
+/// `SignIn(apple_id, password)`; the password is emptied once sent.
+async fn sign_in(apple_id: String, mut password: String) {
+    let called = async {
+        let bus = bus().await?;
+        bus.call_method(
+            Some(NAME),
+            PATH,
+            Some(NAME),
+            "SignIn",
+            &(apple_id.as_str(), password.as_str()),
+        )
+        .await?;
+        zbus::Result::Ok(())
+    };
+    let result = called.await;
+    password.zeroize();
+    if let Err(error) = result {
+        tracing::warn!(%error, "the iCloud service: SignIn");
+    }
+}
+
+enum Call {
+    Code(String, u32),
+    Sms(u32),
+    Retry,
+    SignOut,
+}
+
+/// A call to the service; a failure is only logged: the next read shows the state.
+async fn call(call: Call) {
+    let called = async {
+        let bus = bus().await?;
+        match &call {
+            Call::Code(code, phone) => {
+                bus.call_method(
+                    Some(NAME),
+                    PATH,
+                    Some(NAME),
+                    "SendCode",
+                    &(code.as_str(), *phone),
+                )
+                .await?
+            }
+            Call::Sms(phone) => {
+                bus.call_method(Some(NAME), PATH, Some(NAME), "SendSms", &(*phone,))
+                    .await?
+            }
+            Call::Retry => {
+                bus.call_method(Some(NAME), PATH, Some(NAME), "Retry", &())
+                    .await?
+            }
+            Call::SignOut => {
+                bus.call_method(Some(NAME), PATH, Some(NAME), "SignOut", &())
+                    .await?
+            }
+        };
+        zbus::Result::Ok(())
+    };
+    if let Err(error) = called.await {
+        tracing::warn!(%error, "the iCloud service");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn with(state: &str) -> Icloud {
+        Icloud {
+            read: Some(Read {
+                state: state.to_owned(),
+                ..Read::default()
+            }),
+            ..Icloud::default()
+        }
+    }
+
+    #[test]
+    fn the_form_waits_for_an_apple_id_and_a_password() {
+        let mut icloud = with("signed-out");
+        assert!(!icloud.ready());
+        let _ = icloud.update(Msg::AppleId("ada@example.org".to_owned()));
+        assert!(!icloud.ready());
+        let _ = icloud.update(Msg::Password("secret".to_owned()));
+        assert!(icloud.ready());
+        // Sent: the password leaves the form.
+        let _ = icloud.update(Msg::SignIn);
+        assert!(icloud.password.is_empty() && icloud.sent && !icloud.ready());
+        // Without the service, nothing is sent.
+        let mut gone = Icloud::default();
+        let _ = gone.update(Msg::AppleId("ada@example.org".to_owned()));
+        let _ = gone.update(Msg::Password("secret".to_owned()));
+        assert!(!gone.ready());
+    }
+
+    #[test]
+    fn the_session_ended_asks_the_password_alone() {
+        let mut icloud = with("needs-password");
+        let _ = icloud.update(Msg::Password("secret".to_owned()));
+        assert!(icloud.ready());
+    }
+
+    #[test]
+    fn the_code_keeps_six_digits_and_the_sixth_sends_it() {
+        let mut icloud = with("needs-code");
+        let _ = icloud.update(Msg::Code("12a 3".to_owned()));
+        assert_eq!(icloud.code, "123");
+        assert!(!icloud.sent);
+        let _ = icloud.update(Msg::Code("1234567".to_owned()));
+        assert!(icloud.sent && icloud.code.is_empty());
+    }
+
+    #[test]
+    fn the_text_message_s_number_is_found() {
+        let read = Read {
+            phones: vec![(1, "•• 12".to_owned()), (3, "•• 42".to_owned())],
+            code_sent: "sms:3".to_owned(),
+            ..Read::default()
+        };
+        assert_eq!(read.sms_number(), Some("•• 42"));
+        assert_eq!(read.sms_phone(), 3);
+        let device = Read {
+            code_sent: "device".to_owned(),
+            ..read
+        };
+        assert_eq!((device.sms_number(), device.sms_phone()), (None, 0));
+    }
+
+    #[test]
+    fn properties_of_another_type_are_left_empty() {
+        let mut all = HashMap::new();
+        all.insert("State".to_owned(), OwnedValue::from(7u32));
+        all.insert(
+            "AppleId".to_owned(),
+            OwnedValue::try_from(zbus::zvariant::Value::from("a".repeat(1000))).unwrap(),
+        );
+        let read = from_properties(&all);
+        assert_eq!(read.state, "");
+        assert_eq!(read.apple_id.len(), 256);
+    }
+}

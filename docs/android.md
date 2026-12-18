@@ -212,3 +212,72 @@ Room's page (AN-05).
 **Tests** (`tests/battery.rs`): the fake phone paired, its level and charging given on a private
 bus as the surface reads them, a change, a level of -1 left out, the ring received by the phone,
 the phone gone from the list when its link ends.
+
+## The phone's music (lot AN-07)
+
+The `media` plugin asks the phone for its players at each link (`kdeconnect.mpris.request`
+`requestPlayerList`), then for each one's state, and merges the `kdeconnect.mpris` packets the
+phone sends at each change (they carry only what changed). The phone's player that plays, else
+the one heard last, is an MPRIS player of the session, `org.mpris.MediaPlayer2.kdeconnect_<device>`
+at `/org/mpris/MediaPlayer2`, its identity « Spotify (Galaxy S24) »: the bar's media card, the
+media keys and the earbuds' buttons show and drive it as any other player.
+
+| MPRIS | To the phone |
+| --- | --- |
+| `PlayPause`, `Play`, `Pause`, `Stop`, `Next`, `Previous` | `action` |
+| `Seek(µs)` | `Seek`, in microseconds |
+| `SetPosition(track, µs)` | `SetPosition`, in milliseconds |
+| `Volume` set | `setVolume`, 0 to 100 |
+
+`Position` runs on from the last position the phone said while it plays, never past the length.
+Out of reach or unpaired, the player's connection closes and its name leaves the bus. The phone's
+texts are cleaned and bounded, 16 players a phone at most; the album art is a path on the phone
+and is not shown. Android's KDE Connect gives its players once its notification access is granted
+(the same access the notifications need).
+
+**Not yet** (AN-07b): the clipboard both ways needs the compositor to hand the shell socket the
+copied text and to take one; the desktop's players on the phone.
+
+**Tests** (`tests/media.rs`): the fake phone paired, its two players listed and each asked for,
+Spotify playing shown on a private bus with its title and identity, `PlayPause`, `Next`, `Seek`
+and the volume sent back, a pause kept on the same player, the other player shown when it starts,
+the name gone when the link ends.
+
+## Files both ways (lot AN-10)
+
+As Phone Link's « Fichiers » and KDE Connect's sharing: what the phone shares with « Partager ›
+SherlockOS » (KDE Connect's target in Android's share sheet) comes to the computer, and the
+computer's files go to the phone from the same « Envoyer à un appareil… » as AirDrop's. The
+`files` plugin, `kdeconnect.share.request` both ways.
+
+| From the phone | On the computer |
+| --- | --- |
+| A file (`filename`, its payload) | Fetched from the phone's address with its pinned certificate into « Téléchargements » (`XDG_DOWNLOAD_DIR`), first as a hidden `.part` renamed once whole; a bar in a notification from 4 MiB; then « Fichier reçu » with its name, a click or « Afficher dans Evidence » shows it |
+| A text (`text`) | « Texte reçu », the text in the notification |
+| A link (`url`) | « Lien reçu », opened in the browser only on « Ouvrir le lien », `http` and `https` only; anything else is not shown |
+
+The name the phone gives loses its folders, control and direction characters and a leading dot,
+is cut to 255 bytes with its extension kept, and never replaces a file (`photo (2).jpg`). A file
+above 64 GiB, or larger than the disk's free room, is refused before anything is fetched; one
+that does not come whole is removed and said (« Fichier non reçu »).
+
+**Sending.** Evidence's « Envoyer à un appareil… » (and the desktop's items, the launcher's
+action on a file) opens the sharing agent's picker (`docs/apple-devices.md`), where the paired
+phones linked now come first. Picked, the agent calls `SendFiles(device, files)` on
+`org.sherlockos.Android1.Files` (the same object as `org.sherlockos.Android1`): each file is
+offered on a port of 1739 to 1764 to the phone's address only, inside TLS with its pin, the phone
+told its name and size; a notification shows the bar, then « Envoyé à « Galaxy S24 » » or what
+went wrong. `Linked() → a(ss)` lists the phones. The phone puts what it receives in its own
+« Download » folder, as KDE Connect does.
+
+**Where the menus look.** `$XDG_RUNTIME_DIR/sherlockos-android/linked` exists while a paired
+phone is linked: Evidence, the desktop and the launcher show « Envoyer à un appareil… » then, as
+they do for the sharing agent's card, without waking anything.
+
+**Tests** (`tests/files.rs`, the fake phone and a fake notification daemon on a private bus): the
+marker while linked, a photo with a path for a name fetched whole into the downloads folder, the
+same name again kept beside it, a text and a link shown, a script's link not, files sent with
+`SendFiles` fetched by the phone over TLS with the computer's pin, nothing sent that is not a file
+or to a phone not linked, the marker gone at the unpairing. The share agent's tests: a phone
+offered alone when the radio would cut the Wi-Fi, picked and handed over; the Apple devices
+looked for when asked; a phone alone enough to send.

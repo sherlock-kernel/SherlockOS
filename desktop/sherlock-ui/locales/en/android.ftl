@@ -9,3 +9,24 @@ android-pair-refuse = Refuse
 # The keyring's items, as Seahorse or KeePassXC lists them.
 android-keyring-own = SherlockOS: this computer's key for KDE Connect
 android-keyring-phone = SherlockOS: Android phone “{ $name }”
+
+# Files with the phone (lot AN-10): what it shares, what is sent to it. The phone's name is the
+# notification's application.
+android-receiving = Receiving a file…
+android-file-received = File received
+android-text-received = Text received
+android-link-received = Link received
+android-open-link = Open link
+android-show = Show in Evidence
+android-receive-failed = File not received
+android-receive-failed-body = “{ $file }” did not arrive whole. Send it again from the phone.
+android-sending = Sending to “{ $name }”…
+android-sent = Sent to “{ $name }”
+android-send-failed = Couldn't send to “{ $name }”
+android-send-failed-body = The phone didn't answer. Check that it's on the same Wi-Fi with KDE Connect open, then try again.
+android-files = { $count ->
+    [one] { $count } file
+   *[other] { $count } files
+}
+# The name of a file the phone sent without one.
+android-file = file

@@ -8,3 +8,22 @@ pub const PAIR_ACCEPT: Tr = Tr("android-pair-accept");
 pub const PAIR_REFUSE: Tr = Tr("android-pair-refuse");
 /// The keyring's item of the computer's key; a phone's takes its name (`android-keyring-phone`).
 pub const KEYRING_OWN: Tr = Tr("android-keyring-own");
+
+/// Files with the phone (lot AN-10): the notifications' titles and buttons. Those with the
+/// phone's name: `android-sending`, `android-sent`, `android-send-failed`; with the file's:
+/// `android-receive-failed-body`.
+pub const RECEIVING: Tr = Tr("android-receiving");
+pub const FILE_RECEIVED: Tr = Tr("android-file-received");
+pub const TEXT_RECEIVED: Tr = Tr("android-text-received");
+pub const LINK_RECEIVED: Tr = Tr("android-link-received");
+pub const OPEN_LINK: Tr = Tr("android-open-link");
+pub const SHOW_IN_EVIDENCE: Tr = Tr("android-show");
+pub const RECEIVE_FAILED: Tr = Tr("android-receive-failed");
+pub const SEND_FAILED_BODY: Tr = Tr("android-send-failed-body");
+/// The name of a file the phone sent without one.
+pub const FILE: Tr = Tr("android-file");
+
+/// « 3 fichiers ».
+pub fn files(count: usize) -> String {
+    crate::t!("android-files", count = count)
+}

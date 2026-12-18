@@ -13,7 +13,7 @@ use std::time::Duration;
 
 pub struct Bus {
     daemon: Child,
-    address: String,
+    pub address: String,
     dir: PathBuf,
 }
 
