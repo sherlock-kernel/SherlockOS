@@ -47,7 +47,7 @@ fn headset() -> Device {
     device(
         "/org/bluez/hci0/dev_00_1B_66_00_00_01",
         "Casque WH-1000XM4",
-        Kind::Audio,
+        Kind::Headphones,
         true,
     )
 }

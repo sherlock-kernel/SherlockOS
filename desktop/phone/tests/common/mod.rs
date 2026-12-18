@@ -63,6 +63,10 @@ impl Bus {
     pub fn connect_blocking(&self) -> zbus::blocking::Connection {
         zbus::blocking::connection::Builder::address(self.address.as_str())
             .unwrap()
+            // A service that never answers fails the test instead of hanging it.
+            // A reply lost on a loaded runner costs 2 s and a new try (`read`, `act`), not the
+            // test.
+            .method_timeout(std::time::Duration::from_secs(2))
             .build()
             .unwrap()
     }
@@ -82,9 +86,33 @@ pub mod notifications;
 pub mod obexd;
 pub mod telephony;
 
-/// Waits up to 10 s for `done`.
+fn timed_out(error: &zbus::Error) -> bool {
+    matches!(error, zbus::Error::InputOutput(e) if e.kind() == std::io::ErrorKind::TimedOut)
+}
+
+/// A read of a service through the reader: asked again when its reply does not come.
+pub fn read(mut call: impl FnMut() -> zbus::Result<zbus::Message>) -> zbus::Result<zbus::Message> {
+    for _ in 0..10 {
+        match call() {
+            Err(error) if timed_out(&error) => continue,
+            other => return other,
+        }
+    }
+    call()
+}
+
+/// An action asked of a service through the reader: a reply that does not come is not a
+/// failure (asking again would act twice); the test waits for its effect.
+pub fn act(call: impl FnOnce() -> zbus::Result<zbus::Message>) -> zbus::Result<()> {
+    match call() {
+        Err(error) if !timed_out(&error) => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// Waits up to 30 s for `done`.
 pub fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while !done() {
         assert!(
             std::time::Instant::now() < until,

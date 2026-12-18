@@ -17,7 +17,7 @@ use iced::futures::stream::{self, BoxStream};
 use iced::futures::{Future, StreamExt};
 use sherlock_ui::control_room::texts as t;
 use system_services::Problem;
-use system_services::bluetooth::{self, Asked, Bluetooth, Device, Kind, Pairing, Reply, Trouble};
+use system_services::bluetooth::{self, Asked, Bluetooth, Device, Pairing, Reply, Trouble};
 use zbus::Connection;
 
 /// Longest wait for a read, and for an action (polkit may ask the user).
@@ -83,6 +83,12 @@ pub struct State {
     pub mode_failed: Option<String>,
     /// Every device's battery (lot PH-03), read when the page opens and at each change.
     pub batteries: Vec<system_services::batteries::Device>,
+    /// How sound goes to each headset (lot PH-04c), read when the page opens, at each change of
+    /// BlueZ and of the sound devices: WirePlumber switches to the call profile while an
+    /// application uses the microphone.
+    pub links: Vec<system_services::audio::Link>,
+    /// `pactl`, or the tests' stand-in, for the links.
+    pub pactl: system_services::audio::Pactl,
     /// The paired devices and those around, as rows that arrive and leave (lot UX-12): a
     /// device found opens its place, one that is gone closes it.
     pub mine: Rows,
@@ -123,6 +129,9 @@ pub enum Msg {
     /// A source of the devices' batteries changed: read them again (lot PH-03).
     BatteriesChanged,
     Batteries(Vec<system_services::batteries::Device>),
+    /// The sound devices changed (`pactl subscribe`): read the headsets' links again.
+    LinksChanged,
+    Links(Vec<system_services::audio::Link>),
 }
 
 /// Runs `call` on the system bus for actions; its result comes back as `Msg::Done`.
@@ -194,6 +203,19 @@ pub fn read_batteries() -> Task<Msg> {
     )
 }
 
+/// Reads how sound goes to each headset (lot PH-04c); nothing when `pactl` does not answer.
+pub fn read_links(pactl: system_services::audio::Pactl) -> Task<Msg> {
+    Task::perform(
+        async move {
+            pactl.bluetooth_links().unwrap_or_else(|problem| {
+                tracing::debug!(%problem, "the headsets' links not read");
+                Vec::new()
+            })
+        },
+        Msg::Links,
+    )
+}
+
 /// What BlueZ, the earbuds' service and the batteries' sources announce, while the page is
 /// open; nothing without a bus.
 pub fn changes() -> BoxStream<'static, Msg> {
@@ -261,8 +283,8 @@ pub fn failure(problem: &Problem, device: Option<&Device>) -> String {
         Trouble::InProgress => return t::BT_IN_PROGRESS.get().to_owned(),
         Trouble::NoAnswer => match device {
             Some(d) if d.paired => t::BT_NO_ANSWER,
-            Some(d) if d.apple && d.kind == Kind::Audio => t::BT_NO_ANSWER_APPLE,
-            Some(d) if d.kind == Kind::Audio => t::BT_NO_ANSWER_AUDIO,
+            Some(d) if d.apple && d.kind.is_audio() => t::BT_NO_ANSWER_APPLE,
+            Some(d) if d.kind.is_audio() => t::BT_NO_ANSWER_AUDIO,
             _ => t::BT_NO_ANSWER_PAIRING,
         },
         Trouble::Rejected => t::BT_REJECTED,
@@ -332,7 +354,12 @@ impl State {
     pub fn open(&mut self) -> Task<Msg> {
         self.failure = None;
         self.mode_failed = None;
-        Task::batch([read(), read_earbuds(), read_batteries()])
+        Task::batch([
+            read(),
+            read_earbuds(),
+            read_batteries(),
+            read_links(self.pactl.clone()),
+        ])
     }
 
     /// The earbuds read: a mode asked is forgotten once the earbuds confirm it, report
@@ -483,6 +510,8 @@ impl State {
             Msg::EarbudsChanged => return read_earbuds(),
             Msg::BatteriesChanged => return read_batteries(),
             Msg::Batteries(devices) => self.batteries = devices,
+            Msg::LinksChanged => return read_links(self.pactl.clone()),
+            Msg::Links(links) => self.links = links,
             Msg::Earbuds(entries) => self.earbuds_read(entries),
             Msg::Mode(path, mode) => return self.choose_mode(path, mode),
             Msg::ModeAsked(_, Ok(())) => {}
@@ -560,7 +589,7 @@ mod tests {
         let device = |path: &str, name: &str, paired, connected| Device {
             path: path.to_owned(),
             name: name.to_owned(),
-            kind: Kind::Audio,
+            kind: Kind::Headset,
             paired,
             connected,
             battery: Some(80),
@@ -588,7 +617,7 @@ mod tests {
         let headset = |apple| Device {
             path: String::from("/dev/9"),
             name: String::from("AirPods Pro"),
-            kind: Kind::Audio,
+            kind: Kind::Headset,
             paired: false,
             connected: false,
             battery: None,

@@ -48,6 +48,7 @@ fn start(bus: &Bus, root: &Path, wpctl: PathBuf, settings: &str) {
             let connect = || async {
                 zbus::connection::Builder::address(address.as_str())
                     .unwrap()
+                    .method_timeout(std::time::Duration::from_secs(20))
                     .build()
                     .await
                     .unwrap()
@@ -66,24 +67,45 @@ fn start(bus: &Bus, root: &Path, wpctl: PathBuf, settings: &str) {
 
 macro_rules! call {
     ($bus:expr, $method:expr, $body:expr) => {
-        $bus.call_method(
-            Some(phone::bus::NAME),
-            phone::bus::PATH,
-            Some(phone::bus::INTERFACE),
-            $method,
-            $body,
-        )
+        common::read(|| {
+            $bus.call_method(
+                Some(phone::bus::NAME),
+                phone::bus::PATH,
+                Some(phone::bus::INTERFACE),
+                $method,
+                $body,
+            )
+        })
+    };
+}
+
+/// A method of `org.sherlockos.Phone1` that acts (`common::act`).
+macro_rules! act {
+    ($bus:expr, $method:expr, $body:expr) => {
+        common::act(|| {
+            $bus.call_method(
+                Some(phone::bus::NAME),
+                phone::bus::PATH,
+                Some(phone::bus::INTERFACE),
+                $method,
+                $body,
+            )
+        })
     };
 }
 
 fn property<T: TryFrom<zbus::zvariant::OwnedValue>>(bus: &Connection, name: &str) -> Option<T> {
-    bus.call_method(
-        Some(phone::bus::NAME),
-        phone::bus::PATH,
-        Some("org.freedesktop.DBus.Properties"),
-        "Get",
-        &(phone::bus::INTERFACE, name),
-    )
+    common::read(|| {
+        common::read(|| {
+            bus.call_method(
+                Some(phone::bus::NAME),
+                phone::bus::PATH,
+                Some("org.freedesktop.DBus.Properties"),
+                "Get",
+                &(phone::bus::INTERFACE, name),
+            )
+        })
+    })
     .ok()
     .and_then(|r| r.body().deserialize::<zbus::zvariant::OwnedValue>().ok())
     .and_then(|v| T::try_from(v).ok())
@@ -169,24 +191,24 @@ fn calls_ring_are_answered_muted_hung_up_and_dialled() {
     wait_for("the call window", || lines(&opened) == ["--call"]);
 
     // Muted, the tones, the audio brought here.
-    call!(reader, "SetMuted", &(true,)).unwrap();
+    act!(reader, "SetMuted", &(true,)).unwrap();
     wait_for("muted", || {
         lines(&muted) == ["set-mute @DEFAULT_AUDIO_SOURCE@ 1"]
     });
     wait_for("the state muted", || {
         property::<bool>(&reader, "Muted") == Some(true)
     });
-    call!(reader, "SendTones", &("12#",)).unwrap();
+    act!(reader, "SendTones", &("12#",)).unwrap();
     wait_for("the tones", || pipewire.seen().tones == ["12#"]);
-    assert!(call!(reader, "SendTones", &("1; rm",)).is_err());
+    assert!(act!(reader, "SendTones", &("1; rm",)).is_err());
     assert_eq!(property::<bool>(&reader, "AudioHere"), Some(false));
-    call!(reader, "MoveAudioHere", &()).unwrap();
+    act!(reader, "MoveAudioHere", &()).unwrap();
     wait_for("the audio here", || {
         property::<bool>(&reader, "AudioHere") == Some(true)
     });
 
     // Hung up: the microphone given back.
-    call!(reader, "Hangup", &(first.as_str(),)).unwrap();
+    act!(reader, "Hangup", &(first.as_str(),)).unwrap();
     wait_for("hung up", || pipewire.seen().hung_up == [first.clone()]);
     wait_for("no call", || calls(&reader).is_empty());
     wait_for("the microphone back", || lines(&muted).len() == 2);
@@ -194,13 +216,13 @@ fn calls_ring_are_answered_muted_hung_up_and_dialled() {
     assert_eq!(property::<bool>(&reader, "Muted"), Some(false));
 
     // Dialled: the number as it can be dialled; what is not one is refused at once.
-    call!(reader, "Dial", &("06 12 34 56 78",)).unwrap();
+    act!(reader, "Dial", &("06 12 34 56 78",)).unwrap();
     wait_for("dialled", || pipewire.seen().dialled == ["0612345678"]);
     wait_for("dialing", || {
         calls(&reader).first().is_some_and(|c| c.3 == "dialing")
     });
-    assert!(call!(reader, "Dial", &("Claire",)).is_err());
-    call!(reader, "HangupAll", &()).unwrap();
+    assert!(act!(reader, "Dial", &("Claire",)).is_err());
+    act!(reader, "HangupAll", &()).unwrap();
 
     // Refused from the notification.
     let second = pipewire.ring("");

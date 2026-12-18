@@ -744,6 +744,10 @@ come from Phone Link (PL-*) and KDE Connect (AN-*) through the interface of PH-0
 | PH-02 | « Batteries » in the bar: the earbuds' battery of EB-10 becomes the devices' one, and its popup lists every device with its type's icon, its gauge, its level and its charging, AirPods as left, right and case | Done (#1369) |
 | PH-03 | A device's battery running low: a notification at 20 % and at 10 %, once each on the way down, never while it charges; « Batteries » in Control Room › Bluetooth with every device and « Prévenir quand un appareil est presque vide » | Done (#1373) |
 | PH-04 | Peripherals at the level of Windows 11 and macOS: the type's icon of each device in the bar's and Control Room's lists, connect and disconnect from the bar, a headset's codec and profile (« Haute qualité (AAC) », « Appel (mSBC) » while its microphone is used), AirPods' own settings over AAP (wear detection, press speed and hold duration, the modes of the long press) | Planned |
+| PH-04a | The captures no reference names: `visual-check check` lists them, keeps them in `screenshots-diff` and fails, unless `references/unreferenced.txt` lists them with why (`docs/ci.md`); `control-room-bluetooth-batteries-wide-dark` of PH-03, never compared, gets its reference | Done (#1386) |
+| PH-04b | Each device's icon in the bar's and Control Room's lists and the batteries: earbuds (AirPods by Apple's product, LE appearances), headphones, a headset, a speaker, a watch (classes and appearances BlueZ leaves vague), mouse, keyboard, phone, controller (`docs/batteries.md`) | Done (#1387) |
+| PH-04c | A headset's codec and profile on its line in the bar and Control Room: « Haute qualité (AAC) », « Appel (mSBC) » while an application uses its microphone (WirePlumber's switch, kept off by EB-06 while the computer's microphone serves calls), « LE Audio (LC3) »; read from PipeWire's nodes, following `pactl subscribe` (`docs/batteries.md`) | Done (#1389) |
+| PH-04e | Logitech's HID++ read by us when UPower lacks a level: not done. The kernel's `hid-logitech-hidpp` already reads HID++ for Unifying and Bolt receivers and gives UPower the level, and Logitech's Bluetooth mice give BlueZ theirs through the Battery Service; reading HID++ ourselves would need `hidraw` access for the user (a udev rule) and a protocol per generation, for the few devices the kernel does not know. To reconsider if a mouse is reported without a level | Not planned |
 
 ## Files with Apple devices
 
@@ -780,7 +784,7 @@ FUSE, the state of each file, a fake iCloud server for every test.
 | IC-05 | Control Room: « Compte Apple » first on « Appareils Apple » (shown always): the form, the six boxes of the code, « Recevoir un SMS », the errors in French, the account once signed in, « Se déconnecter » | Planned |
 | IC-06 | The FUSE file system of iCloud Drive: the tree from the cache, a file downloaded when opened, sent when closed, the state of each file as an extended attribute, the cache's room, offline | Planned |
 | IC-07 | Evidence: the « iCloud » section with « iCloud Drive », the state of each file, « Télécharger maintenant », « Toujours conserver sur cet appareil », « Libérer de l'espace », the offline banner, the onboarding card | Planned |
-| IC-08 | iCloud Photos' calls: the library by pages, the smart albums, the user's albums, the originals, the Live Photos' videos, the renderings; against the fake server | Planned |
+| IC-08 | iCloud Photos' calls: the library by pages, the smart albums, the user's albums, the originals, the Live Photos' videos, the renderings; against the fake server | Done (#1391) |
 | IC-09 | « Photos iCloud » in the file system and Evidence: « Photothèque » by month, « Favoris », « Vidéos », the albums, thumbnails from Apple's renderings, HEIC and Live Photos | Planned |
 | IC-10 | Advanced Data Protection: the approval on a trusted device (`enableDeviceConsentForPCS`, `requestPCS`), asked again when it expires | Planned |
 | IC-11 | Calendars: CalDAV with an app-specific password, the events in the bar's calendar panel | Planned |
@@ -806,7 +810,7 @@ group conversation, no media.
 | PL-06 | Calls: HFP's hands-free role through PipeWire's `org.pipewire.Telephony`, the incoming call's notification with « Répondre » and « Refuser », dialling, hanging up, « Muet », the keypad; tested against a fake telephony service | Done |
 | PL-07 | « Téléphone », the application: conversations and replies with iOS' limits said, calls and the dial pad, the call window; captures | Planned |
 | PL-08 | Control Room › « Téléphone »: the guided set-up (pairing, the iPhone's « Afficher les notifications » and « Synchroniser les contacts »), the state and switch of each part, the iPhone's applications each with « Muet », « Tout effacer »; the owner's test plan | Done |
-| PL-09 | The iPhone's battery (BlueZ's `Battery1`: HFP's `battchg`, or the BLE Battery Service; charging unknown) fed into the desktop's shared « Batteries » surface once it lands | Planned |
+| PL-09 | The iPhone's battery (BlueZ's `Battery1`: HFP's `battchg`, or the BLE Battery Service; charging unknown) fed into the desktop's shared « Batteries » surface once it lands | Done |
 
 ## Android phones
 
@@ -967,6 +971,11 @@ Room's search, kept in its program's settings file, and keeps today's look by de
 | PZ-10 | « Allures »: looks that set several of these at once (accent, wallpaper, corners, glass, dock, text), as Plasma's global themes, previewed, applied and undone in one click | Done (#1351) |
 | PZ-11 | Icon theme for the applications: SherlockOS's or an installed freedesktop theme, for the dock, the launcher, Evidence and GTK (`icon-theme`) | Done (#1353) |
 | PZ-12 | Sounds: a sound theme (SherlockOS's, freedesktop's), the desktop's sounds on or off (notification, volume keys, screenshot, trash) | Done (#1352) |
+| PZ-13 | Video wallpapers: `video` of `wallpaper.conf` played in a loop without sound over its still (`path`), with the fit modes; mpv out of the compositor, in bubblewrap's sandbox, decoding on the GPU (VA-API, NVDEC), its window's dmabuf drawn as the wallpaper without a copy; paused while locked or dark; the benchmark and the plan in `docs/appearance.md`, ADR 0080 | Done (#1384) |
+| PZ-14 | The video's power: paused under a fullscreen window or a game, when every screen is covered, in the game mode, on battery (always, below a threshold, never); a lower frame rate; its cost on the processor and the GPU measured | Planned |
+| PZ-15 | « Apparence »: « Ajouter une vidéo… » (file chooser), the still and a short preview made by mpv, video tiles animated on hover, « Retirer de la liste », the power settings, found by search | Planned |
+| PZ-16 | « Ajouter depuis un lien… »: yt-dlp downloads the video alone, at the screen's height at most, without cookies, into a cache of its own, with its progress and its errors in French; the cache's size, « Supprimer » | Planned |
+| PZ-17 | A collection of free animated wallpapers, if their licences are clean and their size reasonable; otherwise none | Planned |
 
 ## Beyond the first beta
 

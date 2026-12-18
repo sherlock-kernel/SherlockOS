@@ -351,6 +351,18 @@ impl Client {
         Ok(answer)
     }
 
+    /// The query of iCloud.com's calls: its build, the frame's identifier and the account's.
+    pub(crate) fn client_params(&self) -> String {
+        let mut params = format!(
+            "clientBuildNumber=2534Project66&clientMasteringNumber=2534B22&clientId={}",
+            self.data.frame
+        );
+        if !self.data.dsid.is_empty() {
+            params.push_str(&format!("&dsid={}", self.data.dsid));
+        }
+        params
+    }
+
     /// One call to iCloud's setup.
     pub(crate) fn setup_call(
         &mut self,
@@ -361,13 +373,8 @@ impl Client {
     ) -> Result<Answer, Error> {
         let mut url = format!("{}{path}", self.endpoints.setup);
         if with_params {
-            url.push_str(&format!(
-                "?clientBuildNumber=2534Project66&clientMasteringNumber=2534B22&clientId={}",
-                self.data.frame
-            ));
-            if !self.data.dsid.is_empty() {
-                url.push_str(&format!("&dsid={}", self.data.dsid));
-            }
+            url.push('?');
+            url.push_str(&self.client_params());
         }
         let headers = self.icloud_headers();
         let answer = self.http.send(Call {

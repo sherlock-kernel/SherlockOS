@@ -825,7 +825,7 @@ fn captures_of_the_bluetooth_page() {
             device(
                 "/dev/1",
                 "Casque WH-1000XM4",
-                Kind::Audio,
+                Kind::Headphones,
                 true,
                 true,
                 Some(80),
@@ -841,7 +841,7 @@ fn captures_of_the_bluetooth_page() {
             device(
                 "/dev/3",
                 "Enceinte du salon",
-                Kind::Audio,
+                Kind::Speaker,
                 false,
                 false,
                 None,
@@ -877,16 +877,46 @@ fn captures_of_the_bluetooth_page() {
                 wear: (String::from("in-ear"), String::from("in-ear")),
             };
             // Lot PH-03: « Batteries », every device's level, and the switch of the warnings.
+            // Lot PH-04c: the headset, at its real BlueZ path, says how sound goes to it.
+            let mut linked = read.clone();
+            linked.devices[0].path = String::from("/org/bluez/hci0/dev_00_1B_66_00_00_01");
+            let link = |profile, codec| {
+                vec![system_services::audio::Link {
+                    address: String::from("00:1B:66:00:00:01"),
+                    profile,
+                    codec: Some(codec),
+                }]
+            };
+            use system_services::audio::Profile;
+            let _ = app.update(Message::Bluetooth(Msg::Read(Ok(linked))));
+            let _ = app.update(Message::Bluetooth(Msg::Links(link(
+                Profile::Listening,
+                "AAC",
+            ))));
             let _ = app.update(Message::Bluetooth(Msg::Batteries(sample_batteries())));
             app.settle();
             let path = capture(&app, "bluetooth-batteries-wide-dark", SIZES[0].0);
             assert!(path.exists());
             {
                 let mut ui = simulator(&app, SIZES[0].0);
-                for text in ["AirPods de Dorian", "MX Master 3", "18\u{202F}%"] {
+                for text in [
+                    "AirPods de Dorian",
+                    "MX Master 3",
+                    "18\u{202F}%",
+                    "Connecté · 80\u{202F}% · Haute qualité (AAC)",
+                ] {
                     assert!(ui.find(text).is_ok(), "{text} missing from « Batteries »");
                 }
             }
+            // An application uses the microphone: WirePlumber's call profile, said at once.
+            let _ = app.update(Message::Bluetooth(Msg::Links(link(Profile::Call, "mSBC"))));
+            {
+                let mut ui = simulator(&app, SIZES[0].0);
+                let call = "Connecté · 80\u{202F}% · Appel (mSBC)";
+                assert!(ui.find(call).is_ok(), "{call} missing");
+            }
+            let _ = app.update(Message::Bluetooth(Msg::Links(Vec::new())));
+            let _ = app.update(Message::Bluetooth(Msg::Read(Ok(read.clone()))));
             let _ = app.update(Message::Bluetooth(Msg::Batteries(Vec::new())));
             let _ = app.update(Message::Bluetooth(Msg::Earbuds(vec![entry])));
             app.settle();
@@ -934,7 +964,7 @@ fn captures_of_the_bluetooth_page() {
             // left out of the list; the pairing of AirPods that did not answer says why.
             app.bluetooth.asked = None;
             app.bluetooth.busy = None;
-            let airpods = device("/dev/4", "AirPods Pro", Kind::Audio, false, false, None);
+            let airpods = device("/dev/4", "AirPods Pro", Kind::Earbuds, false, false, None);
             let airpods = Device {
                 apple: true,
                 ..airpods
@@ -3082,7 +3112,7 @@ fn the_dynamic_lock_takes_a_paired_phone() {
     let headset = device(
         "/org/bluez/hci0/dev_00_1B_66_00_00_01",
         "Casque WH-1000XM4",
-        DeviceKind::Audio,
+        DeviceKind::Headphones,
         true,
         Some(80),
     );
