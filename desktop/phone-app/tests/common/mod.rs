@@ -405,6 +405,9 @@ pub struct AndroidState {
     pub conversations: Vec<Row>,
     pub lines: HashMap<String, Vec<AndroidLine>>,
     pub contacts: Vec<(String, String)>,
+    /// The phone's call (lot AN-09): number, name, `ringing` or `talking`, silenced.
+    pub call: Option<(String, String, String, bool)>,
+    pub recent: Vec<(String, String, String, i64)>,
     pub asked: Vec<String>,
 }
 
@@ -499,6 +502,41 @@ impl FakeAndroidPhone {
             .collect()
     }
 
+    #[allow(clippy::type_complexity)]
+    fn call_list(&self) -> Vec<(String, String, String, bool, i64, Vec<u8>)> {
+        let state = self.0.lock().unwrap();
+        state
+            .call
+            .iter()
+            .map(|(number, name, what, silenced)| {
+                (
+                    number.clone(),
+                    name.clone(),
+                    what.clone(),
+                    *silenced,
+                    1_797_601_000,
+                    Vec::new(),
+                )
+            })
+            .collect()
+    }
+
+    fn recent(&self) -> Vec<(String, String, String, i64)> {
+        self.0.lock().unwrap().recent.clone()
+    }
+
+    fn silence_ringer(&self) -> zbus::fdo::Result<()> {
+        let mut state = self.0.lock().unwrap();
+        match state.call.as_mut() {
+            Some(call) if call.2 == "ringing" => {
+                call.3 = true;
+                state.asked.push("SilenceRinger".into());
+                Ok(())
+            }
+            _ => Err(zbus::fdo::Error::Failed("nothing rings".into())),
+        }
+    }
+
     #[zbus(signal)]
     pub async fn changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 }
@@ -587,6 +625,21 @@ pub fn galaxy() -> AndroidState {
         contacts: vec![
             ("Marie Curie".into(), "06 12 34 56 78".into()),
             ("Paul Langevin".into(), "+33 6 98 76 54 32".into()),
+        ],
+        call: None,
+        recent: vec![
+            (
+                "+33 6 98 76 54 32".into(),
+                "Paul Langevin".into(),
+                "missed".into(),
+                1_797_600_000,
+            ),
+            (
+                "06 12 34 56 78".into(),
+                "Marie Curie".into(),
+                "incoming".into(),
+                1_797_590_000,
+            ),
         ],
         asked: Vec::new(),
     }

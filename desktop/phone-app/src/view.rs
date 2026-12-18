@@ -312,7 +312,21 @@ impl App {
     /// A call seen from another section: « Répondre » and « Refuser » while it rings, back to
     /// it and « Raccrocher » once it is under way.
     fn call_strip<'a>(&'a self, call: &'a Call) -> Element<'a, Message> {
-        let (what, buttons): (String, Element<'a, Message>) = if call.state.rings() {
+        let s = self.snapshot();
+        let silence = s.is_some_and(|s| s.silenceable(call));
+        let (what, buttons): (String, Element<'a, Message>) = if call.on_handset() {
+            // KDE Connect's call: answered on the phone, its ringer muted from here.
+            let mut buttons = row![ui::secondary_button(
+                t::SHOW_CALL.get(),
+                Some(Message::Open(Section::Calls))
+            )]
+            .spacing(metrics::GAP_ICON);
+            if silence {
+                buttons =
+                    buttons.push(ui::primary_button(t::SILENCE.get(), Some(Message::Silence)));
+            }
+            (self.call_state(call), buttons.into())
+        } else if call.state.rings() {
             (
                 t::INCOMING.get().to_owned(),
                 row![
@@ -356,6 +370,12 @@ impl App {
 
     /// What a call is doing, in words: its duration once active.
     pub(crate) fn call_state(&self, call: &Call) -> String {
+        if call.on_handset()
+            && call.state == CallState::Active
+            && self.duration(&call.path).is_none()
+        {
+            return t::ON_PHONE.get().to_owned();
+        }
         match call.state {
             CallState::Incoming | CallState::Waiting => t::INCOMING.get().to_owned(),
             CallState::Dialing => t::DIALING.get().to_owned(),

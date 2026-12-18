@@ -93,6 +93,10 @@ pub trait AndroidPhone {
     fn mark_read(&self, key: &str) -> zbus::Result<()>;
     fn save_attachment(&self, id: u64, part: i64) -> zbus::Result<()>;
     fn search_contacts(&self, query: &str) -> zbus::Result<Vec<(String, String)>>;
+    #[allow(clippy::type_complexity)]
+    fn call_list(&self) -> zbus::Result<Vec<(String, String, String, bool, i64, Vec<u8>)>>;
+    fn recent(&self) -> zbus::Result<Vec<(String, String, String, i64)>>;
+    fn silence_ringer(&self) -> zbus::Result<()>;
 }
 
 #[zbus::proxy(
@@ -277,6 +281,51 @@ pub struct Call {
     pub state: CallState,
 }
 
+/// The path of the Android phone's own call (lot AN-09): KDE Connect says it, cannot answer
+/// nor hang it up.
+pub const HANDSET_CALL: &str = "android:call";
+
+impl Call {
+    /// The Android phone's call as KDE Connect says it, not HFP's: it is answered on the phone.
+    pub fn on_handset(&self) -> bool {
+        self.path.starts_with(HANDSET_CALL)
+    }
+}
+
+/// What a call of the session was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecentKind {
+    Missed,
+    Incoming,
+    Outgoing,
+}
+
+/// A call of the Android phone over (lot AN-09): KDE Connect gives no history, only the calls
+/// since the phone was linked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Recent {
+    /// Empty when hidden.
+    pub number: String,
+    /// The contact's name, else empty.
+    pub name: String,
+    pub kind: RecentKind,
+    /// Seconds since 1970.
+    pub time: i64,
+}
+
+impl Recent {
+    /// Its name, else its number, else « Numéro masqué ».
+    pub fn title(&self) -> &str {
+        if !self.name.is_empty() {
+            &self.name
+        } else if !self.number.is_empty() {
+            &self.number
+        } else {
+            sherlock_ui::phone::HIDDEN_NUMBER.get()
+        }
+    }
+}
+
 /// Everything the service says, at one read.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Snapshot {
@@ -296,6 +345,12 @@ pub struct Snapshot {
     pub call_list: Vec<Call>,
     /// Which phone this is.
     pub kind: Kind,
+    /// The Android phone's own call, as KDE Connect says it (lot AN-09), and whether its ringer
+    /// was muted from here.
+    pub handset: Vec<Call>,
+    pub silenced: bool,
+    /// The Android phone's calls of the session, the most recent first.
+    pub recent: Vec<Recent>,
 }
 
 impl Snapshot {
@@ -365,7 +420,40 @@ pub fn combine(bluetooth: Option<&Snapshot>, android: &Snapshot) -> Snapshot {
         }
         None => shown.calls = Part::Off,
     }
+    // The phone's own call: HFP's when HFP has it too (named as the phone names it), else
+    // shown as the phone's, to be answered there.
+    for mine in &android.handset {
+        let theirs = shown.call_list.iter_mut().find(|c| {
+            c.state.rings() == mine.state.rings()
+                && ((c.number.is_empty() && mine.number.is_empty())
+                    || phone::number::same(&c.number, &mine.number))
+        });
+        match theirs {
+            Some(c) => {
+                if c.title.is_empty() || phone::number::same(&c.title, &c.number) {
+                    c.title.clone_from(&mine.title);
+                }
+            }
+            None => shown.call_list.push(mine.clone()),
+        }
+    }
     shown
+}
+
+impl Snapshot {
+    /// Whether « Couper la sonnerie » mutes `call`: the Android phone's that rings, not yet
+    /// muted.
+    pub fn silenceable(&self, call: &Call) -> bool {
+        self.kind == Kind::Android
+            && !self.silenced
+            && call.state.rings()
+            && self.handset.iter().any(|mine| {
+                mine.state.rings()
+                    && (mine.path == call.path
+                        || (mine.number.is_empty() && call.number.is_empty())
+                        || phone::number::same(&mine.number, &call.number))
+            })
+    }
 }
 
 /// Why the service could not be read.
@@ -450,6 +538,9 @@ pub async fn read(bus: &Connection) -> Result<Snapshot, Unread> {
             })
             .collect(),
         kind: Kind::Iphone,
+        handset: Vec::new(),
+        silenced: false,
+        recent: Vec::new(),
     })
 }
 
@@ -520,6 +611,15 @@ pub async fn read_android(bus: &Connection) -> Option<Snapshot> {
         true => p.conversations().await.unwrap_or_default(),
         false => Vec::new(),
     };
+    // Without the calls (an older service), none.
+    let (calls, recent) = match holds {
+        true => (
+            p.call_list().await.unwrap_or_default(),
+            p.recent().await.unwrap_or_default(),
+        ),
+        false => (Vec::new(), Vec::new()),
+    };
+    let silenced = calls.iter().any(|c| c.3);
     Some(Snapshot {
         phone: phone.1.clone(),
         address: phone.0.clone(),
@@ -537,6 +637,47 @@ pub async fn read_android(bus: &Connection) -> Option<Snapshot> {
         conversations: conversations_of(conversations),
         call_list: Vec::new(),
         kind: Kind::Android,
+        handset: calls.into_iter().map(handset_call).collect(),
+        silenced,
+        recent: recent.into_iter().filter_map(recent_of).collect(),
+    })
+}
+
+/// A line of the Android phone's `CallList`: its call, as a call of the window.
+fn handset_call(
+    (number, name, state, _, _, _): (String, String, String, bool, i64, Vec<u8>),
+) -> Call {
+    let title = if !name.is_empty() {
+        name
+    } else if !number.is_empty() {
+        number.clone()
+    } else {
+        sherlock_ui::phone::HIDDEN_NUMBER.get().to_owned()
+    };
+    Call {
+        path: HANDSET_CALL.to_owned(),
+        number,
+        title,
+        state: if state == "ringing" {
+            CallState::Incoming
+        } else {
+            CallState::Active
+        },
+    }
+}
+
+fn recent_of((number, name, kind, time): (String, String, String, i64)) -> Option<Recent> {
+    let kind = match kind.as_str() {
+        "missed" => RecentKind::Missed,
+        "incoming" => RecentKind::Incoming,
+        "outgoing" => RecentKind::Outgoing,
+        _ => return None,
+    };
+    Some(Recent {
+        number,
+        name,
+        kind,
+        time,
     })
 }
 
@@ -635,6 +776,8 @@ pub enum Ask {
         id: u64,
         part: i64,
     },
+    /// « Couper la sonnerie »: the Android phone's ringer muted.
+    Silence,
 }
 
 impl Ask {
@@ -644,7 +787,7 @@ impl Ask {
         match self {
             Ask::Send { .. } | Ask::Retry(_) => shown,
             Ask::MarkRead(key) => Kind::of_key(key),
-            Ask::SaveAttachment { .. } => Kind::Android,
+            Ask::SaveAttachment { .. } | Ask::Silence => Kind::Android,
             _ => Kind::Iphone,
         }
     }
@@ -685,6 +828,7 @@ async fn ask_android(bus: &Connection, ask: &Ask) -> Result<zbus::Result<()>, Re
         Ask::Retry(id) => p.retry(*id).await,
         Ask::MarkRead(key) => p.mark_read(key).await,
         Ask::SaveAttachment { id, part } => p.save_attachment(*id, *part).await,
+        Ask::Silence => p.silence_ringer().await,
         // The calls are HFP's.
         _ => Err(zbus::Error::Unsupported),
     })
@@ -702,7 +846,7 @@ async fn ask_iphone(bus: &Connection, ask: &Ask) -> Result<zbus::Result<()>, Ref
         Ask::Tones(tones) => p.send_tones(tones).await,
         Ask::Mute(muted) => p.set_muted(*muted).await,
         Ask::AudioHere => p.move_audio_here().await,
-        Ask::SaveAttachment { .. } => Err(zbus::Error::Unsupported),
+        Ask::SaveAttachment { .. } | Ask::Silence => Err(zbus::Error::Unsupported),
     })
 }
 

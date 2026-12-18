@@ -142,4 +142,19 @@ pub mod app {
     /// An MMS's file saved into « Téléchargements », and why it was not asked.
     pub const SAVE: Tr = Tr("phone-app-save");
     pub const SAVE_SILENT: Tr = Tr("phone-app-save-silent");
+    /// The Android phone's calls since it was linked (lot AN-09), beside the keypad.
+    pub const RECENT: Tr = Tr("phone-app-recent");
+    pub const RECENT_NOTE: Tr = Tr("phone-app-recent-note");
+    pub const RECENT_NONE: Tr = Tr("phone-app-recent-none");
+    /// What a call of the session was.
+    pub const MISSED: Tr = Tr("phone-app-missed");
+    pub const RECEIVED: Tr = Tr("phone-app-received");
+    pub const DIALLED: Tr = Tr("phone-app-dialled");
+    /// The Android phone's call that rings: its ringer muted, then said so.
+    pub const SILENCE: Tr = Tr("phone-app-silence");
+    pub const SILENCED: Tr = Tr("phone-app-silenced");
+    /// The Android phone's call under way, as KDE Connect says it.
+    pub const ON_PHONE: Tr = Tr("phone-app-on-phone");
+    /// KDE Connect cannot answer: how to.
+    pub const ANSWER_ON_PHONE: Tr = Tr("phone-app-answer-on-phone");
 }

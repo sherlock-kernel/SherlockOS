@@ -35,3 +35,7 @@ android-sms-photo = Photo
 android-sms-video = Vidéo
 android-sms-audio = Audio
 android-sms-attachment = Pièce jointe
+# A call of the Android phone that rings (lot AN-09): its notification, under the caller's name.
+android-call-ringing = Appel entrant sur « { $phone } »
+android-call-silence = Couper la sonnerie
+android-call-silenced = Sonnerie coupée

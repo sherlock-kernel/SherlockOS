@@ -117,6 +117,8 @@ pub enum Message {
     Answer(String),
     Hangup(String),
     Mute(bool),
+    /// « Couper la sonnerie »: the Android phone's ringer muted (lot AN-09).
+    Silence,
     /// « Clavier » during a call, and a key of it.
     Keypad,
     Tone(char),
@@ -572,6 +574,7 @@ impl App {
             }
             Message::Hangup(call) => return self.ask(Ask::Hangup(call)),
             Message::Mute(muted) => return self.ask(Ask::Mute(muted)),
+            Message::Silence => return self.ask(Ask::Silence),
             Message::Keypad => self.keypad = !self.keypad,
             Message::Tone(tone) => {
                 if !dial_char(tone) || tone == '+' {

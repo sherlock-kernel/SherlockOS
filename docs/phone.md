@@ -216,6 +216,10 @@ their history and groups, a photo's thumbnail in its bubble with « Enregistrer 
 are not said. Its « Appels » are HFP's when the same phone is paired over Bluetooth too (then it
 is one card, named as both name it), else they say to pair it over Bluetooth. Its conversations'
 keys start with `android:`, so `--conversation` shows the right phone.
+Its calls (lot AN-09): the phone's call that rings, as KDE Connect says it, shows as a call of the
+window with « Couper la sonnerie » and is answered on the phone (or by HFP's « Répondre » when HFP
+has it too, then one call named as the phone names it); « Appels » lists the calls since the phone
+was linked, « Manqué », « Reçu » or « Émis », beside the keypad.
 
 **Arguments.** `--conversation <key>` opens a conversation (the service's « Répondre »),
 `--messages` the conversations, `--call` the call (a call answered from its notification). One
@@ -236,10 +240,13 @@ written to, the service away then back through its signals, a second window hand
 arguments to the first. `tests/captures.rs` writes the references `phone-<screen>-<theme>`:
 `conversation`, `messages`, `new-message`, `keypad`, `call`, `incoming`, `incoming-strip`,
 `contacts`, `not-connected`, and the Android phone's `android-conversation` (an MMS's photo) and
-`android-messages` (beside the iPhone's card), dark and light. `tests/bus.rs` against a fake
+`android-messages` (beside the iPhone's card), `android-calls` (the calls of the session) and
+`android-incoming` (its call that rings), dark and light. `tests/bus.rs` against a fake
 `Android1` too: the Android phone alone (its history, a photo saved, a reply, a group, its
 contacts, « Appels » said), with an iPhone (each card shows its phone, `--conversation` the right
-one, the Android phone unpaired), and over Bluetooth too (one card that dials and answers).
+one, the Android phone unpaired), and over Bluetooth too (one card that dials and answers); its
+call that rings silenced from the strip and said under way without « Raccrocher », the same call
+over HFP answered with the phone's name for the caller.
 
 ## Battery (lot PL-09)
 

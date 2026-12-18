@@ -136,3 +136,14 @@ phone-app-android-contacts-count = { $count ->
     [one] { $count } contact from the phone
    *[other] { $count } contacts from the phone
 }
+# « Téléphone »'s calls of the Android phone (lot AN-09).
+phone-app-recent = Recent calls
+phone-app-recent-note = Since the phone connected: KDE Connect does not share its call history.
+phone-app-recent-none = No calls since the phone connected.
+phone-app-missed = Missed
+phone-app-received = Answered
+phone-app-dialled = Outgoing
+phone-app-silence = Silence ringer
+phone-app-silenced = Ringer silenced
+phone-app-on-phone = In a call on the phone
+phone-app-answer-on-phone = Answer on the phone. To answer from the computer, pair it over Bluetooth too.

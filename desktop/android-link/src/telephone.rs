@@ -17,6 +17,11 @@
 //!   `Retry(id)`, `MarkRead(key)`, `SaveAttachment(id, part)`: the attachment comes as a file
 //!   into « Téléchargements » (`files`).
 //! - `SearchContacts(query) → a(ss)`, `ContactName(number) → s`: the phone's contacts.
+//! - `CallList() → a(sssbxay)` (lot AN-09, `calls`): the phone's call now, if any: number,
+//!   name, `ringing` or `talking`, whether its ringer was muted from here, since (seconds), the
+//!   contact's photo (JPEG, or empty). `Recent() → a(sssx)`: the calls of the session, the most
+//!   recent first: number, name, `missed`, `incoming` or `outgoing`, time (seconds).
+//!   `SilenceRinger()`: « Couper la sonnerie ».
 //! - `Changed()`: a signal, at most every 100 ms.
 //!
 //! Everything is kept in memory only, per phone, and forgotten when it is unpaired.
@@ -30,6 +35,7 @@ use kdeconnect::Packet;
 use zbus::Connection;
 use zbus::object_server::SignalEmitter;
 
+use crate::calls::{self, CallLine, Calls, RecentLine};
 use crate::messages::{self, Store};
 use crate::service::{Command, Event};
 
@@ -67,6 +73,7 @@ pub struct Handset {
     pub messages: Part,
     pub contacts: Part,
     pub store: Store,
+    pub calls: Calls,
 }
 
 /// The state the plugins and the bus object share.
@@ -75,6 +82,8 @@ pub struct Telephone {
     /// The loop, to send packets; set when the plugin starts.
     pub events: Option<Sender<Event>>,
     pub unconfirmed_after: Duration,
+    /// The calls' notifications, once their plugin started.
+    pub calls_jobs: Option<Sender<calls::Job>>,
     changed: Sender<()>,
 }
 
@@ -92,6 +101,7 @@ impl Telephone {
             phones: BTreeMap::new(),
             events: None,
             unconfirmed_after: UNCONFIRMED_AFTER,
+            calls_jobs: None,
             changed,
         }));
         let weak = Arc::downgrade(&shared);
@@ -317,6 +327,33 @@ impl PhoneObject {
             .shown()
             .and_then(|(_, h)| h.store.name(&number).map(str::to_owned))
             .unwrap_or_default()
+    }
+
+    /// The phone's call now: none, or one.
+    fn call_list(&self) -> Vec<CallLine> {
+        self.lock()
+            .shown()
+            .and_then(|(_, h)| h.calls.now.as_ref().map(calls::Ongoing::line))
+            .into_iter()
+            .collect()
+    }
+
+    fn recent(&self) -> Vec<RecentLine> {
+        self.lock()
+            .shown()
+            .map(|(_, h)| h.calls.recent.iter().map(calls::Past::line).collect())
+            .unwrap_or_default()
+    }
+
+    /// « Couper la sonnerie »: the phone's ringer muted for the call that rings.
+    fn silence_ringer(&self) -> zbus::fdo::Result<()> {
+        let device = self.lock().shown().map(|(id, _)| id.clone());
+        match device {
+            Some(device) if calls::silence(&self.shared, &device) => Ok(()),
+            _ => Err(zbus::fdo::Error::Failed(
+                "no call rings on a linked phone".into(),
+            )),
+        }
     }
 
     #[zbus(signal)]

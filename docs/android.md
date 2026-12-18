@@ -309,6 +309,62 @@ failure from the phone and from silence each sent again, invalid sends refused, 
 given, `SaveAttachment` fetching the file into the downloads, the link gone and the unpairing,
 `Changed` heard. The window's in `docs/phone.md`.
 
+## Calls (lot AN-09)
+
+As Phone Link's calls for Android, within what KDE Connect gives: a call that rings is shown on
+the computer with the caller's name, « Couper la sonnerie » mutes the phone, and « Téléphone »
+lists the calls of the session. **Answering stays HFP's** (« Not possible » above): the same phone
+paired over Bluetooth too answers and dials from the computer (PL-06), and its call is then
+named as the phone names it. The `calls` plugin, on the same `org.sherlockos.Android1.Phone` as
+the messages.
+
+The packets, as kdeconnect-android's `TelephonyPlugin.kt` (master `b5bdeedc`) sends them and
+kdeconnect-kde's `plugins/telephony/telephonyplugin.cpp` (master `4468596f`) reads them,
+December 2026:
+
+| Packet | Fields | When |
+| --- | --- | --- |
+| `kdeconnect.telephony` `ringing` | `phoneNumber`, `contactName` (the phone's contact; the number itself without the contacts' permission), `phoneThumbnail` (the contact's photo, Base64) | A call rings |
+| `kdeconnect.telephony` `talking` | the same; often no number for a call dialled | Answered or dialled on the phone |
+| the last packet again, `isCancel` `"true"` | Android writes a string; kdeconnect-kde reads a boolean, so both are read | The call is over |
+| `kdeconnect.telephony` `missedCall` | `phoneNumber`, `contactName` | After the cancel of a call that rang |
+| `kdeconnect.telephony.request_mute` | `action` `mute` | « Couper la sonnerie »: Android mutes its ringer until the call ends |
+
+**The notification.** A call that rings is a critical, resident notification from
+« Téléphone »: the caller's name (else the number, else « Numéro masqué »), « Appel entrant sur
+« Galaxy S24 » » and the number, « Couper la sonnerie » (then « Sonnerie coupée », without the
+button), a click opens « Téléphone » on the call. It closes when the call is answered, ends or the
+link goes. It shows only after 1.5 s in which `sherlockos-phone` does not ring the same number over
+HFP: then HFP's notification, which answers, is the one shown, never both. Android's own
+notification of the call does not come (KDE Connect's `NotificationsPlugin.kt` does not forward
+ongoing notifications, and the dialer's ringing one is). **No notification of a missed call** from here: the phone's
+dialer posts one, which AN-04 shows; a second would double it.
+
+**In « Téléphone ».** `CallList() → a(sssbxay)` (number, name, `ringing` or `talking`, whether its
+ringer was muted from here, since, the photo) and `Recent() → a(sssx)` (number, name, `missed`,
+`incoming` or `outgoing`, time), `SilenceRinger()`. The phone's call shows as a call of the window:
+over the other sections a strip with « Couper la sonnerie » and « Afficher l'appel »; in « Appels »
+the caller, « Appel entrant » and « Couper la sonnerie », with « Réponds sur le téléphone » and how
+to answer here (pair it over Bluetooth too); under way, « En communication sur le téléphone » then
+its duration, without « Raccrocher », which KDE Connect cannot do. When HFP has the same call, it
+is one call: HFP's « Répondre » and « Refuser », the phone's name for the caller, and « Couper la
+sonnerie ». « Appels » lists the calls of the session beside the keypad (or « Appels par
+Bluetooth »): the name or number, « Manqué » in red, « Reçu » or « Émis », the time; a click writes
+to the number, « Appeler » when HFP dials this phone. KDE Connect gives no call history, so the
+list starts when the phone is linked; 50 calls a phone are kept, in memory only, forgotten at the
+unpairing.
+
+**Not yet**: the contact's photo is read and served (`CallList`) but neither the notification nor
+the window shows it.
+
+**Tests** (`tests/calls.rs`, the fake phone, a fake notification daemon and a fake
+`sherlockos-phone` on a private bus): a call that rings with its name, its notification critical
+with « Couper la sonnerie », the click sending `request_mute` and the notification replaced without
+the button, the call answered (the notification closed) then over and listed as answered, a call
+without a name missed with the cancel and `missedCall` (no notification of ours for it), the same
+call ringing over HFP shown by HFP's notification only, `SilenceRinger` from « Téléphone », the
+link lost ending the call and keeping the list. The window's in `docs/phone.md`.
+
 ## Files both ways (lot AN-10)
 
 As Phone Link's « Fichiers » and KDE Connect's sharing: what the phone shares with « Partager ›

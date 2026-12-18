@@ -33,3 +33,7 @@ pub const SMS_ATTACHMENT: Tr = Tr("android-sms-attachment");
 pub fn files(count: usize) -> String {
     crate::t!("android-files", count = count)
 }
+/// A call of the Android phone that rings (lot AN-09): its button, and what it says once
+/// pressed.
+pub const CALL_SILENCE: Tr = Tr("android-call-silence");
+pub const CALL_SILENCED: Tr = Tr("android-call-silenced");
