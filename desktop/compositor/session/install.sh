@@ -21,6 +21,8 @@ programs="$programs sherlockos-phone"
 programs="$programs sherlockos-phone-app"
 # The iCloud service (ADR 0077).
 programs="$programs sherlockos-icloud"
+# Android phones through KDE Connect (ADR 0079).
+programs="$programs sherlockos-android"
 
 icons=/usr/local/share/icons
 themes="sherlockos sherlockos-light"

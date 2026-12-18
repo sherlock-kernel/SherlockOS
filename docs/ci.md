@@ -219,8 +219,11 @@ log, and the check is green in a few seconds on GitHub's machines.
   `libheif-examples` gives `heif-dec` (`heif-convert` before libheif 1.17) and
   `libheif-plugin-libde265` its HEVC decoder: Evidence, the sharing agent and sherlockd decode an
   iPhone's HEIC with them (`sherlock_ui::photo::heif`, lot Q-307); their tests fail on the CI
-  without them (`CI` set) and say so and pass elsewhere. Any system library added here is also
-  added to the prerequisites of the local machine.
+  without them (`CI` set) and say so and pass elsewhere. `mpv` plays the video wallpapers (lot
+  PZ-13) and `ffmpeg` makes the two-second video the compositor's test has it play
+  (`desktop/compositor/tests/video_wallpaper.rs`): the test fails on the CI without them, and
+  says so and passes elsewhere. Any system library added here is also added to the
+  prerequisites of the local machine.
 - **Mascot.** `just mascot` downloads the 3D model of Sherlock (`sherlock.glb`, 1.4 MiB) from
   the public repository `dodolereporter/sherlock`, at the revision and SHA-256 pinned in the
   `justfile`: it is not in this repository (ADR 0024). `just verify` then runs with
@@ -530,7 +533,9 @@ Evidence's archive tests need it), gvfs with its FUSE folder, `rclone` and Pytho
 python-pyftpdlib` on Arch; without them Evidence's server tests say so and pass), `sshd` and
 `sftp-server` (`openssh-server` on Debian, `openssh` on Arch; without them the SFTP test of
 `remote-hosts` says so and passes), `heif-dec` (`libheif-examples libheif-plugin-libde265` on
-Debian, `libheif libpng` on Arch; without it the HEIC tests say so and pass) and, for the
+Debian, `libheif libpng` on Arch; without it the HEIC tests say so and pass), `mpv` and `ffmpeg`
+(the same names on both; without them the test of the video wallpaper's real player says so and
+passes) and, for the
 mascot's off-screen render on a machine without an AMD chip, Mesa's Vulkan drivers
 (`mesa-vulkan-drivers`). The tests of `sherlock-3d` need `just mascot` first; without the model
 they say so and pass. Inquiry's conformance test needs `just esctest` first; without the suite it

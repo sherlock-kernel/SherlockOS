@@ -19,6 +19,25 @@ earbuds-short-noise-cancellation = Cancelling
 earbuds-short-transparency = Transp.
 earbuds-short-adaptive = Adaptive
 
+# AirPods' own settings (lot PH-04d), on Control Room's Bluetooth page.
+earbuds-ear-detection = Automatic ear detection
+earbuds-ear-detection-help = The earbuds know when you wear them.
+earbuds-conversation = Conversation awareness
+earbuds-conversation-help = The sound lowers and voices in front of you stand out when you speak.
+earbuds-long-press = Press and hold
+earbuds-long-press-help = The modes a long press goes through, two at least.
+earbuds-press-speed = Press speed
+earbuds-press-speed-help = The time left between the presses of a double or triple press.
+earbuds-press-speed-default = Default
+earbuds-press-speed-slower = Slower
+earbuds-press-speed-slowest = Slowest
+earbuds-hold-duration = Press and hold duration
+earbuds-hold-duration-help = How long to hold your finger for a long press.
+earbuds-hold-duration-default = Default
+earbuds-hold-duration-shorter = Shorter
+earbuds-hold-duration-shortest = Shortest
+earbuds-setting-failed = Could not change this setting. Check that the earbuds are connected.
+
 # The case opening (lot EB-07b): the notification.
 earbuds-case-open = Case open next to the computer
 earbuds-battery = { $part } { $level }%
