@@ -741,8 +741,8 @@ come from Phone Link (PL-*) and KDE Connect (AN-*) through the interface of PH-0
 | ID | Item | State |
 | --- | --- | --- |
 | PH-01 | The devices' batteries, one source: `system_services::batteries` reads UPower's devices (mice, keyboards, controllers, pens, headsets, BlueZ's batteries among them), BlueZ's `Battery1` where UPower lacks one, the earbuds' service (left, right, case), and the programs that give a phone's level through `org.sherlockos.BatterySource1`; one entry per device, by its address; the interface documented for the phones' agents (`docs/batteries.md`); tested on private buses with a fake UPower, BlueZ, earbuds' service and source | Done (#1368) |
-| PH-02 | « Batteries » in the bar: the earbuds' battery of EB-10 becomes the devices' one, and its popup lists every device with its type's icon, its gauge, its level and its charging, AirPods as left, right and case | In review (#1369) |
-| PH-03 | A device's battery running low: a notification at 20 % and at 10 %, once each on the way down, never while it charges; « Batteries » in Control Room › Bluetooth with every device and « Prévenir quand un appareil est presque vide » | In review (#1373) |
+| PH-02 | « Batteries » in the bar: the earbuds' battery of EB-10 becomes the devices' one, and its popup lists every device with its type's icon, its gauge, its level and its charging, AirPods as left, right and case | Done (#1369) |
+| PH-03 | A device's battery running low: a notification at 20 % and at 10 %, once each on the way down, never while it charges; « Batteries » in Control Room › Bluetooth with every device and « Prévenir quand un appareil est presque vide » | Done (#1373) |
 | PH-04 | Peripherals at the level of Windows 11 and macOS: the type's icon of each device in the bar's and Control Room's lists, connect and disconnect from the bar, a headset's codec and profile (« Haute qualité (AAC) », « Appel (mSBC) » while its microphone is used), AirPods' own settings over AAP (wear detection, press speed and hold duration, the modes of the long press) | Planned |
 
 ## Files with Apple devices
@@ -764,6 +764,29 @@ screenshots.
 | AD-08 | The documentation and the manual test plan for the reference laptop | Done with AD-07 (#1209): `docs/apple-devices.md`, `docs/apple-devices-test-plan.md` (the desktop steps); the owner's test on the reference laptop to come |
 | AD-09 | Where the time of a receive goes: one journal line per step with its duration and the transfer's KB/s; the agent woken by Owly's output; the MT7921's speed explained (hidden access point, no Block Ack) and its tests in the plan | Done (#1286); the owner's timed receives and step 9 to come |
 
+## iCloud
+
+iCloud Drive and iCloud Photos in Evidence, signed in from Control Room's « Compte Apple » (ADR
+0077, `docs/icloud.md`, `docs/icloud-threat-model.md`): a client of our own of iCloud.com's web
+services, a session service that keeps the session in the keyring and mounts the files with
+FUSE, the state of each file, a fake iCloud server for every test.
+
+| ID | Item | State |
+| --- | --- | --- |
+| IC-01 | ADR 0077: a client of our own in a session service, not rclone; the FUSE file system outside the home; the session in the keyring, the password never kept; ADP and the web access; the errors; the threat model; the lots | Done (#1362) |
+| IC-02 | The `icloud` crate: the sign-in (SRP `s2k` and `s2k_fo`, the code of a device or a text message, the trust, `accountLogin`, `validate`, the web access and ADP read), the session and its cookies, the errors; the fake iCloud server and the tests of every case | Done (#1367) |
+| IC-03 | iCloud Drive's calls: folders listed, a file downloaded with a bound, sent in three steps, folders created, items renamed, moved and put in the trash; names cleaned; against the fake server | Done (#1370) |
+| IC-04 | `sherlockos-icloud`: `org.sherlockos.ICloud1` on the session bus, the session in the Secret Service keyring, renewed at the start, after a sleep and every 6 hours, « Se déconnecter » that wipes everything, the pause after Apple refuses; the session and the package | Planned |
+| IC-05 | Control Room: « Compte Apple » first on « Appareils Apple » (shown always): the form, the six boxes of the code, « Recevoir un SMS », the errors in French, the account once signed in, « Se déconnecter » | Planned |
+| IC-06 | The FUSE file system of iCloud Drive: the tree from the cache, a file downloaded when opened, sent when closed, the state of each file as an extended attribute, the cache's room, offline | Planned |
+| IC-07 | Evidence: the « iCloud » section with « iCloud Drive », the state of each file, « Télécharger maintenant », « Toujours conserver sur cet appareil », « Libérer de l'espace », the offline banner, the onboarding card | Planned |
+| IC-08 | iCloud Photos' calls: the library by pages, the smart albums, the user's albums, the originals, the Live Photos' videos, the renderings; against the fake server | Planned |
+| IC-09 | « Photos iCloud » in the file system and Evidence: « Photothèque » by month, « Favoris », « Vidéos », the albums, thumbnails from Apple's renderings, HEIC and Live Photos | Planned |
+| IC-10 | Advanced Data Protection: the approval on a trusted device (`enableDeviceConsentForPCS`, `requestPCS`), asked again when it expires | Planned |
+| IC-11 | Calendars: CalDAV with an app-specific password, the events in the bar's calendar panel | Planned |
+| IC-12 | Contacts: CardDAV with the same password, in the launcher's search | Planned |
+| IC-13 | The owner's test plan on his account (`docs/icloud-test-plan.md`) | Planned |
+
 ## Phone Link
 
 The iPhone on the desktop as with Microsoft's Phone Link, over the Bluetooth pairing and nothing
@@ -776,8 +799,8 @@ group conversation, no media.
 | ID | Item | State |
 | --- | --- | --- |
 | PL-01 | ADR 0078 and the benchmark (Phone Link, Intel Unison, KDE Connect, ancs4linux): the profiles iOS gives, PipeWire's telephony for the HF role, obexd for MAP and PBAP, memory only, the lots | Done |
-| PL-02 | The `phone` library: ANCS's events, commands and answers (reassembled), bMessage read and written, vCards, phone numbers compared; every input from the phone bounded, tests on recorded frames | Planned |
-| PL-03 | `sherlockos-phone`, notifications: the phone chosen (`phone.conf`), the LE advertisement that solicits ANCS, the GATT client through BlueZ, the desktop's notifications with the iPhone's actions, every application by default, the muted ones dropped (`muted`); `org.sherlockos.Phone1`; tested on a private bus against a fake BlueZ and a fake iPhone's ANCS | Planned |
+| PL-02 | The `phone` library: ANCS's events, commands and answers (reassembled), bMessage read and written, vCards, phone numbers compared; every input from the phone bounded, tests on recorded frames | Done |
+| PL-03 | `sherlockos-phone`, notifications: the phone chosen (`phone.conf`), the LE advertisement that solicits ANCS, the GATT client through BlueZ, the desktop's notifications with the iPhone's actions, every application by default, the muted ones dropped (`muted`); `org.sherlockos.Phone1`; tested on a private bus against a fake BlueZ and a fake iPhone's ANCS | Done |
 | PL-04 | Messages: MAP through obexd (`bluez-obex` in `sherlockos-hardware`), the new messages fetched and shown with « Répondre », the reply pushed, the conversations in memory; tested against a fake obexd | Planned |
 | PL-05 | Contacts: PBAP through obexd, in memory, the names on messages and calls; tested against a fake obexd | Planned |
 | PL-06 | Calls: HFP's hands-free role through PipeWire's `org.pipewire.Telephony`, the incoming call's notification with « Répondre » and « Refuser », dialling, hanging up, « Muet », the keypad; tested against a fake telephony service | Planned |
@@ -799,6 +822,7 @@ Room page as the iPhone's (ADR 0078). Quick Share for files with Android phones,
 | AN-02 | The `kdeconnect` library: packets, the hello and the identity of protocol 8, the computer's certificate, TLS pinned, links both ways, pairing and its verification key (Android's vectors), payloads, UDP hellos; tested against a fake phone (TLS 1.2, P-384) on the loopback | Done |
 | AN-03 | `sherlockos-android`: the computer's key and the phones' pins in the keyring, listening and announcing on private networks only, links kept and tried again, pairing asked in a notification with the eight characters, `org.sherlockos.Android1`, started by the session; tested on the loopback against a fake phone, with a keyring in memory, and on a private bus | Done |
 | AN-04 | Notifications: every one of the phone's, no application filtered, with its picture; the phone's buttons, dismissed both ways, those already there at the link quiet; muted per application by `phone.conf`'s `muted` (the iPhone's list, by Android package); the plugins of `sherlockos-android` | Done |
+| AN-04b | « Répondre » from the notification: an inline reply in the desktop's notifications (Plasma's `inline-reply` action and `NotificationReplied` signal), sent to the phone with `kdeconnect.notification.reply`; the per-application « Muet » switches in AN-05's page | Planned |
 | AN-04b | « Répondre » from the notification: an inline reply in the desktop's notifications (Plasma's `inline-reply` action and `NotificationReplied` signal), sent to the phone with `kdeconnect.notification.reply`; the per-application « Muet » switches in AN-05's page | Planned |
 | AN-05 | Control Room › « Téléphone », Android: the set-up in French (the QR code to KDE Connect, the same Wi-Fi, the eight characters), the phones nearby, « Ajouter par adresse IP », the paired phone's state and parts, « Faire sonner », the applications muted, « Oublier ce téléphone »; the phone's signal (`kdeconnect.connectivity_report`) | Planned |
 | AN-06 | The battery with its charging fed into the shared « Batteries » surface (`org.sherlockos.BatterySource.KdeConnect`, PH-01), listed while the phone is linked; « Faire sonner » (`Ring` on `org.sherlockos.Android1`, the button in AN-05's page) | Done |

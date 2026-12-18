@@ -73,6 +73,27 @@ source
 org.sherlockos.BatterySource.PhoneLink /org/sherlockos/BatterySource
 org.sherlockos.BatterySource1 Devices` shows what a program gives.
 
+## In the bar (lot PH-02)
+
+The earbuds' battery of EB-10 grows into the devices' (`docs/bar.md`, « The earbuds' battery »):
+its popup lists every device, and without earbuds the device with the lowest level shows in
+their place. `sherlock_ui::earbuds::devices` draws the list, for Control Room too.
+
+## A battery running low, and Control Room (lot PH-03)
+
+**The notification.** The bar warns once when a device's battery goes to 20 % or under, and once
+more at 10 %, as iOS does: « MX Master 3 : batterie faible », « Il reste 18 %. », or for an
+earbud « Gauche : il reste 18 %. ». Never while it charges, never for an earbuds' case. Charging,
+or going back above 25 %, makes the device warned of again; a device that leaves and comes back
+too. At the session's start, a device already under 10 % gets one warning, not two
+(`app::batteries::Warned`). « Prévenir quand un appareil est presque vide »
+(`LowBatteryWarning` in `bar.conf`, on by default) turns it off.
+
+**Control Room › Bluetooth.** A « Batteries » card under the adapter's switch: every device's
+line, as in the bar's popup (`sherlock_ui::earbuds::devices`), or « Aucun appareil connecté ne
+donne le niveau de sa batterie. », then the switch, found by the search. The page reads the list
+when it opens and at each change of a source.
+
 ## Tests
 
 `system_services::batteries`: addresses read from a BlueZ path, a kernel supply and an address;
@@ -85,3 +106,19 @@ order, not the computer's battery; the phone charging heard through `changes`, r
 
 **Not tried for real.** Against the real UPower with a Logitech mouse, a controller and a pen;
 the levels BlueZ gives an iPhone and an Android phone over HFP.
+
+PH-03: `app::batteries`: warned at 20 then 10 once each, again after charging, after leaving and
+coming back, one warning at the start under 10; an earbud by its side, never the case.
+`dock-config`: `LowBatteryWarning` read and written. Control Room's scenario
+`captures_of_the_bluetooth_page`: `control-room-bluetooth-batteries-wide-dark`, the three devices
+listed.
+
+## The owner's test steps
+
+1. Connect the AirPods and a Bluetooth or Logitech mouse. Hover the earbuds' level in the bar:
+   « Batteries » lists the AirPods (« G », « D », « Boîtier ») and the mouse.
+2. Disconnect the AirPods: the mouse's glyph and level take their place in the bar.
+3. Control Room › Bluetooth: the same list in « Batteries ».
+4. Let the mouse go under 20 %: one notification; under 10 %: one more. Charge it: none.
+5. Switch off « Prévenir quand un appareil est presque vide »: no more notifications.
+6. Once Phone Link or KDE Connect gives the phone's level, the phone is the first line.
