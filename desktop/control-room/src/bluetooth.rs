@@ -7,7 +7,8 @@
 //!
 //! Earbuds (ADR 0073, lot EB-04b): their batteries and listening mode come from the session
 //! service `sherlockos-earbuds` (`org.sherlockos.Earbuds`), read when the page opens and at each
-//! change it announces; a mode chosen is asked of it with `SetMode`.
+//! change it announces; a mode chosen is asked of it with `SetMode`. AirPods' own settings
+//! (lot PH-04d) are read with `Settings()` beside them and asked with `SetSetting`.
 
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -81,6 +82,11 @@ pub struct State {
     pub asking: Option<(String, earbuds::Mode)>,
     /// The device whose last mode could not be asked.
     pub mode_failed: Option<String>,
+    /// AirPods' own settings, by BlueZ path (lot PH-04d): those the service knows, a setting
+    /// chosen shown at once.
+    pub settings: Vec<(String, earbuds::Settings)>,
+    /// The device whose last setting could not be asked.
+    pub setting_failed: Option<String>,
     /// Every device's battery (lot PH-03), read when the page opens and at each change.
     pub batteries: Vec<system_services::batteries::Device>,
     /// The paired devices and those around, as rows that arrive and leave (lot UX-12): a
@@ -120,6 +126,13 @@ pub enum Msg {
     Mode(String, sherlock_ui::earbuds::Mode),
     /// The service took the mode asked, or refused it.
     ModeAsked(String, Result<(), String>),
+    /// AirPods' own settings the service knows (lot PH-04d).
+    Settings(Vec<(String, earbuds::Settings)>),
+    /// A setting chosen for a device: its key and value (`earbuds::bus::keys`), as `SetSetting`
+    /// takes them.
+    Setting(String, &'static str, u32),
+    /// The service took the setting asked, or refused it.
+    SettingAsked(String, Result<(), String>),
     /// A source of the devices' batteries changed: read them again (lot PH-03).
     BatteriesChanged,
     Batteries(Vec<system_services::batteries::Device>),
@@ -176,6 +189,23 @@ pub fn read_earbuds() -> Task<Msg> {
             Err(error) => {
                 tracing::debug!(%error, "the earbuds not read");
                 Msg::Earbuds(Vec::new())
+            }
+        },
+    )
+}
+
+/// Reads AirPods' own settings (lot PH-04d).
+pub fn read_settings() -> Task<Msg> {
+    Task::perform(
+        async {
+            let bus = session().await?;
+            earbuds::bus::settings(&bus).await
+        },
+        |read| match read {
+            Ok(settings) => Msg::Settings(settings),
+            Err(error) => {
+                tracing::debug!(%error, "the earbuds' settings not read");
+                Msg::Settings(Vec::new())
             }
         },
     )
@@ -300,6 +330,14 @@ impl State {
             .map(|(_, state)| state)
     }
 
+    /// AirPods' own settings at `path`, those known (lot PH-04d).
+    pub fn settings(&self, path: &str) -> Option<&earbuds::Settings> {
+        self.settings
+            .iter()
+            .find(|(p, _)| p == path)
+            .map(|(_, settings)| settings)
+    }
+
     /// The page opens: it is read, and the scan starts once the adapter is on.
     /// After a message, at `now`: the two cards list the devices read. Nothing is listed while
     /// Bluetooth is off or not read, so that the list shown next is there whole.
@@ -332,7 +370,8 @@ impl State {
     pub fn open(&mut self) -> Task<Msg> {
         self.failure = None;
         self.mode_failed = None;
-        Task::batch([read(), read_earbuds(), read_batteries()])
+        self.setting_failed = None;
+        Task::batch([read(), read_earbuds(), read_settings(), read_batteries()])
     }
 
     /// The earbuds read: a mode asked is forgotten once the earbuds confirm it, report
@@ -376,6 +415,39 @@ impl State {
                 (path, result)
             },
             |(path, result)| Msg::ModeAsked(path, result),
+        )
+    }
+
+    /// A setting chosen (lot PH-04d): shown at once and asked of the service; what the earbuds
+    /// cannot take (`earbuds::bus::asked`: fewer than two modes for the long press…) is not.
+    fn choose_setting(&mut self, path: String, key: &'static str, value: u32) -> Task<Msg> {
+        let current = self.settings(&path).copied().unwrap_or_default();
+        let offered = self
+            .earbuds(&path)
+            .map(|state| state.modes.clone())
+            .unwrap_or_default();
+        let Some(setting) = earbuds::bus::asked(key, value, &current, &offered) else {
+            return Task::none();
+        };
+        let mut shown = current;
+        if !shown.apply(setting) {
+            return Task::none();
+        }
+        match self.settings.iter_mut().find(|(p, _)| *p == path) {
+            Some((_, settings)) => *settings = shown,
+            None => self.settings.push((path.clone(), shown)),
+        }
+        self.setting_failed = None;
+        Task::perform(
+            async move {
+                let asked = async {
+                    let bus = session().await?;
+                    earbuds::bus::set_setting(&bus, &path, key, value).await
+                };
+                let result = asked.await.map_err(|e| e.to_string());
+                (path, result)
+            },
+            |(path, result)| Msg::SettingAsked(path, result),
         )
     }
 
@@ -480,7 +552,7 @@ impl State {
                     *name = typed.chars().take(bluetooth::MAX_ALIAS_CHARS).collect();
                 }
             }
-            Msg::EarbudsChanged => return read_earbuds(),
+            Msg::EarbudsChanged => return Task::batch([read_earbuds(), read_settings()]),
             Msg::BatteriesChanged => return read_batteries(),
             Msg::Batteries(devices) => self.batteries = devices,
             Msg::Earbuds(entries) => self.earbuds_read(entries),
@@ -490,6 +562,15 @@ impl State {
                 tracing::warn!(%error, "the listening mode not asked");
                 self.asking = None;
                 self.mode_failed = Some(path);
+            }
+            Msg::Settings(settings) => self.settings = settings,
+            Msg::Setting(path, key, value) => return self.choose_setting(path, key, value),
+            Msg::SettingAsked(_, Ok(())) => {}
+            Msg::SettingAsked(path, Err(error)) => {
+                tracing::warn!(%error, "the earbuds' setting not asked");
+                self.setting_failed = Some(path);
+                // What the earbuds really have comes back.
+                return read_settings();
             }
             Msg::ConfirmRename(yes) => {
                 if let (true, Some((path, name))) = (yes, self.renaming.take()) {
@@ -659,6 +740,57 @@ mod tests {
         ] {
             assert_ne!(t::bluetooth_trouble(key, "X"), key.key());
         }
+    }
+
+    /// Lot PH-04d: a setting chosen shows at once; the long press keeps two modes at least,
+    /// among those offered; a refusal says so on the device.
+    #[test]
+    fn a_setting_chosen_shows_at_once_within_bounds() {
+        use earbuds::bus::keys;
+        use earbuds::{Mode, ModeSet, Settings, Step};
+        let mut state = ready();
+        let mut airpods = earbuds::State::default();
+        airpods.confirm_mode(
+            Mode::Transparency,
+            &[Mode::Off, Mode::NoiseCancellation, Mode::Transparency],
+        );
+        state.earbuds = vec![(String::from("/dev/1"), airpods)];
+        state.settings = vec![(
+            String::from("/dev/1"),
+            Settings {
+                ear_detection: Some(true),
+                long_press: ModeSet::from_bits(0x06),
+                ..Settings::default()
+            },
+        )];
+        let settings = |state: &State| state.settings("/dev/1").copied().unwrap_or_default();
+        let _ = state.update(Msg::Setting(String::from("/dev/1"), keys::EAR_DETECTION, 0));
+        assert_eq!(settings(&state).ear_detection, Some(false));
+        let _ = state.update(Msg::Setting(String::from("/dev/1"), keys::PRESS_SPEED, 2));
+        assert_eq!(settings(&state).press_speed, Some(Step::Most));
+        // One mode only, a mode not offered: nothing changes.
+        let _ = state.update(Msg::Setting(
+            String::from("/dev/1"),
+            keys::LONG_PRESS_MODES,
+            0x02,
+        ));
+        let _ = state.update(Msg::Setting(
+            String::from("/dev/1"),
+            keys::LONG_PRESS_MODES,
+            0x0E,
+        ));
+        assert_eq!(settings(&state).long_press, ModeSet::from_bits(0x06));
+        let _ = state.update(Msg::Setting(
+            String::from("/dev/1"),
+            keys::LONG_PRESS_MODES,
+            0x07,
+        ));
+        assert_eq!(settings(&state).long_press, ModeSet::from_bits(0x07));
+        let _ = state.update(Msg::SettingAsked(
+            String::from("/dev/1"),
+            Err(String::from("refused")),
+        ));
+        assert_eq!(state.setting_failed.as_deref(), Some("/dev/1"));
     }
 
     #[test]
