@@ -218,10 +218,10 @@ never starts the service).
 1. « Choisis ton iPhone »: the menu of the paired phones (`phone` in `phone.conf`); without a
    choice, the one the service took, else the first paired phone. Without a paired phone, a
    note; « Ouvrir Bluetooth » always leads to the pairing.
-2. « Autorise cet ordinateur sur l'iPhone »: « Réglages › Bluetooth › ⓘ » beside the computer's
-   name (its host name, which BlueZ gives the adapter), « Afficher les notifications » and
-   « Synchroniser les contacts », and the question iOS asks once at the first connection. Done
-   once `Notifications` is `on` and `Contacts` is not `refused`.
+2. « Autorise cet ordinateur sur l'iPhone »: « Réglages › Bluetooth », the info button beside
+   the computer's name (its host name, which BlueZ gives the adapter), « Afficher les
+   notifications » and « Synchroniser les contacts », and the question iOS asks once at the first
+   connection. Done once `Notifications` is `on` and `Contacts` is not `refused`.
 3. « Connexion »: whether the iPhone is connected, then a row per part, its state in words and
    its switch. When the service does not answer, the step says so.
 
@@ -294,11 +294,11 @@ took; keep the log of the session (below) when something fails.
 2. **Choose it.** Control Room › « Téléphone »: step 1 lists the iPhone in its menu and says
    « Fait »; `phone.conf` holds `phone = <its address>` once it is chosen
    (`cat ~/.config/sherlockos/phone.conf`).
-3. **The iPhone's switches.** On the iPhone, « Réglages › Bluetooth › ⓘ » beside the computer's name:
-   turn on « Afficher les notifications » and « Synchroniser les contacts ». At the first
-   connection iOS asks to allow the notifications: « Autoriser ». The page goes to the linked
-   view within a few seconds; « Notifications », « Messages », « Appels » and « Contacts » say
-   « Actif. » (the contacts with their count).
+3. **The iPhone's switches.** On the iPhone, « Réglages › Bluetooth », the info button beside
+   the computer's name: turn on « Afficher les notifications » and « Synchroniser les
+   contacts ». At the first connection iOS asks to allow the notifications: « Autoriser ».
+   The page goes to the linked view within a few seconds; « Notifications », « Messages »,
+   « Appels » and « Contacts » say « Actif. » (the contacts with their count).
 4. **A notification.** Have a notification sent to the iPhone (a message in WhatsApp, an
    invitation in Calendrier). It shows on the desktop with the application's name, its title,
    its text and its buttons; a button (« Effacer », « Accepter ») acts on the iPhone. Removed on
