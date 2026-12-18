@@ -653,6 +653,8 @@ pub enum Message {
     Fans(crate::fans::Msg),
     /// The « Appareils Apple » page (lot AD-07).
     Apple(crate::apple::Msg),
+    /// « Compte Apple » on the same page (lot IC-05).
+    Icloud(crate::icloud::Msg),
     /// « À propos »: the system and the machine read (lot D-26e); its link to the release notes.
     About(Box<crate::about::About>),
     OpenReleaseNotes,
@@ -780,6 +782,8 @@ pub struct App {
     /// The fans and the cooling modes found (lot Q-242): the page shows only when there are some.
     pub(crate) fans: crate::fans::Fans,
     pub(crate) apple: crate::apple::Apple,
+    /// The Apple account, from the iCloud service (lot IC-05).
+    pub(crate) icloud: crate::icloud::Icloud,
     /// The system and the machine, once read (« À propos », lot D-26e), and where from.
     pub(crate) about: Option<crate::about::About>,
     pub(crate) security: crate::security::View,
@@ -909,6 +913,7 @@ impl App {
             keylight: crate::keylight::KeyLight::default(),
             fans: crate::fans::Fans::default(),
             apple: crate::apple::Apple::default(),
+            icloud: crate::icloud::Icloud::default(),
             about: None,
             security: crate::security::View::default(),
             recommendations: crate::recommendations::Recommendations::default(),
@@ -1013,11 +1018,11 @@ impl App {
     }
 
     /// Whether `page` is in the sidebar: all of them, but « Éclairage du clavier », which
-    /// waits for a lit device (lot H-10).
+    /// waits for a lit device (lot H-10), and the fans. « Appareils Apple » is always there:
+    /// it holds the Apple account (lot IC-05).
     pub(crate) fn page_shown(&self, page: Page) -> bool {
         (page != Page::KeyLight || self.keylight.found())
             && (page != Page::Fans || self.fans.found())
-            && (page != Page::Apple || self.apple.found())
     }
 
     /// The sidebar's sections with the pages shown.
@@ -1212,6 +1217,12 @@ impl App {
                 .map(|()| Message::Apple(crate::apple::Msg::Tick)),
             false => Subscription::none(),
         };
+        // The Apple account, read again while the page is open (lot IC-05).
+        let icloud = match self.page == Page::Apple {
+            true => Subscription::run_with((), crate::energy::ticks)
+                .map(|()| Message::Icloud(crate::icloud::Msg::Tick)),
+            false => Subscription::none(),
+        };
         // The settings and the state of the updates, read again while their page is open.
         let updates = match self.page == Page::Updates {
             true => Subscription::run_with((), crate::energy::ticks)
@@ -1241,7 +1252,7 @@ impl App {
         let closed = window::close_events().map(Message::WindowClosed);
         Subscription::batch([
             frames, tab, keys, appearance, screens, files, sound, bluetooth, network, energy, fans,
-            apple, updates, containers, graphics, modules, asked, closed,
+            apple, icloud, updates, containers, graphics, modules, asked, closed,
         ])
     }
 
@@ -1319,6 +1330,9 @@ impl App {
             }
             Message::Apple(message) => {
                 return self.apple.update(message).map(Message::Apple);
+            }
+            Message::Icloud(message) => {
+                return self.icloud.update(message).map(Message::Icloud);
             }
             Message::KeyLight(message) => {
                 return self.keylight.update(message).map(Message::KeyLight);
@@ -1796,10 +1810,14 @@ impl App {
             // The sharing agent, read as the page opens (lot AD-07).
             if page == Page::Apple {
                 self.sidebar.show(now, false);
-                return self
-                    .apple
-                    .update(crate::apple::Msg::Tick)
-                    .map(Message::Apple);
+                return Task::batch([
+                    self.apple
+                        .update(crate::apple::Msg::Tick)
+                        .map(Message::Apple),
+                    self.icloud
+                        .update(crate::icloud::Msg::Tick)
+                        .map(Message::Icloud),
+                ]);
             }
             // The fans, read as the page opens (lot Q-242).
             if page == Page::Fans {

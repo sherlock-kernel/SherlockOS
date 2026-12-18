@@ -23,7 +23,7 @@ cr-bluetooth-words = sans fil casque écouteurs souris clavier manette appairer
 
 ## The « Appareils Apple » page (lot AD-07, ADR 0072, docs/apple-devices.md)
 cr-apple = Appareils Apple
-cr-apple-about = Recevoir des fichiers d'un iPhone, d'un iPad ou d'un Mac, et leur en envoyer.
+cr-apple-about = Ton compte Apple pour iCloud Drive et Photos iCloud, et les fichiers échangés avec un iPhone, un iPad ou un Mac.
 cr-apple-none = La carte Wi-Fi de cet ordinateur ne peut pas échanger de fichiers avec les appareils Apple.
 cr-apple-receive-card = Réception
 cr-apple-this-card = Cet ordinateur

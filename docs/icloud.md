@@ -148,6 +148,29 @@ again.
 token: `tests/log.rs` signs in, renews, fails and signs out under a subscriber that records
 everything, and looks for each.
 
+## Control Room, « Compte Apple »
+
+Lot IC-05. « Appareils Apple » is always in the sidebar now; its first card is the account
+(`desktop/control-room/src/icloud.rs`, the view in `pages/apple.rs`, the texts in
+`sherlock_ui::icloud`). It reads `org.sherlockos.ICloud1`'s properties as the page opens and
+every few seconds while it shows, never starts the service, and says:
+
+- **Signed out**: what the account brings, « Identifiant Apple », « Mot de passe » (hidden),
+  that the password is never stored, the last error in salmon, « Se connecter ». The password
+  leaves the form when it is sent, and is zeroed.
+- **A code awaited**: where it was sent (the trusted devices, or the number of the text
+  message), one field that keeps six digits and sends itself at the sixth, « SMS au … » per
+  number Apple gave, « Annuler » (which drops the sign-in), « Valider ».
+- **Signed in**: the name and the Apple ID, « Connecté », that Evidence shows iCloud Drive and
+  Photos iCloud; offline, that iCloud comes back with the network; a locked keyring, that the
+  connection lasts until the end of the session. « Se déconnecter » asks first what it deletes.
+- **Blocked**: ADP, the web access off or new terms said with the steps on the iPhone, and
+  « Réessayer »; Apple refusing, with the 15 minutes.
+- **The session ended**: the password alone, no code.
+
+The search finds the card with « icloud », « compte », « apple »… (`Setting::AppleAccount`).
+`scenarios::captures_of_the_apple_account` draws the four states.
+
 ## Tests
 
 No test contacts Apple. The fake server (`icloud::fake`, feature `fake`) listens on
