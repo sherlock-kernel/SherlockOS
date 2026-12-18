@@ -100,11 +100,14 @@ to pair once and not listened to; nothing advertised nor listened to with notifi
    transfer is `complete`, the file is read (64 KiB at most) and removed at once, then parsed
    (`bmessage`) and filed in its conversation (`messages`), with the computer's time.
 3. **Shown**: a message of the inbox gets a notification, « Messages », the correspondent's
-   name or number, the text, « Répondre » (a click on the bubble too), which starts
-   « Téléphone » on the conversation (`sherlockos-phone-app --conversation <key>`, beside the
-   session's programs). While ANCS is up, the iPhone's own notification of Messages is the one
-   shown, with « Répondre » added before its buttons; MAP's is then not shown, so nothing comes
-   twice. A message of `sent` (typed on the iPhone) is filed as sent, without a notification.
+   name or number, the text, « Répondre ». With the desktop's daemon (`inline-reply`, lot
+   AN-04b), « Répondre » opens a field in the bubble and the text typed is sent as `Send` would
+   send it; a click on the bubble starts « Téléphone » on the conversation
+   (`sherlockos-phone-app --conversation <key>`, beside the session's programs). Under a daemon
+   without it, « Répondre » starts « Téléphone » instead. While ANCS is up, the iPhone's own
+   notification of Messages is the one shown, with the same « Répondre » added before its
+   buttons (its conversation found by its title; not found, « Téléphone » opens on the list);
+   MAP's is then not shown, so nothing comes twice. A message of `sent` (typed on the iPhone) is filed as sent, without a notification.
 4. **A reply** (`Send(number, text)`, checked at once: a number that can be written to, a text of
    1 byte to 4 KiB): filed « sending », its bMessage written to a file of the runtime folder
    (0600), pushed with `PushMessage(file, "outbox", {Charset: utf8})`, the file removed when the
@@ -129,7 +132,7 @@ on a private bus with a fake obexd (sessions, new messages, transfers that end 5
 start, pushes that can fail): a message fetched, shown with « Répondre », its file removed;
 « Répondre » starting a fake « Téléphone » with the conversation's key; a reply pushed to the
 outbox then sent; a refused one failed then sent again; a message typed on the iPhone filed as
-sent; « Tout effacer ».
+sent; a reply typed in the bubble pushed to the outbox (lot AN-04b); « Tout effacer ».
 
 ## Contacts (PBAP through obexd, lot PL-05)
 
