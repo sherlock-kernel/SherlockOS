@@ -130,12 +130,12 @@ paired iPhone works without a setting. Each part has a switch in `phone.conf`
   that the iPhone lists the computer and connects to it over BLE; it withdraws it once the ANCS
   characteristics of a paired device are reached, and when the switch goes off.
 - On the characteristics of a **paired** device: `StartNotify` on Data Source, then on
-  Notification Source (Apple's order). For each notification **added after the link came up**
-  (the flag « pre-existing » is not shown: a reconnection must not pour the iPhone's whole
-  centre onto the desktop), Get Notification Attributes (application, title 64 bytes, subtitle
+  Notification Source (Apple's order). For each notification, Get Notification Attributes (application, title 64 bytes, subtitle
   64, message 512, date, the actions' labels) and, once per application, Get App Attributes
   (its display name), then a notification of the desktop: the application's name and « iPhone »
-  as its origin, the title, the message, the actions' labels as buttons. A button sends Perform
+  as its origin, the title, the message, the actions' labels as buttons. Those the iPhone marks
+  « pre-existing » (already in its centre when the link comes up) are shown too, without sound
+  and at low urgency, so that a reconnection brings them without ringing. A button sends Perform
   Notification Action; a notification removed on the iPhone closes the desktop's.
 - **Every notification the iPhone sends reaches the desktop, no application filtered by
   default** (the owner, 18 December). Where another part does better, the notification stays and
