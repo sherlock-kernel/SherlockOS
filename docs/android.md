@@ -243,6 +243,72 @@ Spotify playing shown on a private bus with its title and identity, `PlayPause`,
 and the volume sent back, a pause kept on the same player, the other player shown when it starts,
 the name gone when the link ends.
 
+## Messages (lot AN-08)
+
+As Phone Link's « Messages » for Android: the phone's SMS and MMS, their history, the group
+conversations and the photos, read and answered in « Téléphone » (`docs/phone.md`), beside the
+iPhone's. The `messages` plugin speaks KDE Connect's `sms` and `contacts` packets and serves
+`org.sherlockos.Android1.Phone` on the service's object, shaped as `org.sherlockos.Phone1` (lot
+PL-04) so that the window reads both phones the same way.
+
+The packets, as kdeconnect-android (`SMSPlugin.kt`, `SmsMmsUtils.kt`, `ContactsPlugin.kt`,
+master `b5bdeedc`) and kdeconnect-kde (`plugins/sms/conversationsdbusinterface.cpp`,
+`plugins/sms/smsplugin.cpp`, `plugins/contacts/contactsplugin.cpp`, master `4468596f`) write them,
+December 2026:
+
+| Packet | Fields | When |
+| --- | --- | --- |
+| `kdeconnect.sms.request_conversations` | none | At each link: the phone answers with the last message of each conversation |
+| `kdeconnect.sms.request_conversation` | `threadID`, `numberToRequest` (200), `rangeStartTimestamp` | A conversation opened the first time in the link: its history, the newest first |
+| `kdeconnect.sms.messages` | `version` 2, `messages`: `addresses` (`[{address}]`), `body`, `date` (ms, a number or a string), `type` (1 received, 2 sent, 4 outbox, 5 failed, 6 queued), `read` (0/1 or a bool), `thread_id`, `_id`, `sub_id`, `event`, `attachments` (`part_id`, `mime_type`, `encoded_thumbnail`, `unique_identifier`) | The answers, and each message the phone receives or sends afterwards (Android sends those only once the computer has asked once, which the request at the link does) |
+| `kdeconnect.sms.request` | `version` 2, `addresses`, `messageBody` | « Envoyer »: there is no acknowledgement; the message comes back as `sms.messages` with `type` 2 once the phone filed it |
+| `kdeconnect.sms.request_attachment` | `part_id`, `unique_identifier` | « Enregistrer » under an MMS's picture |
+| `kdeconnect.sms.attachment_file` | `filename`, the payload | The file, fetched as AN-10's files into « Téléchargements », « Fichier reçu » |
+| `kdeconnect.contacts.request_all_uids_timestamps` → `response_uids_timestamps` | `uids` | At each link |
+| `kdeconnect.contacts.request_vcards_by_uid` → `response_vcards` | `uids`, each uid's vCard | The names and numbers, read with PL-04's vCard reader, kept in memory only |
+
+**What the service keeps.** In memory only, per phone, and forgotten at the unpairing: 500
+conversations, 200 messages each, a thumbnail of 64 KiB at most (PNG or JPEG only, as Android
+sends a 100 × 100 PNG). The link gone, the conversations stay shown and sending waits. A
+conversation's key is `android:` and its numbers' keys (PL-04's, the last nine digits) sorted and
+joined, so that a reply to a new number meets the thread the phone opens for it and a group is one
+conversation. A message sent is « Envoi… » until the phone's echo is matched (the same conversation, the
+same text, a reply not yet matched), « Échec » if the phone says so (`type` 5) or says nothing
+for two minutes, with « Réessayer ».
+
+| `org.sherlockos.Android1.Phone` | |
+| --- | --- |
+| `Device` | The phone it holds (linked last), `""` without one |
+| `Messages`, `Contacts` | `on`, or `waiting` until the phone answered once |
+| `ContactsCount` | The contacts read |
+| `Conversations() → a(ssssxbu)`, `MessagesOf(key) → a(txbssa(xsay))` | As `Phone1`'s, the messages with their attachments (part, type, thumbnail) |
+| `Send(number, text)`, `Retry(id)`, `MarkRead(key)`, `SaveAttachment(id, part)` | `number` is one or several, separated by commas; a phone not linked is an error |
+| `SearchContacts(query)`, `ContactName(number)` | From the contacts read |
+| `Changed` | At each change, coalesced |
+
+**Why a backend in « Téléphone » and not a window of its own.** Phone Link and Link to Windows
+show one phone at a time in one window, whatever the phone; GSConnect and KDE Connect's own
+SMS application are separate windows that duplicate a messaging client. « Téléphone » already
+has the conversations, the bubbles, the reply and the contacts (PL-07): the Android phone is a
+second source of the same shapes, read through the same calls, and the window shows the one
+chosen in its column, the other a card away. KDE Connect cannot dial nor answer (« Not
+possible » above): calls stay HFP's, so the same phone paired over Bluetooth too (its name the
+same) is one card, its messages KDE Connect's and its calls HFP's; an Android phone not paired
+over Bluetooth says how to do it in « Appels ». iOS' limits are not said for the Android phone,
+which has none of them.
+
+**Contacts.** Android's KDE Connect sends them once « Contacts » is allowed for the computer in
+its settings of the device; until then, « Nouveau message » takes a number typed and the
+conversations show the phone's numbers.
+
+**Tests** (`tests/messages.rs`, the fake phone and a fake notification daemon on a private bus):
+the requests at the link and the parts `waiting` then `on`, the contacts' uids then vCards, three
+conversations (a name, a group MMS whose last message is a photo, a sender's name), a history
+asked once, `MarkRead`, a reply matched with its echo, a new number's conversation kept one, a
+failure from the phone and from silence each sent again, invalid sends refused, the thumbnail
+given, `SaveAttachment` fetching the file into the downloads, the link gone and the unpairing,
+`Changed` heard. The window's in `docs/phone.md`.
+
 ## Files both ways (lot AN-10)
 
 As Phone Link's « Fichiers » and KDE Connect's sharing: what the phone shares with « Partager ›

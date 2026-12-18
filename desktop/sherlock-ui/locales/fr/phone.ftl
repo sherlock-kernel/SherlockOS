@@ -28,11 +28,11 @@ phone-app-reading = Lecture du téléphone…
 phone-app-connected = Connecté
 phone-app-not-connected = Non connecté
 phone-app-state-absent = Service arrêté
-phone-app-state-no-phone = Aucun iPhone associé
+phone-app-state-no-phone = Aucun téléphone associé
 phone-app-absent = Le service du téléphone ne répond pas
 phone-app-absent-line = Il démarre avec ta session. Déconnecte-toi puis reconnecte-toi ; s'il ne répond toujours pas, regarde les réglages du téléphone.
-phone-app-no-phone = Aucun iPhone associé
-phone-app-no-phone-line = Jumelle ton iPhone en Bluetooth, puis choisis-le dans Control Room, page Téléphone. Rien n'est à installer sur l'iPhone.
+phone-app-no-phone = Aucun téléphone associé
+phone-app-no-phone-line = Jumelle ton iPhone en Bluetooth, ou associe ton téléphone Android avec l'application KDE Connect, puis choisis-le dans Control Room, page Téléphone.
 phone-app-away = { $phone } n'est pas connecté
 phone-app-away-line = Garde-le près de l'ordinateur, déverrouillé, Bluetooth activé : il se reconnecte tout seul.
 phone-app-away-note = { $phone } n'est pas connecté : les conversations de cette session restent affichées, l'envoi et les appels attendent son retour.
@@ -116,3 +116,23 @@ phone-app-contacts-count = { $count ->
 phone-app-contacts-note = Lus depuis l'iPhone à chaque connexion et gardés en mémoire seulement : rien n'est écrit sur l'ordinateur.
 phone-app-no-contact = Aucun contact ne correspond.
 phone-app-message = Message
+# The Android phone in « Téléphone » (lot AN-08): its words where the iPhone's say iOS' limits.
+phone-app-tagline-android = Ton téléphone Android sur l'ordinateur
+phone-app-android-away-line = Garde-le sur le même Wi-Fi que l'ordinateur, KDE Connect installé : il se reconnecte tout seul.
+phone-app-android-away-note = { $phone } n'est pas connecté : ses conversations restent affichées, l'envoi attend son retour.
+phone-app-android-messages-waiting = En attente des SMS du téléphone
+phone-app-android-messages-waiting-line = Sur le téléphone, ouvre KDE Connect, touche cet ordinateur et accorde à « SMS » les autorisations qu'il demande.
+phone-app-android-contacts-waiting = Lecture des contacts du téléphone
+phone-app-android-contacts-waiting-line = Sur le téléphone, ouvre KDE Connect, touche cet ordinateur et active la synchronisation des contacts : seuls les noms et les numéros sont lus.
+phone-app-android-calls = Appels par Bluetooth
+phone-app-android-calls-line = KDE Connect ne sait ni appeler ni répondre. Jumelle aussi le téléphone en Bluetooth pour appeler depuis l'ordinateur.
+phone-app-android-no-conversation = Aucune conversation sur le téléphone pour l'instant.
+phone-app-android-history = Les SMS et MMS du téléphone, avec leur historique, les conversations de groupe et les photos.
+phone-app-android-type-number = Tape un numéro : les contacts du téléphone ne sont pas encore lus.
+phone-app-android-contacts-note = Lus depuis le téléphone à chaque connexion et gardés en mémoire seulement : rien n'est écrit sur l'ordinateur.
+phone-app-save = Enregistrer
+phone-app-save-silent = La pièce jointe n'a pas été demandée : le téléphone n'est pas connecté.
+phone-app-android-contacts-count = { $count ->
+    [one] { $count } contact du téléphone
+   *[other] { $count } contacts du téléphone
+}

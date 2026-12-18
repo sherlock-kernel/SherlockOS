@@ -124,4 +124,22 @@ pub mod app {
     pub const CONTACTS_NOTE: Tr = Tr("phone-app-contacts-note");
     pub const NO_CONTACT: Tr = Tr("phone-app-no-contact");
     pub const MESSAGE: Tr = Tr("phone-app-message");
+
+    /// The Android phone (lot AN-08): its words where the iPhone's say iOS' limits. The note
+    /// of the phone away takes its name (`phone-app-android-away-note`).
+    pub const TAGLINE_ANDROID: Tr = Tr("phone-app-tagline-android");
+    pub const ANDROID_AWAY_LINE: Tr = Tr("phone-app-android-away-line");
+    pub const ANDROID_MESSAGES_WAITING: Tr = Tr("phone-app-android-messages-waiting");
+    pub const ANDROID_MESSAGES_WAITING_LINE: Tr = Tr("phone-app-android-messages-waiting-line");
+    pub const ANDROID_CONTACTS_WAITING: Tr = Tr("phone-app-android-contacts-waiting");
+    pub const ANDROID_CONTACTS_WAITING_LINE: Tr = Tr("phone-app-android-contacts-waiting-line");
+    pub const ANDROID_CALLS: Tr = Tr("phone-app-android-calls");
+    pub const ANDROID_CALLS_LINE: Tr = Tr("phone-app-android-calls-line");
+    pub const ANDROID_NO_CONVERSATION: Tr = Tr("phone-app-android-no-conversation");
+    pub const ANDROID_HISTORY: Tr = Tr("phone-app-android-history");
+    pub const ANDROID_TYPE_NUMBER: Tr = Tr("phone-app-android-type-number");
+    pub const ANDROID_CONTACTS_NOTE: Tr = Tr("phone-app-android-contacts-note");
+    /// An MMS's file saved into « Téléchargements », and why it was not asked.
+    pub const SAVE: Tr = Tr("phone-app-save");
+    pub const SAVE_SILENT: Tr = Tr("phone-app-save-silent");
 }

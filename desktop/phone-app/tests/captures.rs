@@ -1,7 +1,8 @@
 //! The captures of « Téléphone » (`phone-<screen>-<theme>` in the target's `tmp` folder),
 //! compared with `desktop/visual-check/references` after the CI's tests: the conversations and
 //! one open, a new message, the keypad, a call under way, a call that rings, the contacts, the
-//! iPhone away. A fixed day and zone, so that the times shown hold still.
+//! iPhone away; the Android phone's conversation with an MMS's photo, and its list beside the
+//! iPhone's card (lot AN-08). A fixed day and zone, so that the times shown hold still.
 
 // The helpers may unwrap like the tests (clippy.toml).
 #![cfg(test)]
@@ -11,7 +12,9 @@ use std::time::Duration;
 use iced_test::simulator::Simulator;
 use phone::bus::Part;
 use phone_app::app::{App, Pane, Section, Service};
-use phone_app::service::{Call, CallState, Conversation, Link, Snapshot, Status, Text};
+use phone_app::service::{
+    Attachment, Call, CallState, Conversation, Kind, Link, Snapshot, Status, Text,
+};
 use sherlock_ui::color::{self, Theme};
 use sherlock_ui::theme;
 
@@ -86,6 +89,7 @@ fn snapshot() -> Snapshot {
             conversation("611223344", "Pierre", 20 * 86_400, "Bonne année !", true, 0),
         ],
         call_list: Vec::new(),
+        kind: Kind::Iphone,
     }
 }
 
@@ -96,6 +100,7 @@ fn text(id: u64, ago: i64, outgoing: bool, words: &str, status: Status) -> Text 
         outgoing,
         text: words.into(),
         status,
+        attachments: Vec::new(),
     }
 }
 
@@ -113,6 +118,72 @@ fn call(state: CallState) -> Call {
         number: "+33 6 12 34 56 78".into(),
         title: "Marie Curie".into(),
         state,
+    }
+}
+
+/// The Android phone through KDE Connect: its history, a group, a code, no iOS limit.
+fn galaxy() -> Snapshot {
+    let mut s = snapshot();
+    s.phone = "Galaxy S24".into();
+    s.address = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6".into();
+    s.kind = Kind::Android;
+    s.calls = Part::Off;
+    s.contacts_count = 248;
+    s.conversations = vec![
+        conversation(
+            "612345678",
+            "Marie Curie",
+            300,
+            "Regarde la vue !",
+            false,
+            2,
+        ),
+        conversation(
+            "655443322,698765432",
+            "Paul Langevin, Irène Joliot",
+            2 * 3600,
+            "Photo",
+            false,
+            0,
+        ),
+        conversation(
+            "744556677",
+            "Free",
+            26 * 3600,
+            "Votre code : 4521",
+            false,
+            0,
+        ),
+        conversation("611223344", "Pierre", 9 * 86_400, "Bonne année !", true, 0),
+    ];
+    for c in &mut s.conversations {
+        c.key = format!("android:{}", c.key);
+    }
+    s.conversations[1].number = "+33 6 98 76 54 32, +33 6 55 44 33 22".into();
+    s.conversations[2].number = "Free".into();
+    s
+}
+
+/// An MMS's photo as the phone's thumbnail of it: a sky over the sea.
+fn photo() -> Attachment {
+    let side = 100u32;
+    let mut pixels = Vec::with_capacity((side * side * 4) as usize);
+    for y in 0..side {
+        for x in 0..side {
+            let (r, g, b) = if y < 58 {
+                (120 + y as u8, 170 + (y / 2) as u8, 235)
+            } else if y < 62 {
+                (250, 214, 150)
+            } else {
+                (20 + (x / 4) as u8, 90 + (y / 3) as u8, 150 + (y / 4) as u8)
+            };
+            pixels.extend_from_slice(&[r, g, b, 255]);
+        }
+    }
+    Attachment {
+        part: 901,
+        mime: "image/jpeg".into(),
+        thumbnail: Some(iced::widget::image::Handle::from_rgba(side, side, pixels)),
     }
 }
 
@@ -225,6 +296,38 @@ fn captures_of_the_phone() {
         ("Pierre".into(), "+33 6 11 22 33 44".into()),
     ]);
     screens.push(("contacts", contacts));
+
+    // The Android phone alone: a conversation with its history and a photo.
+    let mut android = App::empty(Link::Session);
+    android.epoch = NOW;
+    android.offset = Some(PARIS);
+    android.service = Service::Absent;
+    let mut shown = galaxy();
+    shown.conversations[0].unread = 0;
+    android.android = Some(Box::new(shown));
+    android.kind = Kind::Android;
+    android.pane = Pane::Conversation("android:612345678".into());
+    android.thread = vec![
+        text(1, 30 * 3600, false, "Vous êtes arrivés ?", Status::Received),
+        text(
+            2,
+            30 * 3600 - 120,
+            true,
+            "Oui, il fait un temps superbe",
+            Status::Sent,
+        ),
+        text(3, 320, false, "", Status::Received),
+        text(4, 300, false, "Regarde la vue !", Status::Received),
+        text(5, 60, true, "Magnifique, profitez bien", Status::Sending),
+    ];
+    android.thread[2].attachments = vec![photo()];
+    screens.push(("android-conversation", android));
+
+    // Beside the iPhone: two cards, the Android phone's list shown.
+    let mut both = window(snapshot());
+    both.android = Some(Box::new(galaxy()));
+    both.kind = Kind::Android;
+    screens.push(("android-messages", both));
 
     let mut away = snapshot();
     away.connected = false;

@@ -9,8 +9,10 @@ use std::time::Duration;
 use android_link::battery::Battery;
 use android_link::files::{self, Files};
 use android_link::media::Media;
+use android_link::messages::Messages;
 use android_link::notifications::{self, Notifications};
 use android_link::service::{Config, Plugin};
+use android_link::telephone::Telephone;
 use android_link::{bus, network, vault};
 use kdeconnect::identity::{MAX_TCP_PORT, MIN_TCP_PORT, UDP_PORT};
 
@@ -73,6 +75,11 @@ fn main() {
         }))),
         // Files both ways: received into « Téléchargements », sent from the sharing picker.
         Box::new(Files::new(session.clone(), files::Places::session())),
+        // The SMS and MMS and the contacts, in « Téléphone ».
+        Box::new(Messages::new(
+            session.clone(),
+            Telephone::new(session.clone()),
+        )),
     ];
     let (events, receiver) = channel();
     if let Err(error) =

@@ -32,6 +32,10 @@ serde_json = "=1.0.154"
 # The networks' broadcast addresses (getifaddrs), the computer's name: the version the
 # workspace pins.
 libc = "=0.2.191"
+# The phone's numbers compared, its vCards read, as the iPhone's are (workspace crate).
+phone = { path = "../phone" }
+# The MMS's thumbnails, in Base64 in the packets: the version the workspace pins.
+base64 = { version = "=0.22.1", default-features = false, features = ["alloc"] }
 # The signals of the notifications, read as a stream: the version system-services pins.
 futures-lite = { version = "=2.6.1", default-features = false, features = ["std"] }
 tracing = "=0.1.44"

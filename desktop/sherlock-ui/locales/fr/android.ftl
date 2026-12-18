@@ -30,3 +30,8 @@ android-files = { $count ->
 }
 # The name of a file the phone sent without one.
 android-file = fichier
+# An MMS without text, in the list of conversations of « Téléphone » (lot AN-08).
+android-sms-photo = Photo
+android-sms-video = Vidéo
+android-sms-audio = Audio
+android-sms-attachment = Pièce jointe
