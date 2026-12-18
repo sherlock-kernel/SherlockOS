@@ -64,6 +64,15 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         keys: earbuds::keys::dir(|key| std::env::var_os(key)),
     };
     let keys = wearing.keys.clone();
+    // The headphones' buttons (lot EB-11), on a thread of their own: they never wait for the
+    // channels.
+    let buttons = (system.clone(), session.clone());
+    let thread = std::thread::Builder::new()
+        .name(String::from("earbuds-buttons"))
+        .spawn(move || async_io::block_on(earbuds::remote::run(buttons.0, buttons.1)));
+    if let Err(error) = thread {
+        tracing::warn!(%error, "no thread for the headphones' buttons");
+    }
     // Fast Pair's message streams (lot EB-08), opened by BlueZ.
     let (reports, others) = futures::channel::mpsc::unbounded();
     if let Err(error) = earbuds::stream::register(&system, reports).await {
