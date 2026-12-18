@@ -208,6 +208,19 @@ service for everything it does.
 | « Contacts » | Their count, the search by name or number (`SearchContacts`), each with « Message » (its conversation, or a new message to it) and « Appeler »; « read from the iPhone at each connection and kept in memory only » said above them |
 | States | Each said with what to do, never an empty list: the service not answering; no iPhone chosen; the iPhone not connected (the conversations of the session stay shown, sending and calls wait, a line says so); a part `off`, `unavailable`, `refused` (« Synchroniser les contacts ») or `waiting` (« Afficher les notifications » for messages). Where the answer is in the settings, « Ouvrir les réglages du téléphone » runs `control-room --page phone` (the page is lot PL-08) |
 
+**The Android phone** (lot AN-08, `docs/android.md`). The window reads `org.sherlockos.Android1`
+too: its phone, the one KDE Connect holds, is a second card in the column under the iPhone's, and
+a click shows it; alone, it is the only card. Its « Messages » are the phone's SMS and MMS with
+their history and groups, a photo's thumbnail in its bubble with « Enregistrer » (into
+« Téléchargements »), a group without « Appeler »; its « Contacts » are the phone's; iOS' limits
+are not said. Its « Appels » are HFP's when the same phone is paired over Bluetooth too (then it
+is one card, named as both name it), else they say to pair it over Bluetooth. Its conversations'
+keys start with `android:`, so `--conversation` shows the right phone.
+Its calls (lot AN-09): the phone's call that rings, as KDE Connect says it, shows as a call of the
+window with « Couper la sonnerie » and is answered on the phone (or by HFP's « Répondre » when HFP
+has it too, then one call named as the phone names it); « Appels » lists the calls since the phone
+was linked, « Manqué », « Reçu » or « Émis », beside the keypad.
+
 **Arguments.** `--conversation <key>` opens a conversation (the service's « Répondre »),
 `--messages` the conversations, `--call` the call (a call answered from its notification). One
 window at a time: the first owns `org.sherlockos.PhoneApp` on the session bus; a second one calls
@@ -226,7 +239,14 @@ tones, its audio brought here, hung up, a second one declined, the contacts sear
 written to, the service away then back through its signals, a second window handing its
 arguments to the first. `tests/captures.rs` writes the references `phone-<screen>-<theme>`:
 `conversation`, `messages`, `new-message`, `keypad`, `call`, `incoming`, `incoming-strip`,
-`contacts`, `not-connected`, dark and light.
+`contacts`, `not-connected`, and the Android phone's `android-conversation` (an MMS's photo) and
+`android-messages` (beside the iPhone's card), `android-calls` (the calls of the session) and
+`android-incoming` (its call that rings), dark and light. `tests/bus.rs` against a fake
+`Android1` too: the Android phone alone (its history, a photo saved, a reply, a group, its
+contacts, « Appels » said), with an iPhone (each card shows its phone, `--conversation` the right
+one, the Android phone unpaired), and over Bluetooth too (one card that dials and answers); its
+call that rings silenced from the strip and said under way without « Raccrocher », the same call
+over HFP answered with the phone's name for the caller.
 
 ## Battery (lot PL-09)
 
@@ -241,6 +261,73 @@ as not charging. The phone away, the list is empty.
 
 **Test**: `tests/service.rs`, `the_iphones_battery_goes_to_the_desktops_batteries`.
 
+## Control Room › « Téléphone » (lot PL-08)
+
+The page `phone` of Control Room (`control-room --page phone`; the empty states of
+« Téléphone » open it), in « Connexions » after « Bluetooth ». Its code is
+`desktop/control-room/src/phone_link.rs` (what it reads and asks) and `src/pages/phone.rs` (the
+cards); its texts are the `phone-settings` domain of `sherlock-ui`. While it is open it reads
+the paired phones from BlueZ without a scan, as « Verrouillage » does, and the service every
+2 s: `GetAll` on `org.sherlockos.Phone1` and `Apps()`, only when the name has an owner (the page
+never starts the service).
+
+**Set-up**, while no phone is known or the link is not up: three numbered steps, each with
+« Fait », « À faire » or « En attente ».
+
+1. « Choisis ton iPhone »: the menu of the paired phones (`phone` in `phone.conf`); without a
+   choice, the one the service took, else the first paired phone. Without a paired phone, a
+   note; « Ouvrir Bluetooth » always leads to the pairing.
+2. « Autorise cet ordinateur sur l'iPhone »: « Réglages › Bluetooth », the info button beside
+   the computer's name (its host name, which BlueZ gives the adapter), « Afficher les
+   notifications » and « Synchroniser les contacts », and the question iOS asks once at the first
+   connection. Done once `Notifications` is `on` and `Contacts` is not `refused`.
+3. « Connexion »: whether the iPhone is connected, then a row per part, its state in words and
+   its switch. When the service does not answer, the step says so.
+
+**Linked**: the iPhone (its menu and « Connecté par Bluetooth »), « Ouvrir Téléphone » (runs
+`sherlockos-phone-app`, from `$SHERLOCKOS_BIN` when it is there), then « Fonctions »: a row per
+part, the state in words and the switch.
+
+| State | Said |
+| --- | --- |
+| switch off | « Désactivé. » |
+| `waiting` | « En attente de l'iPhone. » |
+| `pairing` | « Confirme le code affiché sur l'iPhone et sur l'ordinateur. » |
+| `on` | « Actif. »; contacts: « Actif. 312 contacts lus sur l'iPhone. » |
+| `unavailable` | « Indisponible. Cet ordinateur n'a pas d'adaptateur Bluetooth en marche. »; calls: « Indisponible. PipeWire ne prend pas en charge les appels Bluetooth sur cet ordinateur. » |
+| `refused` (contacts) | « Refusé par l'iPhone. Active « Synchroniser les contacts » dans ses réglages Bluetooth. » |
+
+**Applications de l'iPhone**: every application the service saw (`Apps()`), by name, and those
+muted in `phone.conf` it has not seen this session, so that they can be unmuted; each with
+« Muet », which writes `muted`. Every one is shown and none is muted by default.
+
+**« Données de l'iPhone » › « Tout effacer »** asks first (« Effacer », « Annuler »), as Control Room
+does before forgetting a device or a network, then calls `ClearAll()`: the messages, the
+contacts and the notifications the service keeps in memory. Nothing is erased on the iPhone; the
+contacts come back at the next connection, the messages do not.
+
+**Limites d'iOS**: the lines of the table at the top of this page. The iPhone's battery is not
+on this page: it goes to the desktop's « Batteries » (lot PL-09).
+
+The switches write `phone.conf` as every other file of Control Room (`settings_files::File::Phone`,
+only the keys that change, the rest of the file kept); the service reads it again when it
+changes. The search finds « iPhone », « Notifications de l'iPhone », « Messages de l'iPhone »,
+« Appels de l'iPhone », « Contacts de l'iPhone », « Applications de l'iPhone » and « Données de
+l'iPhone ».
+
+**Tests** (`cargo test -p control-room phone`): `scenarios/phone.rs` drives the page without a
+paired phone (the way to Bluetooth), with an iPhone paired and not linked (the steps), then
+linked (the parts in words, an application muted, a part switched off, the contacts refused),
+and checks `phone.conf`; on a private bus with a fake `org.sherlockos.Phone1`, the service read,
+said absent before it runs, and « Tout effacer » asked, cancelled, then called once.
+`settings-files` writes and reads back `phone.conf`. Captures, in CI's `screenshots-diff`
+artifact and as references: `control-room-phone-setup-tall-dark`,
+`control-room-phone-tall-dark`, `control-room-phone-tall-light`,
+`control-room-phone-muted-tall-dark`, `control-room-phone-contacts-refused-tall-dark`.
+
+![« Téléphone », the set-up](../desktop/visual-check/references/control-room-phone-setup-tall-dark.png)
+![« Téléphone », linked, an application muted](../desktop/visual-check/references/control-room-phone-muted-tall-dark.png)
+
 ## Privacy
 
 - The conversations, the calls and the contacts are kept **in memory only**, by the session
@@ -250,3 +337,63 @@ as not charging. The phone away, the list is empty.
   `$XDG_RUNTIME_DIR/sherlockos-phone` (0700, in memory), removed as soon as it is read.
 - Everything the iPhone sends is bounded and checked before it is shown (ADR 0078, « What never
   happens »).
+
+## Test with the iPhone
+
+The owner's test, on his laptop (MediaTek MT7921 for Wi-Fi and Bluetooth) with his iPhone, on a
+system updated with every lot of Phone Link. Note for each step what happened and how long it
+took; keep the log of the session (below) when something fails.
+
+**Before**: the iPhone unlocked, near the computer, its Bluetooth on. On the computer,
+`bluetoothctl show` gives a controller that is `Powered: yes`.
+
+1. **Pair.** Control Room › Bluetooth: the iPhone is found (its name), « Appairer »; the same
+   code shows on the iPhone and in the session's sheet: « Jumeler » on the iPhone,
+   « Confirmer » on the computer. The iPhone is listed as paired and connected.
+2. **Choose it.** Control Room › « Téléphone »: step 1 lists the iPhone in its menu and says
+   « Fait »; `phone.conf` holds `phone = <its address>` once it is chosen
+   (`cat ~/.config/sherlockos/phone.conf`).
+3. **The iPhone's switches.** On the iPhone, « Réglages › Bluetooth », the info button beside
+   the computer's name: turn on « Afficher les notifications » and « Synchroniser les
+   contacts ». At the first connection iOS asks to allow the notifications: « Autoriser ».
+   The page goes to the linked view within a few seconds; « Notifications », « Messages »,
+   « Appels » and « Contacts » say « Actif. » (the contacts with their count).
+4. **A notification.** Have a notification sent to the iPhone (a message in WhatsApp, an
+   invitation in Calendrier). It shows on the desktop with the application's name, its title,
+   its text and its buttons; a button (« Effacer », « Accepter ») acts on the iPhone. Removed on
+   the iPhone, it closes on the desktop.
+5. **A muted application.** Control Room › « Téléphone » › « Applications de l'iPhone »: that
+   application is listed; « Muet » on. A new notification of it does not show on the desktop;
+   another application's does. « Muet » off again: it shows again.
+6. **An SMS or an iMessage.** Have one sent to the iPhone: a notification « Messages » with
+   « Répondre »; « Répondre » opens « Téléphone » on the conversation, the sender named by the
+   contacts. Answer from the computer: the answer is « Envoyé » and arrives on the other phone.
+7. **A call received.** Call the iPhone: the notification « Appel entrant » rings with
+   « Répondre » and « Refuser ». « Répondre »: the call window opens, the voice is in the
+   computer's speakers (or the AirPods) and the microphone is the computer's; « Muet » mutes it
+   for the other side; « Raccrocher » ends it on both.
+8. **A call placed.** In « Téléphone », dial a number (or search a contact): the iPhone calls
+   it, the audio is on the computer; hang up from the computer.
+9. **A contact's name.** A message or a call from a number in the iPhone's contacts shows the
+   contact's name, not the number.
+10. **« Tout effacer ».** Control Room › « Téléphone » › « Données de l'iPhone » › « Tout effacer », then
+    « Effacer »: the conversations of « Téléphone » are empty, the phone's notifications are
+    closed, « Contacts » counts again at the next connection. Nothing changed on the iPhone.
+
+**When something fails**:
+
+| Look at | Command |
+| --- | --- |
+| The service's log (its standard error, kept with the session's) | `grep -iE 'phone' ~/.local/state/sherlockos/session.log \| tail -50`, or `tail -f ~/.local/state/sherlockos/session.log` while trying |
+| What the service says | `busctl --user introspect org.sherlockos.Phone /org/sherlockos/Phone` (the parts' states, `Connected`, `Apps()`) |
+| The service runs | `pgrep -a sherlockos-phone` (the session starts it again when it stops) |
+| PipeWire's telephony, for the calls | `busctl --user tree org.pipewire.Telephony` (a gateway `/org/pipewire/Telephony/agN` for the iPhone, its calls under it) |
+| obexd, for messages and contacts | `pacman -Q bluez-obex`, and `busctl --user list \| grep org.bluez.obex` (activatable, or running once asked) |
+| BlueZ's view of the iPhone | `bluetoothctl info <address>` (`Paired`, `Connected`, its profiles) |
+| The setting | `cat ~/.config/sherlockos/phone.conf` |
+
+« Contacts » saying « Refusé par l'iPhone » means step 3's « Synchroniser les contacts » is off
+on the iPhone; « Appels » saying « Indisponible » means PipeWire gives no telephony (no
+gateway in the tree above); « Notifications » staying « En attente de l'iPhone » after the
+pairing means the iPhone has not connected over BLE yet: turn the iPhone's Bluetooth off and
+on, then reopen the page.

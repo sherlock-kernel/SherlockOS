@@ -22,6 +22,7 @@ pub mod keyboard;
 pub mod locale;
 pub mod lock;
 pub mod phone;
+pub mod phone_commands;
 pub mod pointer;
 pub mod power;
 pub mod recent_apps;
@@ -32,6 +33,7 @@ pub mod sounds;
 pub mod time;
 pub mod touchpad;
 pub mod wallpaper;
+pub mod wallpaper_link;
 pub mod wallpaper_video;
 
 #[cfg(feature = "variants")]

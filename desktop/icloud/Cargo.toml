@@ -33,6 +33,9 @@ zeroize = { version = "=1.9.1", default-features = false, features = ["alloc"] }
 base64 = { version = "=0.22.1", default-features = false, features = ["alloc"] }
 # Apple sends names decomposed (NFD); file names are kept composed (NFC).
 unicode-normalization = "=0.1.26"
+# CalDAV's and CardDAV's answers (lots IC-11 and IC-12): a small reader without DTDs nor entity
+# expansion, the version the workspace already builds.
+roxmltree = "=0.20.0"
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 thiserror = "=2.0.21"

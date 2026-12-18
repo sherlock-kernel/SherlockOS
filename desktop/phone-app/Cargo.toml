@@ -1,6 +1,6 @@
 [package]
 name = "phone-app"
-description = "The Phone application, Phone Link's application: the iPhone's conversations, calls and contacts through sherlockos-phone (ADR 0078, lot PL-07)"
+description = "The Phone application, Phone Link's application: the iPhone's conversations, calls and contacts through sherlockos-phone (ADR 0078, lot PL-07), the Android phone's messages and contacts through sherlockos-android (ADR 0079, lot AN-08)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -32,6 +32,9 @@ mime-apps = { path = "../mime-apps" }
 # `org.sherlockos.Phone1` and the single instance on the session bus: the version and features
 # the service and Control Room pin.
 zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
+# The thumbnails of the Android phone's MMS (PNG, as KDE Connect sends them, or JPEG): the
+# version and decoders the store pins.
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png"] }
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
     "env-filter",
