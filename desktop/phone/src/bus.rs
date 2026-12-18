@@ -64,6 +64,11 @@ pub struct State {
     pub messages: Part,
     pub contacts: Part,
     pub contacts_count: u32,
+    pub calls: Part,
+    /// Path, number, title, state.
+    pub call_list: Vec<(String, String, String, String)>,
+    pub muted: bool,
+    pub audio_here: bool,
     /// The phone's battery, 0 to 100.
     pub battery: Option<u8>,
     /// The iPhone's applications seen: bundle identifier and name.
@@ -76,11 +81,15 @@ pub enum Request {
     /// « Tout effacer »: what the service holds of the phone forgotten, its notifications closed.
     ClearAll,
     /// A reply of `text` to `number`, checked already.
-    Send { number: String, text: String },
+    Send {
+        number: String,
+        text: String,
+    },
     /// A reply that failed, sent again.
     Retry(u64),
     /// A conversation read.
     MarkRead(String),
+    Call(crate::service::CallRequest),
 }
 
 /// The served object.
@@ -92,6 +101,10 @@ pub struct Phone {
 }
 
 impl Phone {
+    fn call(&self, request: crate::service::CallRequest) {
+        let _ = self.requests.unbounded_send(Request::Call(request));
+    }
+
     fn read<T>(&self, f: impl FnOnce(&State) -> T) -> T {
         f(&self.state.lock().unwrap_or_else(PoisonError::into_inner))
     }
@@ -237,6 +250,77 @@ impl Phone {
             .find(|c| c.numbers.iter().any(|n| crate::number::same(n, number)))
             .map(|c| c.name.clone())
             .unwrap_or_default()
+    }
+
+    /// `off`, `waiting` (the phone's hands-free link not up), `on` or `unavailable` (no
+    /// PipeWire telephony, no adapter).
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn calls(&self) -> String {
+        self.read(|s| s.calls.key().to_owned())
+    }
+
+    /// The phone's calls: path, number (empty when hidden), title (the contact's name, the
+    /// phone's, the number or « Numéro masqué »), state (`dialing`, `alerting`, `incoming`,
+    /// `waiting`, `active`, `held`, `disconnected`).
+    fn call_list(&self) -> Vec<(String, String, String, String)> {
+        self.read(|s| s.call_list.clone())
+    }
+
+    /// Whether the microphone is muted from here during the call.
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn muted(&self) -> bool {
+        self.read(|s| s.muted)
+    }
+
+    /// Whether the call's audio is on the computer.
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn audio_here(&self) -> bool {
+        self.read(|s| s.audio_here)
+    }
+
+    /// `number` called through the phone; `InvalidArgs` when it cannot be dialled.
+    fn dial(&self, number: &str) -> zbus::fdo::Result<()> {
+        let number = crate::number::dialable(number)
+            .filter(|n| !n.is_empty())
+            .ok_or_else(|| zbus::fdo::Error::InvalidArgs("not a number".into()))?;
+        self.call(crate::service::CallRequest::Dial(number));
+        Ok(())
+    }
+
+    fn answer(&self, call: &str) {
+        self.call(crate::service::CallRequest::Answer(call.to_owned()));
+    }
+
+    fn hangup(&self, call: &str) {
+        self.call(crate::service::CallRequest::Hangup(call.to_owned()));
+    }
+
+    fn hangup_all(&self) {
+        self.call(crate::service::CallRequest::HangupAll);
+    }
+
+    /// Keypad tones during a call: `0`–`9`, `*`, `#`, at most 32.
+    fn send_tones(&self, tones: &str) -> zbus::fdo::Result<()> {
+        if tones.is_empty()
+            || tones.len() > 32
+            || !tones
+                .chars()
+                .all(|c| c.is_ascii_digit() || c == '*' || c == '#')
+        {
+            return Err(zbus::fdo::Error::InvalidArgs("not keypad tones".into()));
+        }
+        self.call(crate::service::CallRequest::Tones(tones.to_owned()));
+        Ok(())
+    }
+
+    /// The microphone muted or given back, during a call.
+    fn set_muted(&self, muted: bool) {
+        self.call(crate::service::CallRequest::Mute(muted));
+    }
+
+    /// The call's audio brought to the computer, when the phone kept it.
+    fn move_audio_here(&self) {
+        self.call(crate::service::CallRequest::AudioHere);
     }
 
     /// 0 to 100, -1 when unknown.

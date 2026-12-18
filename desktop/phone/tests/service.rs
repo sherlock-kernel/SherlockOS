@@ -34,6 +34,7 @@ fn start(bus: &Bus, settings: PathBuf) {
             let paths = phone::service::Paths {
                 settings: Some(settings),
                 folder: None,
+                wpctl: None,
             };
             phone::service::serve(system, session, paths).await.unwrap();
         })

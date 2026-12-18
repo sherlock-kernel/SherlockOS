@@ -80,6 +80,7 @@ impl Drop for Bus {
 pub mod bluez;
 pub mod notifications;
 pub mod obexd;
+pub mod telephony;
 
 /// Waits up to 10 s for `done`.
 pub fn wait_for(what: &str, mut done: impl FnMut() -> bool) {

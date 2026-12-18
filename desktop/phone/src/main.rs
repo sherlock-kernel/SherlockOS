@@ -29,6 +29,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let paths = phone::service::Paths {
         settings: desktop_config::phone::config_file(var),
         folder: phone::obex::Folder::session(var),
+        wpctl: None,
     };
     phone::service::serve(system, session, paths).await?;
     Ok(())
