@@ -22,6 +22,8 @@
 //!   is BlueZ's profile that opens it and the thread that reads it.
 //! - Wear detection (lot EB-05a): `wear` decides when the playback pauses and resumes,
 //!   `playback` finds the players whose sound goes to the earbuds and acts through MPRIS.
+//! - `remote`, the headphones' buttons (lot EB-11): a player of the session registered with
+//!   BlueZ, so that AVRCP's play, pause, next and previous reach the session's player.
 //! - `microphone`, the microphone in calls (lot EB-06): WirePlumber's switch to the call
 //!   profile, off at run time while the computer has a microphone of its own.
 //!
@@ -42,6 +44,7 @@ pub mod notice;
 pub mod opening;
 pub mod playback;
 pub mod proximity;
+pub mod remote;
 pub mod service;
 pub mod stream;
 pub mod wear;

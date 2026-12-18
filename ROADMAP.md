@@ -728,6 +728,23 @@ calls that keep the earbuds in listening quality when the computer has a microph
 | EB-08 | Other families: Fast Pair's battery over its Message Stream; the common base for the rest | Done (#1214) |
 | EB-09 | Wear detection on real AirPods: a log line at each step, the earbuds' sink in every naming, a fallback to the players that play on the default earbuds, the minimum handshake for AirPods without the adaptive mode | Done (#1288) |
 | EB-10 | The earbuds' battery in the bar: the lowest earbud's level or each one's, a popup with the case's, a click to their settings, « Afficher la batterie des écouteurs » in Control Room › « Barre » | Done (#1290) |
+| EB-11 | The headphones' buttons (the owner, 18 December: « les raccourcis AirPods genre skip music marchent pas »): no AVRCP player was registered with BlueZ, so AirPods sent no next or previous; the earbuds' service registers one that sends play, pause, next and previous to the session's player through MPRIS and shows BlueZ its status and track (`docs/earbuds.md`) | Done (#1365) |
+
+## Peripherals and their batteries
+
+Every device's battery in one place, as iOS's « Batteries » widget and Windows 11's Bluetooth
+devices show them: the phone, earbuds and headsets (AirPods as left, right and case), mice,
+keyboards, controllers and pens, with their charging, a warning when one runs low, and the
+Bluetooth page at the level of Windows 11 and macOS (`docs/batteries.md`). The phones' levels
+come from Phone Link (PL-*) and KDE Connect (AN-*) through the interface of PH-01.
+
+| ID | Item | State |
+| --- | --- | --- |
+| PH-01 | The devices' batteries, one source: `system_services::batteries` reads UPower's devices (mice, keyboards, controllers, pens, headsets, BlueZ's batteries among them), BlueZ's `Battery1` where UPower lacks one, the earbuds' service (left, right, case), and the programs that give a phone's level through `org.sherlockos.BatterySource1`; one entry per device, by its address; the interface documented for the phones' agents (`docs/batteries.md`); tested on private buses with a fake UPower, BlueZ, earbuds' service and source | Planned |
+| PH-02 | « Batteries » in the bar: the earbuds' battery of EB-10 becomes the devices' one, and its popup lists every device with its type's icon, its gauge, its level and its charging, AirPods as left, right and case | Planned |
+| PH-03 | A device's battery running low: a notification at 20 % and at 10 %, once each on the way down, never while it charges; « Prévenir quand un appareil est presque vide » | Planned |
+| PH-04 | Control Room › Bluetooth: « Batteries » with every device, its type's icon and its level, the setting of PH-03 | Planned |
+| PH-05 | Peripherals at the level of Windows 11 and macOS: the type's icon of each device in the bar's and Control Room's lists, connect and disconnect from the bar, a headset's codec and profile (« Haute qualité (AAC) », « Appel (mSBC) » while its microphone is used), AirPods' own settings over AAP (wear detection, press speed and hold duration, the modes of the long press) | Planned |
 
 ## Files with Apple devices
 
