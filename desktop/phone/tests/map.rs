@@ -231,7 +231,6 @@ fn property<T: TryFrom<zbus::zvariant::OwnedValue>>(bus: &Connection, name: &str
 }
 
 #[test]
-#[ignore = "temporary, PL-08: hangs on CI (lot PL-05), skipped only to get the captures"]
 fn contacts_are_read_once_named_and_forgotten() {
     let root = std::env::temp_dir().join(format!("phone-pbap-files-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
