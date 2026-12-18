@@ -466,6 +466,8 @@ pub enum Setting {
     /// « Afficher les jeux et lanceurs sur le Bureau » (issue #944).
     GamesOnDesktop,
     PauseOnRemoval,
+    /// A notification when a device's battery runs low (lot PH-03).
+    LowBattery,
     Version,
     Build,
     Kernel,
@@ -522,7 +524,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 207] = [
+    pub const ALL: [Self; 208] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -668,6 +670,7 @@ impl Setting {
         Self::App(Kind::Music),
         Self::GamesOnDesktop,
         Self::PauseOnRemoval,
+        Self::LowBattery,
         Self::AlertDisk,
         Self::AlertDiskPercent,
         Self::AlertUnits,
@@ -990,6 +993,11 @@ impl Setting {
                 t::PAUSE_ON_REMOVAL.get(),
                 t::PAUSE_ON_REMOVAL_WORDS.get(),
             ),
+            Self::LowBattery => (
+                Bluetooth,
+                sherlock_ui::earbuds::BATTERIES_WARN.get(),
+                sherlock_ui::earbuds::BATTERIES_WORDS.get(),
+            ),
             Self::AlertDisk => (Sherlock, t::ALERT_DISK.get(), t::ALERT_WORDS.get()),
             Self::AlertDiskPercent => (Sherlock, t::ALERT_DISK_PERCENT.get(), t::ALERT_WORDS.get()),
             Self::AlertUnits => (Sherlock, t::ALERT_UNITS.get(), t::ALERT_WORDS.get()),
@@ -1206,6 +1214,7 @@ impl Setting {
             },
             Page::Bluetooth => match self {
                 Self::PauseOnRemoval => File::Earbuds,
+                Self::LowBattery => File::Bar,
                 _ => return None,
             },
             Page::Sound => match self {

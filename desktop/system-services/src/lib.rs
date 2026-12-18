@@ -15,6 +15,7 @@ pub mod agent;
 pub mod audio;
 pub mod authority;
 pub mod backlight;
+pub mod batteries;
 pub mod battery;
 pub mod bluetooth;
 pub mod bluetooth_agent;
