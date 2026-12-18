@@ -228,6 +228,19 @@ arguments to the first. `tests/captures.rs` writes the references `phone-<screen
 `conversation`, `messages`, `new-message`, `keypad`, `call`, `incoming`, `incoming-strip`,
 `contacts`, `not-connected`, dark and light.
 
+## Battery (lot PL-09)
+
+The iPhone's level goes to the desktop's « Batteries » (`docs/batteries.md`), with no display of
+its own: the service serves `org.sherlockos.BatterySource1` as
+`org.sherlockos.BatterySource.PhoneLink` and gives one device, `iphone`, kind `phone`, named as
+the phone is, with the phone's Bluetooth address so that it is one entry with BlueZ's view of
+it. The level is BlueZ's `Battery1` of the phone while connected (HFP's `battchg` indicator,
+which PipeWire's hands-free role reports, in steps of 20 %), else of its LE side, which has an
+address of its own (the Battery Service). iOS gives the charging over neither link: it is given
+as not charging. The phone away, the list is empty.
+
+**Test**: `tests/service.rs`, `the_iphones_battery_goes_to_the_desktops_batteries`.
+
 ## Privacy
 
 - The conversations, the calls and the contacts are kept **in memory only**, by the session

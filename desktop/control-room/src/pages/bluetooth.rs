@@ -124,6 +124,11 @@ impl App {
             String::new()
         } else {
             let line = words::device_line(device.connected, device.battery);
+            // How sound goes to a headset (lot PH-04c): « Haute qualité (AAC) », « Appel (mSBC) ».
+            let line = match device.connected {
+                true => words::with_link(line, link(&state.links, &device.path)),
+                false => line,
+            };
             // The phone the dynamic lock watches says so (lot DL-05): its link is kept.
             let watched = self.settings.dynamic_lock.phone_watched();
             match watched.is_some() && watched == Address::of_path(&device.path) {
@@ -145,7 +150,12 @@ impl App {
             ui::secondary_button(t::FORGET.get(), Some(bt(Msg::Forget(path.clone())))),
         ]
         .spacing(metrics::GAP_TIGHT * 3.0);
-        let mut lines = column![device_head(device, line)].spacing(metrics::GAP_ICON);
+        // Earbuds the service talks to are earbuds, whatever BlueZ calls them (lot PH-04b).
+        let glyph = match state.earbuds(&device.path) {
+            Some(_) => Glyph::Earbuds,
+            None => glyph(device.kind),
+        };
+        let mut lines = column![device_head(glyph, device, line)].spacing(metrics::GAP_ICON);
         // Earbuds the session service talks to (lot EB-04b): their batteries and mode.
         if device.connected
             && let Some(earbuds) = self.earbuds(device)
@@ -302,7 +312,7 @@ impl App {
             ui::secondary_button(t::PAIR.get(), pair).into()
         };
         row![
-            container(device_head(device, String::new())).width(Length::Fill),
+            container(device_head(glyph(device.kind), device, String::new())).width(Length::Fill),
             control,
         ]
         .spacing(metrics::GAP_ROW)
@@ -348,8 +358,23 @@ impl App {
     }
 }
 
+/// The link of the device at `path`, as the panels' texts name it.
+pub(crate) fn link(
+    links: &[system_services::audio::Link],
+    path: &str,
+) -> Option<(words::Link, Option<&'static str>)> {
+    use system_services::audio::Profile;
+    let link = system_services::audio::link_of(links, path)?;
+    let kind = match link.profile {
+        Profile::Listening => words::Link::Listening,
+        Profile::Call => words::Link::Call,
+        Profile::LeAudio => words::Link::LeAudio,
+    };
+    Some((kind, link.codec))
+}
+
 /// The glyph of a kind of device, its name (« … » when too long) and `line` under it.
-fn device_head<'a>(device: &'a Device, line: String) -> Element<'a, Message> {
+fn device_head<'a>(glyph: Glyph, device: &'a Device, line: String) -> Element<'a, Message> {
     let p = color::palette();
     let mut texts = column![ellipsis(device.name.as_str()).font(typography::ui_medium())];
     if !line.is_empty() {
@@ -360,7 +385,7 @@ fn device_head<'a>(device: &'a Device, line: String) -> Element<'a, Message> {
         );
     }
     row![
-        panels::glyph(glyph(device.kind), p.text_secondary),
+        panels::glyph(glyph, p.text_secondary),
         texts.width(Length::Fill)
     ]
     .spacing(metrics::GAP_ICON)
@@ -382,17 +407,9 @@ fn shown(mode: earbuds::Mode) -> Option<look::Mode> {
     look::Mode::from_id(mode.id())
 }
 
-/// The glyph of a kind of device, as in the bar.
+/// The glyph of a kind of device, as in the bar and the batteries' list (lot PH-04b).
 fn glyph(kind: Kind) -> Glyph {
-    match kind {
-        Kind::Audio => Glyph::Headphones,
-        Kind::Mouse => Glyph::Mouse,
-        Kind::Keyboard => Glyph::Keyboard,
-        Kind::Phone => Glyph::Phone,
-        Kind::Computer => Glyph::Computer,
-        Kind::Gamepad => Glyph::Gamepad,
-        Kind::Other => Glyph::Bluetooth,
-    }
+    look::glyph_of(system_services::batteries::Kind::of_bluetooth(kind).id())
 }
 
 /// A device with the key of its row: its BlueZ path.

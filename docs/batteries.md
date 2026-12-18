@@ -27,7 +27,9 @@ touchpad, controller, pen, remote, computer, other), then by name.
 
 **What is not read.** The computer's own batteries and mains (the bar's battery shows them).
 Logitech's HID++ is read by the kernel's `hid-logitech-hidpp` and reaches UPower; nothing of it is
-spoken here. A device seen only by a scan, not connected, has no level.
+spoken here. Speaking HID++ ourselves (lot PH-04e) was weighed and left: the kernel
+already covers Unifying and Bolt receivers, Logitech's Bluetooth mice give BlueZ their level, and
+`hidraw` would need a udev rule for the user. A device seen only by a scan, not connected, has no level.
 
 ## For the programs that know a phone's level
 
@@ -94,6 +96,61 @@ line, as in the bar's popup (`sherlock_ui::earbuds::devices`), or « Aucun appar
 donne le niveau de sa batterie. », then the switch, found by the search. The page reads the list
 when it opens and at each change of a source.
 
+## Each device's icon (lot PH-04b)
+
+The bar's control centre (« Mes appareils », « Autres appareils »), Control Room › Bluetooth and
+the « Batteries » lists draw each device with its kind's icon, as Windows 11 and macOS do:
+earbuds, headphones, a headset (headphones with a microphone's boom), a speaker, a watch, a
+mouse, a keyboard, a phone, a controller, a computer; Bluetooth's own mark otherwise.
+`system_services::bluetooth::Kind` starts from BlueZ's `Icon` and makes it precise where BlueZ is
+vague (`Kind::refined`):
+
+| What BlueZ gives | Kind |
+| --- | --- |
+| `Modalias` of Apple's AirPods (`bluetooth:v004Cp2002`, `200F`, `2013`, `2019`, `201B`, `200E`, `2014`, `2024`, `2027`) | earbuds (AirPods Max stay headphones) |
+| LE `Appearance` `0x0941`, `0x0942`, `0x0943`/`0x0944` (Bluetooth SIG, wearable audio) | earbuds, headset, headphones |
+| LE `Appearance` of category `0x021` (audio sink), `0x003` (watch) | speaker, watch |
+| `Class` major 4 minor 5 (loudspeaker), major 7 minor 1 (wristwatch) | speaker, watch: BlueZ gives `audio-card` or no icon |
+| `Icon` `audio-headset`, `audio-headphones`, `audio-card`, `input-mouse`, `input-keyboard`, `input-gaming`, `input-tablet`, `phone`, `computer` | headset, headphones, speaker, mouse, keyboard, controller, pen, phone, computer |
+
+Earbuds the earbuds' service talks to (Fast Pair's among them) are earbuds whatever BlueZ calls
+them. The batteries' list takes the same kind (`batteries::Kind::of_bluetooth`), and one glyph
+per kind (`sherlock_ui::earbuds::glyph_of`) serves the bar, its popup and Control Room.
+
+Tests: `bluetooth`: AirPods by their product, AirPods Max kept headphones, the appearances and
+classes of earbuds, headphones, a speaker and a watch, a mouse left alone. Captures:
+`control-room-bluetooth-earbuds-wide-dark` (earbuds, a speaker), `bluetooth-devices`.
+## A headset's codec and profile (lot PH-04c)
+
+A connected headset's line, in the bar's control centre and in Control Room › Bluetooth, says how
+sound goes to it, as macOS's Bluetooth menu does with ⌥: « Connecté · 80 % · Haute qualité
+(AAC) »; « Appel (mSBC) » while an application uses its microphone; « LE Audio (LC3) » over LE
+Audio. `system_services::audio::links` reads PipeWire's nodes in `pactl list sinks` and
+`pactl list sources`: `api.bluez5.address`, `api.bluez5.profile` (`a2dp-*` listening,
+`headset-*`/`hfp-*`/`hsp-*` a call, `bap-*` LE Audio) and `api.bluez5.codec` (`sbc`, `sbc_xq`,
+`aac`, `aptx`, `aptx_hd`, `aptx_ll`, `ldac`, `lc3plus_h3`, `opus*`, `lc3`, `msbc`, `cvsd`,
+`lc3_swb`; an unknown codec shows the profile alone). One link per address, monitors left out,
+16 at most. The bar reads them when its panel opens and at each change `pactl subscribe` gives
+of the sound devices; Control Room while its Bluetooth page is open, the same way.
+
+**The switch to the call profile** is WirePlumber's (`bluetooth.autoswitch-to-headset-profile`,
+true by default): an application that records switches a Bluetooth headset to HFP, and back to
+A2DP once it stops. SherlockOS keeps it off at run time while the computer has a microphone of
+its own and « Micro pour les appels » (Control Room › Son) is « Micro de l'ordinateur », the
+default: calls then keep the headset in listening quality (lot EB-06, `docs/earbuds.md`). With
+« Micro des écouteurs », or without a microphone of the computer, WirePlumber switches: the
+headset's line says « Appel (mSBC) » for as long as the microphone is used, then « Haute qualité
+(AAC) » again.
+
+Tests: `audio`: a sink in AAC, a call's sink and source in mSBC as one link, LE Audio in LC3, an
+unknown codec, a profile `off` and a monitor left out, the bound; the link of a BlueZ path. The
+bar: a headset's line in AAC, mSBC, LE Audio, and nothing once disconnected. Control Room's
+scenario `captures_of_the_bluetooth_page`: « Haute qualité (AAC) » in
+`control-room-bluetooth-batteries-wide-dark`, then « Appel (mSBC) ».
+
+**Not tried for real.** The words PipeWire 1.4 gives AirPods and a Sony headset in A2DP and HFP,
+and how soon `pactl subscribe` tells of the switch.
+
 ## Tests
 
 `system_services::batteries`: addresses read from a BlueZ path, a kernel supply and an address;
@@ -122,3 +179,9 @@ listed.
 4. Let the mouse go under 20 %: one notification; under 10 %: one more. Charge it: none.
 5. Switch off « Prévenir quand un appareil est presque vide »: no more notifications.
 6. Once Phone Link or KDE Connect gives the phone's level, the phone is the first line.
+7. PH-04b: the AirPods, a mouse, a speaker and a watch each show their own icon in the bar's
+   Bluetooth list, Control Room › Bluetooth and « Batteries ».
+8. PH-04c: with the AirPods connected, the bar's Bluetooth list says « Connecté · … · Haute
+   qualité (AAC) ». Control Room › Son › « Micro pour les appels » : « Micro des écouteurs »;
+   start a call or `pw-record /dev/null` from the AirPods' microphone: the line says « Appel
+   (mSBC) » within a second or two, and « Haute qualité (AAC) » again once it stops.
