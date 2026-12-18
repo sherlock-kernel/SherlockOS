@@ -2,6 +2,18 @@
 //! `sherlockos-share`, and of what shows it (the bar, Evidence, Control Room). Its sheets take
 //! the password sheet's measures (`auth`) until lot UX-07 makes the sheet a component.
 
+/// Whether « Envoyer à un appareil… » is offered (lots AD-06 and AN-10): the sharing agent's
+/// card can (`share_marker`, `$XDG_RUNTIME_DIR/sherlockos-share/available`) or a paired Android
+/// phone is linked (`$XDG_RUNTIME_DIR/sherlockos-android/linked`, beside it). Read without
+/// waking anything.
+pub fn send_offered(share_marker: &std::path::Path) -> bool {
+    let phone = share_marker
+        .parent()
+        .and_then(std::path::Path::parent)
+        .map(|runtime| runtime.join("sherlockos-android").join("linked"));
+    share_marker.exists() || phone.is_some_and(|phone| phone.exists())
+}
+
 /// Texts (`locales/<lang>/share.ftl`, ADR 0047).
 pub mod text {
     use crate::i18n::Tr;
@@ -91,6 +103,10 @@ pub mod text {
     pub const SEND_NONE: Tr = Tr("share-send-none");
     pub const SEND_WIFI: Tr = Tr("share-send-wifi");
     pub const SEARCH_AGAIN: Tr = Tr("share-search-again");
+    /// The Android phones in the picker (lot AN-10): looking for Apple devices would cut the
+    /// Wi-Fi they need, so it waits for this button.
+    pub const SEARCH_APPLE: Tr = Tr("share-search-apple");
+    pub const SEARCH_APPLE_CUTS: Tr = Tr("share-search-apple-cuts");
     /// `name` empty when the device gave none.
     pub fn progress_title(name: &str) -> String {
         crate::t!("share-progress-title", name = named(name))

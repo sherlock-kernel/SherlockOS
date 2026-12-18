@@ -68,7 +68,7 @@ share-wifi-cut = Wi-Fi off while receiving
 share-wifi-cut-short = Off while receiving
 
 # Sending (lot AD-06): the menus, the picker, the progress, the notifications.
-share-send-to = Send to an Apple device…
+share-send-to = Send to a device…
 share-send-title = { $count ->
     [one] Send a file to an Apple device
    *[other] Send { $count } files to an Apple device
@@ -77,6 +77,9 @@ share-send-searching = Looking for devices nearby…
 share-send-none = No device found. Unlock the device and open its AirDrop sharing, then look again.
 share-send-wifi = The Wi-Fi is off while sending, then reconnects by itself.
 share-search-again = Look again
+# With an Android phone linked, when looking for Apple devices cuts the Wi-Fi (lot AN-10).
+share-search-apple = Look for Apple devices
+share-search-apple-cuts = Looking for Apple devices cuts the Wi-Fi, and so the phone, while sending.
 share-progress-title = Sending to { $name }
 share-progress-waiting = Waiting for { $name } to accept…
 share-progress-sending = Sending…
