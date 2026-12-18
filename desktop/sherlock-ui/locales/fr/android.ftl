@@ -30,3 +30,10 @@ android-files = { $count ->
 }
 # The name of a file the phone sent without one.
 android-file = fichier
+# The top of phone-commands.conf, made when the phone asks to add a command: each line becomes
+# a comment.
+android-commands-file =
+    Les commandes que ton téléphone peut lancer sur cet ordinateur depuis KDE Connect.
+    Une par ligne : le nom que le téléphone affiche = la commande.
+    Pour essayer, enlève le # au début de la ligne suivante, puis enregistre.
+android-commands-example = Verrouiller l'écran
