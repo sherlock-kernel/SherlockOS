@@ -26,6 +26,8 @@
 //!   BlueZ, so that AVRCP's play, pause, next and previous reach the session's player.
 //! - `microphone`, the microphone in calls (lot EB-06): WirePlumber's switch to the call
 //!   profile, off at run time while the computer has a microphone of its own.
+//! - AirPods' own settings (lot PH-04d): `model::Settings`, read and set over AAP (`aap`),
+//!   published and asked on the session bus (`bus`, `Settings()` and `SetSetting`).
 //!
 //! `model` and `aap` touch no Bluetooth: bytes in, bytes out, tested on recorded frames.
 
@@ -49,4 +51,6 @@ pub mod service;
 pub mod stream;
 pub mod wear;
 
-pub use model::{Batteries, Battery, Mode, Placement, State, Wear};
+pub use model::{
+    Batteries, Battery, HoldAction, Mode, ModeSet, Placement, Setting, Settings, State, Step, Wear,
+};
