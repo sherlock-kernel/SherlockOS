@@ -6,16 +6,22 @@
 #
 #   install.sh <iso> [plan]     the plan is distro/tests/install/erase.json by default
 #
-# Beside Windows (INSTALL_DISK set, ADR 0049), the firmware's variables are kept between the
-# boots, as on a real machine: the installed system starts from the firmware's « SherlockOS »
-# entry (the disk's fallback path is Windows'), then Windows' entry of GRUB's menu, shown since
-# there is another system, starts Windows' boot manager, which writes WINDOWS-OK.
+# Beside Windows or another Linux system (INSTALL_DISK set, ADR 0049, lot S-41), the firmware's
+# variables are kept between the boots, as on a real machine: the installed system starts from the
+# firmware's « SherlockOS » entry (the disk's fallback path is the other system's), then the other
+# system's entry of GRUB's menu, shown since there is another system, starts its loader, which
+# writes its marker (WINDOWS-OK).
 #
 # Environment variables: BOOT_MEMORY and BOOT_TIMEOUT (the boots of the installed disk) as for
 # boot.sh, and
 #   INSTALL_TIMEOUT    seconds given to the installation, 900 by default
-#   INSTALL_DISK       a disk image to install on (windows-disk.sh): it is left as it is, the
-#                      test writing on a copy-on-write layer; a blank disk by default
+#   INSTALL_DISK       a disk image to install on (windows-disk.sh, linux-disk.sh): it is left
+#                      as it is, the test writing on a copy-on-write layer; a blank disk by default
+#   INSTALL_OTHER_MARKER  the line the other system of INSTALL_DISK writes once started,
+#                      WINDOWS-OK by default; INSTALL_OTHER_FAIL the one it writes when broken
+#   INSTALL_OTHER_FALLBACK  1: the other system is also started from the disk's fallback path,
+#                      with new firmware variables (lot S-41: SherlockOS never writes that path)
+#   INSTALL_OTHER_MENU 0: the other system is not started from GRUB's menu
 #   INSTALL_DISK_SIZE  size of the blank disk, 96G by default: room for the swap file, which the
 #                      installer makes on a disk with 64 GiB free (lot S-40); sparse, it takes
 #                      what is written only
@@ -139,9 +145,19 @@ qemu-img create -q -f qcow2 "$output/nothing.qcow2" 1G
 printf 'install: SherlockOS starts from the firmware entry\n'
 BOOT_DRIVE="$disk" BOOT_VARS="$output/vars.fd" BOOT_OUTPUT="$output/installed" \
     BOOT_FW_CFG_SCRIPT="$wifi_check" "$here/boot.sh" "$output/nothing.qcow2"
-# The menu shows, there being another system (lot S-19): Windows is the entry before the last,
-# the firmware's settings, which OVMF supports.
-printf "install: Windows' entry of GRUB's menu starts it\n"
-BOOT_DRIVE="$disk" BOOT_VARS="$output/vars.fd" BOOT_OUTPUT="$output/windows" \
-    BOOT_MARKER=WINDOWS-OK BOOT_KEYS="end up ret" BOOT_KEYS_AFTER="GNU GRUB" \
-    "$here/boot.sh" "$output/nothing.qcow2"
+other_marker="${INSTALL_OTHER_MARKER:-WINDOWS-OK}"
+# The other system's own way, its fallback path, kept as it was: new firmware variables, so that
+# the firmware has no entry of SherlockOS's and starts EFI/BOOT/BOOTX64.EFI.
+if [[ "${INSTALL_OTHER_FALLBACK:-0}" == 1 ]]; then
+    printf "install: the other system starts from the disk's fallback path\n"
+    BOOT_DRIVE="$disk" BOOT_OUTPUT="$output/fallback" BOOT_MARKER="$other_marker" \
+        BOOT_FAIL_MARKER="${INSTALL_OTHER_FAIL:-}" "$here/boot.sh" "$output/nothing.qcow2"
+fi
+# The menu shows, there being another system (lot S-19): the other system is the entry before the
+# last, the firmware's settings, which OVMF supports.
+if [[ "${INSTALL_OTHER_MENU:-1}" == 1 ]]; then
+    printf "install: the other system's entry of GRUB's menu starts it\n"
+    BOOT_DRIVE="$disk" BOOT_VARS="$output/vars.fd" BOOT_OUTPUT="$output/other" \
+        BOOT_MARKER="$other_marker" BOOT_FAIL_MARKER="${INSTALL_OTHER_FAIL:-}" \
+        BOOT_KEYS="end up ret" BOOT_KEYS_AFTER="GNU GRUB" "$here/boot.sh" "$output/nothing.qcow2"
+fi

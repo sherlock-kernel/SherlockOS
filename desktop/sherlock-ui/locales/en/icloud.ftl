@@ -2,6 +2,7 @@
 
 icloud-app = iCloud
 icloud-keyring-label = Apple Account (iCloud)
+icloud-keyring-dav-label = Apple Account (iCloud calendars and contacts)
 icloud-needs-password = Sign in to your Apple Account again
 icloud-needs-password-body = iCloud Drive and iCloud Photos are paused. Your password is enough: no code needed.
 icloud-open = Open
@@ -44,3 +45,22 @@ icloud-error-web-access-off = Access to iCloud data on the web is off. Turn it o
 icloud-error-adp = Advanced Data Protection is on for this account: iCloud Drive and iCloud Photos can be read only on your Apple devices. To use them here, turn it off on your iPhone (Settings › your name › iCloud › Advanced Data Protection), then press « Try Again ».
 icloud-error-not-signing-in = The sign-in was interrupted. Start it again.
 icloud-error-unexpected = iCloud answered in an unexpected way. Try again later.
+
+# Control Room › Apple Devices › « Apple Account » › « Calendars and Contacts » (lot IC-11).
+icloud-calendars = Calendars and Contacts
+icloud-calendars-words = calendar calendars agenda events appointments contacts caldav carddav app-specific password
+icloud-calendars-about = Apple opens your calendars and contacts only with an app-specific password: create one in your Apple Account, then paste it here. Your Apple password is not used here.
+icloud-calendars-create = Create an App-Specific Password
+icloud-calendars-field = App-specific password (xxxx-xxxx-xxxx-xxxx)
+icloud-calendars-connect = Connect
+icloud-calendars-connecting = Connecting to your calendars…
+icloud-calendars-count = { $count ->
+    [0] Connected, no calendar
+    [one] Connected, 1 calendar
+   *[other] Connected, { $count } calendars
+}
+icloud-calendars-ready = Your events appear under the bar's calendar, read-only. The app-specific password is kept in the keyring.
+icloud-calendars-offline = No Internet connection: the bar shows the events kept on this computer.
+icloud-calendars-disconnect = Disconnect
+icloud-calendars-error-wrong-password = Apple does not accept this app-specific password. Check it or create a new one.
+icloud-calendars-error-revoked = This app-specific password was revoked. Create a new one, then paste it here.

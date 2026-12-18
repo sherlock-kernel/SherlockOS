@@ -235,13 +235,191 @@ texts are cleaned and bounded, 16 players a phone at most; the album art is a pa
 and is not shown. Android's KDE Connect gives its players once its notification access is granted
 (the same access the notifications need).
 
-**Not yet** (AN-07b): the clipboard both ways needs the compositor to hand the shell socket the
-copied text and to take one; the desktop's players on the phone.
+The other way, the desktop's players on the phone, is AN-07b's below.
 
 **Tests** (`tests/media.rs`): the fake phone paired, its two players listed and each asked for,
 Spotify playing shown on a private bus with its title and identity, `PlayPause`, `Next`, `Seek`
 and the volume sent back, a pause kept on the same player, the other player shown when it starts,
 the name gone when the link ends.
+
+## The clipboard both ways (lot AN-07b)
+
+As KDE Connect's clipboard plugin and Phone Link's « copy and paste across devices » (which
+Microsoft gives only to some Samsung and HONOR phones): a text copied on the
+desktop is on the phone, a text copied on the phone is on the desktop, with nothing in between
+but the paired link. **On by default**; `phone.conf`'s `clipboard = false` stops it both ways
+(read again at each copy; the switch goes in Control Room's « Téléphone » page with AN-05). The
+`clipboard` plugin, KDE Connect's packets (kdeconnect-kde `plugins/clipboard/clipboardplugin.cpp`,
+kdeconnect-android `plugins/clipboard/ClipboardPlugin.kt`, read on 18 December 2026):
+
+| Packet | Way | What |
+| --- | --- | --- |
+| `kdeconnect.clipboard` `{content}` | both | A text copied: to every paired phone linked; from the phone, the desktop's clipboard, and the other linked phones' |
+| `kdeconnect.clipboard.connect` `{content, timestamp}` | both | At the link, the clipboard and when it changed (ms); taken only when newer than the desktop's, never when 0 |
+
+The desktop's side is the compositor's (`docs/compositor.md`, « Clipboard history »): the
+service follows the text copied on the shell socket (`sherlock_clipboard_history_v1` version 2,
+`shell_protocol::clipboard_text`) and gives the phone's there. So the history's rules hold:
+**never a secret** (a password manager's copy, KeePassXC's mark; where kdeconnect-kde sends
+passwords by default), nothing while the session is locked, and the phone's text taken neither.
+The phone's text is an item of Super + V's history, its application the phone's name. Text only,
+up to 1 MiB, never cut; pictures and files copied (`kdeconnect.clipboard.file`) are not shared.
+
+Android 10 and later let only the application in front read the clipboard: a text copied on the
+phone reaches the computer when KDE Connect is opened, or through its persistent notification's
+« send clipboard » button and its quick setting tile, as with kdeconnectd.
+
+**Tests**: `tests/clipboard.rs` of the service (the fake phone, a fake desktop clipboard): the
+clipboard at the link with its time, a copy each way with the phone's name, no echo, the link's
+older, unknown or newer clipboard, too long or not text dropped, the switch off both ways. The
+compositor's `tests/clipboard.rs` tests the other half against the real compositor.
+
+## The desktop's players on the phone (lot AN-07b)
+
+As KDE Connect's multimedia control: every MPRIS player of the session (a browser, Rhythmbox,
+Spotify, mpv…) is listed in the phone's KDE Connect, which shows the title, artist, album, cover,
+position and volume, and drives it; the phone also shows it in its own media notification and
+lock screen. The `players` plugin, KDE Connect's packets (kdeconnect-kde
+`plugins/mpriscontrol/mpriscontrolplugin.cpp`, kdeconnect-android `plugins/mpris/MprisPlugin.kt`):
+
+| From the phone, `kdeconnect.mpris.request` | On the desktop |
+| --- | --- |
+| `requestPlayerList` | `playerList` (by identity, « Rhythmbox [2] » for a second one), `supportAlbumArtPayload` |
+| `requestNowPlaying`, `requestVolume` | `title`, `artist`, `album`, `albumArtUrl`, `url`, `length` and `pos` (ms), `isPlaying`, `can…`, `loopStatus`, `shuffle`, `volume` |
+| `action` | `Play`, `Pause`, `PlayPause`, `Stop`, `Next`, `Previous` only (kdeconnect-kde calls any method the phone names) |
+| `Seek` (µs), `SetPosition` (ms), `setVolume` (0–100), `setLoopStatus`, `setShuffle` | The player's `Seek` and properties, bounded |
+| `albumArtUrl` | The cover as a payload, only the player's own `mpris:artUrl`, a local regular file of 8 MiB at most, to the phone's address with its pin |
+
+A player's changes (`PropertiesChanged`, `Seeked`) are sent at once, its position with them; a
+player that comes or goes sends the list again. The phone's own players, which AN-07 puts on the
+session, are not sent back to it, nor playerctld.
+
+**Tests**: `tests/players.rs`: fake players on a private bus, the phone's own left out, what
+plays as the phone asks, its buttons, an action that is not one refused, the volume bounded,
+`Seek` and `SetPosition`, a pause reaching the phone, a cover not the player's refused and its own
+fetched over TLS, a second player with the same name, then gone.
+
+## Messages (lot AN-08)
+
+As Phone Link's « Messages » for Android: the phone's SMS and MMS, their history, the group
+conversations and the photos, read and answered in « Téléphone » (`docs/phone.md`), beside the
+iPhone's. The `messages` plugin speaks KDE Connect's `sms` and `contacts` packets and serves
+`org.sherlockos.Android1.Phone` on the service's object, shaped as `org.sherlockos.Phone1` (lot
+PL-04) so that the window reads both phones the same way.
+
+The packets, as kdeconnect-android (`SMSPlugin.kt`, `SmsMmsUtils.kt`, `ContactsPlugin.kt`,
+master `b5bdeedc`) and kdeconnect-kde (`plugins/sms/conversationsdbusinterface.cpp`,
+`plugins/sms/smsplugin.cpp`, `plugins/contacts/contactsplugin.cpp`, master `4468596f`) write them,
+December 2026:
+
+| Packet | Fields | When |
+| --- | --- | --- |
+| `kdeconnect.sms.request_conversations` | none | At each link: the phone answers with the last message of each conversation |
+| `kdeconnect.sms.request_conversation` | `threadID`, `numberToRequest` (200), `rangeStartTimestamp` | A conversation opened the first time in the link: its history, the newest first |
+| `kdeconnect.sms.messages` | `version` 2, `messages`: `addresses` (`[{address}]`), `body`, `date` (ms, a number or a string), `type` (1 received, 2 sent, 4 outbox, 5 failed, 6 queued), `read` (0/1 or a bool), `thread_id`, `_id`, `sub_id`, `event`, `attachments` (`part_id`, `mime_type`, `encoded_thumbnail`, `unique_identifier`) | The answers, and each message the phone receives or sends afterwards (Android sends those only once the computer has asked once, which the request at the link does) |
+| `kdeconnect.sms.request` | `version` 2, `addresses`, `messageBody` | « Envoyer »: there is no acknowledgement; the message comes back as `sms.messages` with `type` 2 once the phone filed it |
+| `kdeconnect.sms.request_attachment` | `part_id`, `unique_identifier` | « Enregistrer » under an MMS's picture |
+| `kdeconnect.sms.attachment_file` | `filename`, the payload | The file, fetched as AN-10's files into « Téléchargements », « Fichier reçu » |
+| `kdeconnect.contacts.request_all_uids_timestamps` → `response_uids_timestamps` | `uids` | At each link |
+| `kdeconnect.contacts.request_vcards_by_uid` → `response_vcards` | `uids`, each uid's vCard | The names and numbers, read with PL-04's vCard reader, kept in memory only |
+
+**What the service keeps.** In memory only, per phone, and forgotten at the unpairing: 500
+conversations, 200 messages each, a thumbnail of 64 KiB at most (PNG or JPEG only, as Android
+sends a 100 × 100 PNG). The link gone, the conversations stay shown and sending waits. A
+conversation's key is `android:` and its numbers' keys (PL-04's, the last nine digits) sorted and
+joined, so that a reply to a new number meets the thread the phone opens for it and a group is one
+conversation. A message sent is « Envoi… » until the phone's echo is matched (the same conversation, the
+same text, a reply not yet matched), « Échec » if the phone says so (`type` 5) or says nothing
+for two minutes, with « Réessayer ».
+
+| `org.sherlockos.Android1.Phone` | |
+| --- | --- |
+| `Device` | The phone it holds (linked last), `""` without one |
+| `Messages`, `Contacts` | `on`, or `waiting` until the phone answered once |
+| `ContactsCount` | The contacts read |
+| `Conversations() → a(ssssxbu)`, `MessagesOf(key) → a(txbssa(xsay))` | As `Phone1`'s, the messages with their attachments (part, type, thumbnail) |
+| `Send(number, text)`, `Retry(id)`, `MarkRead(key)`, `SaveAttachment(id, part)` | `number` is one or several, separated by commas; a phone not linked is an error |
+| `SearchContacts(query)`, `ContactName(number)` | From the contacts read |
+| `Changed` | At each change, coalesced |
+
+**Why a backend in « Téléphone » and not a window of its own.** Phone Link and Link to Windows
+show one phone at a time in one window, whatever the phone; GSConnect and KDE Connect's own
+SMS application are separate windows that duplicate a messaging client. « Téléphone » already
+has the conversations, the bubbles, the reply and the contacts (PL-07): the Android phone is a
+second source of the same shapes, read through the same calls, and the window shows the one
+chosen in its column, the other a card away. KDE Connect cannot dial nor answer (« Not
+possible » above): calls stay HFP's, so the same phone paired over Bluetooth too (its name the
+same) is one card, its messages KDE Connect's and its calls HFP's; an Android phone not paired
+over Bluetooth says how to do it in « Appels ». iOS' limits are not said for the Android phone,
+which has none of them.
+
+**Contacts.** Android's KDE Connect sends them once « Contacts » is allowed for the computer in
+its settings of the device; until then, « Nouveau message » takes a number typed and the
+conversations show the phone's numbers.
+
+**Tests** (`tests/messages.rs`, the fake phone and a fake notification daemon on a private bus):
+the requests at the link and the parts `waiting` then `on`, the contacts' uids then vCards, three
+conversations (a name, a group MMS whose last message is a photo, a sender's name), a history
+asked once, `MarkRead`, a reply matched with its echo, a new number's conversation kept one, a
+failure from the phone and from silence each sent again, invalid sends refused, the thumbnail
+given, `SaveAttachment` fetching the file into the downloads, the link gone and the unpairing,
+`Changed` heard. The window's in `docs/phone.md`.
+
+## Calls (lot AN-09)
+
+As Phone Link's calls for Android, within what KDE Connect gives: a call that rings is shown on
+the computer with the caller's name, « Couper la sonnerie » mutes the phone, and « Téléphone »
+lists the calls of the session. **Answering stays HFP's** (« Not possible » above): the same phone
+paired over Bluetooth too answers and dials from the computer (PL-06), and its call is then
+named as the phone names it. The `calls` plugin, on the same `org.sherlockos.Android1.Phone` as
+the messages.
+
+The packets, as kdeconnect-android's `TelephonyPlugin.kt` (master `b5bdeedc`) sends them and
+kdeconnect-kde's `plugins/telephony/telephonyplugin.cpp` (master `4468596f`) reads them,
+December 2026:
+
+| Packet | Fields | When |
+| --- | --- | --- |
+| `kdeconnect.telephony` `ringing` | `phoneNumber`, `contactName` (the phone's contact; the number itself without the contacts' permission), `phoneThumbnail` (the contact's photo, Base64) | A call rings |
+| `kdeconnect.telephony` `talking` | the same; often no number for a call dialled | Answered or dialled on the phone |
+| the last packet again, `isCancel` `"true"` | Android writes a string; kdeconnect-kde reads a boolean, so both are read | The call is over |
+| `kdeconnect.telephony` `missedCall` | `phoneNumber`, `contactName` | After the cancel of a call that rang |
+| `kdeconnect.telephony.request_mute` | `action` `mute` | « Couper la sonnerie »: Android mutes its ringer until the call ends |
+
+**The notification.** A call that rings is a critical, resident notification from
+« Téléphone »: the caller's name (else the number, else « Numéro masqué »), « Appel entrant sur
+« Galaxy S24 » » and the number, « Couper la sonnerie » (then « Sonnerie coupée », without the
+button), a click opens « Téléphone » on the call. It closes when the call is answered, ends or the
+link goes. It shows only after 1.5 s in which `sherlockos-phone` does not ring the same number over
+HFP: then HFP's notification, which answers, is the one shown, never both. Android's own
+notification of the call does not come (KDE Connect's `NotificationsPlugin.kt` does not forward
+ongoing notifications, and the dialer's ringing one is). **No notification of a missed call** from here: the phone's
+dialer posts one, which AN-04 shows; a second would double it.
+
+**In « Téléphone ».** `CallList() → a(sssbxay)` (number, name, `ringing` or `talking`, whether its
+ringer was muted from here, since, the photo) and `Recent() → a(sssx)` (number, name, `missed`,
+`incoming` or `outgoing`, time), `SilenceRinger()`. The phone's call shows as a call of the window:
+over the other sections a strip with « Couper la sonnerie » and « Afficher l'appel »; in « Appels »
+the caller, « Appel entrant » and « Couper la sonnerie », with « Réponds sur le téléphone » and how
+to answer here (pair it over Bluetooth too); under way, « En communication sur le téléphone » then
+its duration, without « Raccrocher », which KDE Connect cannot do. When HFP has the same call, it
+is one call: HFP's « Répondre » and « Refuser », the phone's name for the caller, and « Couper la
+sonnerie ». « Appels » lists the calls of the session beside the keypad (or « Appels par
+Bluetooth »): the name or number, « Manqué » in red, « Reçu » or « Émis », the time; a click writes
+to the number, « Appeler » when HFP dials this phone. KDE Connect gives no call history, so the
+list starts when the phone is linked; 50 calls a phone are kept, in memory only, forgotten at the
+unpairing.
+
+**Not yet**: the contact's photo is read and served (`CallList`) but neither the notification nor
+the window shows it.
+
+**Tests** (`tests/calls.rs`, the fake phone, a fake notification daemon and a fake
+`sherlockos-phone` on a private bus): a call that rings with its name, its notification critical
+with « Couper la sonnerie », the click sending `request_mute` and the notification replaced without
+the button, the call answered (the notification closed) then over and listed as answered, a call
+without a name missed with the cancel and `missedCall` (no notification of ours for it), the same
+call ringing over HFP shown by HFP's notification only, `SilenceRinger` from « Téléphone », the
+link lost ending the call and keeping the list. The window's in `docs/phone.md`.
 
 ## Files both ways (lot AN-10)
 
@@ -281,6 +459,66 @@ same name again kept beside it, a text and a link shown, a script's link not, fi
 or to a phone not linked, the marker gone at the unpairing. The share agent's tests: a phone
 offered alone when the radio would cut the Wi-Fi, picked and handed over; the Apple devices
 looked for when asked; a phone alone enough to send.
+
+## The phone as touchpad and keyboard (lot AN-11)
+
+As KDE Connect's « Remote input », which Phone Link has not: the phone's touchpad screen moves
+the pointer, taps click (one finger, two for the right button, three for the middle), a long
+press drags, two fingers scroll; its keyboard types on the desktop. The `mousepad` plugin takes
+`kdeconnect.mousepad.request` and tells the phone at the link that the keyboard is taken
+(`kdeconnect.mousepad.keyboardstate`, `state: true`).
+
+| From the phone | On the desktop |
+| --- | --- |
+| `dx`, `dy` | The pointer moves |
+| `singleclick`, `doubleclick`, `rightclick`, `middleclick` | A click, two 20 ms apart, the right or middle button |
+| `singlehold`, `singlerelease` | The left button pressed, released; released too when the phone goes |
+| `scroll` with `dx`, `dy` | A scroll, as two fingers on the touchpad |
+| `key` | The text typed with the layout in use, 256 characters a packet |
+| `specialKey` (1 to 32) | KDE Connect's keys: Backspace, Tab, the arrows, Page Up and Down, Home, End, Return, Delete, Escape, Print, Scroll Lock, Control, Alt, Shift, Super, F1 to F12 |
+| `ctrl`, `alt`, `shift`, `super` | Held around the key or the text |
+
+Everything goes through the compositor (`sherlock_remote_input_v1` on the shell socket,
+`shell_protocol::remote`), never uinput; the compositor refuses it all while the session is
+locked or Sherlock asks for consent, and refuses the session's keys (Control + Alt with F1 to
+F12, Backspace or Delete): `docs/compositor.md` › « Input from a paired phone ». Without the
+compositor (another session), the service tries again every 2 seconds.
+
+## The commands the phone runs (lot AN-11)
+
+As KDE Connect's « Run command »: the phone lists the commands the user chose on this computer
+and runs one with a touch, its output shown on the phone. The `commands` plugin
+(`kdeconnect.runcommand`, `.request`, `.output`).
+
+The commands are in `$XDG_CONFIG_HOME/sherlockos/phone-commands.conf`
+(`desktop_config::phone_commands`), **none by default**, one a line, the name the phone shows,
+then the command:
+
+```text
+# The name on the phone = the command.
+Verrouiller l'écran = loginctl lock-session
+Mettre en veille = systemctl suspend
+```
+
+The phone's « add a command » button makes the file when it is missing, with its explanation in
+the user's language and an example commented out, and opens it on the computer (`xdg-open`). The
+list goes to each phone at the link and again within 2 seconds of a change of the file. At most
+64 commands, names of 64 bytes, commands of 4096.
+
+The phone sends only a name: a name not listed runs nothing (the log says so), and no command
+line from the phone is ever run. A command runs as the user, with `/bin/sh -c`, in the home
+folder, without input, in its own process group; its lines go back 5 a packet (2000 lines at
+most, 1000 characters each), then its exit code. The phone's « stop » ends that phone's commands
+and what they started (`SIGTERM` to the group); the service's end ends them all.
+
+**Tests** (`tests/mousepad.rs`, `tests/commands.rs`, the fake phone on the loopback): the
+keyboard state at the link; a step, a click, a scroll, a text, Backspace, Alt + F1, Ctrl + V and
+a drag given to a recording input, the drag released when the phone goes; the list empty by
+default, « add a command » making the explained file and opening it, the list sent again once
+written, keyed by name; a command run in the home folder with its output and errors, 12 lines in
+packets of 5, an exit code of 3, a name not listed and a command line not run, a long command
+stopped by the phone (`SIGTERM`, exit code 143). The compositor's own test covers the input
+path (`docs/compositor.md`).
 
 ## Quick Share: the library (`desktop/quick-share`, lot AN-12)
 

@@ -11,7 +11,7 @@ use sherlock_ui::{color, metrics, typography};
 use super::{Which, avatar, head, note};
 use crate::app::{App, Message};
 use crate::look;
-use crate::service::Snapshot;
+use crate::service::{Kind, Snapshot};
 
 /// The id of the search field.
 pub const SEARCH: &str = "phone-contacts-search";
@@ -23,7 +23,16 @@ impl App {
         {
             return state;
         }
-        let count = sherlock_ui::t!("phone-app-contacts-count", count = s.contacts_count);
+        let count = match s.kind {
+            Kind::Iphone => sherlock_ui::t!("phone-app-contacts-count", count = s.contacts_count),
+            Kind::Android => {
+                sherlock_ui::t!("phone-app-android-contacts-count", count = s.contacts_count)
+            }
+        };
+        let read_from = match s.kind {
+            Kind::Iphone => t::CONTACTS_NOTE.get(),
+            Kind::Android => t::ANDROID_CONTACTS_NOTE.get(),
+        };
         let search = ui::search_field(
             t::SEARCH.get(),
             &self.contacts_query,
@@ -50,7 +59,7 @@ impl App {
         container(
             column![
                 head,
-                note(t::CONTACTS_NOTE.get()),
+                note(read_from),
                 sherlock_ui::scroll::scroll(list).height(Length::Fill)
             ]
             .spacing(look::PAGE_GAP)
