@@ -6,7 +6,11 @@ use std::sync::Arc;
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
-use android_link::service::Config;
+use android_link::battery::Battery;
+use android_link::files::{self, Files};
+use android_link::media::Media;
+use android_link::notifications::{self, Notifications};
+use android_link::service::{Config, Plugin};
 use android_link::{bus, network, vault};
 use kdeconnect::identity::{MAX_TCP_PORT, MIN_TCP_PORT, UDP_PORT};
 
@@ -54,8 +58,26 @@ fn main() {
         announce_every: Duration::from_secs(60),
         retry_every: Duration::from_secs(10),
     };
+    // Every notification of the phone, but the applications muted in phone.conf.
+    let settings = desktop_config::config_dir(|key| std::env::var_os(key))
+        .map(|dir| dir.join(notifications::SETTINGS));
+    let pictures = notifications::pictures_dir()
+        .unwrap_or_else(|| std::env::temp_dir().join("sherlockos-android"));
+    let plugins: Vec<Box<dyn Plugin>> = vec![
+        Box::new(Notifications::new(session.clone(), settings, pictures)),
+        // The phone's level and charging, in the desktop's « Batteries ».
+        Box::new(Battery::new(session.clone())),
+        // The phone's music as a player of the session: the bar's card, the media keys.
+        Box::new(Media::new(Box::new(|| {
+            zbus::block_on(zbus::connection::Builder::session()?.build())
+        }))),
+        // Files both ways: received into « Téléchargements », sent from the sharing picker.
+        Box::new(Files::new(session.clone(), files::Places::session())),
+    ];
     let (events, receiver) = channel();
-    if let Err(error) = android_link::serve(session, config, Arc::new(vault), events, receiver) {
+    if let Err(error) =
+        android_link::serve(session, config, Arc::new(vault), events, receiver, plugins)
+    {
         tracing::error!(%error, "the service could not be served");
     }
 }

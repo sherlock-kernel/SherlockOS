@@ -1,6 +1,12 @@
 //! Sending to an Apple device (ADR 0072, lot AD-06): the radio held for `SEND_BOUND`, the
 //! devices nearby found by `owly browse`, the one the user picks sent the files with
 //! `owly send`, its progress shown, then the radio given back.
+//!
+//! The paired Android phones linked now are in the same picker, first (ADR 0079, lot AN-10):
+//! picked, the files go to `sherlockos-android`, which sends them over the Wi-Fi and shows the
+//! progress itself. When looking for Apple devices would cut the Wi-Fi (a card that cannot do
+//! both), the phones, which need it, are shown alone, and « Chercher les appareils Apple » asks
+//! for the radio.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -39,15 +45,22 @@ pub fn files(given: &[PathBuf]) -> Option<Vec<PathBuf>> {
     (!kept.is_empty()).then_some(kept)
 }
 
+/// The prefix of a phone's id in the picker: `android:<device id>`.
+pub const PHONE: &str = "android:";
+
 /// What the sending sheet shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Shown {
-    /// Looking for devices: those found, whether it still looks.
+    /// Looking for devices: the Android phones linked, the Apple devices found, whether it
+    /// still looks; `apple`: whether Apple devices can be looked for without the radio yet (the
+    /// Wi-Fi would be cut, or there is no card).
     Picker {
         count: usize,
         wifi_cut: bool,
+        phones: Vec<Device>,
         devices: Vec<Device>,
         searching: bool,
+        apple: Apple,
     },
     /// Sending to `name`: whether it accepted, the bytes sent.
     Progress {
@@ -58,6 +71,17 @@ pub enum Shown {
     },
 }
 
+/// Apple devices in the picker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Apple {
+    /// Looked for, or looked for already.
+    Looked,
+    /// Not yet: looking cuts the Wi-Fi the phones need. « Chercher les appareils Apple ».
+    Waiting,
+    /// No card that can.
+    None,
+}
+
 /// How a sending ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ended {
@@ -66,11 +90,15 @@ pub enum Ended {
     Failed,
     /// Cancelled by the user, or the radio never got ready: nothing to say but the Wi-Fi.
     Cancelled,
+    /// Handed to `sherlockos-android`, which tells how it goes (lot AN-10).
+    Handed,
 }
 
 /// A sending under way.
 pub struct Outgoing {
     files: Vec<PathBuf>,
+    phones: Vec<Device>,
+    apple: Apple,
     radio: Option<Running>,
     radio_ready: bool,
     since: Instant,
@@ -85,17 +113,25 @@ pub struct Outgoing {
 }
 
 impl Outgoing {
-    /// Holds the radio for `SEND_BOUND`.
+    /// Holds the radio for `SEND_BOUND` when `owly` is given, the phones listed at once.
     pub fn start(
-        owly: &Owly,
+        owly: Option<&Owly>,
         files: Vec<PathBuf>,
         wifi_cut: bool,
+        phones: Vec<Device>,
         now: Instant,
     ) -> std::io::Result<Outgoing> {
-        let radio = owly.radio(SEND_BOUND)?;
+        let radio = owly.map(|owly| owly.radio(SEND_BOUND)).transpose()?;
+        let apple = if radio.is_some() {
+            Apple::Looked
+        } else {
+            Apple::None
+        };
         Ok(Outgoing {
             files,
-            radio: Some(radio),
+            phones: phones.into_iter().take(DEVICES_MAX).collect(),
+            apple,
+            radio,
             radio_ready: false,
             since: now,
             browse: None,
@@ -105,8 +141,42 @@ impl Outgoing {
             accepted: false,
             sent: 0,
             total: 0,
-            wifi_cut,
+            wifi_cut: wifi_cut && owly.is_some(),
         })
+    }
+
+    /// Apple devices are not looked for yet: the radio would cut the Wi-Fi the phones need.
+    pub fn wait_for_apple(&mut self) {
+        if self.radio.is_none() {
+            self.apple = Apple::Waiting;
+        }
+    }
+
+    /// « Chercher les appareils Apple »: the radio held now, the Wi-Fi cut if it must be.
+    pub fn look_for_apple(
+        &mut self,
+        owly: &Owly,
+        wifi_cut: bool,
+        now: Instant,
+    ) -> std::io::Result<()> {
+        if self.apple != Apple::Waiting {
+            return Ok(());
+        }
+        self.radio = Some(owly.radio(SEND_BOUND)?);
+        self.radio_ready = false;
+        self.since = now;
+        self.apple = Apple::Looked;
+        self.wifi_cut = wifi_cut;
+        Ok(())
+    }
+
+    /// The phone `id` of the picker (`android:<device id>`): its device id and name.
+    pub fn phone(&self, id: &str) -> Option<(String, String)> {
+        let device = id.strip_prefix(PHONE)?;
+        self.phones
+            .iter()
+            .find(|p| p.id == device)
+            .map(|p| (p.id.clone(), p.name.clone()))
     }
 
     pub fn shown(&self) -> Shown {
@@ -120,8 +190,10 @@ impl Outgoing {
             None => Shown::Picker {
                 count: self.files.len(),
                 wifi_cut: self.wifi_cut,
+                phones: self.phones.clone(),
                 devices: self.devices.clone(),
-                searching: !self.radio_ready || self.browse.is_some(),
+                searching: (self.radio.is_some() && !self.radio_ready) || self.browse.is_some(),
+                apple: self.apple,
             },
         }
     }

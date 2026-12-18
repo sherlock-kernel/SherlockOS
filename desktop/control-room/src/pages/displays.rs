@@ -18,6 +18,7 @@ use crate::app::{App, Message};
 use crate::arrangement::{Fit, Rect, snap};
 use crate::displays::{Answer, Event, Lit, Mode, Request, Screen};
 use crate::search::Setting;
+use desktop_config::screen_edges::{self, Identity};
 
 /// What the page knows of the screens.
 #[derive(Debug, Default)]
@@ -40,6 +41,10 @@ pub struct Displays {
     pub(crate) refused: bool,
     /// The machine has an NVIDIA card, which may render the session (lot D-40).
     pub(crate) nvidia: bool,
+    /// The edges chosen by hand (lot Q-324), once `screen-edges.conf` is read.
+    pub(crate) edges: Option<screen_edges::Config>,
+    /// Writes `screen-edges.conf` off the interface thread, the last text first.
+    edges_writer: Option<mpsc::Sender<(std::path::PathBuf, String)>>,
 }
 
 impl Displays {
@@ -86,6 +91,11 @@ pub enum Change {
     On(bool),
     Keep,
     Revert,
+    /// « Ajuster les bords » (lot Q-324): the slider, from 0 to 100 for 0 to 10 % on each
+    /// side; back to the compositor's own; the file as read.
+    Edges(u8),
+    EdgesAuto,
+    EdgesRead(screen_edges::Config),
 }
 
 /// The labels of `cr::SCALES`.
@@ -356,12 +366,39 @@ impl App {
                     d.send(request, true);
                 }
             }
+            Change::EdgesRead(config) => d.edges = Some(config),
+            Change::Edges(value) => {
+                let percent = f64::from(value.min(100)) / 10.0;
+                self.choose_edges(screen_edges::edge(percent));
+            }
+            Change::EdgesAuto => self.choose_edges(None),
             Change::Keep => d.confirm = None,
             Change::Revert => {
                 if let Some((previous, _)) = d.confirm.take() {
                     d.send_anyway(previous, false);
                 }
             }
+        }
+    }
+
+    /// Chooses the edges of the screen shown (`None`: the compositor's own) and writes
+    /// `screen-edges.conf` off the interface thread; the compositor follows it at once.
+    fn choose_edges(&mut self, edges: Option<f64>) {
+        let path = self.paths.screen_edges.clone();
+        let d = &mut self.displays;
+        let Some(screen) = d.screen().cloned().filter(|s| !internal(s)) else {
+            return;
+        };
+        let Some(config) = d.edges.as_mut() else {
+            return;
+        };
+        config.set(&identity(&screen), edges);
+        let text = config.to_text();
+        let writer = d.edges_writer.get_or_insert_with(edges_writer);
+        if writer.send((path.clone(), text.clone())).is_err() {
+            let fresh = edges_writer();
+            let _ = fresh.send((path, text));
+            d.edges_writer = Some(fresh);
         }
     }
 
@@ -543,6 +580,9 @@ impl App {
                 false,
             ),
         ];
+        if !internal(screen) {
+            rows.push(self.edges_row(screen, width));
+        }
         if several {
             let is_main = main_screen(&self.displays.screens) == Some(screen.name.as_str());
             let control: Element<'_, Message> = match is_main {
@@ -561,6 +601,51 @@ impl App {
             ));
         }
         rows
+    }
+
+    /// « Ajuster les bords » (lot Q-324): a slider from 0 to 10 % on each side, by halves, its
+    /// value beside it, « Automatique » while none was chosen, and a button back to it once one
+    /// was. The compositor shows the change at once; nothing to confirm, nothing goes black.
+    fn edges_row<'a>(&'a self, screen: &Screen, width: f32) -> Element<'a, Message> {
+        let chosen = self
+            .displays
+            .edges
+            .as_ref()
+            .and_then(|c| c.get(&identity(screen)));
+        let value = (chosen.unwrap_or(0.0) * 10.0).round() as u8;
+        let on_change: fn(u8) -> Message = |v| Message::Displays(Change::Edges(v));
+        let slider = ui::slider(value, self.displays.edges.is_some().then_some(on_change));
+        let label = match chosen {
+            Some(percent) => t::edges(percent),
+            None => t::EDGES_AUTO.get().to_owned(),
+        };
+        let label = ui::ellipsis(label)
+            .size(typography::small_size())
+            .color(color::palette().text_secondary);
+        let mut control = row![
+            container(slider).width(Length::Fill),
+            container(label).width(match chosen {
+                // Beside « Automatique », the value takes only its room: the slider keeps its
+                // length.
+                Some(_) => Length::Shrink,
+                None => Length::Fixed(cr::VALUE_WIDTH),
+            }),
+        ]
+        .spacing(metrics::GAP_ICON)
+        .align_y(Alignment::Center);
+        if chosen.is_some() {
+            control = control.push(ui::secondary_button(
+                t::EDGES_AUTO.get(),
+                Some(Message::Displays(Change::EdgesAuto)),
+            ));
+        }
+        self.row(
+            Setting::Edges,
+            width,
+            t::EDGES_HELP.get(),
+            control.into(),
+            true,
+        )
     }
 
     /// The screens drawn to scale, side by side as in the space: a click chooses one, a drag
@@ -655,6 +740,47 @@ impl App {
     }
 }
 
+/// Who `screen` is, as the compositor names it in `screen-edges.conf`.
+fn identity(screen: &Screen) -> Identity {
+    Identity::new(&screen.make, &screen.model, &screen.serial)
+}
+
+/// A laptop's own screen, which never crops its borders: no « Ajuster les bords ».
+fn internal(screen: &Screen) -> bool {
+    ["eDP", "LVDS", "DSI"]
+        .iter()
+        .any(|p| screen.name.starts_with(p))
+}
+
+/// The thread that writes `screen-edges.conf`: the last text sent wins, each written whole and
+/// atomically.
+fn edges_writer() -> mpsc::Sender<(std::path::PathBuf, String)> {
+    let (sender, receiver) = mpsc::channel::<(std::path::PathBuf, String)>();
+    let spawned = std::thread::Builder::new()
+        .name("screen-edges.conf".into())
+        .spawn(move || {
+            while let Ok(mut job) = receiver.recv() {
+                while let Ok(newer) = receiver.try_recv() {
+                    job = newer;
+                }
+                let (path, text) = job;
+                if let Some(dir) = path.parent()
+                    && let Err(error) = std::fs::create_dir_all(dir)
+                {
+                    tracing::warn!(%error, "screen edges not written");
+                    continue;
+                }
+                if let Err(error) = mime_apps::write_atomically(&path, &text) {
+                    tracing::warn!(%error, path = %path.display(), "screen edges not written");
+                }
+            }
+        });
+    if let Err(error) = spawned {
+        tracing::warn!(%error, "screen edges: no writer");
+    }
+    sender
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -669,6 +795,7 @@ mod tests {
             name: name.into(),
             make: String::new(),
             model: String::new(),
+            serial: String::new(),
             modes: vec![mode],
             on: Some(Lit {
                 mode,

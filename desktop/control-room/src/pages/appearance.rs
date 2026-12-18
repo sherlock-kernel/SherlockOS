@@ -11,10 +11,11 @@ use sherlock_ui::{color, metrics, theme, typography, wallpapers};
 
 use std::sync::Arc;
 
-use crate::app::{App, Change, Every, Message, PictureFor, hours, intern};
+use crate::app::{App, Change, Every, Message, PictureFor, VideoStatus, hours, intern};
 use crate::search::{Page, Setting};
 use crate::settings::File;
-use desktop_config::wallpaper::{Interval, Mode as Fit, Slideshow};
+use desktop_config::wallpaper::{FPS_OFFERED, Interval, Mode as Fit, OnBattery, Slideshow};
+use desktop_config::wallpaper_video;
 
 impl App {
     pub(crate) fn appearance(&self, width: f32) -> Vec<Element<'_, Message>> {
@@ -73,6 +74,9 @@ impl App {
         let wallpaper_rows = vec![
             self.wallpapers(width),
             self.own_images(width),
+            self.own_videos(width),
+            self.video_battery(width),
+            self.video_fps(width),
             self.light_picture(width),
             self.slideshow(width),
             self.interval(width),
@@ -155,7 +159,12 @@ impl App {
                 t::ADD_IMAGE.get(),
                 can.then_some(Message::Choose(PictureFor::Wallpaper)),
             ));
-        if let Some(path) = &self.settings.wallpaper.path {
+        let wallpaper = &self.settings.wallpaper;
+        if let Some(path) = wallpaper
+            .path
+            .as_ref()
+            .filter(|_| wallpaper.video.is_none())
+        {
             let forget = Message::Set(Change::ForgetOwn(intern(path.clone())));
             buttons = buttons.push(ui::secondary_button(
                 t::FORGET_IMAGE.get(),
@@ -171,11 +180,107 @@ impl App {
         )
     }
 
+    /// « Tes vidéos » (lot PZ-15): a video or an animation of the user's, added through the
+    /// file chooser; its stills are made before it shows, and a video that cannot play says why.
+    fn own_videos(&self, width: f32) -> Element<'_, Message> {
+        let can = self.can_change(File::Wallpaper);
+        let preparing = self.video_status == VideoStatus::Preparing;
+        let mut buttons = Row::new()
+            .spacing(metrics::GAP_ICON)
+            .push(ui::secondary_button(
+                t::ADD_VIDEO.get(),
+                (can && !preparing).then_some(Message::Choose(PictureFor::Video)),
+            ));
+        if let Some(video) = &self.settings.wallpaper.video {
+            let forget = Message::Set(Change::ForgetVideo(intern(video.clone())));
+            buttons = buttons.push(ui::secondary_button(
+                t::FORGET_IMAGE.get(),
+                can.then_some(forget),
+            ));
+        }
+        let help = match self.video_status {
+            VideoStatus::Idle => t::OWN_VIDEOS_HELP.get(),
+            VideoStatus::Preparing => t::VIDEO_PREPARING.get(),
+            VideoStatus::Unreadable => t::VIDEO_UNREADABLE.get(),
+            VideoStatus::NoPlayer => t::VIDEO_NO_PLAYER.get(),
+        };
+        self.row(Setting::OwnVideos, width, help, buttons.into(), false)
+    }
+
+    /// « Vidéo sur batterie » (lot PZ-15): paused on battery always (the default), below a
+    /// charge, or never, `video-on-battery`.
+    fn video_battery(&self, width: f32) -> Element<'_, Message> {
+        let wallpaper = &self.settings.wallpaper;
+        let chosen = OnBatteryChoice(wallpaper.on_battery);
+        let control = if self.can_change(File::Wallpaper) && wallpaper.video.is_some() {
+            let mut choices: Vec<OnBatteryChoice> = OnBattery::OFFERED
+                .into_iter()
+                .map(OnBatteryChoice)
+                .collect();
+            if !choices.contains(&chosen) {
+                choices.insert(0, chosen);
+            }
+            self.dropdown(
+                choices,
+                Some(chosen),
+                |choice: OnBatteryChoice| Message::Set(Change::VideoOnBattery(choice.0)),
+                cr::INTERVAL_WIDTH,
+            )
+        } else {
+            ui::description(chosen.to_string()).into()
+        };
+        self.row(
+            Setting::VideoOnBattery,
+            width,
+            t::VIDEO_BATTERY_HELP.get(),
+            control,
+            false,
+        )
+    }
+
+    /// « Fluidité de la vidéo » (lot PZ-15): its own frame rate, or 30 or 15 frames a second
+    /// at most, `video-fps`.
+    fn video_fps(&self, width: f32) -> Element<'_, Message> {
+        let wallpaper = &self.settings.wallpaper;
+        let can = self.can_change(File::Wallpaper) && wallpaper.video.is_some();
+        // Built once, as the other labels, kept for the life of the program.
+        static LABELS: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+        let labels = LABELS.get_or_init(|| {
+            FPS_OFFERED
+                .iter()
+                .map(|fps| match fps {
+                    None => t::VIDEO_FPS_NATIVE.get(),
+                    Some(fps) => Box::leak(t::video_fps(*fps).into_boxed_str()),
+                })
+                .collect()
+        });
+        let choices: Vec<_> = FPS_OFFERED
+            .iter()
+            .zip(labels)
+            .map(|(fps, label)| {
+                (
+                    *label,
+                    wallpaper.video_fps == *fps,
+                    can.then_some(Message::Set(Change::VideoFps(*fps))),
+                )
+            })
+            .collect();
+        self.row(
+            Setting::VideoFps,
+            width,
+            t::VIDEO_FPS_HELP.get(),
+            ui::segmented(choices),
+            true,
+        )
+    }
+
     /// « Pour le thème clair » (lot PZ-04): a picture of the user's for the day beside the one
     /// shown, `path-light`; offered once an own picture shows.
     fn light_picture(&self, width: f32) -> Element<'_, Message> {
         let wallpaper = &self.settings.wallpaper;
-        let can = self.can_change(File::Wallpaper) && wallpaper.path.is_some();
+        let can = self.can_change(File::Wallpaper)
+            && wallpaper.path.is_some()
+            && wallpaper.video.is_none();
         let help: std::borrow::Cow<'_, str> = match &wallpaper.path_light {
             None => t::LIGHT_PICTURE_SAME.get().into(),
             Some(path) => {
@@ -656,8 +761,25 @@ impl App {
         let share = (inside - gap * (per_line - 1) as f32) / per_line as f32 - 2.0 * frame;
         let tile = share.clamp(cr::WALLPAPER_TILE.0, cr::WALLPAPER_TILE_MAX);
         let chosen = self.wallpaper();
-        // The user's images first, as macOS puts the photos above the collection (lot PZ-03).
-        let shown = self.settings.wallpaper.path.as_deref();
+        // The user's videos first (lot PZ-15), then their images, as macOS puts the photos
+        // above the collection (lot PZ-03). A video's still is not an image of the list.
+        let video = self.settings.wallpaper.video.as_deref();
+        let mut videos: Vec<&std::path::Path> = self
+            .settings
+            .wallpaper
+            .videos
+            .iter()
+            .map(|p| p.as_path())
+            .collect();
+        if let Some(shown) = video.filter(|v| !videos.contains(v)) {
+            videos.insert(0, shown);
+        }
+        let shown = self
+            .settings
+            .wallpaper
+            .path
+            .as_deref()
+            .filter(|_| video.is_none());
         let mut own: Vec<&std::path::Path> = self
             .settings
             .wallpaper
@@ -668,9 +790,13 @@ impl App {
         if let Some(path) = shown.filter(|p| !own.contains(p)) {
             own.insert(0, path);
         }
-        let tiles: Vec<Element<'_, Message>> = own
+        let tiles: Vec<Element<'_, Message>> = videos
             .into_iter()
-            .map(|path| self.own_tile(path, shown == Some(path), tile))
+            .filter_map(|path| self.video_tile(path, video == Some(path), tile))
+            .chain(
+                own.into_iter()
+                    .map(|path| self.own_tile(path, shown == Some(path), tile)),
+            )
             .chain(
                 installed
                     .into_iter()
@@ -717,6 +843,66 @@ impl App {
             message,
             width,
         )
+    }
+
+    /// A video of the user's in the picker (lot PZ-15): its still, its preview played while
+    /// the pointer stays over it, marked « Vidéo ». One whose still is not made yet is left out.
+    fn video_tile(
+        &self,
+        path: &std::path::Path,
+        chosen: bool,
+        width: f32,
+    ) -> Option<Element<'_, Message>> {
+        let tile = self.video_tiles.get(path)?;
+        let handle = match &self.video_hover {
+            Some((over, since)) if over == path && !tile.preview.is_empty() => {
+                let frame = self.now().saturating_sub(*since).as_millis()
+                    * u128::from(wallpaper_video::PREVIEW_FPS)
+                    / 1000;
+                &tile.preview[(frame % tile.preview.len() as u128) as usize]
+            }
+            _ => &tile.still,
+        };
+        let name = path.file_name().unwrap_or(path.as_os_str());
+        let still = intern(tile.still_path.clone());
+        let message = self.message(Change::Video(intern(path.to_owned()), still));
+        let picture = picture_tile(
+            Some(handle),
+            name.to_string_lossy().into_owned(),
+            chosen,
+            message,
+            width,
+        );
+        let badge = container(
+            iced::widget::text(t::VIDEO_BADGE.get())
+                .size(typography::small_size())
+                .color(color::palette().text_primary),
+        )
+        .padding([0.0, metrics::GAP_TIGHT])
+        .style(|theme| theme::veil(theme::palette(theme).desktop));
+        let ring = cr::WALLPAPER_RING + cr::WALLPAPER_RING_GAP;
+        let marked = stack![picture, container(badge).padding(ring + metrics::GAP_TIGHT)];
+        let over = path.to_owned();
+        Some(
+            iced::widget::mouse_area(marked)
+                .on_enter(Message::VideoHover(Some(over)))
+                .on_exit(Message::VideoHover(None))
+                .into(),
+        )
+    }
+}
+
+/// What a video wallpaper does on battery, as its menu shows it (lot PZ-15).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct OnBatteryChoice(OnBattery);
+
+impl std::fmt::Display for OnBatteryChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            OnBattery::Pause => f.write_str(t::VIDEO_BATTERY_PAUSE.get()),
+            OnBattery::Play => f.write_str(t::VIDEO_BATTERY_PLAY.get()),
+            OnBattery::Below(percent) => f.write_str(&t::video_battery_below(percent)),
+        }
     }
 }
 

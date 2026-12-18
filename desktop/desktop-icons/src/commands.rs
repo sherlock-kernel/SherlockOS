@@ -583,7 +583,7 @@ impl Desktop {
                 && !entries.is_empty()
                 && entries.len() <= SHARE_FILES_MAX
                 && Path::new(SHARE_COMMAND).exists()
-                && share_marker.is_some_and(|m| m.exists()),
+                && share_marker.is_some_and(|m| sherlock_ui::share::send_offered(m)),
             ask: evidence::ask::offered(entries.iter().map(|e| (e.kind, e.path.as_path()))),
             trash: self.sources.trash.is_some(),
             launcher: match entries.as_slice() {

@@ -50,6 +50,8 @@ system-services = { path = "../system-services" }
 # The earbuds' batteries and listening mode, from their session service (ADR 0073, workspace
 # crate).
 earbuds = { path = "../earbuds" }
+# The password and the code emptied from memory once sent to the iCloud service (ADR 0077).
+zeroize = { version = "=1.9.1", default-features = false, features = ["alloc"] }
 # BlueZ on the system bus for the Bluetooth page (lot D-26o): the version and features the bar
 # pins (its own small executor, no tokio).
 zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }

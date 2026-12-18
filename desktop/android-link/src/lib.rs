@@ -6,13 +6,18 @@
 //! - `service`: the loop: ports, links, pairing, what the bus shows.
 //! - `bus`: `org.sherlockos.Android1`.
 //! - `notice`: the pairing a phone asks, as a notification.
+//! - The plugins, a part of the phone each: `notifications`, `battery`, `media`, `files`.
 //!
 //! `serve` puts them together on a session bus; the tests give their own bus, vault and
 //! surroundings.
 
+pub mod battery;
 pub mod bus;
+pub mod files;
+pub mod media;
 pub mod network;
 pub mod notice;
+pub mod notifications;
 pub mod service;
 pub mod vault;
 
@@ -21,7 +26,7 @@ use std::sync::{Arc, Mutex};
 
 use zbus::Connection;
 
-use crate::service::{Config, Entry, Event, Observer, Snapshot};
+use crate::service::{Config, Entry, Event, Observer, Plugin, Snapshot};
 use crate::vault::Vault;
 
 /// What the loop tells: the bus's signal, the pairing's notifications.
@@ -62,6 +67,7 @@ pub fn serve(
     vault: Arc<dyn Vault>,
     events: Sender<Event>,
     receiver: Receiver<Event>,
+    plugins: Vec<Box<dyn Plugin>>,
 ) -> zbus::Result<()> {
     let snapshot = Arc::new(Mutex::new(Snapshot::default()));
     let object = bus::Android::new(events.clone(), snapshot.clone());
@@ -78,6 +84,7 @@ pub fn serve(
         receiver,
         snapshot,
         Box::new(observer),
+        plugins,
     );
     Ok(())
 }

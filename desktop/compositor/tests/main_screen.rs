@@ -107,6 +107,7 @@ enabled = true
             identity: Identity::new(make, model, serial),
             modes: vec![mode],
             rotates: false,
+            ..Details::default()
         };
         state.plug_screen(output, size.into(), 1.0, details);
     }

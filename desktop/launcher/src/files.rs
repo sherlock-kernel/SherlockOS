@@ -205,14 +205,17 @@ pub const EVIDENCE: &str = "evidence";
 /// The sharing agent (ADR 0072): `--send -- FILE` asks it to send a file to an Apple device.
 pub const SHARE: &str = "/usr/lib/sherlockos/sherlockos-share";
 
-/// Whether the sharing agent says the card can: its file in `$XDG_RUNTIME_DIR`, read without
-/// waking it. Absent rather than greyed out.
+/// Whether the sharing agent says the card can, or an Android phone is linked (lot AN-10):
+/// their files in `$XDG_RUNTIME_DIR`, read without waking anything. Absent rather than greyed
+/// out.
 fn apple_offered() -> bool {
     std::path::Path::new(SHARE).exists()
         && std::env::var_os("XDG_RUNTIME_DIR")
             .map(PathBuf::from)
             .filter(|dir| dir.is_absolute())
-            .is_some_and(|dir| dir.join("sherlockos-share").join("available").exists())
+            .is_some_and(|dir| {
+                sherlock_ui::share::send_offered(&dir.join("sherlockos-share").join("available"))
+            })
 }
 
 /// What else a file offers (lot A-46): « Afficher dans Evidence », « Copier le chemin », each
@@ -242,7 +245,8 @@ fn actions(catalog: &Catalog, entry: &Entry) -> Vec<Hit> {
         Tile::Glyph(Glyph::Copy),
         Action::Copy(path),
     ));
-    // Files with Apple devices (lot AD-06): a file, once the sharing agent says the card can.
+    // Files with Apple devices and Android phones (lots AD-06, AN-10): a file, once the sharing
+    // agent says the card can or a phone is linked.
     if !entry.is_dir && apple_offered() {
         actions.push(row(
             sherlock_ui::share::text::SEND_TO.get().to_owned(),

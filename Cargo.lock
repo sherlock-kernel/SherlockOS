@@ -106,6 +106,7 @@ dependencies = [
 name = "android-link"
 version = "2027.0.0"
 dependencies = [
+ "desktop-config",
  "futures-lite",
  "kdeconnect",
  "libc",
@@ -929,6 +930,7 @@ dependencies = [
  "wayland-protocols",
  "wayland-protocols-wlr",
  "zbus",
+ "zeroize",
 ]
 
 [[package]]
@@ -3916,6 +3918,24 @@ dependencies = [
  "system-services",
  "tracing",
  "tracing-subscriber",
+ "zbus",
+]
+
+[[package]]
+name = "phone-app"
+version = "2027.0.0"
+dependencies = [
+ "appearance-config",
+ "iced",
+ "iced_exwlshell",
+ "iced_runtime",
+ "iced_test",
+ "mime-apps",
+ "phone",
+ "sherlock-ui",
+ "tracing",
+ "tracing-subscriber",
+ "wayland-client",
  "zbus",
 ]
 

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Téléphone
+Name[en]=Phone
+GenericName=Phone Link
+Comment=Les messages, les appels et les contacts de ton iPhone
+Comment[en]=Your iPhone's messages, calls and contacts
+Exec=sherlockos-phone-app
+Icon=phone
+Terminal=false
+Categories=Network;Telephony;
+Keywords=téléphone;iphone;sms;imessage;messages;appels;contacts;phone;calls;phone link;
+StartupWMClass=phone
+SingleMainWindow=true

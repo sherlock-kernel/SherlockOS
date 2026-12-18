@@ -222,7 +222,10 @@ log, and the check is green in a few seconds on GitHub's machines.
   without them (`CI` set) and say so and pass elsewhere. `mpv` plays the video wallpapers (lot
   PZ-13) and `ffmpeg` makes the two-second video the compositor's test has it play
   (`desktop/compositor/tests/video_wallpaper.rs`): the test fails on the CI without them, and
-  says so and passes elsewhere. Any system library added here is also added to the
+  says so and passes elsewhere. `btrfs-progs`, `cryptsetup-bin` and `dosfstools`, with `e2fsprogs`
+  and `util-linux`, make the disk images on which the installer's probe of other systems is
+  tested (`desktop/install-engine/tests/others.rs`, lot S-41a); `INSTALL_ENGINE_IMAGE_TESTS=required`
+  makes it fail rather than skip without them. Any system library added here is also added to the
   prerequisites of the local machine.
 - **Mascot.** `just mascot` downloads the 3D model of Sherlock (`sherlock.glb`, 1.4 MiB) from
   the public repository `dodolereporter/sherlock`, at the revision and SHA-256 pinned in the
@@ -469,6 +472,7 @@ The first references, 23 pictures (2.9 MB), cover what is used every day and hol
 | Evidence (`desktop/evidence/src/scenarios.rs`) | `evidence`, `evidence-light`, `evidence-menu-selection-dark`; since lot Q-304, `evidence-photo-upright-dark` (a phone's photo stored on its side, shown upright) |
 | Games (`desktop/games-app/src/captures.rs`, lot J-27) | `games-home-dark`, `games-home-light`, `games-grid-dark`, `games-grid-light`, `games-page-dark`, `games-page-light`; since lot J-54, a state of each game mode board instead, listed in `docs/games.md` (« The interface ») |
 | Supplies (`desktop/store/src/app/tests.rs`, lot ST-04) | `store-<page>-dark-1080p` and `store-<page>-light-small` for « Découvrir », a category, a search, « Mises à jour » and « Installées » (ST-06), a sheet and its plans (ST-05), on fixture catalogs |
+| « Téléphone » (`desktop/phone-app/tests/captures.rs`, lot PL-07) | `phone-<screen>-dark` and `phone-<screen>-light` for a conversation open, the conversations, « Nouveau message », the keypad, a call under way, a call that rings, its strip over « Messages », the contacts and the iPhone away, on a fixture service at a fixed day and zone |
 
 **Stability, measured** before choosing them: the five crates' capture tests run twice, a process
 per test as nextest does, wrote 161 captures; 153 were the same bytes. `control-room-search`
@@ -534,7 +538,9 @@ python-pyftpdlib` on Arch; without them Evidence's server tests say so and pass)
 `remote-hosts` says so and passes), `heif-dec` (`libheif-examples libheif-plugin-libde265` on
 Debian, `libheif libpng` on Arch; without it the HEIC tests say so and pass), `mpv` and `ffmpeg`
 (the same names on both; without them the test of the video wallpaper's real player says so and
-passes) and, for the
+passes), the file systems' tools (`btrfs-progs cryptsetup-bin dosfstools` on Debian,
+`btrfs-progs cryptsetup dosfstools` on Arch; without them the installer's probe tests on disk
+images say so and pass) and, for the
 mascot's off-screen render on a machine without an AMD chip, Mesa's Vulkan drivers
 (`mesa-vulkan-drivers`). The tests of `sherlock-3d` need `just mascot` first; without the model
 they say so and pass. Inquiry's conformance test needs `just esctest` first; without the suite it
