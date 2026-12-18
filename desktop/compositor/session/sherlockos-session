@@ -443,6 +443,9 @@ keep "$0/sherlockos-apps" --resident &
 # keyring and renewed, on the session bus for Control Room and Evidence. Signed out, it asks
 # nothing of Apple. A second one finds the first and stops.
 [ -x "$0/sherlockos-icloud" ] && keep "$0/sherlockos-icloud" &
+# Android phones through KDE Connect (ADR 0079): pairing, the keys in the keyring, visible on
+# private networks only. A second one finds the first and stops.
+[ -x "$0/sherlockos-android" ] && keep "$0/sherlockos-android" &
 fi
 # The polkit agent, started again like the shell programs, and kwalletd6 without
 # gnome-keyring-daemon (lot D-35b). In the game mode, the Games interface is the agent: its

@@ -107,3 +107,48 @@ with the same key on both sides, a paired phone with another certificate refused
 naming another device refused, a hello meant for another computer or of protocol 7 refused, a
 hello or an unpaired packet too long refused, a file fetched whole and one above the bound
 refused, UDP hellos heard and ours skipped.
+
+## The service (`desktop/android-link`, lot AN-03)
+
+`sherlockos-android`, started by the session (`sherlockos-session`, as `sherlockos-earbuds`); a
+second one finds `org.sherlockos.Android1` taken and stops.
+
+**The keys.** At its first start the service makes the computer's key and certificate
+(`kdeconnect::cert`) and keeps them in the Secret Service keyring (`xdg:schema`
+`org.sherlockos.Android`, `kind` `own`); each paired phone's certificate is kept there too
+(`kind` `device`, `device` its id, `name` its name). Nothing is written to a file. While the
+keyring is missing or locked, the service opens no port and says why (`Status`'s problem,
+`keyring-missing` or `keyring-locked`), and tries again every 10 seconds.
+
+**The ports and the networks.** UDP 1716 and the first free TCP port of 1716 to 1764; a port
+another KDE Connect holds (kdeconnectd, GSConnect) is said as `port-busy`. A network is
+**private** when NetworkManager has a wired connection up or a Wi-Fi with a password
+(`network::private`): there the service sends its hello every minute to the broadcast addresses,
+answers the phones' hellos and accepts phones not paired, at most 8 at a time. On an open Wi-Fi,
+or without NetworkManager, it sends nothing and links only paired phones, whose certificate is
+checked against its pin during the handshake. A phone's announced port outside 1716 to 1764 is
+never connected to.
+
+**Pairing.** From the phone: the request comes as a notification « « Galaxy S24 » veut
+s'associer » with the eight characters both screens show, « Associer » and « Refuser », for the
+30 seconds of the request; a request 30 minutes off the clock is refused without being shown.
+From the computer: `Pair(id)`. Paired, the certificate is pinned in the keyring; `Unpair(id)`
+tells the phone and forgets it. A phone not paired gets nothing read but its pairing.
+
+**On the bus**, `org.sherlockos.Android1` at `/org/sherlockos/Android1`:
+
+| Member | What it does |
+| --- | --- |
+| `Devices() → a(ssssbs)` | Each phone heard or paired: id, name, type, state (`nearby`, `requested`, `asked`, `paired`), linked now, the eight characters while a pairing is under way |
+| `Status() → (bbss)` | Ports open, network private, the problem, the name the phones see |
+| `Pair(s)`, `Accept(s)`, `Refuse(s)`, `Unpair(s)` | The pairing, by device id; an id that is not one does nothing |
+| `Hello(s)` | A hello to an address the user typed (« Ajouter par adresse IP »): the phone there connects back |
+| `Changed()` | A signal at every change |
+
+**Tests** (`tests/service.rs`): the service on the loopback with the vault in memory, against a
+fake phone made of the library's own pieces: hellos heard and answered, a pairing asked by the
+phone with the same eight characters on both sides and the pin kept, the same key and pin after
+a restart, an impostor with the phone's id and another key refused, an open network where
+nothing is said and only the paired phone is let in, a locked keyring that holds everything
+until it opens, an unpairing told to the phone, a request refused or 31 minutes off the clock,
+a pairing asked by the computer; then the bus on a private `dbus-daemon`.
