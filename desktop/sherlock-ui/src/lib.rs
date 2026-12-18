@@ -12,6 +12,7 @@
 //! `docs/sherlock-ui.md`.
 
 pub mod access;
+pub mod android;
 pub mod app_icon;
 pub mod apps;
 pub mod ask;

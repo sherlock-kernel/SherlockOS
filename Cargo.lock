@@ -103,6 +103,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "android-link"
+version = "2027.0.0"
+dependencies = [
+ "desktop-config",
+ "futures-lite",
+ "kdeconnect",
+ "libc",
+ "serde",
+ "serde_json",
+ "sherlock-ui",
+ "system-services",
+ "tracing",
+ "tracing-subscriber",
+ "zbus",
+ "zeroize",
+]
+
+[[package]]
 name = "android-properties"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3899,6 +3917,24 @@ dependencies = [
  "system-services",
  "tracing",
  "tracing-subscriber",
+ "zbus",
+]
+
+[[package]]
+name = "phone-app"
+version = "2027.0.0"
+dependencies = [
+ "appearance-config",
+ "iced",
+ "iced_exwlshell",
+ "iced_runtime",
+ "iced_test",
+ "mime-apps",
+ "phone",
+ "sherlock-ui",
+ "tracing",
+ "tracing-subscriber",
+ "wayland-client",
  "zbus",
 ]
 
