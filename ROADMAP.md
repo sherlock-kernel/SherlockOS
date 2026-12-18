@@ -744,7 +744,7 @@ come from Phone Link (PL-*) and KDE Connect (AN-*) through the interface of PH-0
 | PH-02 | « Batteries » in the bar: the earbuds' battery of EB-10 becomes the devices' one, and its popup lists every device with its type's icon, its gauge, its level and its charging, AirPods as left, right and case | Done (#1369) |
 | PH-03 | A device's battery running low: a notification at 20 % and at 10 %, once each on the way down, never while it charges; « Batteries » in Control Room › Bluetooth with every device and « Prévenir quand un appareil est presque vide » | Done (#1373) |
 | PH-04 | Peripherals at the level of Windows 11 and macOS: the type's icon of each device in the bar's and Control Room's lists, connect and disconnect from the bar, a headset's codec and profile (« Haute qualité (AAC) », « Appel (mSBC) » while its microphone is used), AirPods' own settings over AAP (wear detection, press speed and hold duration, the modes of the long press) | Planned |
-| PH-04d | AirPods' own settings over AAP: automatic ear detection, conversation awareness, the modes of the long press, the press speed and the hold duration, read from the earbuds and set from Control Room › Bluetooth under « Mode d'écoute » (`Settings()`, `SetSetting`), tested against fake AirPods (`docs/earbuds.md`) | Done (#N) |
+| PH-04d | AirPods' own settings over AAP: automatic ear detection, conversation awareness, the modes of the long press, the press speed and the hold duration, read from the earbuds and set from Control Room › Bluetooth under « Mode d'écoute » (`Settings()`, `SetSetting`), tested against fake AirPods (`docs/earbuds.md`) | Done (#1388) |
 
 ## Files with Apple devices
 
