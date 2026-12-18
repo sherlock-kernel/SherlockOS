@@ -4,6 +4,11 @@
 //! client would, through a pipe, and a thread reads, bounds and sorts it (`read.rs`). The
 //! history (`model.rs`) lives in memory; `clipboard.conf` turns it off.
 //!
+//! The text copied is also given whole to the services of the shell that follow it (version 2
+//! of the protocol, lot AN-07b: the clipboard shared with a paired phone), whether the history
+//! is on or not, under the same rules; and such a service may make a text the clipboard
+//! (`State::set_clipboard_text`).
+//!
 //! Never kept: anything while the session is locked, a secret a password manager copies
 //! (`x-kde-passwordManagerHint`, the nspasteboard types, from Wayland and X11 alike, or the
 //! application itself), the primary selection (every text selected), what the history itself
@@ -40,6 +45,9 @@ pub use model::{Changes, Content, Entry, Held, History, Kind, MAX_ENTRIES};
 pub use read::{MAX_IMAGE, MAX_TEXT, THUMBNAIL, is_password_manager};
 
 use crate::{State, handlers::SelectionOrigin};
+
+/// The longest origin a service of the shell gives with a text, in characters.
+pub const MAX_APP: usize = 128;
 
 /// How often the setting file is looked at.
 const SETTINGS_CHECK: Duration = Duration::from_secs(1);
@@ -80,6 +88,9 @@ pub(crate) struct ClipboardHistory {
     putting_back: bool,
     /// Whether the history is on, as the panels were last told.
     told_enabled: Option<bool>,
+    /// The clipboard's text, whole, and when it was copied: what a service that starts to
+    /// follow the copies is given first. `None` once something else is copied.
+    pub(crate) last_text: Option<(Arc<[u8]>, u64)>,
 }
 
 fn now() -> u64 {
@@ -275,6 +286,8 @@ impl State {
         if std::mem::take(&mut self.clipboard.putting_back) {
             return;
         }
+        // Whatever comes now, the text copied before is no longer the clipboard.
+        self.clipboard.last_text = None;
         let app = match origin {
             SelectionOrigin::Compositor => String::new(),
             _ => self
@@ -285,7 +298,9 @@ impl State {
         let Some(mime) = read::choose(mime_types) else {
             return;
         };
-        if !self.clipboard.config.history || self.is_locked() {
+        // Read for the history, or for a service that follows the text copied.
+        let wanted = self.clipboard.config.history || self.clipboard_text_followed();
+        if !wanted || self.is_locked() {
             return;
         }
         if crate::handlers::is_secret(mime_types) || is_password_manager(&app) {
@@ -397,16 +412,53 @@ impl State {
     fn keep_captured(&mut self, generation: u64, app: String, content: Option<Content>) {
         let locked = self.is_locked();
         let clipboard = &mut self.clipboard;
-        if generation <= clipboard.kept || !clipboard.config.history || locked {
+        if generation <= clipboard.kept || locked {
             return;
         }
         let Some(content) = content else {
             return;
         };
         clipboard.kept = generation;
-        let id = clipboard.history.push(content, app, now());
+        let time = now();
+        if let Some(text) = content.text() {
+            clipboard.last_text = Some((text.clone(), time));
+            self.tell_clipboard_text(&text, time, None);
+        }
+        if !self.clipboard.config.history {
+            return;
+        }
+        let id = self.clipboard.history.push(content, app, time);
         tracing::debug!(?id, "clipboard history: kept");
         self.clipboard_changed();
+    }
+
+    /// A service of the shell gives `bytes` (version 2 of the protocol, lot AN-07b): the text
+    /// becomes the clipboard, offered as text to Wayland and X11, and is kept in the history
+    /// like a copy from `app`. Returns the text and its time, for the other services that
+    /// follow; `None` when refused: a locked session, an empty text, one that is not UTF-8 or
+    /// is longer than `MAX_TEXT`.
+    pub fn set_clipboard_text(&mut self, bytes: Vec<u8>, app: String) -> Option<(Arc<[u8]>, u64)> {
+        if self.is_locked() || bytes.len() > MAX_TEXT {
+            return None;
+        }
+        let content = read::sort(read::TEXT_TYPES[0], bytes)?;
+        let text = content.text()?;
+        let held = content.held.clone();
+        let time = now();
+        // A read under way of an earlier copy is dropped.
+        self.clipboard.generation += 1;
+        self.clipboard.kept = self.clipboard.generation;
+        if self.clipboard.config.history {
+            let id = self.clipboard.history.push(content, app, time);
+            tracing::debug!(?id, "clipboard history: a text given by the shell");
+        }
+        self.clipboard.putting_back = true;
+        self.hold_selection(held);
+        // Taken by `clipboard_saw`, which every clipboard selection passes through.
+        self.clipboard.putting_back = false;
+        self.clipboard.last_text = Some((text.clone(), time));
+        self.clipboard_changed();
+        Some((text, time))
     }
 
     /// Puts item `id` back on the clipboard, and moves it to the top. Only the shell's panel
@@ -415,19 +467,25 @@ impl State {
         if self.is_locked() {
             return;
         }
-        let Some(held) = self
+        let Some((held, text)) = self
             .clipboard
             .history
             .get(id)
-            .map(|e| e.content.held.clone())
+            .map(|e| (e.content.held.clone(), e.content.text()))
         else {
             return;
         };
-        self.clipboard.history.promote(id, now());
+        let time = now();
+        self.clipboard.history.promote(id, time);
         self.clipboard.putting_back = true;
         self.hold_selection(held);
         // Taken by `clipboard_saw`, which every clipboard selection passes through.
         self.clipboard.putting_back = false;
+        // A text put back is the clipboard again: the services that follow it are told.
+        self.clipboard.last_text = text.clone().map(|text| (text, time));
+        if let Some(text) = text {
+            self.tell_clipboard_text(&text, time, None);
+        }
         self.clipboard_changed();
     }
 }
