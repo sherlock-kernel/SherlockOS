@@ -27,3 +27,6 @@ earbuds-connect = Connect
 earbuds-pairing = Earbuds ready to pair
 earbuds-pairing-body = Their case is open next to the computer.
 earbuds-pair = Pair
+
+# The devices' batteries (lot PH-02): the bar's popup and Control Room's section.
+batteries-title = Batteries
