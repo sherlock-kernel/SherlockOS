@@ -124,6 +124,11 @@ impl App {
             String::new()
         } else {
             let line = words::device_line(device.connected, device.battery);
+            // How sound goes to a headset (lot PH-04c): « Haute qualité (AAC) », « Appel (mSBC) ».
+            let line = match device.connected {
+                true => words::with_link(line, link(&state.links, &device.path)),
+                false => line,
+            };
             // The phone the dynamic lock watches says so (lot DL-05): its link is kept.
             let watched = self.settings.dynamic_lock.phone_watched();
             match watched.is_some() && watched == Address::of_path(&device.path) {
@@ -351,6 +356,21 @@ impl App {
             .spacing(metrics::GAP_ICON);
         Some(self.card(None, vec![lines.into()]))
     }
+}
+
+/// The link of the device at `path`, as the panels' texts name it.
+pub(crate) fn link(
+    links: &[system_services::audio::Link],
+    path: &str,
+) -> Option<(words::Link, Option<&'static str>)> {
+    use system_services::audio::Profile;
+    let link = system_services::audio::link_of(links, path)?;
+    let kind = match link.profile {
+        Profile::Listening => words::Link::Listening,
+        Profile::Call => words::Link::Call,
+        Profile::LeAudio => words::Link::LeAudio,
+    };
+    Some((kind, link.codec))
 }
 
 /// The glyph of a kind of device, its name (« … » when too long) and `line` under it.
