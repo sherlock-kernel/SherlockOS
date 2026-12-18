@@ -495,7 +495,18 @@ just accept-screenshots --captures <folder>  # from the CI's artifact, unzipped
 ```
 
 Then look at the new references before committing them. A reference whose test is gone is
-removed with its file. The pictures in each program's `screenshots/` folder stay the docs'
+removed with its file.
+
+**A capture without a reference** (lot PH-04a). Until then a test could write a new capture and
+nothing compared it: `control-room-bluetooth-batteries-wide-dark` (PH-03) was named in the docs,
+never checked. Now `visual-check check` also lists every capture the tests wrote that no
+reference names (`NEW   <name>: a capture without a reference`), keeps it in
+`target/visual-check/` (so in the artifact `screenshots-diff`) and fails. Either the capture is
+looked at and accepted (`just accept-screenshots <name>`, from the artifact with `--captures`),
+or it is listed in `references/unreferenced.txt`, one name per line, a name ending in `*` for
+every capture it begins, with the reason in a comment. That list started with the captures the
+tests wrote on 18 December 2026 that had no reference: those of the docs' `screenshots/`
+folders, the animations' frames and the states checked by their own assertions. The pictures in each program's `screenshots/` folder stay the docs'
 illustrations: they are not compared.
 
 ## Running it locally
