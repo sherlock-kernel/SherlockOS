@@ -203,10 +203,14 @@ pub enum Glyph {
     Next,
     /// A pair of earbuds, the bar's earbuds battery (lot EB-10).
     Earbuds,
+    /// Headphones with a microphone's boom, a speaker, a watch (lot PH-04b).
+    Headset,
+    Speaker,
+    Watch,
 }
 
 impl Glyph {
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 28] = [
         Self::Wifi,
         Self::Bluetooth,
         Self::Moon,
@@ -232,6 +236,9 @@ impl Glyph {
         Self::Previous,
         Self::Next,
         Self::Earbuds,
+        Self::Headset,
+        Self::Speaker,
+        Self::Watch,
     ];
 
     /// Path on the 24 grid.
@@ -274,6 +281,18 @@ impl Glyph {
             // Two buds seen from the front, each a head and a stem hanging on the inner side.
             Self::Earbuds => {
                 "M7.5 4a3.5 3.5 0 1 0 0 7a3.5 3.5 0 0 0 0-7zM10 10v9a1 1 0 0 1-2 0v-8M16.5 4a3.5 3.5 0 1 0 0 7a3.5 3.5 0 0 0 0-7zM14 10v9a1 1 0 0 0 2 0v-8"
+            }
+            // The headphones, a boom from the left cup to the mouth.
+            Self::Headset => {
+                "M4 15v-3a8 8 0 0 1 16 0v3M4 15h3v5H5a1 1 0 0 1-1-1zM20 15h-3v5h2a1 1 0 0 0 1-1zM6 20.5c.5 1 2 1.5 5 1.5h1.5"
+            }
+            // A standing box, its woofer and its tweeter.
+            Self::Speaker => {
+                "M7 3h10a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM12 11a3 3 0 1 0 0 6a3 3 0 0 0 0-6zM12 7h.01"
+            }
+            // A square face, its strap above and below, the hands.
+            Self::Watch => {
+                "M8 6h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM9 6l.5-3h5l.5 3M9 18l.5 3h5l.5-3M12 9.5V12l1.5 1.5"
             }
         }
     }
@@ -563,6 +582,41 @@ pub mod text {
             Some(level) => crate::strings::percent(level),
             None => state.to_owned(),
         }
+    }
+
+    /// How sound goes to a headset now (lot PH-04c), after its line: « Haute qualité (AAC) »,
+    /// « Appel (mSBC) » while its microphone is used, « LE Audio (LC3) ».
+    pub fn link_line(link: Link, codec: Option<&str>) -> String {
+        let kind = match link {
+            Link::Listening => LINK_LISTENING.get(),
+            Link::Call => LINK_CALL.get(),
+            Link::LeAudio => LINK_LE_AUDIO.get(),
+        };
+        match codec {
+            Some(codec) => format!("{kind} ({codec})"),
+            None => kind.to_owned(),
+        }
+    }
+
+    /// A device's line, then its link when it has one: « Connecté · 80 % · Appel (mSBC) ».
+    pub fn with_link(line: String, link: Option<(Link, Option<&str>)>) -> String {
+        match link {
+            Some((link, codec)) if line.is_empty() => link_line(link, codec),
+            Some((link, codec)) => format!("{line} · {}", link_line(link, codec)),
+            None => line,
+        }
+    }
+
+    pub const LINK_LISTENING: Tr = Tr("panel-link-listening");
+    pub const LINK_CALL: Tr = Tr("panel-link-call");
+    pub const LINK_LE_AUDIO: Tr = Tr("panel-link-le-audio");
+
+    /// The profile of a headset's link, as `system_services::audio::Profile` says it.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Link {
+        Listening,
+        Call,
+        LeAudio,
     }
 
     /// What the panel says while a device pairs, and the code it shows.

@@ -20,6 +20,24 @@ pub const CONNECT: Tr = Tr("earbuds-connect");
 pub const PAIRING: Tr = Tr("earbuds-pairing");
 pub const PAIRING_BODY: Tr = Tr("earbuds-pairing-body");
 pub const PAIR: Tr = Tr("earbuds-pair");
+/// The devices' batteries (lot PH-02): the title of the bar's popup and Control Room's section.
+pub const BATTERIES: Tr = Tr("batteries-title");
+/// A device's battery running low (lot PH-03): Control Room's switch, its help, the empty list.
+pub const BATTERIES_WARN: Tr = Tr("batteries-warn");
+pub const BATTERIES_WARN_HELP: Tr = Tr("batteries-warn-help");
+pub const BATTERIES_NONE: Tr = Tr("batteries-none");
+pub const BATTERIES_WORDS: Tr = Tr("batteries-words");
+
+/// The notification of a battery running low: its title and its body, for a part of earbuds
+/// (`Some`) or the device's own battery.
+pub fn low_battery(name: &str, part: Option<Part>, level: u8) -> (String, String) {
+    let title = crate::t!("batteries-low", name = name);
+    let body = match part {
+        Some(part) => crate::t!("batteries-low-part", part = part.label(), level = level),
+        None => crate::t!("batteries-low-body", level = level),
+    };
+    (title, body)
+}
 
 /// A battery's level at or under which it shows in amber, when it does not charge.
 pub const LOW: u8 = 20;
@@ -43,6 +61,16 @@ impl Part {
             "case" => Some(Self::Case),
             "single" => Some(Self::Headset),
             _ => None,
+        }
+    }
+
+    /// Short, before its gauge in a line of batteries: « G », « D », « Boîtier ».
+    pub fn initial(self) -> &'static str {
+        match self {
+            Self::Left => SIDE_LEFT.get(),
+            Self::Right => SIDE_RIGHT.get(),
+            Self::Case => CASE.get(),
+            Self::Headset => HEADSET.get(),
         }
     }
 
@@ -108,15 +136,65 @@ impl Mode {
     }
 }
 
+/// A device in the list of batteries (lot PH-02): its glyph, its name, its parts' levels and
+/// charging. A part without a name (`None`) is the device's own battery.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceRow {
+    pub glyph: crate::panels::Glyph,
+    pub name: String,
+    pub parts: Vec<(Option<Part>, u8, bool)>,
+}
+
+impl DeviceRow {
+    /// From the words of `system_services::batteries`: its kind's (`phone`, `earbuds`…) and
+    /// each part's (`main`, `left`, `right`, `case`); an unknown part is the device's own.
+    pub fn of(kind: &str, name: &str, parts: &[(&str, u8, bool)]) -> Self {
+        Self {
+            glyph: glyph_of(kind),
+            name: name.to_owned(),
+            parts: parts
+                .iter()
+                .map(|&(part, level, charging)| {
+                    let part = match part {
+                        "left" => Some(Part::Left),
+                        "right" => Some(Part::Right),
+                        "case" => Some(Part::Case),
+                        _ => None,
+                    };
+                    (part, level, charging)
+                })
+                .collect(),
+        }
+    }
+}
+
+/// The glyph of a kind of device, by its word in `system_services::batteries`.
+pub fn glyph_of(kind: &str) -> crate::panels::Glyph {
+    use crate::panels::Glyph;
+    match kind {
+        "phone" | "tablet" => Glyph::Phone,
+        "watch" => Glyph::Watch,
+        "earbuds" => Glyph::Earbuds,
+        "headphones" => Glyph::Headphones,
+        "headset" => Glyph::Headset,
+        "speaker" => Glyph::Speaker,
+        "mouse" | "touchpad" | "pen" => Glyph::Mouse,
+        "keyboard" | "remote" => Glyph::Keyboard,
+        "gamepad" => Glyph::Gamepad,
+        "computer" => Glyph::Computer,
+        _ => Glyph::Bluetooth,
+    }
+}
+
 #[cfg(feature = "iced")]
-pub use view::{batteries, modes};
+pub use view::{batteries, devices, modes};
 
 #[cfg(feature = "iced")]
 mod view {
     use iced::widget::{Row, column};
     use iced::{Alignment, Element, Length};
 
-    use super::{LOW, Mode, Part};
+    use super::{DeviceRow, LOW, Mode, Part};
     use crate::icon::BatteryMark;
     use crate::{color, component, metrics, strings};
 
@@ -152,6 +230,54 @@ mod view {
     /// The modes offered as a segmented control, the current one chosen; `short` names where
     /// room is scarce (the control centre). What a click asks while a change is under way, or
     /// on the current mode, is for the caller to ignore.
+    /// The devices' batteries, one line each: the glyph, the name, then each part's initial or
+    /// name, its gauge and its level, amber at `LOW` and under when it does not charge.
+    pub fn devices<'a, Message: 'a>(rows: &[DeviceRow]) -> Element<'a, Message> {
+        let p = color::palette();
+        let lines = rows.iter().map(|device| {
+            let mut line = Row::new()
+                .spacing(metrics::GAP_INLINE)
+                .align_y(Alignment::Center)
+                .push(component::live_icon(
+                    vec![device.glyph.svg()],
+                    p.text_secondary,
+                ))
+                .push(
+                    component::body(device.name.clone())
+                        .width(Length::Fill)
+                        .wrapping(iced::widget::text::Wrapping::None),
+                );
+            for &(part, level, charging) in &device.parts {
+                let mark = if charging {
+                    BatteryMark::Charging
+                } else {
+                    BatteryMark::None
+                };
+                let tint = if level <= LOW && !charging {
+                    p.amber_text
+                } else {
+                    p.text_secondary
+                };
+                let gauge = component::battery(level, mark, Some(strings::percent(level)), tint);
+                let item: Element<'a, Message> = match part {
+                    Some(part) => Row::new()
+                        .spacing(metrics::GAP_TIGHT * 2.0)
+                        .align_y(Alignment::Center)
+                        .push(component::description(part.initial()))
+                        .push(gauge)
+                        .into(),
+                    None => gauge,
+                };
+                line = line.push(item);
+            }
+            line.into()
+        });
+        column(lines)
+            .spacing(metrics::GAP_INLINE)
+            .width(Length::Fill)
+            .into()
+    }
+
     pub fn modes<'a, Message: Clone + 'a>(
         offered: &[Mode],
         current: Option<Mode>,

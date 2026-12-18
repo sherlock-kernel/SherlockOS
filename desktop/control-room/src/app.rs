@@ -587,6 +587,8 @@ pub enum Change {
     GamesOnDesktop(bool),
     /// « Mettre en pause quand tu retires un écouteur » (ADR 0073, `earbuds.conf`).
     PauseOnRemoval(bool),
+    /// « Prévenir quand un appareil est presque vide » (lot PH-03, `bar.conf`).
+    LowBattery(bool),
     /// « Micro pour les appels » (ADR 0073, lot EB-06, `earbuds.conf`).
     CallMicrophone(desktop_config::earbuds::CallMicrophone),
     MainCard(MainCardChoice),
@@ -1036,6 +1038,7 @@ impl App {
         let pactl = app.pactl();
         let audio = Task::perform(async move { sound::read(&pactl) }, Message::Audio);
         let catalog = app.load_catalog();
+        app.bluetooth.pactl = app.pactl();
         let bluetooth = match app.page {
             Page::Bluetooth => app.bluetooth.open().map(Message::Bluetooth),
             Page::Lock => app.dynamic_lock.open().map(Message::DynamicLock),
@@ -1267,7 +1270,13 @@ impl App {
             false => Subscription::none(),
         };
         let bluetooth = if self.page == Page::Bluetooth {
-            Subscription::run(crate::bluetooth::changes).map(Message::Bluetooth)
+            // The headsets' links follow the sound devices (lot PH-04c).
+            let links = Subscription::run_with(self.paths.pactl.clone(), crate::follow::sound)
+                .map(|()| Message::Bluetooth(crate::bluetooth::Msg::LinksChanged));
+            Subscription::batch([
+                Subscription::run(crate::bluetooth::changes).map(Message::Bluetooth),
+                links,
+            ])
         } else if self.page == Page::Lock {
             Subscription::run(crate::dynamic_lock::follow).map(Message::DynamicLock)
         } else {
@@ -2231,6 +2240,7 @@ pub(crate) fn file_of(change: Change) -> File {
         | Change::BarSeconds(_)
         | Change::BarPercent(_)
         | Change::BarEarbuds(_)
+        | Change::LowBattery(_)
         | Change::BarClock(_)
         | Change::BarNetwork(_)
         | Change::BarBluetooth(_)
@@ -2371,6 +2381,7 @@ fn apply(s: &mut Settings, change: Change) {
         Change::BarSeconds(on) => s.bar.show_seconds = on,
         Change::BarPercent(on) => s.bar.battery_percent = on,
         Change::BarEarbuds(on) => s.bar.earbuds_battery = on,
+        Change::LowBattery(on) => s.bar.low_battery = on,
         Change::BarClock(clock) => s.bar.clock = clock,
         Change::BarNetwork(on) => s.bar.show_network = on,
         Change::BarBluetooth(on) => s.bar.show_bluetooth = on,

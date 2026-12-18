@@ -7,6 +7,7 @@
 //! ShowSeconds=false
 //! BatteryPercent=true
 //! EarbudsBattery=true
+//! LowBatteryWarning=true
 //! Clock=auto
 //! ShowNetwork=true
 //! ShowBluetooth=true
@@ -31,6 +32,7 @@ const SHOW_DATE: &str = "ShowDate";
 const SHOW_SECONDS: &str = "ShowSeconds";
 const BATTERY_PERCENT: &str = "BatteryPercent";
 const EARBUDS_BATTERY: &str = "EarbudsBattery";
+const LOW_BATTERY: &str = "LowBatteryWarning";
 const CLOCK: &str = "Clock";
 const SHOW_NETWORK: &str = "ShowNetwork";
 const SHOW_BLUETOOTH: &str = "ShowBluetooth";
@@ -110,6 +112,8 @@ pub struct BarConfig {
     pub battery_percent: bool,
     /// The connected earbuds' battery among the indicators (lot EB-10).
     pub earbuds_battery: bool,
+    /// A notification when a device's battery runs low, at 20 % and 10 % (lot PH-03).
+    pub low_battery: bool,
     /// 24 or 12 hours, or the region's (lot PZ-07).
     pub clock: ClockFormat,
     /// The indicators shown (lot PZ-07): the network, Bluetooth, the sound, the battery. With
@@ -133,6 +137,7 @@ impl Default for BarConfig {
             show_seconds: false,
             battery_percent: true,
             earbuds_battery: true,
+            low_battery: true,
             clock: ClockFormat::Region,
             show_network: true,
             show_bluetooth: true,
@@ -189,6 +194,7 @@ impl BarConfig {
             show_seconds: word(&file, SHOW_SECONDS, &FLAG, d.show_seconds, p),
             battery_percent: word(&file, BATTERY_PERCENT, &FLAG, d.battery_percent, p),
             earbuds_battery: word(&file, EARBUDS_BATTERY, &FLAG, d.earbuds_battery, p),
+            low_battery: word(&file, LOW_BATTERY, &FLAG, d.low_battery, p),
             clock: word(
                 &file,
                 CLOCK,
@@ -213,13 +219,14 @@ impl BarConfig {
     }
 
     /// Each key and its word in the file.
-    fn words(&self) -> [(&'static str, &'static str); 11] {
+    fn words(&self) -> [(&'static str, &'static str); 12] {
         let flag = |on: bool| if on { "true" } else { "false" };
         [
             (SHOW_DATE, flag(self.show_date)),
             (SHOW_SECONDS, flag(self.show_seconds)),
             (BATTERY_PERCENT, flag(self.battery_percent)),
             (EARBUDS_BATTERY, flag(self.earbuds_battery)),
+            (LOW_BATTERY, flag(self.low_battery)),
             (CLOCK, self.clock.key()),
             (SHOW_NETWORK, flag(self.show_network)),
             (SHOW_BLUETOOTH, flag(self.show_bluetooth)),
@@ -268,6 +275,7 @@ mod tests {
         let (config, problems) = BarConfig::parse(text);
         assert!(!config.show_date && !config.show_seconds && config.battery_percent);
         assert!(config.earbuds_battery, "shown by default");
+        assert!(config.low_battery, "warned by default");
         assert_eq!(problems.len(), 1);
         assert_eq!(problems[0].key, SHOW_SECONDS);
         // Nothing changed: the text stays as it is, its wrong line too.
@@ -305,6 +313,14 @@ mod tests {
                 .0
                 .earbuds_battery
         );
+        // The warnings of a low battery off (lot PH-03).
+        let quiet = BarConfig {
+            low_battery: false,
+            ..BarConfig::default()
+        };
+        let written = quiet.write_into("");
+        assert!(written.contains("LowBatteryWarning=false\n"), "{written}");
+        assert_eq!(BarConfig::parse(&written).0, quiet);
     }
 
     /// Lot PZ-07: the clock's hours, the indicators and the notification area shown, the

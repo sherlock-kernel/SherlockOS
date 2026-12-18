@@ -422,7 +422,7 @@ mod tests {
             }
         );
         let headset = device(&read, HEADSET);
-        assert_eq!((headset.kind, headset.connected), (Kind::Audio, true));
+        assert_eq!((headset.kind, headset.connected), (Kind::Headset, true));
         assert_eq!(headset.battery, Some(80));
         let mouse = device(&read, MOUSE);
         assert_eq!(
