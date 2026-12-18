@@ -45,7 +45,7 @@ const PREVIEW_LINES: usize = 4;
 /// Files named in the preview at most.
 const PREVIEW_FILES: usize = 20;
 
-const TEXT_TYPES: [&str; 2] = ["text/plain;charset=utf-8", "text/plain"];
+pub(super) const TEXT_TYPES: [&str; 2] = ["text/plain;charset=utf-8", "text/plain"];
 const URI_LIST: &str = "text/uri-list";
 const GNOME_FILES: &str = "x-special/gnome-copied-files";
 const IMAGE_TYPES: [&str; 2] = ["image/png", "image/jpeg"];
