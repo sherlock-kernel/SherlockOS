@@ -142,7 +142,8 @@ _install_private_programs() {
 
 package_sherlockos-compositor() {
   pkgdesc='Wayland compositor of SherlockOS'
-  depends=(libgcc glibc libxkbcommon libinput seatd systemd-libs mesa xorg-xwayland)
+  # mpv plays a video wallpaper, in bubblewrap's sandbox (lot PZ-13, docs/compositor.md).
+  depends=(libgcc glibc libxkbcommon libinput seatd systemd-libs mesa xorg-xwayland mpv bubblewrap)
   cd "sherlockos-$pkgver"
   _install_private_programs compositor
   # ptrace_scope at 0, where Arch's kernel starts at 1: Wine and Proton need it (lot Q-293);
