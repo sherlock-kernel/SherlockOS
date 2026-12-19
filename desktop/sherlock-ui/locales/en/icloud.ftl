@@ -59,7 +59,11 @@ icloud-calendars-count = { $count ->
     [one] Connected, 1 calendar
    *[other] Connected, { $count } calendars
 }
-icloud-calendars-ready = Your events appear under the bar's calendar, read-only. The app-specific password is kept in the keyring.
+icloud-contacts-count = { $count ->
+    [one] 1 contact
+   *[other] { $count } contacts
+}
+icloud-calendars-ready = Your events appear under the bar's calendar and your contacts in the launcher, read-only. The app-specific password is kept in the keyring.
 icloud-calendars-offline = No Internet connection: the bar shows the events kept on this computer.
 icloud-calendars-disconnect = Disconnect
 icloud-calendars-error-wrong-password = Apple does not accept this app-specific password. Check it or create a new one.

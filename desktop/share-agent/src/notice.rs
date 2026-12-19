@@ -117,6 +117,27 @@ pub fn sent(ended: &crate::outgoing::Ended) -> Option<Said> {
     })
 }
 
+/// The longest text received shown in a notification, in characters.
+pub const TEXT_SHOWN: usize = 400;
+
+/// A text an Android device sent through Quick Share (lot AN-13): shown, escaped and cut.
+pub fn text(text: &str) -> Said {
+    Said {
+        summary: text::TEXT_RECEIVED.get().to_owned(),
+        body: clean::markup(&clean::cut(&clean::strip(text), TEXT_SHOWN)),
+        opens: None,
+    }
+}
+
+/// Files refused for want of room on the disk, the sender told.
+pub fn no_room() -> Said {
+    Said {
+        summary: text::NO_ROOM.get().to_owned(),
+        body: text::NO_ROOM_BODY.get().to_owned(),
+        opens: None,
+    }
+}
+
 /// Sends `said`, off the agent's thread. A click on files received shows the first in Evidence.
 pub fn send(said: Said) {
     let _ = std::thread::Builder::new()
@@ -231,6 +252,18 @@ mod tests {
         assert!(said.summary.contains("&lt;b&gt;"));
         assert!(sent(&Ended::Delivered(String::new())).is_some());
         assert!(sent(&Ended::Failed).is_some());
+    }
+
+    /// Lot AN-13: a text from an Android device, escaped, its control characters gone, cut.
+    #[test]
+    fn a_text_received_is_shown_escaped_and_cut() {
+        let said = text("Rendez-vous <b>ici</b>\u{1b}[31m");
+        assert_eq!(said.opens, None);
+        assert!(said.body.contains("&lt;b&gt;ici"), "{}", said.body);
+        assert!(!said.body.contains('\u{1b}'));
+        let long = text(&"a".repeat(TEXT_SHOWN * 2));
+        assert!(long.body.chars().count() <= TEXT_SHOWN + 1);
+        assert!(!no_room().body.is_empty());
     }
 
     #[test]

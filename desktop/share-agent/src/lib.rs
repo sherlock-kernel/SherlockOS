@@ -1,5 +1,6 @@
 //! The sharing agent of the session (ADR 0072, `docs/apple-devices.md`): `sherlockos-share`
-//! receives files from Apple devices nearby through Owly, on demand and for a short time. It
+//! receives files from Apple devices nearby through Owly, and from Android devices through
+//! Quick Share (ADR 0079, `docs/android.md`, `nearby`), on demand and for a short time. It
 //! owns `org.sherlockos.Share1` on the session bus (`bus`), which starts it on the first call;
 //! holds the receiving window and runs `owly` on a thread of its own (`controller`); and shows
 //! its sheets on the shell socket, as the password sheet does (`app`).
@@ -11,8 +12,11 @@
 
 pub mod android;
 pub mod app;
+pub mod beacon;
 pub mod bus;
 pub mod controller;
+pub mod nearby;
+pub mod nearby_send;
 pub mod notice;
 pub mod outgoing;
 pub mod preview;
@@ -89,7 +93,8 @@ impl Sinks for Live {
 
     fn status(&mut self, status: &Status) {
         self.served.publish(status);
-        mark(status.available());
+        mark(marker(), status.apple());
+        mark(nearby_marker(), status.quick_share);
     }
 
     fn notify(&mut self, notice: Notice, folder: &Path) {
@@ -139,6 +144,65 @@ impl Sinks for Live {
         android::send(&self.served.bus, device, files)
     }
 
+    fn nearby_listener(&mut self) -> std::io::Result<std::net::TcpListener> {
+        nearby::bind()
+    }
+
+    fn announce(&mut self, endpoint: &quick_share::Endpoint, port: u16, beacons: nearby::Beacons) {
+        let endpoint = endpoint.clone();
+        let _ = std::thread::Builder::new()
+            .name(String::from("share-announce"))
+            .spawn(move || {
+                match beacon::Mdns::start(&endpoint, port) {
+                    Ok(mdns) => beacons.add(Box::new(mdns)),
+                    Err(error) => {
+                        tracing::warn!(%error, "Quick Share: not announced on the network")
+                    }
+                }
+                if let Some(ble) = beacon::Ble::start(nearby::WINDOW) {
+                    beacons.add(Box::new(ble));
+                }
+            });
+    }
+
+    fn free_space(&mut self, folder: &Path) -> Option<u64> {
+        nearby::free_space(folder)
+    }
+
+    fn say(&mut self, said: notice::Said) {
+        notice::send(said);
+    }
+
+    fn look_nearby(
+        &mut self,
+        own: Option<String>,
+        beacons: nearby::Beacons,
+        commands: Sender<Command>,
+    ) {
+        let _ = std::thread::Builder::new()
+            .name(String::from("share-look"))
+            .spawn(move || {
+                match beacon::Browse::start(commands, own) {
+                    Ok(browse) => beacons.add(Box::new(browse)),
+                    Err(error) => tracing::warn!(%error, "Quick Share: devices not looked for"),
+                }
+                // Phones nearby make their Quick Share visible when a device wants to share.
+                if let Some(ble) = beacon::Ble::start(outgoing::BROWSE) {
+                    beacons.add(Box::new(ble));
+                }
+            });
+    }
+
+    fn send_nearby(
+        &mut self,
+        address: std::net::SocketAddr,
+        own: quick_share::Endpoint,
+        files: Vec<PathBuf>,
+        commands: Sender<Command>,
+    ) -> std::io::Result<nearby_send::Sending> {
+        nearby_send::Sending::start(address, own, files, commands)
+    }
+
     fn decode(&mut self, id: u64, bytes: Vec<u8>) {
         let ui = self.ui.clone();
         let _ = std::thread::Builder::new()
@@ -170,9 +234,15 @@ pub fn marker() -> Option<PathBuf> {
         .then(|| runtime.join("sherlockos-share").join("available"))
 }
 
-/// Writes or removes the marker.
-fn mark(available: bool) {
-    let Some(marker) = marker() else {
+/// The file that says Quick Share can send (lot AN-14), beside `marker`: « Envoyer à un
+/// appareil… » is offered on every computer where the agent runs.
+pub fn nearby_marker() -> Option<PathBuf> {
+    marker().map(|marker| marker.with_file_name("nearby"))
+}
+
+/// Writes or removes a marker.
+fn mark(marker: Option<PathBuf>, available: bool) {
+    let Some(marker) = marker else {
         return;
     };
     if available {
@@ -302,7 +372,8 @@ pub fn run() -> Result<bool, iced_exwlshell::Error> {
     // The session is over, or the sheets cannot show: everything is given back.
     let _ = commands.send(Command::Quit);
     let _ = worker.join();
-    mark(false);
+    mark(marker(), false);
+    mark(nearby_marker(), false);
     ran.map(|()| true)
 }
 

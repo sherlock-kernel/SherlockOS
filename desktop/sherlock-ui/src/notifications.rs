@@ -70,6 +70,8 @@ pub const MAX_BODY_CHARS: usize = 300;
 pub const MAX_SUMMARY_CHARS: usize = 120;
 pub const MAX_APP_NAME_CHARS: usize = 48;
 pub const MAX_LABEL_CHARS: usize = 24;
+/// The reply field's hint and button, from the application (lot AN-04b).
+pub const MAX_PLACEHOLDER_CHARS: usize = 48;
 /// Action buttons on one row of a bubble: three compact buttons share its width. With more
 /// actions, the first `MAX_BUTTONS - 1` stay and « Options » lists the others, as on macOS.
 pub const MAX_BUTTONS: usize = 3;
@@ -132,6 +134,10 @@ pub mod text {
         crate::t!("notifications-more", count = count)
     }
     pub const SHOW_LESS: Tr = Tr("notifications-show-less");
+    /// The reply field of a bubble (lot AN-04b): its button, its hint, the button that sends.
+    pub const REPLY: Tr = Tr("notifications-reply");
+    pub const REPLY_PLACEHOLDER: Tr = Tr("notifications-reply-placeholder");
+    pub const SEND: Tr = Tr("notifications-send");
 }
 
 #[cfg(feature = "iced")]

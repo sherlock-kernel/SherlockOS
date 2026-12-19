@@ -262,7 +262,7 @@ impl App {
                     self.row(
                         Setting::AppleCalendars,
                         width,
-                        ic::calendars_count(calendars.calendars.len()),
+                        ic::calendars_and_contacts(calendars.calendars.len(), calendars.contacts),
                         ui::secondary_button(
                             ic::CALENDARS_DISCONNECT.get(),
                             Some(ac(Account::DisconnectCalendars)),

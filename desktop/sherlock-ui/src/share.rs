@@ -1,17 +1,20 @@
-//! Files with Apple devices (ADR 0072, `docs/apple-devices.md`): the texts of the sharing agent,
+//! Files with Apple devices (ADR 0072, `docs/apple-devices.md`) and Android devices (ADR 0079,
+//! `docs/android.md`): the texts of the sharing agent,
 //! `sherlockos-share`, and of what shows it (the bar, Evidence, Control Room). Its sheets take
 //! the password sheet's measures (`auth`) until lot UX-07 makes the sheet a component.
 
-/// Whether « Envoyer à un appareil… » is offered (lots AD-06 and AN-10): the sharing agent's
-/// card can (`share_marker`, `$XDG_RUNTIME_DIR/sherlockos-share/available`) or a paired Android
-/// phone is linked (`$XDG_RUNTIME_DIR/sherlockos-android/linked`, beside it). Read without
-/// waking anything.
+/// Whether « Envoyer à un appareil… » is offered (lots AD-06, AN-10 and AN-14): the sharing
+/// agent's card can (`share_marker`, `$XDG_RUNTIME_DIR/sherlockos-share/available`), it sends
+/// through Quick Share (`nearby` beside it, written while it runs), or a paired Android phone is
+/// linked (`$XDG_RUNTIME_DIR/sherlockos-android/linked`). Read without waking anything.
 pub fn send_offered(share_marker: &std::path::Path) -> bool {
     let phone = share_marker
         .parent()
         .and_then(std::path::Path::parent)
         .map(|runtime| runtime.join("sherlockos-android").join("linked"));
-    share_marker.exists() || phone.is_some_and(|phone| phone.exists())
+    share_marker.exists()
+        || share_marker.with_file_name("nearby").exists()
+        || phone.is_some_and(|phone| phone.exists())
 }
 
 /// Texts (`locales/<lang>/share.ftl`, ADR 0047).
@@ -127,6 +130,30 @@ pub mod text {
     pub const SEND_FAILED_BODY: Tr = Tr("share-send-failed-body");
     pub const INDICATOR_SENDING: Tr = Tr("share-indicator-sending");
 
+    /// Receiving from Android devices (lot AN-13): which devices when one card cannot do both.
+    pub const CHOOSE_TITLE: Tr = Tr("share-choose-title");
+    pub const CHOOSE_BODY: Tr = Tr("share-choose-body");
+    pub const CHOOSE_ANDROID: Tr = Tr("share-choose-android");
+    pub const CHOOSE_ANDROID_LINE: Tr = Tr("share-choose-android-line");
+    pub const CHOOSE_APPLE: Tr = Tr("share-choose-apple");
+    pub fn choose_apple_line(minutes: u64) -> String {
+        crate::t!("share-choose-apple-line", minutes = minutes)
+    }
+    /// A Quick Share request: who sends (`sender` empty when hidden), its four digits.
+    pub fn nearby_title(sender: &str, count: usize) -> String {
+        let sender = if sender.is_empty() {
+            NEARBY_SOMEONE.get()
+        } else {
+            sender
+        };
+        crate::t!("share-request-title", sender = sender, count = count)
+    }
+    pub const NEARBY_SOMEONE: Tr = Tr("share-nearby-someone");
+    pub const CODE_CHECK: Tr = Tr("share-code-check");
+    pub const TEXT_RECEIVED: Tr = Tr("share-text-received");
+    pub const NO_ROOM: Tr = Tr("share-no-room");
+    pub const NO_ROOM_BODY: Tr = Tr("share-no-room-body");
+
     /// A device's name, « Un appareil Apple » when it gave none.
     fn named(name: &str) -> &str {
         if name.is_empty() { SOMEONE.get() } else { name }
@@ -140,3 +167,29 @@ pub const ITEMS_SHOWN: usize = 4;
 /// The side of the preview on the sheet.
 pub const PREVIEW: f32 = 128.0;
 pub const PREVIEW_RADIUS: f32 = 10.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Lot AN-14: Quick Share's marker offers the entry alone, as the card's and the phone's.
+    #[test]
+    fn sending_is_offered_by_any_of_the_three_markers() {
+        let runtime = std::env::temp_dir().join(format!("share-offered-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&runtime);
+        let share = runtime.join("sherlockos-share");
+        std::fs::create_dir_all(&share).unwrap();
+        let marker = share.join("available");
+        assert!(!send_offered(&marker));
+        std::fs::write(share.join("nearby"), b"").unwrap();
+        assert!(send_offered(&marker));
+        std::fs::remove_file(share.join("nearby")).unwrap();
+        std::fs::write(&marker, b"").unwrap();
+        assert!(send_offered(&marker));
+        std::fs::remove_file(&marker).unwrap();
+        std::fs::create_dir_all(runtime.join("sherlockos-android")).unwrap();
+        std::fs::write(runtime.join("sherlockos-android").join("linked"), b"").unwrap();
+        assert!(send_offered(&marker));
+        let _ = std::fs::remove_dir_all(&runtime);
+    }
+}

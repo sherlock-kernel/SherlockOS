@@ -14,6 +14,7 @@ SherlockOS starts without shipping them. Each keeps its own license.
 | Space Grotesk, by The Space Grotesk Project Authors | `desktop/sherlock-ui/fonts/SpaceGrotesk-Variable.ttf` | SIL Open Font License 1.1 | Text: `desktop/sherlock-ui/fonts/SpaceGrotesk-OFL.txt`. Built in |
 | The `gtk_shell1` protocol, by the GTK authors | `desktop/shell-protocol/protocol/gtk-shell.xml` | LGPL-2.1-or-later, as GTK | Copied unchanged from GTK (`gdk/wayland/protocol/gtk-shell.xml`, commit b3d08d3e). Read at build time to generate the compositor's side of the protocol (lot D-36e) |
 | Emoji names and keywords in French, from Unicode's CLDR (annotations and derived annotations) and `emoji-test.txt` (Emoji 18.0, kept up to 16.0) | `desktop/launcher/locales/fr/emoji.tsv` | Unicode License v3 | Written by `desktop/launcher/locales/make-emoji.py`; built into the launcher with `include_str!` for its « Émojis » section (lot A-55). The license is permissive (MIT-like) and compatible with the GPL |
+| The messages of Quick Share (Nearby Connections, UKEY2, SecureMessage, Nearby Sharing), by Google, as NearDrop keeps them | `desktop/quick-share/src/proto.rs` | Apache-2.0 | Only the fields used, written by hand as Rust structures from the `.proto` files (`NearbyShare/ProtobufSource` of NearDrop, Unlicense, which also documents the protocol): their names, numbers and types (ADR 0079) |
 
 The OFL allows bundling the fonts with GPL software, as long as the fonts are not sold on their
 own and keep their license text, which sits beside each of them.
@@ -91,6 +92,8 @@ The main ones:
 | `reqwest`, `hyper`, `hyper-rustls`, `rustls` and its crate of the platform's certificate check | HTTP and TLS of the user's MCP servers at an address (lot A-57, ADR 0075) and of iCloud (ADR 0077); TLS with Android phones (ADR 0079) | MIT; MIT OR Apache-2.0; Apache-2.0 OR ISC OR MIT |
 | `aws-lc-rs`, `aws-lc-sys` | The cryptography under rustls, its post-quantum key exchange included (AWS-LC, built from C) | ISC AND (Apache-2.0 OR ISC); with MIT, BSD-3-Clause and Apache-2.0 parts |
 | `rcgen`, `yasna`, `time` | The computer's self-signed certificate for KDE Connect (ADR 0079) | MIT OR Apache-2.0 |
+| `prost`, `prost-derive` (and `itertools`, `either`) | The messages of Quick Share, encoded and read (ADR 0079); with `aws-lc-rs` (UKEY2's P-256) and `hkdf`, `aes`, `cbc`, `hmac` (its secure channel) | Apache-2.0; MIT OR Apache-2.0 |
+| `mdns-sd` (and `flume`, `spin`, `if-addrs`, `socket-pktinfo`) | The receiving window announced on the network as Quick Share's service, mDNS without a runtime (ADR 0079, lot AN-13) | Apache-2.0 OR MIT; MIT; MIT OR BSD-3-Clause |
 
 Apache-2.0 is compatible with version 3 of the GPL (not with version 2), which is one more
 reason the project is under GPL-3.0-or-later. To list every crate with its license:

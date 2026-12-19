@@ -59,7 +59,11 @@ icloud-calendars-count = { $count ->
     [one] Connecté, 1 calendrier
    *[other] Connecté, { $count } calendriers
 }
-icloud-calendars-ready = Tes événements apparaissent sous le calendrier de la barre, en lecture seule. Le mot de passe pour app est gardé dans le trousseau.
+icloud-contacts-count = { $count ->
+    [one] 1 contact
+   *[other] { $count } contacts
+}
+icloud-calendars-ready = Tes événements apparaissent sous le calendrier de la barre, tes contacts dans le lanceur, en lecture seule. Le mot de passe pour app est gardé dans le trousseau.
 icloud-calendars-offline = Pas de connexion à Internet : la barre montre les événements gardés sur cet ordinateur.
 icloud-calendars-disconnect = Déconnecter
 icloud-calendars-error-wrong-password = Apple n'accepte pas ce mot de passe pour app. Vérifie-le ou crées-en un nouveau.

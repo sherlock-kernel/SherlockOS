@@ -1,0 +1,29 @@
+[package]
+name = "quick-share"
+description = "Quick Share's protocol over Wi-Fi LAN (ADR 0079): the endpoint, UKEY2, the secure channel, the frames and the four-digit code, with no runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The protocol's messages, hand-written with prost's derive from Google's protocol buffers
+# (Apache-2.0): no protoc at build time.
+prost = "=0.14.6"
+# UKEY2's P-256 key agreement and the random numbers, on the aws-lc-rs that rustls already
+# builds for sherlockd and kdeconnect (the same version).
+aws-lc-rs = { version = "=1.20.0", default-features = false, features = ["aws-lc-sys"] }
+# The commitment, the keys and the secure channel (the versions the workspace pins).
+sha2 = "=0.10.9"
+hkdf = "=0.12.4"
+hmac = "=0.12.1"
+aes = { version = "=0.8.4", features = ["zeroize"] }
+cbc = { version = "=0.1.2", features = ["alloc", "zeroize"] }
+# The service's name and its TXT record (the version the workspace pins).
+base64 = { version = "=0.22.1", default-features = false, features = ["alloc"] }
+# The keys forgotten once dropped (the version the workspace pins).
+zeroize = "=1.9.1"
+
+[lints]
+workspace = true

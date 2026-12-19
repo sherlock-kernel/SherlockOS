@@ -1,9 +1,9 @@
-//! Calendars and contacts (lot IC-11, ADR 0077): the account's calendars over CalDAV, with the
-//! app-specific password the user made on account.apple.com and pasted in Control Room. The
+//! Calendars and contacts (lots IC-11 and IC-12, ADR 0077): the account's calendars over CalDAV
+//! and its contacts over CardDAV, with the app-specific password the user made on account.apple.com and pasted in Control Room. The
 //! password lives in the keyring only (`vault::DAV`, beside the session's item), never in a file
 //! or a log; it is forgotten at « Se déconnecter », by « Déconnecter », and when Apple refuses it
 //! (revoked on account.apple.com). The events of a window (a month before today to three months
-//! after) are read on connecting, every 15 minutes, when the network or the computer comes back,
+//! after) and the contacts are read on connecting, every 15 minutes, when the network or the computer comes back,
 //! and kept in the cache (`calendars.json`, 0600, wiped with the cache at sign-out), so that the
 //! bar shows them offline. Read-only.
 //!
@@ -86,7 +86,24 @@ pub struct Event {
     pub all_day: bool,
 }
 
-/// What the service says of calendars: the bus reads it, the cache keeps it.
+/// A contact as the bus gives it (lot IC-12).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactInfo {
+    pub uid: String,
+    pub name: String,
+    pub organization: String,
+    pub emails: Vec<String>,
+    pub phones: Vec<String>,
+}
+
+/// An address book and Apple's tag of its contents (lot IC-12).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BookInfo {
+    pub id: String,
+    pub ctag: String,
+}
+
+/// What the service says of calendars and contacts: the bus reads it, the cache keeps it.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Data {
     pub state: State,
@@ -100,6 +117,11 @@ pub struct Data {
     /// The window read, `[from, to)`.
     pub from: i64,
     pub to: i64,
+    /// The address books and their contacts, by name (lot IC-12).
+    #[serde(default)]
+    pub books: Vec<BookInfo>,
+    #[serde(default)]
+    pub contacts: Vec<ContactInfo>,
 }
 
 /// The cache's document: the data, and the account it belongs to.
@@ -387,6 +409,7 @@ impl<V: Vault> Worker<V> {
             }
         }
         events.sort_by(|a, b| (a.start, &a.calendar, &a.uid).cmp(&(b.start, &b.calendar, &b.uid)));
+        let (books, contacts) = self.read_contacts(&dav)?;
         Ok(Data {
             state: State::Ready,
             error: String::new(),
@@ -403,7 +426,74 @@ impl<V: Vault> Worker<V> {
             events,
             from,
             to,
+            books,
+            contacts,
         })
+    }
+
+    /// The address books and their contacts (lot IC-12); a book whose tag did not change keeps
+    /// the contacts read before. Apple refusing the password, or the network gone, stops the
+    /// whole reading; any other failure keeps the contacts read before, the calendars read.
+    fn read_contacts(&self, dav: &Dav) -> Result<(Vec<BookInfo>, Vec<ContactInfo>), Error> {
+        let kept = || (self.data.books.clone(), self.data.contacts.clone());
+        let books = match dav.address_books() {
+            Ok(books) => books,
+            Err(error @ (Error::WrongPassword | Error::Offline | Error::Refused)) => {
+                return Err(error);
+            }
+            Err(error) => {
+                tracing::warn!(
+                    error = error.id(),
+                    "icloud: the address books were not read"
+                );
+                return Ok(kept());
+            }
+        };
+        let same = !books.is_empty()
+            && self.data.state != State::Off
+            && books.len() == self.data.books.len()
+            && books.iter().all(|b| {
+                !b.ctag.is_empty()
+                    && self
+                        .data
+                        .books
+                        .iter()
+                        .any(|before| before.id == b.id && before.ctag == b.ctag)
+            });
+        if same {
+            return Ok(kept());
+        }
+        let mut contacts = Vec::new();
+        for book in &books {
+            match dav.contacts(&book.id) {
+                Ok(found) => contacts.extend(found.into_iter().map(|c| ContactInfo {
+                    uid: c.uid,
+                    name: c.name,
+                    organization: c.organization,
+                    emails: c.emails,
+                    phones: c.phones,
+                })),
+                Err(error @ (Error::WrongPassword | Error::Offline | Error::Refused)) => {
+                    return Err(error);
+                }
+                Err(error) => {
+                    tracing::warn!(error = error.id(), "icloud: the contacts were not read");
+                    return Ok(kept());
+                }
+            }
+        }
+        contacts
+            .sort_by(|a, b| (icloud_fold(&a.name), &a.uid).cmp(&(icloud_fold(&b.name), &b.uid)));
+        contacts.dedup_by(|a, b| !a.uid.is_empty() && a.uid == b.uid);
+        contacts.truncate(MAX_KEPT);
+        let books = books
+            .into_iter()
+            .map(|b| BookInfo {
+                id: b.id,
+                ctag: b.ctag,
+            })
+            .collect();
+        Ok((books, contacts))
     }
 
     /// The password, the events and their cache forgotten.
@@ -514,4 +604,9 @@ pub fn run<V: Vault>(worker: &mut Worker<V>, asks: &Receiver<Ask>, publish: &mut
         worker.handle(ask, now_seconds(), publish);
         publish(worker.data());
     }
+}
+
+/// A name lowered, for the contacts' order.
+fn icloud_fold(name: &str) -> String {
+    name.to_lowercase()
 }

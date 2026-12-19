@@ -693,6 +693,7 @@ The AUR packages the user installed himself, updated after he read what changed 
 | - | Dual-boot install, updates, hardware tests | In progress (beta 1) |
 | S-19 | Boot menu theme: SherlockOS's GRUB theme at two scales, the other systems, the firmware's settings, the menu hidden after a good boot | Done (#561) |
 | S-31b | GRUB's theme on machines without a serial port | Done (#714) |
+| S-42 | The boot menu's countdown bar: thin, in a band of its own under the entries, never over the countdown's text; the compact theme read again by GRUB; the layout checked at the build on 18 screens in both languages | In review |
 | S-20 | Boot splash: SherlockOS's on two-step, the maker's logo kept, from the boot to the login screen and at shutdown | Done (#563) |
 | S-21 | Installer: the engine and its automated install, tested in the CI (S-21a, S-21b); the window, beside Windows, LUKS2, Wi-Fi, keyboard, English first (S-21c to S-21m, S-21s, S-21x) | Done |
 | S-28, S-29 | The install key opens the installer without a login; the encrypted volume closed whatever held it | Done (#679, #684) |
@@ -796,7 +797,7 @@ FUSE, the state of each file, a fake iCloud server for every test.
 | IC-09 | « Photos iCloud » in the file system and Evidence: « Photothèque » by month, « Favoris », « Vidéos », the albums, thumbnails from Apple's renderings, HEIC and Live Photos | Planned |
 | IC-10 | Advanced Data Protection: the approval on a trusted device (`enableDeviceConsentForPCS`, `requestPCS`), asked again when it expires | Planned |
 | IC-11 | Calendars: CalDAV with an app-specific password, the events in the bar's calendar panel | Done (#1418) |
-| IC-12 | Contacts: CardDAV with the same password, in the launcher's search | Planned |
+| IC-12 | Contacts: CardDAV with the same password, in the launcher's search | Done (#1419) |
 | IC-13 | The owner's test plan on his account (`docs/icloud-test-plan.md`) | Planned |
 
 ## Phone Link
@@ -834,7 +835,7 @@ Room page as the iPhone's (ADR 0078). Quick Share for files with Android phones,
 | AN-02 | The `kdeconnect` library: packets, the hello and the identity of protocol 8, the computer's certificate, TLS pinned, links both ways, pairing and its verification key (Android's vectors), payloads, UDP hellos; tested against a fake phone (TLS 1.2, P-384) on the loopback | Done |
 | AN-03 | `sherlockos-android`: the computer's key and the phones' pins in the keyring, listening and announcing on private networks only, links kept and tried again, pairing asked in a notification with the eight characters, `org.sherlockos.Android1`, started by the session; tested on the loopback against a fake phone, with a keyring in memory, and on a private bus | Done |
 | AN-04 | Notifications: every one of the phone's, no application filtered, with its picture; the phone's buttons, dismissed both ways, those already there at the link quiet; muted per application by `phone.conf`'s `muted` (the iPhone's list, by Android package); the plugins of `sherlockos-android` | Done |
-| AN-04b | « Répondre » from the notification: an inline reply in the desktop's notifications (Plasma's `inline-reply` action and `NotificationReplied` signal), sent to the phone with `kdeconnect.notification.reply`; the per-application « Muet » switches in AN-05's page | Planned |
+| AN-04b | « Répondre » from the notification: an inline reply in the desktop's notifications (Plasma's `inline-reply` action and `NotificationReplied` signal, the field in the bubble with the keyboard), sent to the phone with `kdeconnect.notification.reply`; the iPhone's messages answered the same way (MAP's `Send`) | Done |
 | AN-05 | Control Room › « Téléphone », Android: the set-up in French (the QR code to KDE Connect, the same Wi-Fi, the eight characters), the phones nearby, « Ajouter par adresse IP », the paired phone's state and parts, « Faire sonner », the applications muted, « Oublier ce téléphone »; the phone's signal (`kdeconnect.connectivity_report`) | Planned |
 | AN-06 | The battery with its charging fed into the shared « Batteries » surface (`org.sherlockos.BatterySource.KdeConnect`, PH-01), listed while the phone is linked; « Faire sonner » (`Ring` on `org.sherlockos.Android1`, the button in AN-05's page) | Done |
 | AN-07 | The phone's music on the desktop: the phone's player that plays as an MPRIS player of the session (`org.mpris.MediaPlayer2.kdeconnect_<device>`), shown by the bar's card and driven by its buttons, the media keys and the earbuds' | Done |
@@ -843,9 +844,9 @@ Room page as the iPhone's (ADR 0078). Quick Share for files with Android phones,
 | AN-09 | Calls: ringing, missed, the caller's name, « Couper la sonnerie »; answering stays HFP's (after PL-06) | Done |
 | AN-10 | Files over KDE Connect: received into « Téléchargements » (a bar, « Afficher dans Evidence »), texts and links shown; sent from the sharing agent's picker, where the linked phones come first beside the Apple devices, reached by « Envoyer à un appareil… » in Evidence, the desktop and the launcher | Done |
 | AN-11 | The phone as touchpad and keyboard through the compositor; the commands the phone may run, listed by the user | Done |
-| AN-12 | The `quick-share` library: the mDNS service and endpoint, UKEY2, the secure channel, the frames, the four-digit code; tested against a fake peer | Planned |
-| AN-13 | Quick Share receiving in `sherlockos-share`: the same « Recevoir » window as AirDrop's, the BLE advertisement for its length only, the request's sheet with the code | Planned |
-| AN-14 | Quick Share sending: Android devices beside Apple ones in the same picker, from Evidence, the launcher and the Dock | Planned |
+| AN-12 | The `quick-share` library: the mDNS service and endpoint, UKEY2, the secure channel, the frames, the four-digit code; receiving and sending; tested against itself and a fake phone on the loopback | Done |
+| AN-13 | Quick Share receiving in `sherlockos-share`: the same « Recevoir » window and tile as AirDrop's, on every computer (no card needed); mDNS (`mdns-sd`) and the BLE `FE2C` advertisement for its length only; the request's sheet with the four digits; « Recevoir de quel appareil ? » when one card would cut the Wi-Fi Quick Share needs; tested on the loopback, BLE against a fake BlueZ | Done |
+| AN-14 | Quick Share sending: Android devices found by mDNS (the BLE advertisement waking the phones) beside the linked phones and the Apple devices in the same picker, the four digits while the device answers; « Envoyer à un appareil… » offered on every computer (Evidence, the desktop, the launcher) | Done |
 | AN-15 | Quick Share with Galaxy phones: the QR code | Planned |
 | AN-16 | Samsung's extras (`scrcpy`, the set-up's advice for One UI), what is not possible said, the owner's test plan with an Android phone and a Galaxy | Planned |
 

@@ -15,6 +15,9 @@ pub const SERVICE: &str = "org.freedesktop.Notifications";
 pub const PATH: &str = "/org/freedesktop/Notifications";
 /// The icon of the phone's notifications, from the icon theme.
 pub const ICON: &str = "phone";
+/// The action that opens the desktop's reply field (KDE's `inline-reply`, lot AN-04b), and the
+/// daemon's capability of it.
+pub const INLINE_REPLY: &str = "inline-reply";
 /// The keys of ANCS's buttons.
 pub const POSITIVE: &str = "positive";
 pub const NEGATIVE: &str = "negative";
@@ -124,12 +127,25 @@ pub async fn close(session: &Connection, id: u32) -> zbus::Result<()> {
     Ok(())
 }
 
+/// Whether the desktop's notifications take a reply typed in the bubble (`inline-reply`): ours
+/// do (lot AN-04b); without it, « Répondre » opens « Téléphone ».
+pub async fn inline_reply(session: &Connection) -> bool {
+    let reply = session
+        .call_method(Some(SERVICE), PATH, Some(SERVICE), "GetCapabilities", &())
+        .await;
+    reply
+        .and_then(|r| r.body().deserialize::<Vec<String>>())
+        .is_ok_and(|all| all.iter().any(|c| c == INLINE_REPLY))
+}
+
 /// What the desktop says of its notifications.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Said {
     /// A button (or `default`) of the notification.
     Action(u32, String),
     Closed(u32),
+    /// The text typed in its reply field.
+    Replied(u32, String),
 }
 
 /// The desktop's `ActionInvoked` and `NotificationClosed`, as they come.
@@ -152,6 +168,10 @@ pub async fn said(session: &Connection) -> zbus::Result<BoxStream<'static, Said>
                 "NotificationClosed" => {
                     let (id, _reason): (u32, u32) = message.body().deserialize().ok()?;
                     Some(Said::Closed(id))
+                }
+                "NotificationReplied" => {
+                    let (id, text): (u32, String) = message.body().deserialize().ok()?;
+                    Some(Said::Replied(id, text))
                 }
                 _ => None,
             }
