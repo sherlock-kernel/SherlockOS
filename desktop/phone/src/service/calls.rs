@@ -142,7 +142,7 @@ impl Service {
     /// While ANCS is up and the iPhone's calls are not muted, its own notification rings, with
     /// its buttons routed here: ours would come twice.
     fn ancs_rings(&self) -> bool {
-        self.link.as_ref().is_some_and(|l| l.subscribed) && !self.config.is_muted(CALLS_APP)
+        self.link.as_ref().is_some_and(super::Link::up) && !self.config.is_muted(CALLS_APP)
     }
 
     async fn reconcile_calls(&mut self) {

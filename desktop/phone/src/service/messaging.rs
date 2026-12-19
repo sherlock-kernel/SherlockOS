@@ -334,7 +334,7 @@ impl Service {
         self.changed().await;
         // With ANCS up, the iPhone's own notification of Messages shows it, with « Répondre »:
         // nothing comes twice.
-        if self.link.as_ref().is_some_and(|l| l.subscribed) {
+        if self.link.as_ref().is_some_and(super::Link::up) {
             return;
         }
         let title = if name.is_empty() { from.clone() } else { name };

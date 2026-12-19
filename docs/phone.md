@@ -53,11 +53,18 @@ when it changes:
 1. While notifications are on and no ANCS link is up, an LE advertisement is registered with
    BlueZ (`/org/sherlockos/phone/advertisement`: `peripheral`, the adapter's name,
    `SolicitUUIDs` = ANCS's service), so that the iPhone lists the computer and connects to it
-   over BLE; it is withdrawn once the link is up or the switch is off.
-2. The ANCS characteristics of a connected device (the phone's own, else any connected one:
-   over BLE an iPhone may be a device object of its own): when it is **paired**, `StartNotify`
-   on the Data Source, then on the Notification Source, on a thread (the first may wait for
-   the pairing the user confirms). When it is **not paired**, `Device1.Pair` once: the
+   over BLE; it is withdrawn once BlueZ notifies (`Notifying` true on both sources) or the
+   switch is off.
+2. The ANCS characteristics of a connected device: the one BlueZ notifies, else one on an LE
+   link (`Bearer.LE1.Connected`; over BLE an iPhone may be a device object of its own, at a
+   private address), else the phone's own (BlueZ keeps its GATT services from an earlier link,
+   even when it is bonded over BR/EDR only). When it is **paired**, `StartNotify` on the Data
+   Source, then on the Notification Source, on a thread. BlueZ answers it without an LE link
+   and only queues it: the link is **on** only once the characteristics' `Notifying` is true
+   (read again on their `PropertiesChanged`). `org.bluez.Error.InProgress` (BlueZ holds the
+   ask already) is pending, not a failure. When `Notifying` drops or the LE link comes back,
+   asked again. When it is **not paired**, or on an LE link without an LE bond
+   (`Bearer.LE1.Bonded` false: BlueZ then pairs the LE bearer), `Device1.Pair` once: the
    session's agent shows the code, nothing pairs without « Confirmer ».
 3. Each event (`phone::center`): its attributes asked, then its application's name once per
    application, one command at a time, an answer given up after 2 s. Every application is
@@ -74,7 +81,7 @@ when it changes:
 | Member | What |
 | --- | --- |
 | `Phone`, `Address`, `Connected` | The phone's name, address, whether it is linked |
-| `Notifications` | `off`, `waiting` (no ANCS link yet), `pairing`, `on`, `unavailable` (no adapter) |
+| `Notifications` | `off`, `waiting` (no ANCS link yet), `pairing`, `classic` (bonded and connected over BR/EDR only: no LE link, no ANCS), `allow` (LE link up, BlueZ not notifying: the iPhone's « Partager les notifications système »), `on` (BlueZ notifies), `unavailable` (no adapter) |
 | `Battery` | BlueZ's `Battery1` of the phone (or of its BLE device), 0 to 100; -1 unknown |
 | `Apps()` | The iPhone's applications seen since the session began: bundle identifier and name, by name |
 | `ClearAll()` | « Tout effacer »: the phone's notifications closed, everything the service holds forgotten |
@@ -304,6 +311,8 @@ part, the state in words and the switch.
 | `on` | « Actif. »; contacts: « Actif. 312 contacts lus sur l'iPhone. » |
 | `unavailable` | « Indisponible. Cet ordinateur n'a pas d'adaptateur Bluetooth en marche. »; calls: « Indisponible. PipeWire ne prend pas en charge les appels Bluetooth sur cet ordinateur. » |
 | `refused` (contacts) | « Refusé par l'iPhone. Active « Synchroniser les contacts » dans ses réglages Bluetooth. » |
+| `classic` (notifications) | « Pas encore reçues : l'iPhone n'est appairé qu'en Bluetooth classique […] » and the steps on the iPhone: forget this computer, tap it in « Autres appareils », confirm the code, turn on « Partager les notifications système » |
+| `allow` (notifications) | « Relié à l'iPhone, qui n'envoie pas encore ses notifications. […] active « Partager les notifications système ». » |
 
 **Applications de l'iPhone**: every application the service saw (`Apps()`), by name, and those
 muted in `phone.conf` it has not seen this session, so that they can be unmuted; each with
@@ -397,7 +406,8 @@ took; keep the log of the session (below) when something fails.
 | The service runs | `pgrep -a sherlockos-phone` (the session starts it again when it stops) |
 | PipeWire's telephony, for the calls | `busctl --user tree org.pipewire.Telephony` (a gateway `/org/pipewire/Telephony/agN` for the iPhone, its calls under it) |
 | obexd, for messages and contacts | `pacman -Q bluez-obex`, and `busctl --user list \| grep org.bluez.obex` (activatable, or running once asked) |
-| BlueZ's view of the iPhone | `bluetoothctl info <address>` (`Paired`, `Connected`, its profiles) |
+| BlueZ's view of the iPhone | `bluetoothctl info <address>` (`Paired`, `Connected`, its profiles; `LE.*` lines only once bonded over LE) |
+| ANCS really notified | `busctl --system get-property org.bluez <char path> org.bluez.GattCharacteristic1 Notifying` |
 | The setting | `cat ~/.config/sherlockos/phone.conf` |
 
 « Contacts » saying « Refusé par l'iPhone » means step 3's « Synchroniser les contacts » is off

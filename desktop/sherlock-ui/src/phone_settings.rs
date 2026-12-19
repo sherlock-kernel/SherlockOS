@@ -55,6 +55,10 @@ pub const STATE_UNAVAILABLE: Tr = Tr("phone-settings-state-unavailable");
 pub const STATE_CALLS_UNAVAILABLE: Tr = Tr("phone-settings-state-calls-unavailable");
 pub const STATE_CONTACTS_REFUSED: Tr = Tr("phone-settings-state-contacts-refused");
 pub const STATE_REFUSED: Tr = Tr("phone-settings-state-refused");
+/// Notifications: the iPhone bonded over classic Bluetooth only, what to do on it.
+pub const STATE_CLASSIC: Tr = Tr("phone-settings-state-classic");
+/// Notifications: linked over LE, the iPhone's switch awaited.
+pub const STATE_ALLOW: Tr = Tr("phone-settings-state-allow");
 pub const SERVICE_STOPPED: Tr = Tr("phone-settings-service-stopped");
 
 /// « Actif. 312 contacts lus sur l'iPhone. »

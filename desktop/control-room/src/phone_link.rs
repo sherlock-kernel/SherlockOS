@@ -50,6 +50,10 @@ pub enum State {
     Unavailable,
     /// The phone said no (contacts: « Synchroniser les contacts » off on the iPhone).
     Refused,
+    /// Notifications: the iPhone bonded over classic Bluetooth only, which ANCS does not use.
+    Classic,
+    /// Notifications: linked over LE, the iPhone's « Partager les notifications système » awaited.
+    Allow,
 }
 
 impl State {
@@ -60,6 +64,8 @@ impl State {
             "on" => Self::On,
             "unavailable" => Self::Unavailable,
             "refused" => Self::Refused,
+            "classic" => Self::Classic,
+            "allow" => Self::Allow,
             _ => Self::Waiting,
         }
     }
@@ -125,6 +131,8 @@ impl Part {
             (_, State::Unavailable) => words(texts::STATE_UNAVAILABLE),
             (Self::Contacts, State::Refused) => words(texts::STATE_CONTACTS_REFUSED),
             (_, State::Refused) => words(texts::STATE_REFUSED),
+            (_, State::Classic) => words(texts::STATE_CLASSIC),
+            (_, State::Allow) => words(texts::STATE_ALLOW),
         }
     }
 }
@@ -593,7 +601,16 @@ mod tests {
             ..Read::default()
         };
         assert_eq!(Part::Contacts.said(&on), texts::contacts_on(312));
-        for key in ["off", "waiting", "pairing", "on", "unavailable", "refused"] {
+        for key in [
+            "off",
+            "waiting",
+            "pairing",
+            "on",
+            "unavailable",
+            "refused",
+            "classic",
+            "allow",
+        ] {
             let state = State::from_key(key);
             assert!(key == "waiting" || state != State::Waiting, "{key}");
         }

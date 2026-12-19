@@ -17,6 +17,9 @@ pub const BATTERY: &str = "org.bluez.Battery1";
 pub const ADVERTISING: &str = "org.bluez.LEAdvertisingManager1";
 pub const GATT_SERVICE: &str = "org.bluez.GattService1";
 pub const CHARACTERISTIC: &str = "org.bluez.GattCharacteristic1";
+/// A device's LE and BR/EDR sides, each with its own `Bonded` and `Connected` (BlueZ ≥ 5.83).
+pub const BEARER_LE: &str = "org.bluez.Bearer.LE1";
+pub const BEARER_BREDR: &str = "org.bluez.Bearer.BREDR1";
 
 type Interfaces = HashMap<String, HashMap<String, OwnedValue>>;
 pub type Objects = HashMap<OwnedObjectPath, Interfaces>;
@@ -31,6 +34,47 @@ pub struct Phone {
     pub connected: bool,
     /// `Battery1`'s level, 0 to 100.
     pub battery: Option<u8>,
+    /// Its LE side: whether it is bonded and connected over LE. ANCS lives only there.
+    pub le: Le,
+}
+
+/// A device's LE side, as BlueZ tells it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Le {
+    /// Bonded over LE: the iPhone reconnects over LE by itself and lets ANCS be subscribed.
+    pub bonded: bool,
+    /// An LE link is up now.
+    pub connected: bool,
+    /// BlueZ says it per bearer (`Bearer.LE1`, `Bearer.BREDR1`); else read from `Device1`.
+    pub known: bool,
+}
+
+impl Le {
+    /// The LE side of a device: `Bearer.LE1` when BlueZ has it; a device with only
+    /// `Bearer.BREDR1` has none (bonded over BR/EDR only, as a phone paired from the computer's
+    /// Bluetooth settings); an older BlueZ: `Device1`'s bond, and its GATT resolved as the link.
+    fn of(interfaces: &Interfaces) -> Self {
+        if let Some(le) = interfaces.get(BEARER_LE) {
+            return Self {
+                bonded: flag(le, "Bonded") || flag(le, "Paired"),
+                connected: flag(le, "Connected"),
+                known: true,
+            };
+        }
+        if interfaces.contains_key(BEARER_BREDR) {
+            return Self {
+                bonded: false,
+                connected: false,
+                known: true,
+            };
+        }
+        let device = &interfaces[DEVICE];
+        Self {
+            bonded: flag(device, "Paired"),
+            connected: flag(device, "Connected") && flag(device, "ServicesResolved"),
+            known: false,
+        }
+    }
 }
 
 /// The ANCS characteristics of a device.
@@ -45,6 +89,21 @@ pub struct Ancs {
     pub data_source: String,
     /// That device's battery, when it serves the Battery Service.
     pub battery: Option<u8>,
+    /// Its LE side.
+    pub le: Le,
+    /// BlueZ notifies both the Notification Source and the Data Source: the iPhone's
+    /// notifications come. A `StartNotify` that BlueZ only queued (no LE link) leaves it false.
+    pub notifying: bool,
+}
+
+impl Ancs {
+    /// The same characteristics of the same device (its battery, name or links may differ).
+    pub fn same_as(&self, other: &Ancs) -> bool {
+        self.device == other.device
+            && self.notification_source == other.notification_source
+            && self.data_source == other.data_source
+            && self.control_point == other.control_point
+    }
 }
 
 /// What the service needs of BlueZ now.
@@ -130,6 +189,7 @@ pub fn view(objects: &Objects, chosen: Option<Address>) -> View {
             paired: flag(device, "Paired"),
             connected: flag(device, "Connected"),
             battery: battery(interfaces),
+            le: Le::of(interfaces),
         }
     });
     let ancs_of = |path: &str, interfaces: &Interfaces| -> Option<Ancs> {
@@ -142,30 +202,45 @@ pub fn view(objects: &Objects, chosen: Option<Address>) -> View {
                     .then(|| p.to_string())
             })
         };
+        let notifying = |characteristic: &str| {
+            objects
+                .iter()
+                .find(|(p, _)| p.as_str() == characteristic)
+                .and_then(|(_, i)| i.get(CHARACTERISTIC))
+                .is_some_and(|c| flag(c, "Notifying"))
+        };
         let device = &interfaces[DEVICE];
+        let notification_source = find(ancs::NOTIFICATION_SOURCE)?;
+        let data_source = find(ancs::DATA_SOURCE)?;
         Some(Ancs {
             device: path.to_owned(),
             name: name(device),
             paired: flag(device, "Paired"),
             connected: flag(device, "Connected"),
-            notification_source: find(ancs::NOTIFICATION_SOURCE)?,
+            notifying: notifying(&notification_source) && notifying(&data_source),
+            notification_source,
             control_point: find(ancs::CONTROL_POINT)?,
-            data_source: find(ancs::DATA_SOURCE)?,
+            data_source,
             battery: battery(interfaces),
+            le: Le::of(interfaces),
         })
     };
-    let own = view
-        .phone
-        .as_ref()
-        .and_then(|phone| devices.iter().find(|(p, _)| *p == phone.path))
-        .and_then(|(path, interfaces)| ancs_of(path, interfaces))
-        .filter(|ancs| ancs.connected);
-    view.ancs = own.or_else(|| {
-        devices
-            .iter()
-            .filter_map(|(path, interfaces)| ancs_of(path, interfaces))
-            .find(|ancs| ancs.connected)
-    });
+    // The ANCS in use, among the connected devices that have one: the one BlueZ notifies, else
+    // one over an LE link (the iPhone's LE side may be a device of its own, at a private
+    // address), else the phone's own. BlueZ keeps the GATT services of a phone bonded over
+    // BR/EDR from an earlier link: they are there, but nothing comes through them.
+    let own = view.phone.as_ref().map(|p| p.path.as_str());
+    view.ancs = devices
+        .iter()
+        .filter_map(|(path, interfaces)| ancs_of(path, interfaces))
+        .filter(|ancs| ancs.connected)
+        .min_by_key(|ancs| {
+            (
+                !ancs.notifying,
+                !ancs.le.connected,
+                Some(ancs.device.as_str()) != own,
+            )
+        });
     view
 }
 
