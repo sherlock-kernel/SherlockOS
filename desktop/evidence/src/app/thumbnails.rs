@@ -10,7 +10,7 @@ use iced::Task;
 use iced::widget::image::Handle;
 
 use super::{App, Message};
-use crate::listing::Entry;
+use crate::listing::{Entry, Kind};
 use crate::views::ViewMode;
 
 /// Thumbnails made at the same time at most.
@@ -93,11 +93,16 @@ impl App {
                 continue;
             };
             let key = (entry.path.clone(), entry.modified);
+            // A photo of Photos iCloud shows Apple's rendering, in iCloud only or not, a HEIC
+            // or a video alike (lot IC-09).
+            let photo = entry.kind == Kind::File && crate::icloud::is_photos(&entry.path);
+            let present = entry.cloud.is_none_or(crate::icloud::FileState::present);
             // A server's file would be read whole over the network for its picture (lot E-34),
             // a file in iCloud only downloaded (lot IC-07).
-            if crate::thumbs::source(&entry.path).is_none()
-                || crate::remote::is_remote(&entry.path)
-                || !entry.cloud.is_none_or(crate::icloud::FileState::present)
+            if (!photo
+                && (crate::thumbs::source(&entry.path).is_none()
+                    || crate::remote::is_remote(&entry.path)
+                    || !present))
                 || self.thumbnails.known(&key)
             {
                 continue;
@@ -107,7 +112,20 @@ impl App {
             tasks.push(Task::perform(
                 async move {
                     let (path, modified) = &key;
-                    let handle = crate::thumbs::thumbnail(path, *modified, cache.as_deref());
+                    let rendering = photo
+                        .then(|| {
+                            crate::icloud::rendering(path, crate::icloud::Rendering::Thumbnail)
+                        })
+                        .flatten();
+                    let handle = match rendering {
+                        Some(rendering) => {
+                            crate::thumbs::thumbnail(&rendering, *modified, cache.as_deref())
+                        }
+                        None if present => {
+                            crate::thumbs::thumbnail(path, *modified, cache.as_deref())
+                        }
+                        None => None,
+                    };
                     (key, handle)
                 },
                 |((path, modified), handle)| Message::Thumbnail(path, modified, handle),
