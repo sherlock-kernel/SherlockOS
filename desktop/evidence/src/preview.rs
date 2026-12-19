@@ -201,7 +201,8 @@ pub(crate) fn image_fits(width: u32, height: u32) -> bool {
 /// opened: a named pipe, a socket or a device only gets its information. An unreadable,
 /// binary or empty file too.
 pub fn load(entry: &Entry) -> Preview {
-    if entry.kind != Kind::File {
+    // A file in iCloud only is not downloaded for its preview, as in the Finder (lot IC-07).
+    if entry.kind != Kind::File || !entry.cloud.is_none_or(crate::icloud::FileState::present) {
         return Preview::Info;
     }
     if entry.is_image() {
@@ -338,7 +339,7 @@ pub fn is_program(path: &Path) -> bool {
 
 /// The real kind of a file whose name hides it (audit I-3), read off the interface thread.
 pub fn disguise(entry: &Entry) -> Option<Real> {
-    if entry.kind != Kind::File {
+    if entry.kind != Kind::File || !entry.cloud.is_none_or(crate::icloud::FileState::present) {
         return None;
     }
     let path = entry.path.clone();

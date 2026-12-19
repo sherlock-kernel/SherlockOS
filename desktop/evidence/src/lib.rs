@@ -14,6 +14,7 @@ pub mod drag_image;
 pub mod filter;
 pub mod git;
 pub mod hosts;
+pub mod icloud;
 pub mod icons;
 pub mod keyring;
 pub mod layout;

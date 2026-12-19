@@ -6386,3 +6386,136 @@ fn each_column_of_the_columns_view_has_its_width() {
         more::COLUMN_WIDTH
     );
 }
+
+/// iCloud Drive (lot IC-07), a folder named as the service mounts it: « iCloud » in the
+/// sidebar, the path bar from « iCloud Drive », a cloud beside a file in iCloud only, the
+/// menu's « Télécharger maintenant », « Conserver le téléchargement » and « Libérer de
+/// l'espace » as the states allow, the question before deleting, the banner offline, the card
+/// without an account. Captures: `evidence-icloud-{drive,menu,offline,card}-{dark,light}`.
+#[test]
+fn icloud_drive_shows_its_states_its_menu_its_banner_and_its_card() {
+    use crate::icloud::{Account, Ask, FileState, Standing};
+    let mut bench = Bench::new("icloud");
+    let root = bench.path("run/icloud/iCloud Drive");
+    crate::icloud::set_test_root(&root);
+    fs::create_dir_all(root.join("Documents")).expect("folders");
+    for (name, state) in [
+        ("Budget.numbers", FileState::Cloud),
+        ("Notes.txt", FileState::Local),
+        ("Plan.pdf", FileState::Kept),
+        ("Photo.jpg", FileState::Downloading),
+        ("Rapport.txt", FileState::Uploading),
+    ] {
+        fs::write(root.join(name), "iCloud").expect("write");
+        crate::icloud::set_test_state(&root.join(name), state);
+    }
+    bench.app.icloud_section = true;
+    bench.send(Message::ICloud(Account {
+        standing: Standing::Ready,
+        pending: 0,
+    }));
+    bench.send(Message::Go(Location::Folder(root.clone())));
+    bench.still();
+    let crumbs: Vec<String> = bench.app.breadcrumb().into_iter().map(|(n, _)| n).collect();
+    assert_eq!(crumbs, ["iCloud Drive"]);
+    bench.send(Message::Go(Location::Folder(root.join("Documents"))));
+    let crumbs: Vec<String> = bench.app.breadcrumb().into_iter().map(|(n, _)| n).collect();
+    assert_eq!(crumbs, ["iCloud Drive", "Documents"]);
+    bench.send(Message::Go(Location::Folder(root.clone())));
+    bench.still();
+    let state = |bench: &Bench, name: &str| {
+        let entry = bench.app.entries.iter().find(|e| e.name == name);
+        entry.and_then(|e| e.cloud)
+    };
+    assert_eq!(state(&bench, "Budget.numbers"), Some(FileState::Cloud));
+    assert_eq!(state(&bench, "Plan.pdf"), Some(FileState::Kept));
+    // A folder of iCloud Drive is not opened to count its items.
+    let documents = bench.app.entries.iter().find(|e| e.name == "Documents");
+    assert_eq!(documents.and_then(|e| e.children), None);
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        bench.app.settle();
+        capture(&bench.app, &format!("evidence-icloud-drive-{theme}"));
+    }
+
+    // In iCloud only: download it, keep it; nothing to free up.
+    bench.select("Budget.numbers");
+    bench.key(Key::Named(Named::ContextMenu), Modifiers::empty());
+    let labels = open_menu(&bench);
+    for wanted in [
+        "Télécharger maintenant",
+        "Conserver le téléchargement",
+        "-Libérer de l'espace",
+        "Supprimer…",
+    ] {
+        assert!(labels.iter().any(|l| l == wanted), "{wanted} in {labels:?}");
+    }
+    bench.press(Named::Escape);
+    // Kept: ticked, and its click takes it back.
+    bench.select("Plan.pdf");
+    let items = bench.app.menu_items(true);
+    let keep = items.iter().find_map(|item| match item {
+        crate::app::MenuItem::Action {
+            command: crate::app::Command::ICloud(Ask::Keep(on)),
+            checked,
+            ..
+        } => Some((*on, *checked)),
+        _ => None,
+    });
+    assert_eq!(keep, Some((false, true)));
+    let labels = menu_labels(&items);
+    assert!(labels.contains(&"-Télécharger maintenant".to_owned()));
+    assert!(labels.contains(&"Libérer de l'espace".to_owned()));
+    // The preview would show the folder of the run.
+    bench.app.show_preview = false;
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        bench.send(Message::Cursor(iced::Point::new(420.0, 190.0)));
+        bench.send(Message::RightClick(Some(1)));
+        bench.app.settle();
+        capture(&bench.app, &format!("evidence-icloud-menu-{theme}"));
+        bench.send(Message::CloseMenu);
+    }
+
+    // Deleting asks first: iCloud keeps the items 30 days in « Suppressions récentes ».
+    bench.select("Notes.txt");
+    bench.press(Named::Delete);
+    assert!(bench.app.remote.confirm_delete.is_some());
+    bench.press(Named::Escape);
+    assert!(root.join("Notes.txt").exists());
+    assert!(!bench.path("donnees/Trash/files/Notes.txt").exists());
+
+    // Offline: the banner, with the files waiting; nothing can be downloaded.
+    bench.send(Message::ICloud(Account {
+        standing: Standing::Offline,
+        pending: 2,
+    }));
+    assert!(bench.app.icloud_banner_shown());
+    bench.select("Budget.numbers");
+    let labels = menu_labels(&bench.app.menu_items(true));
+    assert!(labels.contains(&"-Télécharger maintenant".to_owned()));
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        bench.app.selection.clear();
+        bench.app.settle();
+        capture(&bench.app, &format!("evidence-icloud-offline-{theme}"));
+    }
+
+    // No account: the card in the listing's place, its button to Control Room.
+    bench.send(Message::ICloud(Account {
+        standing: Standing::SignedOut,
+        pending: 0,
+    }));
+    assert!(bench.app.icloud_card_shown());
+    assert!(!bench.app.icloud_banner_shown());
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        bench.app.settle();
+        capture(&bench.app, &format!("evidence-icloud-card-{theme}"));
+    }
+    // Elsewhere, nothing of it.
+    bench.send(Message::Go(Location::Folder(bench.path("projet"))));
+    assert!(!bench.app.icloud_card_shown());
+    let labels = menu_labels(&bench.app.menu_items(true));
+    assert!(!labels.iter().any(|l| l.contains("Télécharger maintenant")));
+}

@@ -514,3 +514,28 @@ evidence-pick-files = { $count ->
     [one] { $count } file to save
    *[other] { $count } files to save
 }
+evidence-icloud = iCloud
+evidence-icloud-drive = iCloud Drive
+evidence-icloud-card-title = Your iCloud files, in Evidence
+evidence-icloud-card-line = Connect your Apple Account to find iCloud Drive here. A file downloads when you open it, and those you choose to keep stay available offline.
+evidence-icloud-card-sign-in = Sign in to your Apple Account
+evidence-icloud-card-signing = Signing in to your Apple Account continues in Control Room.
+evidence-icloud-open-settings = Open Control Room
+evidence-icloud-offline = Offline: downloaded files open, and your changes will be sent when the connection is back.
+evidence-icloud-pending = { $count ->
+    [one] { $count } file waiting to be sent
+   *[other] { $count } files waiting to be sent
+}
+evidence-icloud-needs-password = Your iCloud session ended: sign in again so that iCloud Drive syncs.
+evidence-icloud-sign-in-again = Sign in again
+evidence-icloud-blocked = iCloud refuses access to your files for now; those already downloaded stay available.
+evidence-icloud-why = See why
+evidence-icloud-download = Download Now
+evidence-icloud-keep = Keep Downloaded
+evidence-icloud-free-up = Free Up Space
+evidence-icloud-delete-menu = Delete…
+evidence-icloud-delete-question = Delete from iCloud Drive?
+evidence-icloud-delete-detail = { $count ->
+    [one] The item stays 30 days in “Recently Deleted”, on iCloud.com and your Apple devices.
+   *[other] The { $count } items stay 30 days in “Recently Deleted”, on iCloud.com and your Apple devices.
+}
