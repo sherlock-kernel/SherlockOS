@@ -14,6 +14,8 @@ publish.workspace = true
 iced = { version = "=0.14.0", default-features = false, features = [
     "image-without-codecs",
     "thread-pool",
+    # The set-up's QR codes to KDE Connect for an Android phone (lot AN-05).
+    "qr_code",
 ] }
 # Decodes the wallpaper variants (PNG) for their thumbnails. The version and features
 # Evidence pins.

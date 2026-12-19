@@ -2,8 +2,8 @@
 # switch of each part, the iPhone's applications, « Tout effacer », iOS' limits.
 
 phone-settings-page = Téléphone
-phone-settings-page-about = Les notifications, les messages, les appels et les contacts de ton iPhone, par Bluetooth.
-phone-settings-words = téléphone iphone portable mobile phone link smartphone notifications messages sms imessage appels contacts bluetooth effacer
+phone-settings-page-about = Les notifications, les messages, les appels et les contacts de ton iPhone ou de ton téléphone Android.
+phone-settings-words = téléphone iphone android samsung galaxy pixel kde connect portable mobile phone link smartphone notifications messages sms imessage appels contacts bluetooth effacer associer sonner presse-papiers adresse ip
 
 # The guided set-up.
 phone-settings-setup = Configuration
@@ -74,3 +74,61 @@ phone-settings-limit-groups = Les conversations de groupe, les photos, les vidé
 phone-settings-limit-notifications = Les notifications arrivent sans image.
 phone-settings-limit-calls = Les appels vidéo FaceTime restent sur l'iPhone.
 phone-settings-limit-contacts = Les contacts servent à nommer les messages et les appels, sans photo. Rien n'est écrit sur l'iPhone.
+
+# Android phones (lot AN-05, ADR 0079): the same page, the branch for a phone with KDE Connect.
+phone-settings-branch-iphone = iPhone
+phone-settings-branch-android = Android
+phone-settings-android = Téléphone Android
+phone-settings-android-help = Le téléphone Android dont l'ordinateur montre les notifications, les SMS, les appels et le presse-papiers, par KDE Connect sur le Wi-Fi.
+phone-settings-android-step-install = Installe KDE Connect sur le téléphone
+phone-settings-android-step-install-help = KDE Connect est gratuit et libre. Scanne un des deux codes avec l'appareil photo du téléphone, ou cherche « KDE Connect » dans sa boutique d'applications.
+phone-settings-android-fdroid = F-Droid
+phone-settings-android-play = Google Play
+phone-settings-android-step-open = Ouvre KDE Connect sur le même Wi-Fi
+phone-settings-android-step-open-help = Le téléphone et l'ordinateur doivent être sur le même réseau. Le téléphone apparaît ci-dessous : touche « Associer ». Tu peux aussi toucher « { $computer } » dans KDE Connect.
+phone-settings-android-nearby-none = Aucun téléphone trouvé pour l'instant.
+phone-settings-android-pair = Associer
+phone-settings-android-requested = Demande envoyée. Vérifie le code, puis accepte sur le téléphone.
+phone-settings-android-asked = Ce téléphone demande à s'associer.
+phone-settings-android-code = Code : { $code }
+phone-settings-android-accept = Accepter
+phone-settings-android-refuse = Refuser
+phone-settings-android-add-address = Ajouter par adresse IP
+phone-settings-android-address-help = Si le téléphone n'apparaît pas, le réseau bloque peut-être la découverte. Son adresse IP est dans ses réglages Wi-Fi, sous le nom du réseau.
+phone-settings-android-address = Adresse IP du téléphone
+phone-settings-android-address-add = Ajouter
+phone-settings-android-address-sent = Demande envoyée. Le téléphone apparaît dans la liste si KDE Connect y est ouvert.
+phone-settings-android-address-wrong = Ce n'est pas une adresse IP. Exemple : 192.168.1.42.
+phone-settings-android-step-code = Vérifie le code
+phone-settings-android-step-code-help = Les deux écrans affichent les mêmes huit caractères. S'ils sont identiques, accepte ici et sur le téléphone.
+phone-settings-android-open-network = Ce Wi-Fi est ouvert, sans mot de passe : l'ordinateur ne s'y montre pas aux téléphones. Les téléphones déjà associés s'y connectent quand même.
+phone-settings-android-port-busy = Un autre programme utilise déjà KDE Connect sur cet ordinateur (KDE Connect ou GSConnect). Quitte-le, puis ferme ta session et rouvre-la.
+phone-settings-android-keyring-locked = Le trousseau de clés est verrouillé : la clé de l'ordinateur ne peut pas être lue. Déverrouille-le dans Sécurité.
+phone-settings-android-keyring-missing = Aucun trousseau de clés ne répond : la clé de l'ordinateur ne peut pas être gardée.
+phone-settings-android-stopped = Le service Android ne répond pas. Ferme ta session, puis rouvre-la.
+phone-settings-android-linked = Connecté par le Wi-Fi.
+phone-settings-android-unlinked = Pas connecté. Ouvre KDE Connect sur le téléphone, sur le même Wi-Fi que l'ordinateur.
+phone-settings-android-signal = { $bars ->
+    [one] { $network } · { $bars } barre sur 4
+   *[other] { $network } · { $bars } barres sur 4
+}
+phone-settings-android-signal-mobile = Réseau mobile
+phone-settings-android-ring = Faire sonner
+phone-settings-android-ring-search = Faire sonner le téléphone
+phone-settings-android-ring-help = Le téléphone sonne à plein volume, même en silencieux, jusqu'à ce qu'on le touche.
+phone-settings-android-rung = Le téléphone sonne.
+phone-settings-android-forget = Oublier ce téléphone
+phone-settings-android-forget-search = Oublier le téléphone Android
+phone-settings-android-forget-help = Il faudra l'associer de nouveau pour le retrouver ici.
+phone-settings-android-forget-question = Oublier « { $phone } » ? Ses notifications quittent l'ordinateur et il faudra l'associer de nouveau.
+phone-settings-android-forget-confirm = Oublier
+phone-settings-android-failed = Le service Android n'a pas pu le faire. Réessaie.
+phone-settings-clipboard = Presse-papiers
+phone-settings-clipboard-search = Presse-papiers du téléphone
+phone-settings-android-waiting = En attente du téléphone.
+phone-settings-android-notifications-on = Actif. Chaque notification du téléphone s'affiche ici.
+phone-settings-android-messages-on = Actif. Les SMS et les MMS sont dans Téléphone.
+phone-settings-android-calls-on = Actif. Les appels du téléphone sonnent sur l'ordinateur.
+phone-settings-android-clipboard-on = Actif. Un texte copié d'un côté se colle de l'autre.
+phone-settings-android-apps = Applications du téléphone
+phone-settings-android-apps-help = Celles dont le téléphone a envoyé une notification depuis l'ouverture de ta session. Une application muette n'affiche plus ses notifications sur l'ordinateur.

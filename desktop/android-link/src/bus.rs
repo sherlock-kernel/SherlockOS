@@ -9,6 +9,10 @@
 //!   phones see.
 //! - `Pair(id)`, `Accept(id)`, `Refuse(id)`, `Unpair(id)`; `Hello(address)`: a hello to an IPv4
 //!   or IPv6 address the user typed, the phone there connects back.
+//! - `Signals() -> a(ssy)`: each linked phone's mobile signal: its id, the network's kind
+//!   (`LTE`, `5G`…, empty when unknown), 0 to 4 bars (lot AN-05).
+//! - `Apps() -> a(ss)`: the applications whose notifications came, by Android package, with
+//!   their names, so that Control Room mutes them (lot AN-05).
 //! - `Changed()`: a signal at every change; the readers then call `Devices` and `Status` again.
 //!
 //! What comes in is checked: an id that is not a device id, an address that is not one, does
@@ -20,6 +24,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use zbus::object_server::SignalEmitter;
 
+use crate::seen::{self, Shared};
 use crate::service::{Command, Event, Snapshot};
 
 pub const NAME: &str = "org.sherlockos.Android1";
@@ -33,13 +38,15 @@ pub type DeviceLine = (String, String, String, String, bool, String);
 pub struct Android {
     events: Mutex<Sender<Event>>,
     snapshot: Arc<Mutex<Snapshot>>,
+    seen: Shared,
 }
 
 impl Android {
-    pub fn new(events: Sender<Event>, snapshot: Arc<Mutex<Snapshot>>) -> Android {
+    pub fn new(events: Sender<Event>, snapshot: Arc<Mutex<Snapshot>>, seen: Shared) -> Android {
         Android {
             events: Mutex::new(events),
             snapshot,
+            seen,
         }
     }
 
@@ -84,6 +91,22 @@ impl Android {
     fn status(&self) -> (bool, bool, String, String) {
         let s = self.snapshot();
         (s.listening, s.private, s.problem, s.name)
+    }
+
+    fn signals(&self) -> Vec<(String, String, u8)> {
+        seen::lock(&self.seen)
+            .signals
+            .iter()
+            .map(|(id, s)| (id.clone(), s.network.clone(), s.bars))
+            .collect()
+    }
+
+    fn apps(&self) -> Vec<(String, String)> {
+        seen::lock(&self.seen)
+            .apps
+            .iter()
+            .map(|(package, name)| (package.clone(), name.clone()))
+            .collect()
     }
 
     fn pair(&self, id: String) {
