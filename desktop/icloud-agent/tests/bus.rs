@@ -178,6 +178,81 @@ mod tests {
     }
 
     #[test]
+    fn adp_s_approval_through_the_bus() {
+        let bus = Bus::start();
+        let server = Server::start(Fake::new(vec![FakeAccount {
+            two_factor: false,
+            adp: true,
+            ..FakeAccount::ada()
+        }]));
+        // The user takes a few polls to approve, and the device a few more to upload.
+        {
+            let mut fake = server.state();
+            fake.consent.delay = 3;
+            fake.consent.uploads = 2;
+        }
+        let vault = Arc::new(Memory::default());
+        let endpoints = server.endpoints();
+        let (sender, commands) = mpsc::channel::<agent::Command>();
+        let builder = bus.builder();
+        let serving = vault.clone();
+        let service = std::thread::spawn(move || {
+            let mut agent = Agent::new(endpoints, serving, "iCloud".to_owned(), None);
+            let served = bus::serve(builder, sender, agent.status().clone())
+                .unwrap()
+                .unwrap();
+            icloud_agent::run_with(
+                &mut agent,
+                &commands,
+                [
+                    Duration::from_secs(3600),
+                    Duration::from_secs(3600),
+                    Duration::from_millis(50),
+                ],
+                &mut |status| served.publish(status),
+                &mut |_| {},
+            );
+        });
+
+        let client: Connection = bus.builder().build().unwrap();
+        let proxy = Proxy::new(&client, NAME, PATH, NAME).unwrap();
+        let start = Instant::now();
+        while proxy.get_property::<String>("State").is_err() {
+            assert!(start.elapsed() < Duration::from_secs(10), "the service");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _: () = proxy
+            .call(
+                "SignIn",
+                &("ada@example.org", "correct horse battery staple"),
+            )
+            .unwrap();
+        wait_for(&proxy, "State", "blocked");
+        wait_for(&proxy, "Error", "adp");
+
+        let _: () = proxy.call("Approve", &()).unwrap();
+        wait_for(&proxy, "State", "approving");
+        assert_eq!(proxy.get_property::<String>("Error").unwrap(), "");
+        // The service polls on its own until the cookies come.
+        wait_for(&proxy, "State", "ready");
+        assert!(proxy.get_property::<bool>("Drive").unwrap());
+        assert_eq!(server.state().consent.notifications, 1);
+        let kept = String::from_utf8(icloud_agent::vault::Vault::load(&vault).unwrap()).unwrap();
+        assert!(kept.contains("X-APPLE-WEBAUTH-PCS-Documents"));
+
+        // Apple ends the approval; « Réessayer » finds it over.
+        server.state().consent.expire();
+        let _: () = proxy.call("Retry", &()).unwrap();
+        wait_for(&proxy, "Error", "adp-expired");
+        wait_for(&proxy, "State", "blocked");
+
+        drop(proxy);
+        drop(client);
+        drop(bus);
+        drop(service);
+    }
+
+    #[test]
     fn the_calendars_through_the_bus() {
         use icloud_agent::dav::{self, Ask, Shared, Worker};
         use icloud_agent::dav_bus::{self, INTERFACE};

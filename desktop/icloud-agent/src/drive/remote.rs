@@ -1,7 +1,8 @@
 //! The file system's way to Apple: clients made from the account's session, which the agent
 //! hands over each time it changes, so that a download on one thread does not wait for a listing
 //! on another. Offline, nothing is asked. A session Apple ended asks the agent to renew it, waits
-//! for the new one and calls once more.
+//! for the new one and calls once more. An answer without ADP's cookies asks the renewal too
+//! (lot IC-10), which asks them again or says the approval is over.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, PoisonError};
@@ -68,9 +69,8 @@ impl Remote {
     /// Whether Apple can be asked: the account is ready.
     pub fn set_online(&self, online: bool) {
         self.online.store(online, Ordering::SeqCst);
-        if online {
-            self.renewed.notify_all();
-        }
+        // A call waiting for a renewal ends as soon as the account leaves `ready`.
+        self.renewed.notify_all();
     }
 
     pub fn online(&self) -> bool {
@@ -137,11 +137,19 @@ impl Remote {
                     let session = self.session.lock().unwrap_or_else(PoisonError::into_inner);
                     let (session, _) = self
                         .renewed
-                        .wait_timeout_while(session, RENEWAL, |s| s.generation == generation)
+                        .wait_timeout_while(session, RENEWAL, |s| {
+                            s.generation == generation && self.online()
+                        })
                         .unwrap_or_else(PoisonError::into_inner);
                     if session.generation == generation {
                         return Err(Error::Expired);
                     }
+                }
+                // ADP's cookies refused (lot IC-10): the renewal asks them again, or says the
+                // approval is over and the account leaves `ready`. The call is not held for it.
+                Err(Error::Adp) => {
+                    self.hint();
+                    return Err(Error::Adp);
                 }
                 Err(Error::Offline) => {
                     self.hint();

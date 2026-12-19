@@ -187,7 +187,10 @@ After the sign-in, `requestWebAccessState` is read:
   what it is, that iCloud Drive and Photos cannot be reached without the approval on a trusted
   device, the two ways out (allow the web access and approve, lot IC-10; or turn ADP off). Lot
   IC-10 adds the approval itself (`enableDeviceConsentForPCS`, then `requestPCS` for
-  `iclouddrive` and `photos`), best effort: icloudpd's users still meet failures with it.
+  `iclouddrive` and `photos`), best effort: icloudpd's users still meet failures with it. The
+  service polls for the approval for 5 minutes (state `approving`), keeps the PCS cookies with
+  the session in the keyring, asks them again at each renewal, and says `adp-expired` when an
+  approval given once is over; « Demander l'approbation sur l'iPhone » asks again.
 
 ### Errors
 

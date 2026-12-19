@@ -41,6 +41,21 @@ pub const RETRY: Tr = Tr("icloud-retry");
 pub const NOT_RUNNING: Tr = Tr("icloud-not-running");
 pub const NOT_KEPT: Tr = Tr("icloud-not-kept");
 
+// ADP's approval on a trusted device (lot IC-10).
+
+/// « Demander l'approbation sur l'iPhone ».
+pub const APPROVE: Tr = Tr("icloud-approve");
+/// The approval awaited: « Approuve la demande sur ton iPhone… », and what to do there.
+pub const APPROVING: Tr = Tr("icloud-approving");
+pub const APPROVING_NOTE: Tr = Tr("icloud-approving-note");
+/// The other way out: ADP turned off.
+pub const ADP_OFF: Tr = Tr("icloud-adp-off");
+
+/// Whether an error of the service is ADP's, which the approval answers.
+pub fn is_adp(id: &str) -> bool {
+    matches!(id, "adp" | "adp-denied" | "adp-expired")
+}
+
 // « Calendriers et contacts » (lot IC-11).
 
 pub const CALENDARS: Tr = Tr("icloud-calendars");
@@ -120,6 +135,8 @@ pub fn error(id: &str) -> Option<&'static str> {
         "terms" => Tr("icloud-error-terms"),
         "web-access-off" => Tr("icloud-error-web-access-off"),
         "adp" => Tr("icloud-error-adp"),
+        "adp-denied" => Tr("icloud-error-adp-denied"),
+        "adp-expired" => Tr("icloud-error-adp-expired"),
         "not-signing-in" => Tr("icloud-error-not-signing-in"),
         "" | "needs-password" => return None,
         _ => Tr("icloud-error-unexpected"),
@@ -145,6 +162,8 @@ mod tests {
             "terms",
             "web-access-off",
             "adp",
+            "adp-denied",
+            "adp-expired",
             "not-signing-in",
             "unexpected",
             "something-new",
@@ -169,5 +188,9 @@ mod tests {
         assert_ne!(calendars_error("wrong-password"), error("wrong-password"));
         assert_eq!(calendars_error(""), None);
         assert_eq!(error("needs-password"), None);
+        assert!(is_adp("adp-expired") && !is_adp("web-access-off"));
+        for text in [APPROVE, APPROVING, APPROVING_NOTE, ADP_OFF] {
+            assert!(!text.get().starts_with("icloud-"));
+        }
     }
 }
