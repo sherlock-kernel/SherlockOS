@@ -217,8 +217,20 @@ mod tests {
         let client: Connection = bus.builder().build().unwrap();
         let proxy = Proxy::new(&client, NAME, PATH, NAME).unwrap();
         let start = Instant::now();
-        while proxy.get_property::<String>("State").is_err() {
-            assert!(start.elapsed() < Duration::from_secs(10), "the service");
+        while client
+            .call_method(
+                Some(NAME),
+                PATH,
+                Some("org.freedesktop.DBus.Peer"),
+                "Ping",
+                &(),
+            )
+            .is_err()
+        {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "the service is on the bus"
+            );
             std::thread::sleep(Duration::from_millis(20));
         }
         let _: () = proxy
