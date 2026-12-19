@@ -654,6 +654,11 @@ impl Service {
         {
             return;
         }
+        // The iPhone bonds over LE before it shares its notifications: an adapter that is not
+        // pairable refuses it, and « Partager les notifications système » never shows.
+        if let Err(problem) = system_services::bluetooth::pairable(&self.system).await {
+            tracing::warn!(%problem, "the adapter could not be made pairable");
+        }
         match advertising::register(&self.system, &adapter).await {
             Ok(()) => {
                 tracing::info!(adapter, "advertising for the iPhone's notifications");
