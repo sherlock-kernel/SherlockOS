@@ -798,7 +798,7 @@ FUSE, the state of each file, a fake iCloud server for every test.
 | IC-10 | Advanced Data Protection: the approval on a trusted device (`enableDeviceConsentForPCS`, `requestPCS`), asked again when it expires | Planned |
 | IC-11 | Calendars: CalDAV with an app-specific password, the events in the bar's calendar panel | Done (#1418) |
 | IC-12 | Contacts: CardDAV with the same password, in the launcher's search | Done (#1419) |
-| IC-13 | The owner's test plan on his account (`docs/icloud-test-plan.md`) | Planned |
+| IC-13 | The owner's test plan on his account (`docs/icloud-test-plan.md`) | Done (#1425) |
 
 ## Phone Link
 
