@@ -46,6 +46,8 @@ pub struct State {
     pub in_trash: bool,
     pub show_hidden: bool,
     pub show_preview: bool,
+    /// The view's columns can be sized: the list or the columns view (lot E-46).
+    pub sizable_columns: bool,
     /// Something can be undone, or redone (lot E-10).
     pub can_undo: bool,
     pub can_redo: bool,
@@ -303,6 +305,21 @@ pub fn tree(state: &State) -> Node {
                     &[],
                 ),
                 state.show_preview,
+            ),
+            // The widths of the columns (lot E-46), as the Explorer's « Ajuster toutes les
+            // colonnes »: the keyboard's way to what a double click on an edge does.
+            usable(
+                entry(48, texts::FIT_COLUMNS.get(), run(Command::FitColumns), &[]),
+                state.sizable_columns,
+            ),
+            usable(
+                entry(
+                    49,
+                    texts::RESET_COLUMNS.get(),
+                    run(Command::ResetColumns),
+                    &[],
+                ),
+                state.sizable_columns,
             ),
             // A local folder beside a server's (lot E-39).
             checked(
@@ -760,9 +777,9 @@ mod tests {
             properties["label"],
             Value::from("Présentation").try_to_owned().unwrap()
         );
-        // Hidden files, the preview, the two panes and their copy (lot E-39), the tab bar (lot
-        // E-37), refresh, and two separators.
-        assert_eq!(children.len(), 8);
+        // Hidden files, the preview, the columns' widths (lot E-46), the two panes and their
+        // copy (lot E-39), the tab bar (lot E-37), refresh, and two separators.
+        assert_eq!(children.len(), 10);
         let (_, hidden, _): Layout = children[0].try_clone().unwrap().try_into().unwrap();
         assert_eq!(
             hidden["toggle-state"],
