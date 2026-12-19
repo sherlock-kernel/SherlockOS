@@ -4,6 +4,10 @@
 //! nearby that a device wants to share); the one picked is sent the files by
 //! `quick_share::send` on a thread of its own, its four digits, its answer and its progress told
 //! to the agent as `Heard`.
+//!
+//! A phone that does not show the computer (a Galaxy, a phone visible to its contacts only)
+//! scans its QR code instead (lot AN-15): it then announces itself with a record of the code's
+//! key, the agent recognizes it and sends at once, signed so the phone receives without asking.
 
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
@@ -13,7 +17,7 @@ use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
 use quick_share::send::{self, Host};
-use quick_share::{Endpoint, Error, Kind, Peer};
+use quick_share::{Endpoint, Error, Kind, Peer, QrKey};
 
 use crate::controller::Command;
 
@@ -23,26 +27,39 @@ pub const ANSWER_WITHIN: Duration = Duration::from_secs(60);
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 /// The prefix of a Quick Share device's id in the picker: `quickshare:<mDNS name>`.
 pub const PREFIX: &str = "quickshare:";
+/// The picker's row that shows the QR code (lot AN-15).
+pub const CODE: &str = "quickshare-code";
 
 /// A device found on the network, ready to receive.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
     /// Its mDNS instance's full name.
     pub id: String,
+    /// Empty for a hidden device until the QR code it scanned gives its name.
     pub name: String,
     pub kind: Kind,
     pub address: SocketAddr,
+    /// Its endpoint info, where a phone that scanned a QR code says so.
+    pub info: Vec<u8>,
 }
 
 impl Found {
     /// The device a resolved service is: its name from its TXT `n`, an IPv4 address of it.
-    /// None for what is not a visible Quick Share device.
+    /// None for what is not a Quick Share device that can be sent to: visible, or hidden but
+    /// with a QR code's record.
     pub fn of(fullname: &str, n: Option<&str>, addresses: &[IpAddr], port: u16) -> Option<Found> {
         quick_share::endpoint::endpoint_of_service(fullname)?;
-        let peer = Peer::from_txt(n?)?;
-        // A device visible to its contacts only gives no name: it cannot be sent to here.
-        let name = owly_session::clean::name(&peer.name?);
-        if name.is_empty() || port == 0 {
+        let info = quick_share::endpoint::info_of_txt(n?)?;
+        let peer = Peer::from_info(&info)?;
+        // A device visible to its contacts only gives no name: only a QR code lets it in.
+        let name = match &peer.name {
+            Some(name) => owly_session::clean::name(name),
+            None if quick_share::qr::record(&info, quick_share::qr::RECORD).is_some() => {
+                String::new()
+            }
+            None => return None,
+        };
+        if (name.is_empty() && peer.name.is_some()) || port == 0 {
             return None;
         }
         let mut v4: Vec<IpAddr> = addresses.iter().copied().filter(IpAddr::is_ipv4).collect();
@@ -53,6 +70,7 @@ impl Found {
             name,
             kind: peer.kind,
             address,
+            info,
         })
     }
 }
@@ -97,11 +115,13 @@ pub struct Sending {
 }
 
 impl Sending {
-    /// Sends `files` to `address` as `own`, on a thread; what it says goes to `commands`.
+    /// Sends `files` to `address` as `own`, on a thread, signed with `code` when the device
+    /// scanned it; what it says goes to `commands`.
     pub fn start(
         address: SocketAddr,
         own: Endpoint,
         files: Vec<PathBuf>,
+        code: Option<QrKey>,
         commands: Sender<Command>,
     ) -> std::io::Result<Sending> {
         let cancel = Arc::new(AtomicBool::new(false));
@@ -113,7 +133,14 @@ impl Sending {
         std::thread::Builder::new()
             .name(String::from("share-nearby-out"))
             .spawn(move || {
-                let result = send::send(address, &own, &files, ANSWER_WITHIN, &mut link);
+                let result = send::send_signed(
+                    address,
+                    &own,
+                    &files,
+                    ANSWER_WITHIN,
+                    code.as_ref(),
+                    &mut link,
+                );
                 if let Err(error) = &result {
                     tracing::info!(%error, "Quick Share: the sending ended");
                 }
@@ -192,8 +219,17 @@ mod tests {
         // Visible to its contacts only: its name hidden, it is not listed.
         let mut hidden = phone.info();
         hidden[0] |= 0x10;
+        hidden.truncate(17);
         let n = base64_url(&hidden);
         assert!(Found::of(&fullname, Some(&n), &[v4], 4242).is_none());
+        // Unless it scanned a QR code (lot AN-15): kept, its name to come from the code.
+        let code = QrKey::new().expect("a code");
+        hidden.extend(
+            quick_share::qr::record_of_scan(&code.url(), Some("Galaxy")).expect("a record"),
+        );
+        let found = Found::of(&fullname, Some(&base64_url(&hidden)), &[v4], 4242).expect("kept");
+        assert!(found.name.is_empty());
+        assert!(code.scanned(&found.info).is_some());
     }
 
     fn base64_url(bytes: &[u8]) -> String {

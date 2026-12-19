@@ -133,6 +133,8 @@ fn the_iphones_notifications_reach_the_desktop_with_their_buttons() {
     assert_eq!(path, phone::advertising::PATH);
     assert_eq!(kind, "peripheral");
     assert_eq!(uuids, [ancs::SERVICE]);
+    // Pairable: the iPhone's LE bonding, which ANCS needs, is not refused.
+    assert!(fake.seen().pairable, "the adapter made pairable");
     wait_for("the state", || notifications_state(&reader) == "waiting");
     assert_eq!(i32::try_from(property(&reader, "Battery")).unwrap(), 80);
     assert_eq!(

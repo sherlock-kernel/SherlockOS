@@ -700,6 +700,43 @@ waits and Quick Share is looked for, again after its time on « Chercher de nouv
 **Galaxy phones.** Sending to a Galaxy fails often in every open implementation (Packet issue
 103); Samsung's own way for a computer is the QR code (AN-15).
 
+## Quick Share: the QR code for Galaxy phones (lot AN-15)
+
+Samsung's phones often do not show a computer in their Quick Share, and sending to them by the
+list fails in every open implementation (Packet issue 103). Samsung's own way, and Google's for a
+phone visible to its contacts only, is a QR code the computer shows: the picker has it as its last
+row, « Afficher un code QR · Pour un Galaxy, ou un téléphone qui n'apparaît pas ».
+
+- **The code** (`quick_share::qr`, from NearDrop's `PROTOCOL.md`): a new P-256 key pair each
+  time, `https://quickshare.google/qrcode#key=` then, in URL-safe base64, two bytes of version
+  zero and the public key compressed (its parity byte right, where NearDrop always writes 2:
+  the cause of its « sometimes the prompt still appears »). Dark cells on white in both themes,
+  error correction medium, 208 px.
+- **The phone that scans it** opens Quick Share and announces its mDNS service with a record of
+  type 1 after its endpoint info: the advertising token (HKDF-SHA256 of the key,
+  « advertisingContext », 16 bytes) when it is visible, its name sealed with AES-128-GCM (key:
+  HKDF « encryptionKey »; the token as associated data; 12 bytes of nonce, then the tag) when it
+  is hidden. The agent keeps looking as long as the code is shown, recognizes it, reads the hidden
+  one's name, and sends at once: the sheet goes to « Envoi à Galaxy S24 ».
+- **Without a question on the phone**: the paired-key frame carries UKEY2's authentication
+  string signed with the code's private key (ECDSA P-256 SHA-256, R and S, 64 bytes), which tells
+  the phone it scanned this computer's code.
+- « Retour » goes back to the list; « Annuler » ends the sending. A device that scanned another
+  computer's code is not taken.
+
+**Tests.** `quick_share::qr`: the code's form, a key per code; a visible phone recognized by its
+token, a hidden one by its sealed name, another code's not, a broken record not; the signature
+verified with the compressed key, not over another string nor with another key.
+`tests/loopback.rs`: a sending signed with the code is recognized by the phone that scanned it and
+not by one that scanned another. `controller.rs`: the code shown and looked for past the usual
+45 s; a device of another code ignored; a hidden Galaxy that scanned it sent the file at once,
+accepting only because the signature is the code's; « Retour » back to the list. Capture:
+`share-sheet-code-*`, and the row in `share-sheet-picker-android-*`.
+
+**On a real Galaxy** (the owner's test, AN-16): same Wi-Fi, « Envoyer à un appareil… » on a file,
+« Afficher un code QR », the Galaxy's camera (or Quick Share › « Scanner le code QR ») on it: the
+file arrives without a question.
+
 ## Samsung's extras, and what stays closed (lot AN-16)
 
 **The phone's screen.** « Écran du téléphone » in the paired phone's card shows the phone in a

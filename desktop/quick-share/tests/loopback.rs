@@ -85,6 +85,7 @@ fn receiving(into: &Path, within: Duration) -> Receiving {
         folder: into.to_path_buf(),
         fallback_name: "fichier".into(),
         answer_within: within,
+        code: None,
     }
 }
 
@@ -444,4 +445,54 @@ fn a_wifi_password_alone_is_not_taken_and_garbage_ends_the_connection() {
     let (result, _) = handle.join().expect("receiver");
     assert!(matches!(result, Err(Error::Refused(_))));
     let _ = std::fs::remove_dir_all(&into);
+}
+
+/// Lot AN-15: a sender that shows a QR code signs with its key; the phone that scanned it sees
+/// it, one that scanned another code does not.
+#[test]
+fn a_sender_by_qr_code_is_recognized_by_the_phone_that_scanned_it() {
+    for scanned_this_one in [true, false] {
+        let from = folder("qr-from");
+        let into = folder("qr-into");
+        std::fs::write(from.join("a.txt"), b"bonjour").expect("write");
+        let code = quick_share::QrKey::new().expect("a code");
+        let other = quick_share::QrKey::new().expect("another code");
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let address = listener.local_addr().expect("address");
+        let offer = Arc::new(Mutex::new(None));
+        let seen = offer.clone();
+        let mut how = receiving(&into, Duration::from_secs(10));
+        how.code = Some(if scanned_this_one {
+            code.url()
+        } else {
+            other.url()
+        });
+        let handle = thread::spawn(move || {
+            let (stream, _) = listener.accept().expect("accept");
+            let mut host = Receiver {
+                answer: Some(Answer::Accept),
+                offer: seen,
+                progress: Vec::new(),
+            };
+            quick_share::receive(stream, &how, &mut host)
+        });
+        let mut sender = Sender::default();
+        quick_share::send_signed(
+            address,
+            &Endpoint::new("Ordinateur", Kind::Laptop),
+            &[from.join("a.txt")],
+            Duration::from_secs(10),
+            Some(&code),
+            &mut sender,
+        )
+        .expect("sent");
+        handle.join().expect("the phone").expect("received");
+        let by_code = offer
+            .lock()
+            .expect("offer")
+            .as_ref()
+            .expect("offered")
+            .by_code;
+        assert_eq!(by_code, scanned_this_one);
+    }
 }
