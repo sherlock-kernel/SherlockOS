@@ -261,6 +261,17 @@ pub mod evidence {
     pub fn icloud_delete_detail(count: usize) -> String {
         crate::t!("evidence-icloud-delete-detail", count = count)
     }
+    /// Photos iCloud (lot IC-09): its place, its card, its banners, its menu.
+    pub const ICLOUD_PHOTOS: Tr = Tr("evidence-icloud-photos");
+    pub const ICLOUD_PHOTOS_CARD_TITLE: Tr = Tr("evidence-icloud-photos-card-title");
+    pub const ICLOUD_PHOTOS_CARD_LINE: Tr = Tr("evidence-icloud-photos-card-line");
+    pub const ICLOUD_PHOTOS_OFFLINE: Tr = Tr("evidence-icloud-photos-offline");
+    /// `done` and `total` already written as numbers of the region.
+    pub fn icloud_photos_loading(done: &str, total: &str) -> String {
+        crate::t!("evidence-icloud-photos-loading", done = done, total = total)
+    }
+    pub const ICLOUD_PHOTOS_READ_ONLY: Tr = Tr("evidence-icloud-photos-read-only");
+    pub const ICLOUD_PHOTOS_COPY_TO_PICTURES: Tr = Tr("evidence-icloud-photos-copy-to-pictures");
     pub const SERVERS_KEYS: Tr = Tr("evidence-servers-keys");
     pub fn servers_count(count: usize) -> String {
         crate::t!("evidence-servers-count", count = count)

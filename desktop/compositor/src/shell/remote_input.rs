@@ -9,12 +9,17 @@
 //!
 //! - nothing while the session is locked, nor while Sherlock's consent window is shown: a phone
 //!   never unlocks the session nor answers for the user;
-//! - the three buttons of a mouse only, released when the client goes;
+//! - the buttons of a mouse only (BTN_LEFT to BTN_TASK), released when the client goes;
 //! - a step or a scroll of 2000 pixels at most on each axis;
 //! - the keys of KDE Connect's list only (`KEYS`), each pressed and released at once, never
 //!   held; never the session's keys (Control + Alt with F1 to F12, Backspace or Delete);
 //! - a text typed with the keys of the layout in use (a character no key gives is left out),
 //!   256 characters at most a request.
+//!
+//! Version 2 is the portal's RemoteDesktop (an application the user let control the desktop:
+//! AnyDesk, RustDesk): the pointer to a point of a shared screen or window, any key of a
+//! keyboard held and released (not the power keys, not the session's), a symbol by the key of
+//! the layout that gives it, the wheel by steps. What a client holds is released when it goes.
 
 use std::sync::Mutex;
 
@@ -28,15 +33,21 @@ use smithay::{
     reexports::wayland_server::{
         Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, backend::ClientId,
     },
-    utils::Point,
+    utils::{Logical, Point, Rectangle},
 };
 
 use crate::State;
 
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
-/// Linux's codes of the buttons of a mouse.
-pub const BUTTONS: [u32; 3] = [0x110, 0x111, 0x112];
+/// Linux's codes of the buttons of a mouse: BTN_LEFT to BTN_TASK.
+pub const BUTTONS: std::ops::RangeInclusive<u32> = 0x110..=0x117;
+/// The highest key code of a keyboard taken from afar (KEY_MICMUTE).
+pub const MAX_KEY: u32 = 248;
+/// The keys never pressed from afar: power, sleep, wake up, suspend.
+pub const POWER_KEYS: [u32; 4] = [116, 142, 143, 205];
+/// The most steps of a wheel a request.
+pub const MAX_WHEEL: i32 = 100;
 /// The longest step or scroll a request, in logical pixels on each axis.
 pub const MAX_STEP: f64 = 2000.0;
 /// The most characters typed a request.
@@ -69,6 +80,7 @@ const KEY_PAGEDOWN: u32 = 109;
 const KEY_INSERT: u32 = 110;
 const KEY_DELETE: u32 = 111;
 const KEY_LEFTMETA: u32 = 125;
+const KEY_RIGHTCTRL: u32 = 97;
 
 /// The keys a device may press: KDE Connect's special keys (`SpecialKeysMap` of
 /// kdeconnect-kde's `plugins/mousepad`), and Insert.
@@ -126,9 +138,38 @@ pub fn is_session_key(code: u32, modifiers: u32) -> bool {
     ctrl_alt && (function || code == KEY_BACKSPACE || code == KEY_DELETE)
 }
 
-/// The buttons a client pressed and did not release.
+/// Whether a key of `code` may be held from afar (version 2).
+pub fn is_keyboard_key(code: u32) -> bool {
+    (1..=MAX_KEY).contains(&code) && !POWER_KEYS.contains(&code)
+}
+
+/// The modifiers of the protocol that the keys `held` make.
+fn modifiers_of(held: &[u32]) -> u32 {
+    let mut modifiers = 0;
+    if held
+        .iter()
+        .any(|k| [KEY_LEFTCTRL, KEY_RIGHTCTRL].contains(k))
+    {
+        modifiers |= CTRL;
+    }
+    if held.iter().any(|k| [KEY_LEFTALT, KEY_RIGHTALT].contains(k)) {
+        modifiers |= ALT;
+    }
+    modifiers
+}
+
+/// What a client pressed and did not release.
 #[derive(Default)]
-pub(crate) struct Held(Mutex<Vec<u32>>);
+pub(crate) struct Held(Mutex<Pressed>);
+
+#[derive(Default)]
+pub(crate) struct Pressed {
+    buttons: Vec<u32>,
+    /// Keys by Linux's code.
+    keys: Vec<u32>,
+    /// Symbols: the keysym, its key, the modifiers pressed around it.
+    syms: Vec<(u32, u32, Vec<u32>)>,
+}
 
 pub(super) fn create_global(dh: &DisplayHandle) {
     dh.create_global::<State, SherlockRemoteInputV1, ()>(VERSION, ());
@@ -153,6 +194,25 @@ fn bounded(value: f64) -> f64 {
     } else {
         0.0
     }
+}
+
+/// The logical point of `area` at `(x, y)` of a frame `width` × `height` showing it, kept
+/// inside.
+pub fn position_in(
+    area: Rectangle<f64, Logical>,
+    (x, y): (f64, f64),
+    (width, height): (u32, u32),
+) -> Point<f64, Logical> {
+    let fraction = |at: f64, of: u32| match at.is_finite() {
+        true => (at / f64::from(of.max(1))).clamp(0.0, 1.0),
+        false => 0.0,
+    };
+    // The last pixel's edge is outside: kept a little before it.
+    let inside = |length: f64| (length - 0.01).max(0.0);
+    Point::from((
+        area.loc.x + inside(area.size.w).min(fraction(x, width) * area.size.w),
+        area.loc.y + inside(area.size.h).min(fraction(y, height) * area.size.h),
+    ))
 }
 
 impl State {
@@ -232,6 +292,139 @@ impl State {
             .map(|(_, key)| *key)
             .collect();
         self.press_around(&around, code);
+        true
+    }
+
+    /// The pointer to `(x, y)` of a frame `size` pixels wide showing `area`, scaled to it and
+    /// kept inside.
+    fn remote_motion_in(
+        &mut self,
+        area: Rectangle<f64, Logical>,
+        (x, y): (f64, f64),
+        (width, height): (u32, u32),
+    ) {
+        if !self.remote_input_allowed() || width == 0 || height == 0 {
+            return;
+        }
+        let point = position_in(area, (x, y), (width, height));
+        self.pointer_motion(point, now().0);
+    }
+
+    /// The pointer to `(x, y)` of a frame `size` showing the screen `output`.
+    pub fn remote_motion_absolute(&mut self, output: &str, at: (f64, f64), size: (u32, u32)) {
+        let screen = self.space.outputs().find(|o| o.name() == output).cloned();
+        let Some(area) = screen.and_then(|o| self.space.output_geometry(&o)) else {
+            return;
+        };
+        self.remote_motion_in(area.to_f64(), at, size);
+    }
+
+    /// The pointer to `(x, y)` of a frame `size` showing the window of the foreign toplevel
+    /// `identifier`.
+    pub fn remote_motion_window(&mut self, identifier: &str, at: (f64, f64), size: (u32, u32)) {
+        let window = self.listed_window(identifier);
+        let Some(area) = window.and_then(|w| self.space.element_geometry(&w)) else {
+            return;
+        };
+        self.remote_motion_in(area.to_f64(), at, size);
+    }
+
+    /// `steps` of a wheel on `axis` (0: vertical, 1: horizontal).
+    pub fn remote_wheel(&mut self, axis: u32, steps: i32) {
+        if !self.remote_input_allowed() || self.picking_area() || steps == 0 {
+            return;
+        }
+        let Some(pointer) = self.seat.get_pointer() else {
+            return;
+        };
+        self.note_input();
+        let axis = match axis {
+            1 => smithay::backend::input::Axis::Horizontal,
+            _ => smithay::backend::input::Axis::Vertical,
+        };
+        let steps = steps.clamp(-MAX_WHEEL, MAX_WHEEL);
+        let frame = AxisFrame::new(now().0)
+            .source(AxisSource::Wheel)
+            .value(axis, 15.0 * f64::from(steps))
+            .v120(axis, 120 * steps);
+        pointer.axis(self, frame);
+        pointer.frame(self);
+    }
+
+    /// A key of `code` pressed or released, `held` the keys this client holds. Returns whether
+    /// it was taken.
+    pub fn remote_key_state(&mut self, code: u32, pressed: bool, held: &mut Vec<u32>) -> bool {
+        if pressed {
+            let refused = !self.remote_input_allowed()
+                || !is_keyboard_key(code)
+                || is_session_key(code, modifiers_of(held))
+                || held.contains(&code);
+            if refused {
+                return false;
+            }
+            held.push(code);
+        } else {
+            // Only a key this client holds is released.
+            let Some(at) = held.iter().position(|k| *k == code) else {
+                return false;
+            };
+            held.remove(at);
+        }
+        let state = match pressed {
+            true => KeyState::Pressed,
+            false => KeyState::Released,
+        };
+        self.keyboard_key(Keycode::new(code + 8), state, now().0);
+        true
+    }
+
+    /// The key that gives `sym` pressed, with Shift or AltGr when its level asks, or released
+    /// with them. Returns whether it was taken.
+    pub(crate) fn remote_keysym_state(
+        &mut self,
+        sym: u32,
+        pressed: bool,
+        held: &mut Pressed,
+    ) -> bool {
+        let time = now().0;
+        if !pressed {
+            let Some(at) = held.syms.iter().position(|(s, _, _)| *s == sym) else {
+                return false;
+            };
+            let (_, code, around) = held.syms.remove(at);
+            self.keyboard_key(Keycode::new(code + 8), KeyState::Released, time);
+            for key in around.iter().rev() {
+                self.keyboard_key(Keycode::new(key + 8), KeyState::Released, time);
+            }
+            return true;
+        }
+        if !self.remote_input_allowed() || held.syms.iter().any(|(s, _, _)| *s == sym) {
+            return false;
+        }
+        let Some((code, level)) = self.key_for(xkb::Keysym::new(sym)) else {
+            tracing::debug!(sym, "remote input: no key gives the symbol");
+            return false;
+        };
+        let all_held: Vec<u32> = (held.keys.iter())
+            .chain(held.syms.iter().flat_map(|(_, c, a)| a.iter().chain([c])))
+            .copied()
+            .collect();
+        if !is_keyboard_key(code) || is_session_key(code, modifiers_of(&all_held)) {
+            return false;
+        }
+        let shift_held = [KEY_LEFTSHIFT, 54].iter().any(|k| all_held.contains(k));
+        let mut around = Vec::new();
+        if level & 1 != 0 && !shift_held {
+            around.push(KEY_LEFTSHIFT);
+        }
+        if level & 2 != 0 && !all_held.contains(&KEY_RIGHTALT) {
+            around.push(KEY_RIGHTALT);
+        }
+        for key in &around {
+            self.keyboard_key(Keycode::new(key + 8), KeyState::Pressed, time);
+        }
+        self.keyboard_key(Keycode::new(code + 8), KeyState::Pressed, time);
+        held.syms.push((sym, code, around));
         true
     }
 
@@ -333,9 +526,9 @@ impl Dispatch<SherlockRemoteInputV1, Held> for State {
                 if state.remote_button(button, pressed)
                     && let Ok(mut held) = held.0.lock()
                 {
-                    held.retain(|b| *b != button);
+                    held.buttons.retain(|b| *b != button);
                     if pressed {
-                        held.push(button);
+                        held.buttons.push(button);
                     }
                 }
             }
@@ -348,16 +541,51 @@ impl Dispatch<SherlockRemoteInputV1, Held> for State {
             Request::Text { text, modifiers } => {
                 state.remote_text(&text, modifiers);
             }
+            Request::MotionAbsolute {
+                output,
+                x,
+                y,
+                width,
+                height,
+            } => state.remote_motion_absolute(&output, (x, y), (width, height)),
+            Request::MotionWindow {
+                identifier,
+                x,
+                y,
+                width,
+                height,
+            } => state.remote_motion_window(&identifier, (x, y), (width, height)),
+            Request::KeyState { code, pressed } => {
+                if let Ok(mut held) = held.0.lock()
+                    && !state.remote_key_state(code, pressed != 0, &mut held.keys)
+                    && pressed != 0
+                {
+                    tracing::info!(code, "remote input: a key refused");
+                }
+            }
+            Request::KeysymState { keysym, pressed } => {
+                if let Ok(mut held) = held.0.lock() {
+                    state.remote_keysym_state(keysym, pressed != 0, &mut held);
+                }
+            }
+            Request::Wheel { axis, steps } => state.remote_wheel(axis, steps),
             Request::Destroy => {}
             _ => {}
         }
     }
 
     fn destroyed(state: &mut Self, _: ClientId, _: &SherlockRemoteInputV1, held: &Held) {
-        // A button held by a device that goes is released.
-        let buttons = held.0.lock().map(|mut h| std::mem::take(&mut *h));
-        for button in buttons.unwrap_or_default() {
+        // What a device that goes held is released.
+        let pressed = held.0.lock().map(|mut h| std::mem::take(&mut *h));
+        let mut pressed = pressed.unwrap_or_default();
+        for button in std::mem::take(&mut pressed.buttons) {
             state.remote_button(button, false);
+        }
+        for code in pressed.keys.clone() {
+            state.remote_key_state(code, false, &mut pressed.keys);
+        }
+        for sym in pressed.syms.iter().map(|(s, _, _)| *s).collect::<Vec<_>>() {
+            state.remote_keysym_state(sym, false, &mut pressed);
         }
     }
 }
@@ -376,5 +604,30 @@ mod tests {
         assert!(!is_session_key(KEY_DELETE, CTRL));
         assert!(!is_session_key(KEY_BACKSPACE, 0));
         assert!(KEYS.iter().all(|k| *k != 0));
+    }
+
+    #[test]
+    fn the_keys_of_a_keyboard_but_the_power_ones() {
+        assert!(is_keyboard_key(30));
+        assert!(is_keyboard_key(KEY_LEFTMETA));
+        assert!(!is_keyboard_key(0));
+        assert!(!is_keyboard_key(116), "power");
+        assert!(!is_keyboard_key(205), "suspend");
+        assert!(!is_keyboard_key(MAX_KEY + 1));
+        assert_eq!(modifiers_of(&[KEY_RIGHTCTRL, KEY_RIGHTALT]), CTRL | ALT);
+        assert_eq!(modifiers_of(&[KEY_LEFTSHIFT]), 0);
+    }
+
+    #[test]
+    fn a_point_of_a_frame_is_scaled_to_its_area_and_kept_inside() {
+        let area = Rectangle::new((1920.0, 0.0).into(), (1280.0, 800.0).into());
+        // A frame in pixels at scale 2.
+        let at = position_in(area, (1280.0, 400.0), (2560, 1600));
+        assert_eq!((at.x, at.y), (1920.0 + 640.0, 200.0));
+        let edge = position_in(area, (1e9, -5.0), (2560, 1600));
+        assert!(edge.x < 1920.0 + 1280.0 && edge.x > 1920.0 + 1279.0);
+        assert_eq!(edge.y, 0.0);
+        let nan = position_in(area, (f64::NAN, 0.0), (2560, 1600));
+        assert_eq!(nan.x, 1920.0);
     }
 }

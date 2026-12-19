@@ -16,7 +16,8 @@
 //! - `Send(number, text)` (a number, or the addresses of a group separated by `,`),
 //!   `Retry(id)`, `MarkRead(key)`, `SaveAttachment(id, part)`: the attachment comes as a file
 //!   into « Téléchargements » (`files`).
-//! - `SearchContacts(query) → a(ss)`, `ContactName(number) → s`: the phone's contacts.
+//! - `SearchContacts(query) → a(ss)`, `ListContacts() → a(sasas)`, `ContactName(number) → s`:
+//!   the phone's contacts.
 //! - `CallList() → a(sssbxay)` (lot AN-09, `calls`): the phone's call now, if any: number,
 //!   name, `ringing` or `talking`, whether its ringer was muted from here, since (seconds), the
 //!   contact's photo (JPEG, or empty). `Recent() → a(sssx)`: the calls of the session, the most
@@ -319,6 +320,14 @@ impl PhoneObject {
         self.lock()
             .shown()
             .map(|(_, h)| messages::search(h.store.contacts(), &query))
+            .unwrap_or_default()
+    }
+
+    /// Every contact, by name (case ignored): its name, numbers and e-mail addresses.
+    fn list_contacts(&self) -> Vec<phone::vcard::Listed> {
+        self.lock()
+            .shown()
+            .map(|(_, h)| phone::vcard::list(h.store.contacts()))
             .unwrap_or_default()
     }
 

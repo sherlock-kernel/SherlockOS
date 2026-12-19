@@ -6519,3 +6519,270 @@ fn icloud_drive_shows_its_states_its_menu_its_banner_and_its_card() {
     let labels = menu_labels(&bench.app.menu_items(true));
     assert!(!labels.iter().any(|l| l.contains("Télécharger maintenant")));
 }
+
+/// A photo as Apple renders it, for the captures of Photos iCloud: a sky, a sun or a moon, a
+/// horizon, in the colours of `palette`.
+fn rendering(path: &Path, palette: [[u8; 3]; 3]) {
+    let [sky, ground, sun] = palette;
+    let (width, height) = (360u32, 270u32);
+    let picture = image::RgbImage::from_fn(width, height, |x, y| {
+        let (fx, fy) = (x as f32 / width as f32, y as f32 / height as f32);
+        let horizon = 0.62 + 0.06 * (fx * 6.0).sin();
+        let (dx, dy) = (fx - 0.68, fy - 0.32);
+        if dx * dx + dy * dy * 0.56 < 0.008 {
+            return image::Rgb(sun);
+        }
+        let (from, light) = if fy < horizon {
+            (sky, 1.0 - fy / horizon * 0.35)
+        } else {
+            (ground, 0.85 - (fy - horizon) * 0.6)
+        };
+        image::Rgb(from.map(|c| (f32::from(c) * light).min(255.0) as u8))
+    });
+    picture.save(path).expect("rendering");
+}
+
+/// Photos iCloud (lot IC-09), a folder named as the service mounts it: « Photos iCloud » under
+/// « iCloud Drive » in the sidebar, the path bar from « Photos iCloud », a month of
+/// « Photothèque » as a grid of Apple's renderings, a HEIC and a video in iCloud only shown
+/// without their originals, the gallery's large picture from the rendering, a menu without what
+/// writes and with « Copier dans Images », a deletion refused, the banner while the library
+/// loads, the card without an account. Captures:
+/// `evidence-icloud-photos-{grid,menu,gallery,loading,card}-{dark,light}`.
+#[test]
+fn icloud_photos_shows_its_grid_its_menu_its_banners_and_its_card() {
+    use crate::app::{Command, ViewMode};
+    use crate::icloud::{Account, FileState, Library, Rendering, Standing};
+    use crate::preview::Preview;
+    let mut bench = Bench::new("icloud-photos");
+    crate::icloud::set_test_root(&bench.path("run/icloud/iCloud Drive"));
+    let root = bench.path("run/icloud/Photos iCloud");
+    crate::icloud::set_test_photos_root(&root);
+    crate::icloud::set_test_library(Library::Ready);
+    let month = root.join("Photothèque/2026/2026-12 décembre");
+    for folder in [
+        month.clone(),
+        root.join("Photothèque/2026/2026-11 novembre"),
+        root.join("Favoris"),
+        root.join("Vidéos"),
+        root.join("Albums/Famille"),
+        root.join(".renderings"),
+    ] {
+        fs::create_dir_all(folder).expect("folders");
+    }
+    let photos: [(&str, FileState, [[u8; 3]; 3]); 8] = [
+        (
+            "Café\u{2215}Plage.JPG",
+            FileState::Local,
+            [[120, 190, 235], [236, 214, 160], [255, 250, 225]],
+        ),
+        (
+            "IMG_0042.HEIC",
+            FileState::Cloud,
+            [[250, 150, 90], [70, 60, 110], [255, 236, 170]],
+        ),
+        (
+            "IMG_0042.MOV",
+            FileState::Cloud,
+            [[250, 150, 90], [70, 60, 110], [255, 236, 170]],
+        ),
+        (
+            "IMG_0043.MOV",
+            FileState::Cloud,
+            [[150, 200, 160], [40, 110, 60], [250, 250, 210]],
+        ),
+        (
+            "IMG_0044.PNG",
+            FileState::Cloud,
+            [[235, 238, 245], [200, 205, 220], [90, 130, 250]],
+        ),
+        (
+            "IMG_0047.HEIC",
+            FileState::Cloud,
+            [[160, 190, 230], [110, 120, 140], [255, 255, 255]],
+        ),
+        (
+            "IMG_0048.HEIC",
+            FileState::Downloading,
+            [[25, 30, 70], [40, 40, 60], [240, 240, 200]],
+        ),
+        (
+            "IMG_0049.JPG",
+            FileState::Cloud,
+            [[255, 200, 120], [200, 90, 60], [255, 245, 200]],
+        ),
+    ];
+    for (i, (name, state, palette)) in photos.iter().enumerate() {
+        let photo = month.join(name);
+        fs::write(&photo, "an original").expect("write");
+        crate::icloud::set_test_state(&photo, *state);
+        let picture = root.join(format!(".renderings/{i}-medium.jpg"));
+        rendering(&picture, *palette);
+        crate::icloud::set_test_rendering(&photo, Rendering::Thumbnail, &picture);
+        crate::icloud::set_test_rendering(&photo, Rendering::Preview, &picture);
+    }
+    bench.app.icloud_section = true;
+    bench.send(Message::Resized(iced::Size::new(1366.0, 768.0)));
+    bench.send(Message::ICloud(Account {
+        standing: Standing::Ready,
+        pending: 0,
+    }));
+    bench.send(Message::Go(Location::Folder(root.clone())));
+    bench.still();
+    assert_eq!(
+        bench.names(),
+        ["Albums", "Favoris", "Photothèque", "Vidéos"]
+    );
+    let crumbs: Vec<String> = bench.app.breadcrumb().into_iter().map(|(n, _)| n).collect();
+    assert_eq!(crumbs, ["Photos iCloud"]);
+    // The grid by default, as Photos shows a library.
+    assert_eq!(bench.app.view_mode, ViewMode::Icons);
+    bench.send(Message::Go(Location::Folder(month.clone())));
+    bench.still();
+    let crumbs: Vec<String> = bench.app.breadcrumb().into_iter().map(|(n, _)| n).collect();
+    assert_eq!(
+        crumbs,
+        ["Photos iCloud", "Photothèque", "2026", "2026-12 décembre"]
+    );
+    assert_eq!(bench.app.view_mode, ViewMode::Icons);
+    // In iCloud only, a HEIC and a video still show their picture: Apple's rendering.
+    let entry = |bench: &Bench, name: &str| {
+        bench
+            .app
+            .entries
+            .iter()
+            .find(|e| e.name == name)
+            .cloned()
+            .expect("listed")
+    };
+    for name in ["IMG_0042.HEIC", "IMG_0043.MOV", "Café\u{2215}Plage.JPG"] {
+        assert!(
+            bench.app.thumbnails.get(&entry(&bench, name)).is_some(),
+            "{name} has its thumbnail"
+        );
+    }
+    assert_eq!(entry(&bench, "IMG_0042.HEIC").cloud, Some(FileState::Cloud));
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        bench.app.settle();
+        capture_at(
+            &bench.app,
+            &format!("evidence-icloud-photos-grid-{theme}"),
+            (1366.0, 768.0),
+        );
+    }
+
+    // The menu: what reads and what copies out, iCloud's download; nothing that writes.
+    bench.click("IMG_0042.HEIC");
+    bench.key(Key::Named(Named::ContextMenu), Modifiers::empty());
+    let labels = open_menu(&bench);
+    for wanted in [
+        "Ouvrir",
+        "Télécharger maintenant",
+        "-Libérer de l'espace",
+        "Copier",
+        "Copier dans Images",
+    ] {
+        assert!(labels.iter().any(|l| l == wanted), "{wanted} in {labels:?}");
+    }
+    for refused in [
+        "Couper",
+        "Renommer",
+        "Dupliquer",
+        "Supprimer…",
+        "Conserver le téléchargement",
+    ] {
+        assert!(
+            !labels.iter().any(|l| l.contains(refused)),
+            "{refused} in {labels:?}"
+        );
+    }
+    bench.press(Named::Escape);
+    // Downloaded: it can be freed.
+    bench.click("Café\u{2215}Plage.JPG");
+    let labels = menu_labels(&bench.app.menu_items(true));
+    assert!(labels.contains(&"Libérer de l'espace".to_owned()));
+    // Nothing is made in the folder.
+    bench.app.selection.clear();
+    let labels = menu_labels(&bench.app.menu_items(false));
+    assert!(!labels.iter().any(|l| l.contains("Nouveau dossier")));
+    bench.app.show_preview = false;
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        bench.send(Message::Cursor(iced::Point::new(470.0, 230.0)));
+        bench.send(Message::RightClick(Some(1)));
+        bench.app.settle();
+        capture_at(
+            &bench.app,
+            &format!("evidence-icloud-photos-menu-{theme}"),
+            (1366.0, 768.0),
+        );
+        bench.send(Message::CloseMenu);
+    }
+    bench.app.show_preview = true;
+
+    // Deleting, renaming, pasting are refused, and the way out is said.
+    bench.click("IMG_0042.HEIC");
+    bench.press(Named::Delete);
+    assert!(bench.app.remote.confirm_delete.is_none());
+    assert!(month.join("IMG_0042.HEIC").exists());
+    let said = bench.app.notice.clone().expect("said");
+    assert!(said.text.contains("lecture seule"), "{}", said.text);
+    bench.press(Named::F2);
+    assert!(bench.app.renaming.is_none());
+    bench.app.notice = None;
+
+    // The gallery: the large picture of a HEIC in iCloud only, from its rendering.
+    bench.send(Message::Run(Command::View(ViewMode::Gallery)));
+    assert_eq!(bench.selected(), ["IMG_0042.HEIC"]);
+    assert!(matches!(bench.app.preview, Preview::Image(_)));
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        bench.app.settle();
+        capture_at(
+            &bench.app,
+            &format!("evidence-icloud-photos-gallery-{theme}"),
+            (1366.0, 768.0),
+        );
+    }
+    bench.send(Message::Run(Command::View(ViewMode::Icons)));
+
+    // The first walk of a large library: its banner, with the count.
+    crate::icloud::set_test_library(Library::Loading {
+        done: 1200,
+        total: 15_000,
+    });
+    bench.send(Message::Go(Location::Folder(root.join("Photothèque/2026"))));
+    bench.still();
+    assert!(bench.app.icloud_banner_shown());
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        bench.app.settle();
+        capture_at(
+            &bench.app,
+            &format!("evidence-icloud-photos-loading-{theme}"),
+            (1366.0, 768.0),
+        );
+    }
+    // Ready: no banner.
+    crate::icloud::set_test_library(Library::Ready);
+    bench.still();
+    assert!(!bench.app.icloud_banner_shown());
+
+    // No account: the card of the photos, its button to Control Room.
+    bench.send(Message::Go(Location::Folder(root.clone())));
+    bench.send(Message::ICloud(Account {
+        standing: Standing::SignedOut,
+        pending: 0,
+    }));
+    assert!(bench.app.icloud_card_shown());
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        bench.app.settle();
+        capture_at(
+            &bench.app,
+            &format!("evidence-icloud-photos-card-{theme}"),
+            (1366.0, 768.0),
+        );
+    }
+}

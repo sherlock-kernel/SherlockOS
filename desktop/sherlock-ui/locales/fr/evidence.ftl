@@ -542,3 +542,10 @@ evidence-icloud-delete-detail = { $count ->
     [one] L'élément reste 30 jours dans « Suppressions récentes », sur iCloud.com et tes appareils Apple.
    *[other] Les { $count } éléments restent 30 jours dans « Suppressions récentes », sur iCloud.com et tes appareils Apple.
 }
+evidence-icloud-photos = Photos iCloud
+evidence-icloud-photos-card-title = Tes photos iCloud, dans Evidence
+evidence-icloud-photos-card-line = Connecte ton compte Apple pour retrouver ta photothèque ici, rangée par mois, avec tes favoris, tes vidéos et tes albums. Une photo se télécharge quand tu l'ouvres.
+evidence-icloud-photos-offline = Hors ligne : les photos déjà téléchargées s'ouvrent, les autres reviendront avec la connexion.
+evidence-icloud-photos-loading = Chargement de ta photothèque : { $done } photos sur { $total }…
+evidence-icloud-photos-read-only = Photos iCloud est en lecture seule : copie une photo ailleurs pour la modifier.
+evidence-icloud-photos-copy-to-pictures = Copier dans Images

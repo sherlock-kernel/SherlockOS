@@ -204,7 +204,7 @@ impl Phonebook {
 }
 
 /// The phone book the fake phone gives.
-pub const PHONEBOOK: &str = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Claire Martin\r\nTEL;TYPE=CELL:06 12 34 56 78\r\nEND:VCARD\r\n\
+pub const PHONEBOOK: &str = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Claire Martin\r\nTEL;TYPE=CELL:06 12 34 56 78\r\nEMAIL:claire@example.org\r\nEND:VCARD\r\n\
 BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Maman\r\nTEL:+33 6 00 00 00 01\r\nEND:VCARD\r\n";
 
 /// The fake obexd.

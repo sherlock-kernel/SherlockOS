@@ -75,3 +75,31 @@ icloud-calendars-offline = Pas de connexion à Internet : la barre montre les �
 icloud-calendars-disconnect = Déconnecter
 icloud-calendars-error-wrong-password = Apple n'accepte pas ce mot de passe pour app. Vérifie-le ou crées-en un nouveau.
 icloud-calendars-error-revoked = Ce mot de passe pour app a été révoqué. Crées-en un nouveau, puis colle-le ici.
+
+# Photos iCloud (lot IC-09): the folders of the mount, what Evidence says of the library.
+icloud-photos-library = Photothèque
+icloud-photos-favorites = Favoris
+icloud-photos-videos = Vidéos
+icloud-photos-live = Live Photos
+icloud-photos-screenshots = Captures d'écran
+icloud-photos-panoramas = Panoramas
+icloud-photos-slow-motion = Ralentis
+icloud-photos-time-lapse = Accélérés
+icloud-photos-bursts = Rafales
+icloud-photos-albums = Albums
+icloud-photos-undated = Sans date
+icloud-photos-month = { $month ->
+    [1] janvier
+    [2] février
+    [3] mars
+    [4] avril
+    [5] mai
+    [6] juin
+    [7] juillet
+    [8] août
+    [9] septembre
+    [10] octobre
+    [11] novembre
+   *[12] décembre
+}
+icloud-error-indexing = iCloud prépare encore ta photothèque. Tes photos apparaîtront ici dès qu'elle sera prête, sans rien à faire.

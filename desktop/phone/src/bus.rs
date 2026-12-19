@@ -242,6 +242,13 @@ impl Phone {
         found
     }
 
+    /// Every contact, by name (case ignored): its name, numbers and e-mail addresses, for
+    /// « Contacts »' whole list.
+    fn list_contacts(&self) -> Vec<crate::vcard::Listed> {
+        let contacts = self.contacts.lock().unwrap_or_else(PoisonError::into_inner);
+        crate::vcard::list(&contacts)
+    }
+
     /// The name of `number` among the contacts, empty when none has it.
     fn contact_name(&self, number: &str) -> String {
         let contacts = self.contacts.lock().unwrap_or_else(PoisonError::into_inner);

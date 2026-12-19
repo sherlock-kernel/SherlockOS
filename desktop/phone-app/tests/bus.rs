@@ -214,16 +214,37 @@ fn the_keypad_dials_and_the_call_is_answered_muted_and_hung_up() {
 }
 
 #[test]
-fn contacts_are_searched_called_and_written_to() {
+fn contacts_are_listed_at_once_searched_called_and_written_to() {
     sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
     let mut bus = Bus::start("contacts");
     let state = serve(&mut bus, iphone());
     let mut app = started(&bus, Open::Window);
-    click(&mut app, "Contacts");
+    // Read with the phone, before « Contacts » is open: the whole list at once, no search.
     assert_eq!(app.contacts.as_ref().map(Vec::len), Some(3));
+    click(&mut app, "Contacts");
     assert!(shows(&app, "3 contacts de l'iPhone"));
+    for name in ["Irène Joliot", "Marie Curie", "Paul Langevin"] {
+        assert!(shows(&app, name), "{name} listed without a search");
+    }
+    for letter in ["I", "M", "P"] {
+        assert!(shows(&app, letter), "the section {letter}");
+    }
+    // The first shown on the right; another chosen, with its address.
+    assert_eq!(
+        app.contact_shown().map(|(_, p)| p.name.as_str()),
+        Some("Irène Joliot")
+    );
+    click(&mut app, "Marie Curie");
+    assert_eq!(
+        app.contact_shown().map(|(_, p)| p.name.as_str()),
+        Some("Marie Curie")
+    );
+    assert!(shows(&app, "marie@example.org"));
+    // The search filters the list as it is typed, accents ignored.
+    act(&mut app, Message::ContactsQuery("irene".into()));
+    assert_eq!(app.shown_contacts().len(), 1);
     act(&mut app, Message::ContactsQuery("paul".into()));
-    assert_eq!(app.contacts.as_ref().map(Vec::len), Some(1));
+    assert_eq!(app.shown_contacts().len(), 1);
     click(&mut app, "Appeler");
     assert_eq!(asked(&state), ["Dial +33698765432"]);
     click(&mut app, "Contacts");
@@ -233,6 +254,16 @@ fn contacts_are_searched_called_and_written_to() {
         Pane::Conversation("698765432".into()),
         "the conversation with that number"
     );
+    // A contact added on the phone: the list is read again with the count.
+    {
+        let mut s = state.lock().unwrap();
+        s.contacts
+            .push(("Albert Einstein".into(), "+41 79 000 00 00".into()));
+        s.contacts_count = 4;
+    }
+    act(&mut app, Message::Changed);
+    assert_eq!(app.contacts.as_ref().map(Vec::len), Some(4));
+    assert_eq!(app.contacts.as_ref().unwrap()[0].name, "Albert Einstein");
     sherlock_ui::i18n::set_thread_language(None);
 }
 
@@ -348,8 +379,9 @@ fn the_android_phones_conversations_are_read_answered_and_their_photos_saved() {
     click(&mut app, "Contacts");
     assert!(shows(&app, "2 contacts du téléphone"));
     assert_eq!(app.contacts.as_ref().map(Vec::len), Some(2));
+    assert!(shows(&app, "Paul Langevin"), "listed without a search");
     act(&mut app, Message::ContactsQuery("paul".into()));
-    assert_eq!(app.contacts.as_ref().map(Vec::len), Some(1));
+    assert_eq!(app.shown_contacts().len(), 1);
 
     // KDE Connect cannot dial: said, with Bluetooth as the way; the calls of the session
     // beside (lot AN-09).
