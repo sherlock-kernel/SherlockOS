@@ -27,6 +27,12 @@ pub enum Part {
     Unavailable,
     /// The phone said no (contacts: « Synchroniser les contacts » off on the iPhone).
     Refused,
+    /// Notifications: the iPhone is bonded over BR/EDR only and opens no LE link, where ANCS
+    /// lives. It must be paired again from the iPhone (Control Room says how).
+    Classic,
+    /// Notifications: the LE link is up, BlueZ asked, the iPhone does not send yet (its
+    /// « Partager les notifications système » off, or its answer awaited).
+    Allow,
 }
 
 impl Part {
@@ -38,6 +44,8 @@ impl Part {
             Self::On => "on",
             Self::Unavailable => "unavailable",
             Self::Refused => "refused",
+            Self::Classic => "classic",
+            Self::Allow => "allow",
         }
     }
 
@@ -48,6 +56,8 @@ impl Part {
             "on" => Self::On,
             "unavailable" => Self::Unavailable,
             "refused" => Self::Refused,
+            "classic" => Self::Classic,
+            "allow" => Self::Allow,
             _ => Self::Waiting,
         }
     }
@@ -127,7 +137,7 @@ impl Phone {
         self.read(|s| s.connected)
     }
 
-    /// `off`, `waiting`, `pairing`, `on` or `unavailable`.
+    /// `off`, `waiting`, `pairing`, `classic`, `allow`, `on` or `unavailable`.
     #[zbus(property(emits_changed_signal = "false"))]
     fn notifications(&self) -> String {
         self.read(|s| s.notifications.key().to_owned())
