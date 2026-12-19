@@ -32,10 +32,24 @@ pub enum Spot {
 /// The heights of the last layout, in logical pixels.
 pub type Heights = RefCell<HashMap<(PaneId, Spot), f32>>;
 
+/// The tabs' places in the tab bar at the last frame, by their place in the bar: a tab
+/// dragged over the bar of a window goes between the tabs under the pointer.
+pub type TabPlaces = RefCell<HashMap<usize, Rectangle>>;
+
 /// What the wrapper notes.
 enum Record<'a> {
     Bounds(PaneId, &'a Places),
     Height((PaneId, Spot), &'a Heights),
+    Tab(usize, &'a TabPlaces),
+}
+
+/// Where a tab dropped at `x` goes among `count` tabs: before the first whose middle is past
+/// it, else at the end.
+pub fn tab_slot(places: &TabPlaces, count: usize, x: f32) -> usize {
+    let places = places.borrow();
+    (0..count)
+        .find(|index| places.get(index).is_some_and(|b| x < b.center_x()))
+        .unwrap_or(count)
 }
 
 /// The pane of `places` that holds `at`.
@@ -61,6 +75,18 @@ impl<'a, Message, Theme, Renderer> Placed<'a, Message, Theme, Renderer> {
     ) -> Self {
         Self {
             record: Record::Bounds(id, places),
+            content: content.into(),
+        }
+    }
+
+    /// Tab `index` of the bar, its bounds noted in `places` at each frame.
+    pub fn tab(
+        index: usize,
+        places: &'a TabPlaces,
+        content: impl Into<Element<'a, Message, Theme, Renderer>>,
+    ) -> Self {
+        Self {
+            record: Record::Tab(index, places),
             content: content.into(),
         }
     }
@@ -126,8 +152,14 @@ where
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        if let Record::Bounds(id, places) = &self.record {
-            places.borrow_mut().insert(*id, layout.bounds());
+        match &self.record {
+            Record::Bounds(id, places) => {
+                places.borrow_mut().insert(*id, layout.bounds());
+            }
+            Record::Tab(index, places) => {
+                places.borrow_mut().insert(*index, layout.bounds());
+            }
+            Record::Height(..) => {}
         }
         self.content.as_widget().draw(
             &tree.children[0],

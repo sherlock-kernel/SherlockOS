@@ -15,12 +15,15 @@ use sherlock_ui::theme;
 
 use crate::app::{App, Message};
 use crate::pane::Launch;
+use crate::windows::Windows;
 
 /// Desktop identifier of the application, as in `inquiry.desktop`.
 pub const APP_ID: &str = "inquiry";
 
-fn window() -> IcedXdgWindowSettings {
-    let (width, height) = look::WINDOW;
+/// A window's settings: its size, as designed unless `size` is given (that of the window a tab
+/// is torn off from).
+pub fn window(size: Option<iced::Size>) -> IcedXdgWindowSettings {
+    let (width, height) = size.map_or(look::WINDOW, |size| (size.width, size.height));
     IcedXdgWindowSettings {
         // Surface-local (logical) pixels: the runtime scales them to the output.
         size: PixelSize::try_px(width as u32, height as u32),
@@ -30,7 +33,7 @@ fn window() -> IcedXdgWindowSettings {
     }
 }
 
-/// Runs the window until its last tab closes.
+/// Runs the windows until the last one closes.
 pub fn run(
     launch: Launch,
     host: Option<crate::args::HostStart>,
@@ -44,7 +47,7 @@ pub fn run(
     }
     let boot = move || {
         let client = sherlock_app::conversations::client();
-        let mut app = App::new(launch.clone(), client);
+        let mut app = App::new(launch.clone(), client.clone());
         // A host's tab asked on the command line (lot T-25).
         app.hosts.start.clone_from(&host);
         // The choices that last (lot T-12), before the first frame.
@@ -56,17 +59,16 @@ pub fn run(
             .unwrap_or_default();
         app.apply_prefs(prefs);
         app.load_history();
-        let open = app.open_window(window());
-        (app, open)
+        Windows::new(app, client)
     };
-    iced_exwlshell::daemon(boot, namespace, App::update, App::view_window)
-        .title(|app: &App, _| Some(app.title()))
-        .theme(|_: &App, _| Some(theme::window_theme()))
-        .style(|_: &App, _| iced::theme::Style {
+    iced_exwlshell::daemon(boot, namespace, Windows::update, Windows::view)
+        .title(|windows: &Windows, id| windows.title(id))
+        .theme(|_: &Windows, _| Some(theme::window_theme()))
+        .style(|_: &Windows, _| iced::theme::Style {
             background_color: sherlock_ui::color::TRANSPARENT.into(),
             text_color: sherlock_ui::color::palette().text_primary.into(),
         })
-        .subscription(App::subscription)
+        .subscription(Windows::subscription)
         .settings(crate::settings())
         .wl_settings(ExWlSettings {
             // No layer surface: the window is the program's only surface.
