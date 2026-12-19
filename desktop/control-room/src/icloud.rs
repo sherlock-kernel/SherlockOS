@@ -1,7 +1,8 @@
 //! « Compte Apple » on « Appareils Apple » (lot IC-05, ADR 0077, `docs/icloud.md`): Control
 //! Room's view of `sherlockos-icloud` on the session bus (`org.sherlockos.ICloud1`). It reads the
 //! account's properties, each call in a task with a time limit, and sends the form's Apple ID and
-//! password, the code, the text message asked, « Réessayer » and « Se déconnecter ». The service
+//! password, the code, the text message asked, « Réessayer », « Demander l'approbation sur
+//! l'iPhone » (ADP's, lot IC-10) and « Se déconnecter ». The service
 //! talks to Apple; nothing here does. The password is emptied from the form once sent.
 
 use std::collections::HashMap;
@@ -26,7 +27,8 @@ pub const CODE_LENGTH: usize = 6;
 /// What the service says.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Read {
-    /// `signed-out`, `signing-in`, `needs-code`, `ready`, `offline`, `needs-password`, `blocked`.
+    /// `signed-out`, `signing-in`, `needs-code`, `ready`, `offline`, `needs-password`, `blocked`,
+    /// `approving` (ADP's approval awaited, lot IC-10).
     pub state: String,
     pub apple_id: String,
     pub name: String,
@@ -60,7 +62,7 @@ impl Read {
     pub fn signed_in(&self) -> bool {
         matches!(
             self.state.as_str(),
-            "ready" | "offline" | "needs-password" | "blocked"
+            "ready" | "offline" | "needs-password" | "blocked" | "approving"
         )
     }
 }
@@ -90,6 +92,8 @@ pub enum Msg {
     SendCode,
     Sms(u32),
     Retry,
+    /// « Demander l'approbation sur l'iPhone » (lot IC-10).
+    Approve,
     /// « Se déconnecter » asked: the confirmation shows.
     AskSignOut,
     /// The confirmation, or « Annuler » (`false`).
@@ -270,6 +274,17 @@ impl Icloud {
                 self.sent = true;
                 Task::perform(call(Call::Retry), |()| Msg::Done)
             }
+            Msg::Approve => {
+                let adp = self
+                    .read
+                    .as_ref()
+                    .is_some_and(|r| r.state == "blocked" && sherlock_ui::icloud::is_adp(&r.error));
+                if !adp || self.sent {
+                    return Task::none();
+                }
+                self.sent = true;
+                Task::perform(call(Call::Approve), |()| Msg::Done)
+            }
             Msg::AskSignOut => {
                 self.asking_sign_out = true;
                 Task::none()
@@ -429,6 +444,7 @@ enum Call {
     Code(String, u32),
     Sms(u32),
     Retry,
+    Approve,
     SignOut,
 }
 
@@ -467,6 +483,10 @@ async fn call(call: Call) {
             }
             Call::Retry => {
                 bus.call_method(Some(NAME), PATH, Some(NAME), "Retry", &())
+                    .await?
+            }
+            Call::Approve => {
+                bus.call_method(Some(NAME), PATH, Some(NAME), "Approve", &())
                     .await?
             }
             Call::SignOut => {
@@ -572,6 +592,37 @@ mod tests {
             ..Calendars::default()
         })));
         assert!(icloud.app_password.is_empty());
+    }
+
+    #[test]
+    fn the_approval_is_asked_only_while_adp_blocks_and_once() {
+        let mut icloud = with("ready");
+        let _ = icloud.update(Msg::Approve);
+        assert!(!icloud.sent);
+        for error in ["adp", "adp-denied", "adp-expired"] {
+            let mut icloud = Icloud {
+                read: Some(Read {
+                    state: "blocked".to_owned(),
+                    error: error.to_owned(),
+                    ..Read::default()
+                }),
+                ..Icloud::default()
+            };
+            let _ = icloud.update(Msg::Approve);
+            assert!(icloud.sent, "{error}");
+        }
+        let mut web = Icloud {
+            read: Some(Read {
+                state: "blocked".to_owned(),
+                error: "web-access-off".to_owned(),
+                ..Read::default()
+            }),
+            ..Icloud::default()
+        };
+        let _ = web.update(Msg::Approve);
+        assert!(!web.sent);
+        // Awaited, the account is still signed in: « Se déconnecter » stays.
+        assert!(with("approving").read.unwrap().signed_in());
     }
 
     #[test]

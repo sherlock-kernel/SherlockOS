@@ -42,7 +42,13 @@ icloud-error-refused = Apple refuse la connexion pour le moment. Réessaie dans 
 icloud-error-offline = Pas de connexion à Internet.
 icloud-error-terms = Apple demande d'accepter de nouvelles conditions. Ouvre icloud.com dans un navigateur, accepte-les, puis touche « Réessayer ».
 icloud-error-web-access-off = L'accès aux données iCloud sur le Web est désactivé. Active-le sur ton iPhone (Réglages › ton nom › iCloud › Accéder aux données iCloud sur le Web), puis touche « Réessayer ».
-icloud-error-adp = La Protection avancée des données est activée sur ce compte : iCloud Drive et Photos iCloud ne sont lisibles que sur tes appareils Apple. Pour les retrouver ici, désactive-la sur ton iPhone (Réglages › ton nom › iCloud › Protection avancée des données), puis touche « Réessayer ».
+icloud-error-adp = La Protection avancée des données est activée sur ce compte : iCloud Drive et Photos iCloud ne s'ouvrent ici qu'une fois l'accès approuvé sur un de tes appareils Apple.
+icloud-error-adp-denied = La demande n'a pas été approuvée. Redemande-la, puis touche « Autoriser » sur ton iPhone dans les cinq minutes.
+icloud-error-adp-expired = L'approbation donnée sur ton iPhone a expiré : iCloud Drive et Photos iCloud attendent une nouvelle approbation.
+icloud-approve = Demander l'approbation sur l'iPhone
+icloud-approving = Approuve la demande sur ton iPhone…
+icloud-approving-note = Une demande d'accès aux données iCloud s'affiche sur ton iPhone et tes autres appareils Apple. Déverrouille-en un et touche « Autoriser » : SherlockOS attend ta réponse pendant cinq minutes.
+icloud-adp-off = Autre solution : désactiver la Protection avancée des données sur ton iPhone (Réglages › ton nom › iCloud › Protection avancée des données), puis toucher « Réessayer ». L'accès aux données iCloud sur le Web doit rester activé dans les deux cas.
 icloud-error-not-signing-in = La connexion a été interrompue. Recommence-la.
 icloud-error-unexpected = iCloud a répondu de façon inattendue. Réessaie plus tard.
 

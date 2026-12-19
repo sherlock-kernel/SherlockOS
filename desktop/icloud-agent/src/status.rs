@@ -20,6 +20,9 @@ pub enum State {
     /// Signed in but iCloud refuses its data: ADP, the web access off, new terms, or Apple
     /// refusing for a while. `Status::error` says which.
     Blocked,
+    /// ADP's approval was asked on the trusted devices and is awaited (lot IC-10): the service
+    /// polls Apple until the user approves, or gives up (`adp-denied`).
+    Approving,
 }
 
 impl State {
@@ -32,6 +35,7 @@ impl State {
             Self::Offline => "offline",
             Self::NeedsPassword => "needs-password",
             Self::Blocked => "blocked",
+            Self::Approving => "approving",
         }
     }
 
@@ -44,6 +48,7 @@ impl State {
             "offline" => Self::Offline,
             "needs-password" => Self::NeedsPassword,
             "blocked" => Self::Blocked,
+            "approving" => Self::Approving,
             _ => return None,
         })
     }

@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use icloud::{Account, Client, Endpoints, Error, SessionData, Step};
+use icloud::{Account, Approval, Client, Endpoints, Error, SessionData, Step};
 use zeroize::Zeroizing;
 
 use crate::status::{State, Status};
@@ -14,6 +14,10 @@ use crate::vault::Vault;
 
 /// How long nothing is asked to Apple after it refused (ADR 0077).
 pub const PAUSE: Duration = Duration::from_secs(15 * 60);
+
+/// How long ADP's approval is awaited on the trusted devices before the service gives up
+/// (lot IC-10): the user has time to find and unlock the iPhone.
+pub const APPROVAL: Duration = Duration::from_secs(5 * 60);
 
 /// Hears the session each time it is kept, and `None` at sign-out.
 pub type Watch = Box<dyn FnMut(Option<&SessionData>)>;
@@ -33,6 +37,11 @@ pub enum Command {
     SendSms(u32),
     /// The user asks again (after ADP, the web access, Apple refusing, the network).
     Retry,
+    /// « Demander l'approbation sur l'iPhone »: ADP's approval asked on the trusted devices
+    /// (lot IC-10).
+    Approve,
+    /// The timer while the approval is awaited: Apple asked whether it came.
+    Poll,
     /// The timer or a wake-up: the kept session renewed.
     Renew,
     SignOut,
@@ -57,6 +66,8 @@ pub struct Agent<V: Vault> {
     cache: Option<PathBuf>,
     /// Hears the session each time it is kept, and `None` at sign-out (iCloud Drive's clients).
     watch: Option<Watch>,
+    /// When ADP's approval was asked, while it is awaited.
+    approving: Option<SystemTime>,
 }
 
 fn seconds(time: SystemTime) -> u64 {
@@ -76,6 +87,7 @@ impl<V: Vault> Agent<V> {
             status: Status::default(),
             cache,
             watch: None,
+            approving: None,
         };
         if let Some(data) = agent
             .vault
@@ -114,7 +126,7 @@ impl<V: Vault> Agent<V> {
         self.client.is_some()
             && matches!(
                 self.status.state,
-                State::Ready | State::Offline | State::Blocked
+                State::Ready | State::Offline | State::Blocked | State::Approving
             )
     }
 
@@ -145,6 +157,14 @@ impl<V: Vault> Agent<V> {
                 Vec::new()
             }
             Command::Retry | Command::Renew => self.renew(now),
+            Command::Approve => {
+                self.approve(now, publish);
+                Vec::new()
+            }
+            Command::Poll => {
+                self.poll(now);
+                Vec::new()
+            }
             Command::SignOut => {
                 self.sign_out();
                 Vec::new()
@@ -271,9 +291,86 @@ impl<V: Vault> Agent<V> {
         }
     }
 
-    /// The kept session renewed: `validate`, then `accountLogin` with its tokens.
+    /// « Demander l'approbation sur l'iPhone »: only while ADP blocks the account.
+    fn approve(&mut self, now: SystemTime, publish: &mut dyn FnMut(&Status)) {
+        let adp = Error::from_id(&self.status.error).is_some_and(|e| e.adp());
+        if self.status.state != State::Blocked || !adp || self.paused(now) {
+            return;
+        }
+        let Some(client) = self.client.as_mut() else {
+            return;
+        };
+        self.status.state = State::Approving;
+        self.status.error.clear();
+        self.approving = Some(now);
+        publish(&self.status);
+        let result = client.ask_approval();
+        self.approval(result, now);
+    }
+
+    /// One round of the approval awaited, or the end of its time.
+    fn poll(&mut self, now: SystemTime) {
+        if self.status.state != State::Approving {
+            return;
+        }
+        let Some(client) = self.client.as_mut() else {
+            return;
+        };
+        let asked = self.approving.unwrap_or(now);
+        if now.duration_since(asked).unwrap_or_default() >= APPROVAL {
+            client.stop_approval();
+            self.approving = None;
+            self.failed(Error::AdpDenied, State::Offline, now);
+            return;
+        }
+        let result = client.poll_approval();
+        self.approval(result, now);
+    }
+
+    /// Where a round of the approval leaves the account.
+    fn approval(&mut self, result: Result<Approval, Error>, now: SystemTime) {
+        match result {
+            // Still awaited; the network gone for a moment is tried again at the next round.
+            Ok(Approval::Waiting) | Err(Error::Offline) => {}
+            // The web session ended meanwhile: renewed, and the approval awaited still.
+            Err(Error::Expired) => {
+                let Some(client) = self.client.as_mut() else {
+                    return;
+                };
+                match client.resume() {
+                    Ok(_) => {}
+                    Err(error) if error.adp() || error == Error::Offline => {}
+                    Err(error) => {
+                        self.approving = None;
+                        client.stop_approval();
+                        self.failed(error, State::Offline, now);
+                    }
+                }
+            }
+            Ok(Approval::Approved) => {
+                self.approving = None;
+                let Some(client) = self.client.as_mut() else {
+                    return;
+                };
+                match client.resume() {
+                    Ok(account) => self.ready(&account),
+                    Err(error) => self.failed(error, State::Offline, now),
+                }
+            }
+            Err(error) => {
+                self.approving = None;
+                if let Some(client) = self.client.as_mut() {
+                    client.stop_approval();
+                }
+                self.failed(error, State::Offline, now);
+            }
+        }
+    }
+
+    /// The kept session renewed: `validate`, then `accountLogin` with its tokens. Not while
+    /// ADP's approval is awaited: the polls say more.
     fn renew(&mut self, now: SystemTime) -> Vec<Effect> {
-        if !self.has_session() || self.paused(now) {
+        if !self.has_session() || self.paused(now) || self.status.state == State::Approving {
             return Vec::new();
         }
         let Some(client) = self.client.as_mut() else {
@@ -339,7 +436,11 @@ impl<V: Vault> Agent<V> {
         match error {
             // Signed in, but iCloud's data is out of reach: the session is kept, « Réessayer »
             // comes back to it without the password.
-            Error::Adp | Error::WebAccessOff | Error::Terms => {
+            Error::Adp
+            | Error::AdpDenied
+            | Error::AdpExpired
+            | Error::WebAccessOff
+            | Error::Terms => {
                 if let Some(client) = &self.client {
                     self.status.apple_id = client.session().account.clone();
                 }
@@ -365,6 +466,7 @@ impl<V: Vault> Agent<V> {
         if let Some(mut client) = self.client.take() {
             client.sign_out();
         }
+        self.approving = None;
         if let Some(watch) = self.watch.as_mut() {
             watch(None);
         }

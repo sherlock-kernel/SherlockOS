@@ -86,6 +86,8 @@ pub struct Client {
     asked: Option<Instant>,
     /// A sign-in waits for its code.
     waiting: bool,
+    /// ADP's approval under way (lot IC-10).
+    pub(crate) approval: Option<crate::pcs::Asking>,
 }
 
 impl std::fmt::Debug for Client {
@@ -154,14 +156,6 @@ struct LoginAnswer {
     terms_update_needed: bool,
 }
 
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
-struct WebAccess {
-    is_web_access_allowed: Option<bool>,
-    #[serde(rename = "isICDRSDisabled")]
-    is_icdrs_disabled: bool,
-}
-
 /// Apple's error code in an answer, if it has one: `serviceErrors[0].code`, or `errorCode`.
 fn service_code(body: &[u8]) -> String {
     let Ok(value) = serde_json::from_slice::<Value>(body) else {
@@ -224,6 +218,7 @@ impl Client {
             data: data.unwrap_or_default(),
             asked: None,
             waiting: false,
+            approval: None,
         })
     }
 
@@ -750,25 +745,18 @@ impl Client {
         Ok(account)
     }
 
-    /// Whether the web access is allowed and ADP is off (`requestWebAccessState`).
+    /// Whether the web access is allowed (`requestWebAccessState`), and with ADP on, the PCS
+    /// cookies of the approval asked again (lot IC-10).
     fn web_access(&mut self) -> Result<(), Error> {
-        let answer = self.setup_call(
-            "requestWebAccessState",
-            "/requestWebAccessState",
-            json!({}),
-            true,
-        )?;
-        if !answer.ok() {
-            // An account Apple does not answer for is let through: the services say more.
-            tracing::info!(status = answer.status, "no web access state");
+        // An account Apple does not answer for is let through: the services say more.
+        let Some(state) = self.web_access_state()? else {
             return Ok(());
-        }
-        let state: WebAccess = serde_json::from_slice(&answer.body).unwrap_or_default();
+        };
         if state.is_web_access_allowed == Some(false) {
             return Err(Error::WebAccessOff);
         }
         if state.is_icdrs_disabled {
-            return Err(Error::Adp);
+            return self.refresh_pcs(&state);
         }
         Ok(())
     }
@@ -814,5 +802,6 @@ impl Client {
         self.data = SessionData::default();
         self.waiting = false;
         self.asked = None;
+        self.approval = None;
     }
 }
