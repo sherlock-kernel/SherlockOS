@@ -2319,7 +2319,7 @@ pub fn regex_escaped(text: &str) -> String {
 
 /// Ctrl + Shift + N: another window, its own process.
 fn new_window() {
-    let Ok(program) = std::env::current_exe() else {
+    let Ok(program) = sherlock_ui::program::own() else {
         return;
     };
     let mut command = std::process::Command::new(program);

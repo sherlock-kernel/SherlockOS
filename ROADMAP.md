@@ -776,6 +776,7 @@ screenshots.
 | AD-07 | Control Room's « Appareils Apple » page: the card, the name others see, who can send | Done (#1209) |
 | AD-08 | The documentation and the manual test plan for the reference laptop | Done with AD-07 (#1209): `docs/apple-devices.md`, `docs/apple-devices-test-plan.md` (the desktop steps); the owner's test on the reference laptop to come |
 | AD-09 | Where the time of a receive goes: one journal line per step with its duration and the transfer's KB/s; the agent woken by Owly's output; the MT7921's speed explained (hidden access point, no Block Ack) and its tests in the plan | Done (#1286); the owner's timed receives and step 9 to come |
+| AD-10 | AirDrop on the MediaTek cards without an mt76 of our own (ADR 0081): the desktop's MT7925 was refused for its router's channel (60), not for its driver; Owly's patch 0004 runs exclusive mode there; Owly's hwsim test in the CI (`ci-owly.yml`); the owner's checks on both cards (test plan, step 10) | In progress; the owner's test to come |
 
 ## iCloud
 
@@ -791,14 +792,14 @@ FUSE, the state of each file, a fake iCloud server for every test.
 | IC-03 | iCloud Drive's calls: folders listed, a file downloaded with a bound, sent in three steps, folders created, items renamed, moved and put in the trash; names cleaned; against the fake server | Done (#1370) |
 | IC-04 | `sherlockos-icloud`: `org.sherlockos.ICloud1` on the session bus, the session in the Secret Service keyring, renewed at the start, after a sleep and every 6 hours, « Se déconnecter » that wipes everything, the pause after Apple refuses; the session and the package | Done (#1375) |
 | IC-05 | Control Room: « Compte Apple » first on « Appareils Apple » (shown always): the form, the six boxes of the code, « Recevoir un SMS », the errors in French, the account once signed in, « Se déconnecter » | Done (#1379) |
-| IC-06 | The FUSE file system of iCloud Drive: the tree from the cache, a file downloaded when opened, sent when closed, the state of each file as an extended attribute, the cache's room, offline | Planned |
+| IC-06 | The FUSE file system of iCloud Drive: the tree from the cache, a file downloaded when opened, sent when closed, the state of each file as an extended attribute, the cache's room, offline | Done (#1392) |
 | IC-07 | Evidence: the « iCloud » section with « iCloud Drive », the state of each file, « Télécharger maintenant », « Toujours conserver sur cet appareil », « Libérer de l'espace », the offline banner, the onboarding card | Planned |
 | IC-08 | iCloud Photos' calls: the library by pages, the smart albums, the user's albums, the originals, the Live Photos' videos, the renderings; against the fake server | Done (#1391) |
 | IC-09 | « Photos iCloud » in the file system and Evidence: « Photothèque » by month, « Favoris », « Vidéos », the albums, thumbnails from Apple's renderings, HEIC and Live Photos | Planned |
 | IC-10 | Advanced Data Protection: the approval on a trusted device (`enableDeviceConsentForPCS`, `requestPCS`), asked again when it expires | Planned |
 | IC-11 | Calendars: CalDAV with an app-specific password, the events in the bar's calendar panel | Done (#1418) |
 | IC-12 | Contacts: CardDAV with the same password, in the launcher's search | Done (#1419) |
-| IC-13 | The owner's test plan on his account (`docs/icloud-test-plan.md`) | Planned |
+| IC-13 | The owner's test plan on his account (`docs/icloud-test-plan.md`) | Done (#1425) |
 
 ## Phone Link
 
