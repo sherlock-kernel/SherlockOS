@@ -130,10 +130,10 @@ index 59dcb0c..03958ef 100644
      fn ap_peer_sta_requires_exclusive_mode() {
          for mode in ["shared", "active-monitor", "concurrent"] {
 diff --git a/crates/owly-radio/tests/hwsim.rs b/crates/owly-radio/tests/hwsim.rs
-index 73ffafd..aff6c9b 100644
+index 73ffafd..dd25f2f 100644
 --- a/crates/owly-radio/tests/hwsim.rs
 +++ b/crates/owly-radio/tests/hwsim.rs
-@@ -105,6 +105,19 @@ fn modes_on_hwsim() {
+@@ -105,6 +105,22 @@ fn modes_on_hwsim() {
          }
          if hostapd {
              results.push(("shared", run_in(STA_NS, "shared")));
@@ -146,6 +146,9 @@ index 73ffafd..aff6c9b 100644
 +                    while kill -0 $pid 2>/dev/null; do sleep 0.1; done
 +                    sed s/^channel=6$/channel=1/ {d}/hostapd.conf > {d}/hostapd1.conf
 +                    hostapd -B -P {d}/hostapd.pid {d}/hostapd1.conf > {d}/hostapd1.log
++                    sleep 1
++                    kill -0 $(cat {d}/hostapd.pid)
++                    iw dev owlyap9 info | grep -q "channel 1 "
 +                '"#
 +            ));
 +            assert!(moved, "moving the AP to channel 1 failed");
@@ -153,7 +156,7 @@ index 73ffafd..aff6c9b 100644
          }
          results.push(("exclusive", run_in(STA_NS, "exclusive")));
          results.push(("active-monitor", run_in(STA_NS, "active-monitor")));
-@@ -188,12 +201,17 @@ fn wait_for(what: &str, limit: Duration, mut done: impl FnMut() -> bool) {
+@@ -188,12 +204,17 @@ fn wait_for(what: &str, limit: Duration, mut done: impl FnMut() -> bool) {
  
  /// The settings for this namespace's radio in one mode.
  fn settings(station: &str, mode: &str, run: &Path) -> Settings {
@@ -171,7 +174,7 @@ index 73ffafd..aff6c9b 100644
          [drivers."*"]
          status = "untested"
          mode = "shared"
-@@ -224,6 +242,7 @@ fn inner(scenario: &str) {
+@@ -224,6 +245,7 @@ fn inner(scenario: &str) {
      let rt = tokio::runtime::Runtime::new().unwrap();
      let played = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match scenario {
          "shared" => shared(&ops, station, run.path(), &rt),
@@ -179,7 +182,7 @@ index 73ffafd..aff6c9b 100644
          "exclusive" => exclusive(&ops, station, run.path(), &rt),
          "active-monitor" => active_monitor(&ops, station, run.path(), &rt),
          "pair" => pair(station, "exclusive", run.path(), &rt),
-@@ -290,6 +309,39 @@ fn shared(ops: &System, sta: &str, run: &Path, rt: &tokio::runtime::Runtime) {
+@@ -290,6 +312,42 @@ fn shared(ops: &System, sta: &str, run: &Path, rt: &tokio::runtime::Runtime) {
      let _ = sh(&format!("iw dev {sta} disconnect"));
  }
  
@@ -187,11 +190,14 @@ index 73ffafd..aff6c9b 100644
 +/// `exclusive_off_channel`, the probe says exclusive mode on 6, the cell
 +/// comes up there, and the station is given back as it was.
 +fn shared_off_channel(ops: &System, sta: &str, run: &Path, rt: &tokio::runtime::Runtime) {
++    // The station last saw the AP on 6: forget it, and ask for 2412 MHz.
++    let _ = sh(&format!("iw dev {sta} disconnect"));
 +    assert!(sh(&format!(
 +        "ip link set {sta} up
-+         iw dev {sta} connect owly-hwsim"
++         iw dev {sta} scan freq 2412 flush >/dev/null || true
++         iw dev {sta} connect owly-hwsim 2412"
 +    )));
-+    wait_for("association on channel 1", Duration::from_secs(10), || {
++    wait_for("association on channel 1", Duration::from_secs(20), || {
 +        ops.link_freq(sta) == Some(2412)
 +    });
 +    let sta_mac = ops.mac(sta).unwrap();
