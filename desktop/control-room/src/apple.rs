@@ -103,12 +103,10 @@ impl Apple {
 
     pub fn update(&mut self, message: Msg) -> Task<Msg> {
         match message {
+            // Without AirDrop too: « Recevoir » opens Quick Share's window alone (lot AN-13),
+            // whose state the agent says when it runs.
             Msg::Tick => {
                 self.look();
-                if !self.available {
-                    self.read = None;
-                    return Task::none();
-                }
                 Task::perform(read(), Msg::Read)
             }
             Msg::Read(read) => {

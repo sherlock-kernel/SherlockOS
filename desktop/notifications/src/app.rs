@@ -10,12 +10,16 @@ use iced::font::{Style, Weight};
 use iced::futures::channel::mpsc::{self, Receiver};
 use iced::futures::{Stream, StreamExt, stream};
 use iced::widget::{
-    Stack, column, container, float, image, mouse_area, pin, rich_text, row, sensor, span, svg,
-    text,
+    Stack, column, container, float, image, mouse_area, operation, pin, rich_text, row, sensor,
+    span, svg, text,
 };
-use iced::{Alignment, Element, Font, Length, Padding, Subscription, Task, Vector, mouse, window};
+use iced::{
+    Alignment, Element, Font, Length, Padding, Subscription, Task, Vector, keyboard, mouse, window,
+};
 use iced_exwlshell::actions::RegionActionCB;
-use iced_exwlshell::reexport::{ActivationTokenSink, Anchor, LayerSize, XdgActivationTokenV1State};
+use iced_exwlshell::reexport::{
+    ActivationTokenSink, Anchor, KeyboardInteractivity, LayerSize, XdgActivationTokenV1State,
+};
 use iced_exwlshell::shell::{ShellEvent, ShellReceiver};
 use iced_exwlshell::to_layer_message;
 use sherlock_ui::animated::hoverable;
@@ -26,7 +30,7 @@ use sherlock_ui::{color, typography};
 
 use crate::core::{Core, Event, Sink};
 use crate::layout::{self, OUT, SURFACE_WIDTH};
-use crate::model::{Icon, Notification, Urgency};
+use crate::model::{INLINE_REPLY, Icon, Notification, Urgency};
 use crate::picture;
 
 /// The messages of a bubble name it by its serial, not by the id of its notification: an id
@@ -55,6 +59,14 @@ pub enum Message {
     Options(u64),
     /// The screen of the bubbles, its logical height: as many bubbles show as it holds.
     Screen(f32),
+    /// « Répondre » (lot AN-04b): the bubble's reply field opens, with the keyboard.
+    Reply(u64),
+    /// Typed in the reply field.
+    ReplyInput(u64, String),
+    /// Enter or « Envoyer »: the reply goes to the application.
+    ReplySend(u64),
+    /// Escape: the reply fields close, nothing sent.
+    ReplyCancel,
 }
 
 /// The events of the core waiting for the interface, merged so that they stay few however
@@ -219,6 +231,8 @@ struct Bubble {
     expanded_leader: bool,
     /// Behind: the height of the bubble in front, so that its edge peeks out below it.
     front_height: Option<f32>,
+    /// Its reply field is open, with what is typed (lot AN-04b): its timer stays held.
+    reply: Option<String>,
 }
 
 pub struct Notifications {
@@ -235,6 +249,8 @@ pub struct Notifications {
     serials: u64,
     /// The applications whose pile is open: each of their bubbles shows whole.
     expanded: HashSet<String>,
+    /// The surface takes the keyboard: a reply field is open (lot AN-04b).
+    keyboard: bool,
 }
 
 impl Notifications {
@@ -250,6 +266,7 @@ impl Notifications {
             now: Duration::ZERO,
             serials: 0,
             expanded: HashSet::new(),
+            keyboard: false,
         }
     }
 
@@ -285,6 +302,12 @@ impl Notifications {
                     events.listen().filter_map(on_output)
                 }),
             frames,
+            // Escape closes a reply field.
+            if self.keyboard {
+                keyboard::listen().filter_map(on_key)
+            } else {
+                Subscription::none()
+            },
         ])
     }
 
@@ -299,7 +322,8 @@ impl Notifications {
                     bubble.slide.retarget(now, f64::from(OUT));
                 }
                 // A bubble still out of sight has nothing to slide: it goes at once.
-                return self.sweep().unwrap_or_else(|| self.relayout(false));
+                let swept = self.sweep().unwrap_or_else(|| self.relayout(false));
+                return Task::batch([swept, self.keyboard_follows()]);
             }
             Message::Measured(serial, height) => {
                 let bubble = self.bubbles.iter_mut().find(|b| b.serial == serial);
@@ -331,7 +355,9 @@ impl Notifications {
                     bubble.close = Fade::new(shown, target, now, ui::CLOSE_FADE);
                     bubble.pressed &= held;
                 }
-                if let Some(id) = self.live(serial) {
+                // A reply under way keeps its timer held when the pointer goes.
+                let replying = self.bubble_mut(serial).is_some_and(|b| b.reply.is_some());
+                if let Some(id) = self.live(serial).filter(|_| !replying) {
                     self.core.hold(id, held);
                 }
             }
@@ -396,10 +422,83 @@ impl Notifications {
                 }
             }
             Message::Screen(height) => self.core.set_screen_height(height),
+            Message::Reply(serial) => return self.open_reply(serial),
+            Message::ReplyInput(serial, typed) => {
+                if let Some(field) = self.bubble_mut(serial).and_then(|b| b.reply.as_mut()) {
+                    *field = typed;
+                }
+            }
+            Message::ReplySend(serial) => {
+                let typed = self.bubble_mut(serial).and_then(|b| b.reply.clone());
+                if let (Some(typed), Some(id)) = (typed, self.live(serial))
+                    && self.core.reply(id, &typed)
+                {
+                    if let Some(bubble) = self.bubble_mut(serial) {
+                        bubble.reply = None;
+                    }
+                    return self.keyboard_follows();
+                }
+            }
+            Message::ReplyCancel => {
+                let mut released = Vec::new();
+                for bubble in &mut self.bubbles {
+                    if bubble.reply.take().is_some() && !bubble.leaving && !bubble.hovered {
+                        released.push(bubble.note.id);
+                    }
+                }
+                for id in released {
+                    self.core.hold(id, false);
+                }
+                return self.keyboard_follows();
+            }
             Message::Theme(theme) => color::set_active(theme),
             _ => {}
         }
         Task::none()
+    }
+
+    /// Opens the reply field of bubble `serial`: its timer held, the keyboard taken by the
+    /// surface and given to the field.
+    fn open_reply(&mut self, serial: u64) -> Task<Message> {
+        let Some(id) = self.live(serial) else {
+            return Task::none();
+        };
+        if let Some(bubble) = self.bubble_mut(serial)
+            && bubble.note.reply.is_some()
+            && bubble.reply.is_none()
+        {
+            bubble.reply = Some(String::new());
+            bubble.options = false;
+        }
+        self.core.hold(id, true);
+        Task::batch([
+            self.keyboard_follows(),
+            operation::focus(reply_field(serial)),
+        ])
+    }
+
+    /// The surface takes the keyboard while a reply field is open, and gives it back after:
+    /// the bubbles never take it from the window under them otherwise.
+    fn keyboard_follows(&mut self) -> Task<Message> {
+        let wanted = self.bubbles.iter().any(|b| b.reply.is_some() && !b.leaving);
+        let Some(id) = self.surface.filter(|_| wanted != self.keyboard) else {
+            return Task::none();
+        };
+        self.keyboard = wanted;
+        let keyboard_interactivity = if wanted {
+            KeyboardInteractivity::OnDemand
+        } else {
+            KeyboardInteractivity::None
+        };
+        Task::done(Message::KeyboardInteractivityChange {
+            id,
+            keyboard_interactivity,
+        })
+    }
+
+    /// Whether a reply field is open: the surface has the keyboard.
+    pub fn replying(&self) -> bool {
+        self.keyboard
     }
 
     /// Runs `then` with the activation token the compositor gives for the click on the bubbles'
@@ -481,6 +580,7 @@ impl Notifications {
             return None;
         }
         self.height = 0;
+        self.keyboard = false;
         self.surface
             .take()
             .map(|id| Task::done(Message::RemoveWindow(id)))
@@ -517,6 +617,7 @@ impl Notifications {
                 others: 0,
                 expanded_leader: false,
                 front_height: None,
+                reply: None,
             }),
         }
         let open = match self.surface {
@@ -776,9 +877,25 @@ fn card(b: &Bubble) -> Element<'_, Message> {
     }
     let actions: Vec<(&str, Message)> = note
         .buttons()
-        .map(|(key, label)| (label.as_str(), Message::Action(id, key.clone())))
+        .map(|(key, label)| {
+            // `inline-reply` opens the field rather than sending an action (lot AN-04b).
+            if key == INLINE_REPLY {
+                let label = if label.is_empty() {
+                    ui::text::REPLY.get()
+                } else {
+                    label.as_str()
+                };
+                (label, Message::Reply(id))
+            } else {
+                (label.as_str(), Message::Action(id, key.clone()))
+            }
+        })
         .collect();
-    if !actions.is_empty() {
+    if let (Some(typed), Some(texts)) = (&b.reply, &note.reply) {
+        content = content.push(
+            container(reply_row(id, typed, texts)).padding(Padding::ZERO.top(ui::BUTTONS_TOP)),
+        );
+    } else if !actions.is_empty() {
         let actions = ui::action_row(actions, b.options, Message::Options(id));
         content = content.push(container(actions).padding(Padding::ZERO.top(ui::BUTTONS_TOP)));
     }
@@ -814,6 +931,56 @@ fn card(b: &Bubble) -> Element<'_, Message> {
             mouse::ScrollDelta::Lines { x, .. } => Message::Swipe(id, x * ui::SWIPE_LINE),
         })
         .into()
+}
+
+/// The id of the reply field of bubble `serial`.
+pub fn reply_field(serial: u64) -> iced::widget::Id {
+    iced::widget::Id::from(format!("reply-{serial}"))
+}
+
+/// The reply field and « Envoyer » (lot AN-04b), in place of the buttons: Enter sends too.
+fn reply_row<'a>(
+    serial: u64,
+    typed: &'a str,
+    texts: &'a crate::model::Reply,
+) -> Element<'a, Message> {
+    let placeholder = if texts.placeholder.is_empty() {
+        ui::text::REPLY_PLACEHOLDER.get()
+    } else {
+        texts.placeholder.as_str()
+    };
+    let submit = if texts.submit.is_empty() {
+        ui::text::SEND.get()
+    } else {
+        texts.submit.as_str()
+    };
+    let field = sherlock_ui::component::text_field(placeholder, typed, None)
+        .id(reply_field(serial))
+        .on_input(move |typed| Message::ReplyInput(serial, typed))
+        .on_submit(Message::ReplySend(serial))
+        .width(Length::Fill);
+    let label = container(text(submit).font(typography::ui_semibold())).center_y(Length::Fill);
+    // As high as the field beside it.
+    let send = iced::widget::button(label)
+        .height(sherlock_ui::metrics::FIELD_HEIGHT)
+        .padding([0.0, ui::BUTTON_PADDING])
+        .style(ui::action(true))
+        .on_press(Message::ReplySend(serial));
+    row![field, sherlock_ui::component::pressable(send, true)]
+        .spacing(ui::BUTTON_GAP)
+        .align_y(Alignment::Center)
+        .into()
+}
+
+/// Escape, while a reply field has the keyboard.
+fn on_key(event: keyboard::Event) -> Option<Message> {
+    match event {
+        keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(keyboard::key::Named::Escape),
+            ..
+        } => Some(Message::ReplyCancel),
+        _ => None,
+    }
 }
 
 /// The line under a pile of bubbles: « 2 autres notifications », « Afficher moins ».

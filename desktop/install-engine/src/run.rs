@@ -16,6 +16,7 @@ use crate::{
     disks::{self, Kind},
     keylog, others,
     plan::{Layout, Plan, Shrink},
+    probe,
     source::{self, Index, Source},
     steps::{self, Payload, Step, Table, WindowsState},
 };
@@ -287,6 +288,8 @@ struct State {
     new_efi: bool,
     /// The file system of the partition shrunk beside another system: `ntfs`, `ext4`, `btrfs`.
     shrunk_fs: String,
+    /// The other systems of the disk and their loaders, read by the check (lot S-41).
+    survey: others::Survey,
     /// The LUKS container's partition and UUID, once made.
     luks: Option<(String, String)>,
     /// The clear /boot partition of an encrypted system, and its file system's UUID.
@@ -682,8 +685,34 @@ impl Runner<'_> {
             .find(|p| p.kind == Kind::Efi)
             .ok_or_else(|| RunError::Refused(format!("{shown} has no EFI partition to share")))?;
         state.efi = efi.path.display().to_string();
-        // Shared when it has room for GRUB, else SherlockOS gets one of its own.
-        state.new_efi = self.efi_free(&state.efi.clone())? < steps::EFI_FREE_MIN_MIB * 1024 * 1024;
+        // Shared when it has room for GRUB and no other system keeps its own GRUB in `/grub`,
+        // where SherlockOS's goes: else SherlockOS gets an EFI partition of its own.
+        let (free, foreign_grub) = self.efi_room(&state.efi.clone())?;
+        state.new_efi = free < steps::EFI_FREE_MIN_MIB * 1024 * 1024 || foreign_grub;
+        if foreign_grub {
+            self.note(
+                "another system's GRUB is in /grub of the EFI partition: SherlockOS makes its own",
+            );
+        }
+        // The other systems and their loaders, for GRUB's menu (lot S-41d); read-only.
+        state.survey = others::survey(&disk, &probe::System);
+        for linux in &state.survey.linux {
+            self.note(&format!(
+                "other system: {} on {} ({:?}, {:?})",
+                linux.pretty_name,
+                linux.partition.display(),
+                linux.layout,
+                linux.state
+            ));
+        }
+        for loader in &state.survey.loaders {
+            self.note(&format!(
+                "loader: {} on {} ({:?})",
+                loader.path,
+                loader.efi.display(),
+                loader.kind
+            ));
+        }
         let mut table = self.read_table()?;
         if let Some(shrink) = shrink {
             let part = shrink.partition.display().to_string();
@@ -809,19 +838,37 @@ impl Runner<'_> {
         Ok(())
     }
 
-    /// The free bytes of an EFI partition, mounted read-only a moment.
-    fn efi_free(&mut self, efi: &str) -> Result<u64, RunError> {
+    /// The free bytes of an EFI partition, mounted read-only a moment, and whether another
+    /// system's GRUB keeps its files in its `/grub` (an Arch Linux installed with the EFI
+    /// partition as `/boot`), where SherlockOS's would go.
+    fn efi_room(&mut self, efi: &str) -> Result<(u64, bool), RunError> {
         let probe = self.paths.target.with_extension("efi");
         let shown = probe.display().to_string();
         fs::create_dir_all(&probe).map_err(io_error(&shown))?;
         self.command("mount", &["-o", "ro", efi, &shown])?;
         let free = self.command("df", &["--output=avail", "--block-size=1", &shown]);
+        let has = |name: &str, folder: &Path| {
+            fs::read_dir(folder).is_ok_and(|entries| {
+                entries.flatten().any(|e| {
+                    e.file_name().to_string_lossy().eq_ignore_ascii_case(name)
+                        && e.file_type().is_ok_and(|t| t.is_dir())
+                })
+            })
+        };
+        let ours = fs::read_dir(&probe).ok().and_then(|entries| {
+            entries
+                .flatten()
+                .find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case("EFI"))
+                .map(|e| has("SherlockOS", &e.path()))
+        });
+        let foreign_grub = has("grub", &probe) && ours != Some(true);
         self.command("umount", &[&shown])?;
-        Ok(free?
+        let free = free?
             .lines()
             .filter_map(|l| l.trim().parse().ok())
             .next()
-            .unwrap_or(0))
+            .unwrap_or(0);
+        Ok((free, foreign_grub))
     }
 
     /// Shrinks the other system's file system, then its partition, keeping its start: NTFS
@@ -1857,14 +1904,16 @@ impl Runner<'_> {
         Ok(())
     }
 
-    /// Beside Windows: its fallback path stays its own, also when GRUB is written again; the
-    /// other systems go into `/efi/grub/other-systems.cfg`, the only file of them, which the
+    /// Beside other systems: the fallback path stays theirs, also when GRUB is written again;
+    /// the other systems go into `/efi/grub/other-systems.cfg`, the only file of them, which the
     /// menu's `entries.cfg` reads and counts (it shows the menu when there is one, lot S-19) and
-    /// that neither `sherlockos-grub-config` nor `sherlockos-boot-theme` rewrites.
+    /// that neither `sherlockos-grub-config` nor `sherlockos-boot-theme` rewrites: Windows, and
+    /// each loader the check found (shim, GRUB, systemd-boot, lot S-41d), chainloaded.
     fn other_systems(&mut self, state: &State) -> Result<(), RunError> {
         self.write(
             steps::NOT_FALLBACK_MARK,
-            "# EFI/BOOT/BOOTX64.EFI is Windows' (installed beside it): never written by SherlockOS.\n",
+            "# EFI/BOOT/BOOTX64.EFI is another system's (SherlockOS was installed beside it): \
+             never written by SherlockOS.\n",
         )?;
         let (_, found) = self.ask("os-prober", &[])?;
         let efi = PathBuf::from(&state.efi);
@@ -1873,7 +1922,13 @@ impl Runner<'_> {
             .join(steps::WINDOWS_BOOT_MANAGER.trim_start_matches('/'));
         let windows_on_efi = find_ignoring_case(&windows);
         let mut entries = String::from(steps::OTHER_SYSTEMS_HEADER);
-        for (partition, path, name) in steps::systems_beside(&found, &efi, windows_on_efi) {
+        for (partition, path, name) in
+            steps::menu_systems(&found, &efi, windows_on_efi, &state.survey)
+        {
+            self.note(&format!(
+                "GRUB's menu: {name}, {path} on {}",
+                partition.display()
+            ));
             let shown = partition.display().to_string();
             let uuid = self.command("blkid", &["-s", "UUID", "-o", "value", &shown])?;
             entries.push_str(&steps::efi_entry(&name, uuid.trim(), &path));

@@ -383,3 +383,378 @@ fn the_page_reads_the_service_and_clears_through_it() {
     assert!(found(&app, ps::CLEARED.get()));
     assert!(found(&app, ps::APPS_NONE.get()));
 }
+
+// The Android branch (lot AN-05, ADR 0079).
+
+use crate::android::{self as droid, Device as Droid, Pairing};
+use crate::phone_link::Branch;
+
+const GALAXY: &str = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6";
+const PIXEL: &str = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
+
+fn droid(id: &str, name: &str, pairing: Pairing, linked: bool, key: &str) -> Droid {
+    Droid {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        tablet: false,
+        pairing,
+        linked,
+        key: key.to_owned(),
+    }
+}
+
+fn android_read(devices: Vec<Droid>) -> droid::Read {
+    droid::Read {
+        devices,
+        listening: true,
+        private: true,
+        problem: None,
+        computer: String::from("sherlockos"),
+        ..droid::Read::default()
+    }
+}
+
+fn android(read: Option<droid::Read>) -> Message {
+    Message::PhoneLink(Msg::Android(droid::Msg::Read(read.map(Box::new))))
+}
+
+/// The paired Galaxy, linked, with its signal and two applications seen.
+fn galaxy_paired() -> droid::Read {
+    let mut read = android_read(vec![droid(GALAXY, "Galaxy S24", Pairing::Paired, true, "")]);
+    read.signals.insert(
+        GALAXY.to_owned(),
+        droid::Signal {
+            network: String::from("LTE"),
+            bars: 3,
+        },
+    );
+    read.apps = vec![
+        (String::from("com.whatsapp"), String::from("WhatsApp")),
+        (String::from("com.google.android.gm"), String::from("Gmail")),
+    ];
+    read
+}
+
+fn clicked(app: &App, label: &str) -> Vec<Message> {
+    let mut ui = simulator(app, TALL);
+    ui.click(label).unwrap_or_else(|_| panic!("« {label} »"));
+    ui.into_messages().collect()
+}
+
+#[test]
+fn the_android_branch_guides_the_set_up_then_shows_the_paired_phone() {
+    let theme = in_theme(Theme::Dark);
+    let (_tmp, mut app) = bench("phone-android", Vec::new());
+    let _ = app.update(Message::Go(Page::Phone));
+    let _ = app.update(bluez(vec![headset()]));
+    let _ = app.update(read(None));
+    let _ = app.update(android(Some(android_read(Vec::new()))));
+    app.settle();
+    // No iPhone and no Android phone: the iPhone's set-up, « Android » beside it.
+    assert_eq!(app.phone_link.branch(&app.settings.phone), Branch::IPhone);
+    let chosen = clicked(&app, ps::BRANCH_ANDROID.get());
+    assert!(
+        chosen
+            .iter()
+            .any(|m| matches!(m, Message::PhoneLink(Msg::Branch(Branch::Android)))),
+        "{chosen:?}"
+    );
+    let _ = app.update(Message::PhoneLink(Msg::Branch(Branch::Android)));
+    app.settle();
+    assert!(found(&app, ps::ANDROID_STEP_INSTALL.get()));
+    assert!(found(&app, ps::ANDROID_FDROID.get()) && found(&app, ps::ANDROID_PLAY.get()));
+    assert!(found(
+        &app,
+        ps::android_step_open_help("sherlockos").as_str()
+    ));
+    assert!(found(&app, ps::ANDROID_NEARBY_NONE.get()));
+    assert!(!found(&app, ps::NO_PHONE.get()), "not the iPhone's set-up");
+
+    // A phone heard, another asking with its eight characters.
+    let _ = app.update(android(Some(android_read(vec![
+        droid(GALAXY, "Galaxy S24", Pairing::Nearby, true, ""),
+        droid(PIXEL, "Pixel 8", Pairing::Asked, true, "8F3A1C2E"),
+    ]))));
+    app.settle();
+    assert!(found(&app, "Galaxy S24") && found(&app, "Pixel 8"));
+    assert!(
+        found(&app, ps::android_code("8F3A1C2E").as_str()) || {
+            let mut ui = simulator(&app, TALL);
+            ui.find(format!(
+                "{} {}",
+                ps::ANDROID_ASKED.get(),
+                ps::android_code("8F3A1C2E")
+            ))
+            .is_ok()
+        }
+    );
+    let path = capture(&app, "phone-android-setup-tall-dark", TALL);
+    assert!(path.exists(), "{}", path.display());
+    let pair = clicked(&app, ps::ANDROID_PAIR.get());
+    assert!(
+        pair.iter().any(|m| matches!(
+            m,
+            Message::PhoneLink(Msg::Android(droid::Msg::Pair(id))) if id == GALAXY
+        )),
+        "{pair:?}"
+    );
+    let accept = clicked(&app, ps::ANDROID_ACCEPT.get());
+    assert!(
+        accept.iter().any(|m| matches!(
+            m,
+            Message::PhoneLink(Msg::Android(droid::Msg::Accept(id))) if id == PIXEL
+        )),
+        "{accept:?}"
+    );
+
+    // An open Wi-Fi is said; an address that is not one too.
+    let mut open = android_read(Vec::new());
+    open.private = false;
+    let _ = app.update(android(Some(open)));
+    app.settle();
+    assert!(found(&app, ps::ANDROID_OPEN_NETWORK.get()));
+    let _ = app.update(Message::PhoneLink(Msg::Android(droid::Msg::ShowAddress)));
+    let _ = app.update(Message::PhoneLink(Msg::Android(droid::Msg::Address(
+        String::from("192.168.1."),
+    ))));
+    let _ = app.update(Message::PhoneLink(Msg::Android(droid::Msg::AddAddress)));
+    app.settle();
+    assert!(found(&app, ps::ANDROID_ADDRESS_WRONG.get()));
+
+    // Paired and linked: its state, its signal, its parts, its applications.
+    let _ = app.update(android(Some(galaxy_paired())));
+    app.settle();
+    assert!(found(&app, ps::ANDROID_LINKED.get()));
+    assert!(found(&app, ps::android_signal("LTE", 3).as_str()));
+    assert!(found(&app, ps::ANDROID_CLIPBOARD_ON.get()));
+    assert!(found(&app, ps::ANDROID_NOTIFICATIONS_ON.get()));
+    assert!(found(&app, "WhatsApp") && found(&app, "Gmail"));
+    assert!(
+        !found(&app, ps::ANDROID_STEP_INSTALL.get()),
+        "the set-up is done"
+    );
+    let ring = clicked(&app, ps::ANDROID_RING.get());
+    assert!(
+        ring.iter().any(|m| matches!(
+            m,
+            Message::PhoneLink(Msg::Android(droid::Msg::Ring(id))) if id == GALAXY
+        )),
+        "{ring:?}"
+    );
+    let path = capture(&app, "phone-android-tall-dark", TALL);
+    assert!(path.exists());
+    drop(theme);
+    let light = in_theme(Theme::Light);
+    let path = capture(&app, "phone-android-tall-light", TALL);
+    assert!(path.exists());
+    drop(light);
+    let _theme = in_theme(Theme::Dark);
+
+    // The clipboard switched off and an application muted: `phone.conf`.
+    let _ = app.update(Message::Set(Change::LinkClipboard(false)));
+    let _ = app.update(Message::Set(Change::LinkMuted(
+        crate::app::intern_name("com.whatsapp"),
+        true,
+    )));
+    app.finish_writes();
+    app.settle();
+    let text = fs::read_to_string(&app.paths.phone).expect("written");
+    assert!(text.contains("clipboard = false"), "{text}");
+    assert!(text.contains("muted = com.whatsapp"), "{text}");
+    assert!(found(&app, ps::APP_MUTED.get()));
+
+    // « Oublier ce téléphone » asks first.
+    let forget = clicked(&app, ps::ANDROID_FORGET.get());
+    assert!(
+        forget.iter().any(|m| matches!(
+            m,
+            Message::PhoneLink(Msg::Android(droid::Msg::AskForget(id))) if id == GALAXY
+        )),
+        "{forget:?}"
+    );
+    let _ = app.update(Message::PhoneLink(Msg::Android(droid::Msg::AskForget(
+        GALAXY.to_owned(),
+    ))));
+    app.settle();
+    assert!(found(
+        &app,
+        ps::android_forget_question("Galaxy S24").as_str()
+    ));
+
+    // Without a choice, a paired Android phone and no iPhone show the Android branch.
+    let (_tmp, mut fresh) = bench("phone-android-alone", Vec::new());
+    let _ = fresh.update(Message::Go(Page::Phone));
+    let _ = fresh.update(bluez(vec![headset()]));
+    let _ = fresh.update(android(Some(galaxy_paired())));
+    assert_eq!(
+        fresh.phone_link.branch(&fresh.settings.phone),
+        Branch::Android
+    );
+    // The search's « Faire sonner le téléphone » opens it too.
+    let _ = app.update(Message::PhoneLink(Msg::Branch(Branch::IPhone)));
+    let _ = app.update(Message::Open(crate::search::Setting::PhoneRing));
+    assert_eq!(app.phone_link.branch(&app.settings.phone), Branch::Android);
+}
+
+/// The fake Android service: its phones, and the calls it got.
+#[derive(Debug, Default)]
+struct DroidFake {
+    called: Vec<(String, String)>,
+}
+
+struct Android1(Arc<Mutex<DroidFake>>);
+
+impl Android1 {
+    fn note(&self, method: &str, argument: String) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .called
+            .push((method.to_owned(), argument));
+    }
+}
+
+#[zbus::interface(name = "org.sherlockos.Android1")]
+impl Android1 {
+    fn devices(&self) -> Vec<(String, String, String, String, bool, String)> {
+        vec![
+            (
+                GALAXY.to_owned(),
+                "Galaxy S24\u{202e}".to_owned(),
+                "phone".to_owned(),
+                "paired".to_owned(),
+                true,
+                String::new(),
+            ),
+            (
+                PIXEL.to_owned(),
+                "Pixel 8".to_owned(),
+                "tablet".to_owned(),
+                "asked".to_owned(),
+                true,
+                "8F3A1C2E".to_owned(),
+            ),
+            (
+                "bad".to_owned(),
+                "Inconnu".to_owned(),
+                "phone".to_owned(),
+                "strange".to_owned(),
+                false,
+                String::new(),
+            ),
+        ]
+    }
+
+    fn status(&self) -> (bool, bool, String, String) {
+        (true, true, "port-busy".to_owned(), "sherlockos".to_owned())
+    }
+
+    fn signals(&self) -> Vec<(String, String, u8)> {
+        vec![(GALAXY.to_owned(), "5G".to_owned(), 9)]
+    }
+
+    fn apps(&self) -> Vec<(String, String)> {
+        vec![
+            ("com.whatsapp".to_owned(), "WhatsApp".to_owned()),
+            ("not a package".to_owned(), "Mauvaise".to_owned()),
+        ]
+    }
+
+    fn pair(&self, id: String) {
+        self.note("Pair", id);
+    }
+
+    fn accept(&self, id: String) {
+        self.note("Accept", id);
+    }
+
+    fn ring(&self, id: String) {
+        self.note("Ring", id);
+    }
+
+    fn unpair(&self, id: String) {
+        self.note("Unpair", id);
+    }
+
+    fn hello(&self, address: String) {
+        self.note("Hello", address);
+    }
+}
+
+#[test]
+fn the_android_branch_reads_the_service_and_asks_it() {
+    let _theme = in_theme(Theme::Dark);
+    let (tmp, mut app) = bench("phone-android-bus", Vec::new());
+    let mut bus = Bus::start(&tmp.0);
+    app.phone_link.bus = Some(bus.address.clone());
+    let opened = app.update(Message::Go(Page::Phone));
+    drain(&mut app, opened);
+    // No service: said so in the Android branch.
+    assert!(app.phone_link.android.asked && app.phone_link.android.read.is_none());
+    let _ = app.update(Message::PhoneLink(Msg::Branch(Branch::Android)));
+    assert!(found(&app, ps::ANDROID_STOPPED.get()));
+
+    let fake = Arc::new(Mutex::new(DroidFake::default()));
+    let served = zbus::blocking::connection::Builder::address(bus.address.as_str())
+        .expect("address")
+        .name(droid::NAME)
+        .expect("name")
+        .serve_at(droid::PATH, Android1(fake.clone()))
+        .expect("Android1")
+        .build()
+        .expect("the fake service");
+    bus.served.push(served);
+
+    let tick = app.update(Message::PhoneLink(Msg::Tick));
+    drain(&mut app, tick);
+    let read = app
+        .phone_link
+        .android
+        .read
+        .clone()
+        .expect("the service read");
+    assert_eq!(read.devices.len(), 2, "a state not known is left out");
+    assert_eq!(read.devices[0].name, "Galaxy S24", "its name cleaned");
+    assert!(read.devices[1].tablet && read.devices[1].key == "8F3A1C2E");
+    assert_eq!(read.problem, Some(droid::Problem::PortBusy));
+    assert_eq!(read.computer, "sherlockos");
+    assert_eq!(read.signals[GALAXY].bars, 4, "bounded");
+    assert_eq!(
+        read.apps,
+        [("com.whatsapp".to_owned(), "WhatsApp".to_owned())]
+    );
+    app.settle();
+    assert!(found(&app, ps::android_signal("5G", 4).as_str()));
+    assert!(found(&app, ps::ANDROID_ASKED.get()) || found(&app, "Pixel 8"));
+
+    // Each button reaches the service, which is read again.
+    let android = |m: droid::Msg| Message::PhoneLink(Msg::Android(m));
+    for message in [
+        android(droid::Msg::Accept(PIXEL.to_owned())),
+        android(droid::Msg::Ring(GALAXY.to_owned())),
+        android(droid::Msg::AskForget(GALAXY.to_owned())),
+        android(droid::Msg::ConfirmForget(true)),
+        android(droid::Msg::Address(String::from(" 192.168.1.42 "))),
+        android(droid::Msg::AddAddress),
+    ] {
+        let task = app.update(message);
+        drain(&mut app, task);
+    }
+    let called = fake
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .called
+        .clone();
+    assert_eq!(
+        called,
+        [
+            ("Accept".to_owned(), PIXEL.to_owned()),
+            ("Ring".to_owned(), GALAXY.to_owned()),
+            ("Unpair".to_owned(), GALAXY.to_owned()),
+            ("Hello".to_owned(), "192.168.1.42".to_owned()),
+        ]
+    );
+    assert_eq!(app.phone_link.android.hello, Some(true));
+    assert_eq!(app.phone_link.android.rung.as_deref(), Some(GALAXY));
+    assert!(!app.phone_link.android.failed);
+}

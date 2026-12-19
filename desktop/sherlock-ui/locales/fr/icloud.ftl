@@ -30,7 +30,8 @@ icloud-session-ended = La session a expiré. Ton mot de passe suffit pour la rep
 icloud-sign-out = Se déconnecter
 icloud-sign-out-ask = Se déconnecter supprime la session et les fichiers iCloud gardés sur cet ordinateur. Tes fichiers restent dans iCloud.
 icloud-retry = Réessayer
-icloud-not-running = Le service iCloud ne répond pas. Il démarre avec la session.
+icloud-not-running = Le service iCloud n'a pas pu démarrer.
+icloud-starting = Démarrage du service iCloud…
 icloud-not-kept = Le trousseau est verrouillé : la connexion durera jusqu'à la fin de cette session seulement.
 icloud-error-wrong-password = L'identifiant Apple ou le mot de passe est incorrect.
 icloud-error-wrong-code = Ce code n'est pas le bon. Vérifie-le ou demandes-en un autre.
@@ -59,7 +60,11 @@ icloud-calendars-count = { $count ->
     [one] Connecté, 1 calendrier
    *[other] Connecté, { $count } calendriers
 }
-icloud-calendars-ready = Tes événements apparaissent sous le calendrier de la barre, en lecture seule. Le mot de passe pour app est gardé dans le trousseau.
+icloud-contacts-count = { $count ->
+    [one] 1 contact
+   *[other] { $count } contacts
+}
+icloud-calendars-ready = Tes événements apparaissent sous le calendrier de la barre, tes contacts dans le lanceur, en lecture seule. Le mot de passe pour app est gardé dans le trousseau.
 icloud-calendars-offline = Pas de connexion à Internet : la barre montre les événements gardés sur cet ordinateur.
 icloud-calendars-disconnect = Déconnecter
 icloud-calendars-error-wrong-password = Apple n'accepte pas ce mot de passe pour app. Vérifie-le ou crées-en un nouveau.

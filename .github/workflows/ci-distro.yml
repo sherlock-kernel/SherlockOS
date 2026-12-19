@@ -551,8 +551,9 @@ jobs:
           BOOT_MEMORY: "2048"
         run: just test-secure-boot distro/output/disk/sherlockos.img
 
-      # The boot menu at three sizes, with a stand-in Windows entry, and the splash without the
-      # firmware's logo: screenshots only (lots S-19, S-20, distro/tests/disk-variant.sh).
+      # The boot menu at other sizes, its three themes (compact, 1x, 2x) and both languages, with a
+      # stand-in Windows entry, and the splash without the firmware's logo: screenshots only
+      # (lots S-19, S-20, S-42, distro/tests/disk-variant.sh).
       - name: Screenshots of the boot at other sizes
         if: always()
         env:
@@ -560,9 +561,10 @@ jobs:
           BOOT_CAPTURE_ONLY: "1"
           BOOT_MEMORY: "2048"
         run: |
-          for size in 800x600 1024x768 1920x1080; do
+          for variant in 800x600:en 1024x768:en 1280x720:fr 1920x1080:en 1920x1200:fr 2560x1600:en; do
+            size="${variant%:*}"
             just in-builder distro/tests/disk-variant.sh distro/output/disk/sherlockos.img \
-              distro/output/disk/variant.img "$size"
+              distro/output/disk/variant.img "$size" "${variant#*:}"
             timeout=25
             [[ "$size" != 800x600 ]] || timeout=75
             BOOT_OUTPUT="distro/tests/output/boot-disk-$size" BOOT_TIMEOUT="$timeout" \
@@ -774,7 +776,7 @@ jobs:
         run: just test-install-beside "$(ls distro/output/image/*.iso)"
 
       # Beside a fake Pop!_OS (lot S-41): its ext4 root shrunk, SherlockOS started, then Pop!_OS
-      # from the disk's fallback path, its files checked.
+      # from the disk's fallback path and from GRUB's menu, its files checked.
       - name: just test-install-beside-linux
         run: just test-install-beside-linux "$(ls distro/output/image/*.iso)"
 

@@ -30,7 +30,8 @@ icloud-session-ended = The session expired. Your password is enough to resume it
 icloud-sign-out = Sign Out
 icloud-sign-out-ask = Signing out deletes the session and the iCloud files kept on this computer. Your files stay in iCloud.
 icloud-retry = Try Again
-icloud-not-running = The iCloud service does not answer. It starts with the session.
+icloud-not-running = The iCloud service could not start.
+icloud-starting = Starting the iCloud service…
 icloud-not-kept = The keyring is locked: you will stay signed in until the end of this session only.
 icloud-error-wrong-password = The Apple ID or the password is incorrect.
 icloud-error-wrong-code = This code is not the right one. Check it or ask for another.
@@ -59,7 +60,11 @@ icloud-calendars-count = { $count ->
     [one] Connected, 1 calendar
    *[other] Connected, { $count } calendars
 }
-icloud-calendars-ready = Your events appear under the bar's calendar, read-only. The app-specific password is kept in the keyring.
+icloud-contacts-count = { $count ->
+    [one] 1 contact
+   *[other] { $count } contacts
+}
+icloud-calendars-ready = Your events appear under the bar's calendar and your contacts in the launcher, read-only. The app-specific password is kept in the keyring.
 icloud-calendars-offline = No Internet connection: the bar shows the events kept on this computer.
 icloud-calendars-disconnect = Disconnect
 icloud-calendars-error-wrong-password = Apple does not accept this app-specific password. Check it or create a new one.

@@ -74,6 +74,8 @@ pub struct Calendars {
     pub error: String,
     /// The calendars' names and colours.
     pub calendars: Vec<(String, String)>,
+    /// How many contacts (lot IC-12).
+    pub contacts: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -113,6 +115,8 @@ pub enum Msg {
 pub struct Icloud {
     /// `None` while the service does not answer.
     pub read: Option<Read>,
+    /// A read came back, the service's or nothing: before, the bus may still be starting it.
+    pub answered: bool,
     pub apple_id: String,
     pub password: String,
     pub code: String,
@@ -192,6 +196,7 @@ impl Icloud {
             }
             Msg::DisconnectCalendars => Task::perform(call(Call::Disconnect), |()| Msg::Done),
             Msg::Read(read) => {
+                self.answered = true;
                 if let Some(read) = &read {
                     if read.state != "needs-code" {
                         self.code.clear();
@@ -299,6 +304,11 @@ async fn read() -> Option<Read> {
     let bus = bus().await.ok()?;
     let dbus = zbus::fdo::DBusProxy::new(&bus).await.ok()?;
     let name = zbus::names::BusName::try_from(NAME).ok()?;
+    // Started by the bus when it does not run yet (`session/org.sherlockos.ICloud1.service`): a
+    // session older than the update that brought it, or one where it gave up.
+    if let Ok(known) = zbus::names::WellKnownName::try_from(NAME) {
+        let _ = dbus.start_service_by_name(known, 0).await;
+    }
     if !dbus.name_has_owner(name).await.ok()? {
         return None;
     }
@@ -362,6 +372,10 @@ pub fn calendars_from(
                 )
             })
             .collect(),
+        contacts: all
+            .get("ContactCount")
+            .and_then(|v| u32::try_from(v.clone()).ok())
+            .unwrap_or(0),
     }
 }
 

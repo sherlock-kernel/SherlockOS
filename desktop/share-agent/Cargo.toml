@@ -1,6 +1,6 @@
 [package]
 name = "share-agent"
-description = "The sharing agent of the session: files with Apple devices through Owly (ADR 0072)"
+description = "The sharing agent of the session: files with Apple devices through Owly (ADR 0072) and with Android devices through Quick Share (ADR 0079)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -23,6 +23,8 @@ iced = { version = "=0.14.0", default-features = false, features = [
     "crisp",
     "thread-pool",
     "wayland",
+    # The QR code a phone scans to receive by Quick Share (lot AN-15).
+    "qr_code",
 ] }
 iced_exwlshell = { version = "=0.21.4", default-features = false, features = ["macros"] }
 # Its theme following, its settings (workspace crate).
@@ -48,11 +50,20 @@ image = { version = "=0.25.10", default-features = false, features = ["jpeg", "p
 hayro-jpeg2000 = { version = "=0.6.0", default-features = false, features = ["std", "image"] }
 # The bounds of that process (setrlimit), the name of the computer (gethostname).
 libc = "=0.2.191"
+# Quick Share's protocol (lot AN-12, workspace crate): receiving from Android devices (AN-13).
+quick-share = { path = "../quick-share" }
+# The receiving window announced on the network as Quick Share's service: mDNS without a
+# runtime (Apache-2.0 or MIT, ADR 0079).
+mdns-sd = { version = "=0.23.1", default-features = false }
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
     "env-filter",
     "fmt",
 ] }
+
+[dev-dependencies]
+# The sheets captured without a screen (the version the bar pins).
+iced_test = "=0.14.0"
 
 [lints]
 workspace = true

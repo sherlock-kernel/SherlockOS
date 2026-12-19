@@ -6,12 +6,12 @@
 
 use std::time::SystemTime;
 
-use iced::widget::{Column, row, space};
-use iced::{Alignment, Element};
+use iced::widget::{Column, column, row, space};
+use iced::{Alignment, Element, Length};
 use sherlock_ui::component as ui;
 use sherlock_ui::control_room::texts as t;
 use sherlock_ui::icloud as ic;
-use sherlock_ui::metrics;
+use sherlock_ui::{color, metrics, typography};
 
 use crate::app::{App, Message};
 use crate::apple::Msg;
@@ -34,6 +34,48 @@ fn buttons(buttons: Vec<Element<'_, Message>>) -> Element<'_, Message> {
     line.into()
 }
 
+/// What the receiving window is, and its button: « Recevoir », or « Arrêter » while it is open.
+fn receive(read: Option<&crate::apple::Read>) -> (String, ui::Control<'static, Message>) {
+    let busy = read.is_some_and(crate::apple::Read::busy);
+    let status = match read.filter(|_| busy) {
+        Some(read) => match read.left(SystemTime::now()) {
+            Some(left) => t::apple_open(left.div_ceil(60)),
+            None => t::APPLE_BUSY.get().to_owned(),
+        },
+        None => t::APPLE_CLOSED.get().to_owned(),
+    };
+    let button = match busy {
+        true => ui::secondary_button(t::APPLE_STOP.get(), Some(Message::Apple(Msg::Stop))),
+        false => ui::primary_button(
+            t::APPLE_RECEIVE_NOW.get(),
+            Some(Message::Apple(Msg::Receive)),
+        ),
+    };
+    (status, button)
+}
+
+/// A way to receive: its name, what to do, and its button when it has one.
+fn option<'a>(
+    name: &'a str,
+    help: String,
+    control: Option<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let label = column![
+        ui::body(name).font(typography::ui_medium()),
+        ui::body(help)
+            .size(typography::small_size())
+            .color(color::palette().text_secondary),
+    ]
+    .width(Length::Fill);
+    let mut line = row![label]
+        .spacing(metrics::GAP_ROW)
+        .align_y(Alignment::Center);
+    if let Some(control) = control {
+        line = line.push(control);
+    }
+    line.padding([metrics::GAP_ICON, 0.0]).into()
+}
+
 impl App {
     pub(crate) fn apple_page(&self, width: f32) -> Vec<Element<'_, Message>> {
         // Signed in, the row names the account: the card needs no title of its own.
@@ -41,27 +83,10 @@ impl App {
         let title = (!signed_in).then(|| ic::ACCOUNT.get());
         let mut cards = vec![self.card(title, self.account(width))];
         let Some(read) = self.apple.read.as_ref().filter(|_| self.apple.found()) else {
-            cards.push(self.card(
-                Some(t::APPLE_RECEIVE_CARD.get()),
-                vec![ui::description(t::APPLE_NONE).into()],
-            ));
+            cards.push(self.card(Some(t::APPLE_RECEIVE_CARD.get()), self.without_airdrop()));
             return cards;
         };
-        let status = if read.busy() {
-            match read.left(SystemTime::now()) {
-                Some(left) => t::apple_open(left.div_ceil(60)),
-                None => t::APPLE_BUSY.get().to_owned(),
-            }
-        } else {
-            t::APPLE_CLOSED.get().to_owned()
-        };
-        let button = match read.busy() {
-            true => ui::secondary_button(t::APPLE_STOP.get(), Some(Message::Apple(Msg::Stop))),
-            false => ui::primary_button(
-                t::APPLE_RECEIVE_NOW.get(),
-                Some(Message::Apple(Msg::Receive)),
-            ),
-        };
+        let (status, button) = receive(Some(read));
         let wifi = match read.card.as_str() {
             "ready-wifi-cut" => t::APPLE_WIFI_CUT.get(),
             _ => t::APPLE_WIFI_KEPT.get(),
@@ -103,12 +128,45 @@ impl App {
         cards
     }
 
+    /// « Réception » without a card that can do AirDrop: why, plainly, then what works instead
+    /// (macOS and Quick Share for Windows only say it is not supported): « Recevoir » for an
+    /// Android phone through Quick Share, which needs no such card (lot AN-13), and iCloud Drive
+    /// for an iPhone.
+    fn without_airdrop(&self) -> Vec<Element<'_, Message>> {
+        let read = self.apple.read.as_ref();
+        let (status, button) = receive(read);
+        // « Fermée » would repeat the help: the window is said only while it is open.
+        let android = match read.is_some_and(crate::apple::Read::busy) {
+            true => format!("{} {status}", t::APPLE_FROM_ANDROID_HELP.get()),
+            false => t::APPLE_FROM_ANDROID_HELP.get().to_owned(),
+        };
+        vec![
+            ui::description(t::APPLE_NONE).into(),
+            option(t::APPLE_FROM_ANDROID.get(), android, Some(button.into())),
+            option(
+                t::APPLE_FROM_IPHONE.get(),
+                t::APPLE_FROM_IPHONE_HELP.get().to_owned(),
+                None,
+            ),
+        ]
+    }
+
     /// « Compte Apple »: the form, the code, or the account signed in, as the iCloud service
     /// says (lot IC-05).
     fn account(&self, width: f32) -> Vec<Element<'_, Message>> {
         let icloud = &self.icloud;
         let Some(read) = icloud.read.as_ref() else {
-            return vec![ui::description(ic::NOT_RUNNING.get()).into()];
+            // The bus starts the service on the first read (`org.sherlockos.ICloud1.service`):
+            // it did not answer only when it could not start.
+            if !icloud.answered {
+                return vec![busy_line(ic::STARTING.get())];
+            }
+            return vec![
+                error_line(ic::NOT_RUNNING.get()),
+                buttons(vec![
+                    ui::secondary_button(ic::RETRY.get(), Some(ac(Account::Tick))).into(),
+                ]),
+            ];
         };
         let mut lines: Vec<Element<'_, Message>> = Vec::new();
         let error = ic::error(&read.error);
@@ -262,7 +320,7 @@ impl App {
                     self.row(
                         Setting::AppleCalendars,
                         width,
-                        ic::calendars_count(calendars.calendars.len()),
+                        ic::calendars_and_contacts(calendars.calendars.len(), calendars.contacts),
                         ui::secondary_button(
                             ic::CALENDARS_DISCONNECT.get(),
                             Some(ac(Account::DisconnectCalendars)),

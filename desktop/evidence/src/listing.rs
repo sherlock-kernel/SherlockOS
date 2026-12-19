@@ -46,6 +46,8 @@ pub struct Entry {
     pub depth: u8,
     /// Its tags, by name (lot E-18, `tags`).
     pub tags: Vec<String>,
+    /// In iCloud Drive: in iCloud only, downloaded, kept, on its way (lot IC-07).
+    pub cloud: Option<crate::icloud::FileState>,
 }
 
 /// Texts of a row of the listing.
@@ -69,9 +71,9 @@ impl Entry {
             Err(_) => (Kind::Link, link),
         };
         // A folder of a server is not opened to count its items: one more trip over the
-        // network for each (lot E-34).
+        // network for each (lot E-34); nor one of iCloud Drive (lot IC-07).
         let children = match kind {
-            Kind::Folder if !crate::remote::is_remote(path) => {
+            Kind::Folder if !crate::remote::is_remote(path) && !crate::icloud::is_icloud(path) => {
                 fs::read_dir(path).ok().map(|items| {
                     items
                         .filter_map(Result::ok)
@@ -98,6 +100,7 @@ impl Entry {
             labels: Labels::default(),
             depth: 0,
             tags: crate::tags::read(path),
+            cloud: crate::icloud::state(path),
         };
         entry.relabel(clock::now());
         Ok(entry)
@@ -309,6 +312,7 @@ mod tests {
             labels: Labels::default(),
             depth: 0,
             tags: Vec::new(),
+            cloud: None,
         };
         entry.relabel(None);
         entry

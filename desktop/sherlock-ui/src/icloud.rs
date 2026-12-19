@@ -39,6 +39,7 @@ pub const SIGN_OUT: Tr = Tr("icloud-sign-out");
 pub const SIGN_OUT_ASK: Tr = Tr("icloud-sign-out-ask");
 pub const RETRY: Tr = Tr("icloud-retry");
 pub const NOT_RUNNING: Tr = Tr("icloud-not-running");
+pub const STARTING: Tr = Tr("icloud-starting");
 pub const NOT_KEPT: Tr = Tr("icloud-not-kept");
 
 // « Calendriers et contacts » (lot IC-11).
@@ -72,6 +73,18 @@ pub fn calendar_color(hex: &str) -> Option<iced::Color> {
 /// « Connecté, 2 calendriers ».
 pub fn calendars_count(count: usize) -> String {
     crate::t!("icloud-calendars-count", count = count)
+}
+
+/// « Connecté, 3 calendriers · 214 contacts » (lot IC-12); the calendars alone without contacts.
+pub fn calendars_and_contacts(calendars: usize, contacts: u32) -> String {
+    match contacts {
+        0 => calendars_count(calendars),
+        _ => format!(
+            "{} · {}",
+            calendars_count(calendars),
+            crate::t!("icloud-contacts-count", count = contacts)
+        ),
+    }
 }
 
 /// What an error of the calendars says (`dav::Data::error`); `None` for none.

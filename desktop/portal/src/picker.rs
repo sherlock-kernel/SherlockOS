@@ -145,7 +145,7 @@ pub fn pick(
     selection: &Selection,
     sources: &[Source],
 ) -> Result<Option<Vec<Source>>, Error> {
-    let mut command = Command::new(std::env::current_exe()?);
+    let mut command = Command::new(sherlock_ui::program::own()?);
     command.arg("--pick");
     let request = Request {
         app_id: app_id.to_owned(),

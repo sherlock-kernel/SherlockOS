@@ -11,6 +11,9 @@
 //!   says it can be (`isClearable`). A button sends `kdeconnect.notification.action`.
 //! - At each link of a paired phone, the phone is asked for all it has
 //!   (`kdeconnect.notification.request` with `request`).
+//! - « Répondre » (lot AN-04b): a notification the phone can answer (`requestReplyId`) gets the
+//!   desktop's reply field (`inline-reply`, when the daemon has it); the text typed goes back as
+//!   `kdeconnect.notification.reply`. The phone's notification stays on the phone.
 //!
 //! Untrusted input: every text cleaned (control and direction characters dropped) and bounded,
 //! escaped before the body's markup; at most 8 buttons of 32 characters; at most
@@ -44,6 +47,10 @@ const ICON: &str = "phone";
 const ACTION_KEY: &str = "action-";
 /// `NotificationClosed`'s reason when the user dismissed it.
 const DISMISSED: u32 = 2;
+/// The action that opens the desktop's reply field, and its capability (KDE's extension).
+const INLINE_REPLY: &str = "inline-reply";
+/// The longest reply sent to the phone, in bytes.
+pub const MAX_REPLY: usize = 4 * 1024;
 
 /// The phone's settings in the desktop's folder, shared with the iPhone's (ADR 0078):
 /// `muted` lists the applications whose notifications are not shown.
@@ -233,6 +240,7 @@ enum Job {
     Unpaired(String),
     Action(u32, String),
     Closed(u32, u32),
+    Replied(u32, String),
 }
 
 /// One notification on the desktop.
@@ -241,6 +249,8 @@ struct Open {
     key: String,
     clearable: bool,
     actions: Vec<String>,
+    /// The phone's id of the reply, when it takes one.
+    reply_id: Option<String>,
 }
 
 /// The plugin.
@@ -251,6 +261,8 @@ pub struct Notifications {
     /// Where pictures are kept.
     pictures: PathBuf,
     jobs: Option<Sender<Job>>,
+    /// The applications seen, for Control Room's « Muet » (lot AN-05).
+    seen: crate::seen::Shared,
 }
 
 impl Notifications {
@@ -260,7 +272,14 @@ impl Notifications {
             settings,
             pictures,
             jobs: None,
+            seen: crate::seen::Shared::default(),
         }
+    }
+
+    /// The applications seen are kept in `seen`, which the bus object reads.
+    pub fn with_seen(mut self, seen: crate::seen::Shared) -> Notifications {
+        self.seen = seen;
+        self
     }
 
     fn job(&self, job: Job) {
@@ -276,7 +295,7 @@ impl Plugin for Notifications {
     }
 
     fn outgoing(&self) -> &'static [&'static str] {
-        &[REQUEST, ACTION]
+        &[REQUEST, ACTION, REPLY]
     }
 
     fn start(&mut self, own: Arc<Own>, events: Sender<Event>) {
@@ -293,6 +312,7 @@ impl Plugin for Notifications {
             bus: self.bus.clone(),
             settings: self.settings.clone(),
             pictures: self.pictures.clone(),
+            seen: self.seen.clone(),
             own,
             events,
             open: HashMap::new(),
@@ -335,6 +355,11 @@ async fn listen(bus: &Connection, jobs: &Sender<Job>) -> zbus::Result<()> {
                 .deserialize::<(u32, u32)>()
                 .ok()
                 .map(|(id, reason)| Job::Closed(id, reason)),
+            Some("NotificationReplied") => message
+                .body()
+                .deserialize::<(u32, String)>()
+                .ok()
+                .map(|(id, text)| Job::Replied(id, text)),
             _ => None,
         };
         if let Some(job) = job
@@ -350,6 +375,7 @@ struct Worker {
     bus: Connection,
     settings: Option<PathBuf>,
     pictures: PathBuf,
+    seen: crate::seen::Shared,
     own: Arc<Own>,
     events: Sender<Event>,
     /// By the desktop's id.
@@ -382,6 +408,7 @@ impl Worker {
                 }
                 Job::Action(id, key) => self.action(id, &key),
                 Job::Closed(id, reason) => self.closed(id, reason),
+                Job::Replied(id, text) => self.replied(id, &text),
             }
         }
     }
@@ -400,6 +427,14 @@ impl Worker {
     }
 
     fn show(&mut self, peer: &Peer, shown: Shown) {
+        // Seen even when muted or switched off, so that it can be unmuted.
+        if let Some(package) = &shown.package {
+            crate::seen::lock(&self.seen).app(package, &shown.app);
+        }
+        if !crate::switched_on(self.settings.as_deref(), |c| c.notifications) {
+            tracing::debug!("the phone's notifications are switched off");
+            return;
+        }
         let muted = muted(self.settings.as_deref());
         if is_muted(&shown, &muted) {
             tracing::debug!(app = %shown.app, "muted");
@@ -424,6 +459,12 @@ impl Worker {
             .map(|i| format!("{ACTION_KEY}{i}"))
             .collect();
         let mut actions: Vec<&str> = Vec::new();
+        // The reply field first: the message's own answer, as on the phone.
+        let reply_id = shown.reply_id.clone().filter(|_| self.inline_reply());
+        if reply_id.is_some() {
+            actions.push(INLINE_REPLY);
+            actions.push(sherlock_ui::notifications::text::REPLY.get());
+        }
         for (key, label) in keys.iter().zip(&shown.actions) {
             actions.push(key);
             actions.push(label);
@@ -473,6 +514,7 @@ impl Worker {
                 key: shown.key,
                 clearable: shown.clearable,
                 actions: shown.actions,
+                reply_id,
             },
         );
         let order = self.order.entry(peer.id.clone()).or_default();
@@ -483,6 +525,38 @@ impl Worker {
         {
             self.close(oldest);
         }
+    }
+
+    /// Whether the desktop's notifications take a reply typed in the bubble (`inline-reply`).
+    fn inline_reply(&self) -> bool {
+        let capabilities = zbus::block_on(self.bus.call_method(
+            Some(SERVICE),
+            PATH,
+            Some(SERVICE),
+            "GetCapabilities",
+            &(),
+        ));
+        capabilities
+            .and_then(|reply| reply.body().deserialize::<Vec<String>>())
+            .is_ok_and(|all| all.iter().any(|c| c == INLINE_REPLY))
+    }
+
+    /// The text typed in the reply field of `id`, sent to the phone. The desktop closes the
+    /// notification after: it is forgotten here first, so that the phone keeps its own.
+    fn replied(&mut self, id: u32, text: &str) {
+        let Some(open) = self.forget(id) else { return };
+        let Some(reply_id) = open.reply_id else {
+            return;
+        };
+        let message = clean(text, MAX_REPLY);
+        if message.is_empty() {
+            return;
+        }
+        let packet = Packet::with(
+            REPLY,
+            json!({"requestReplyId": reply_id, "message": message}),
+        );
+        self.send(&open.device, packet);
     }
 
     /// The picture of a notification, fetched once: `<hash>.png` in the runtime folder.

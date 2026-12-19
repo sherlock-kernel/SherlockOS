@@ -9,3 +9,7 @@ notifications-more = { $count ->
     [one] { $count } more notification
    *[other] { $count } more notifications
 }
+# The reply field of a bubble, for a message of the phone (lot AN-04b).
+notifications-reply = Reply
+notifications-reply-placeholder = Your reply…
+notifications-send = Send

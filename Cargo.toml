@@ -35,6 +35,7 @@ members = [
     "desktop/icon-theme",
     "desktop/install-engine",
     "desktop/kdeconnect",
+    "desktop/quick-share",
     "desktop/installer",
     "desktop/lab",
     "desktop/launcher",

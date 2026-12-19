@@ -339,6 +339,7 @@ impl Service {
                     self.write(&command).await;
                 }
             }
+            Input::Desktop(Said::Replied(id, text)) => self.replied(id, &text).await,
             Input::Desktop(Said::Closed(id)) => {
                 self.center.closed(id);
                 self.messaging.notes.remove(&id);
@@ -653,6 +654,11 @@ impl Service {
         {
             return;
         }
+        // The iPhone bonds over LE before it shares its notifications: an adapter that is not
+        // pairable refuses it, and « Partager les notifications système » never shows.
+        if let Err(problem) = system_services::bluetooth::pairable(&self.system).await {
+            tracing::warn!(%problem, "the adapter could not be made pairable");
+        }
         match advertising::register(&self.system, &adapter).await {
             Ok(()) => {
                 tracing::info!(adapter, "advertising for the iPhone's notifications");
@@ -703,16 +709,13 @@ impl Service {
                 Effect::Write(command) => self.write(&command).await,
                 Effect::Show(shown) => {
                     let mut spec = desktop::spec_of(&shown, &self.phone_name());
-                    // A message of the iPhone's Messages: « Répondre » opens its conversation.
+                    // A message of the iPhone's Messages: « Répondre », typed in the bubble when
+                    // the desktop can (lot AN-04b), else opening its conversation.
                     let reply = shown.app == messaging::SMS_APP && self.messaging.up();
                     if reply {
-                        spec.actions.insert(
-                            0,
-                            (
-                                messaging::REPLY.to_owned(),
-                                sherlock_ui::phone::REPLY.get().to_owned(),
-                            ),
-                        );
+                        let inline = desktop::inline_reply(&self.session).await;
+                        let actions = messaging::reply_actions(inline);
+                        spec.actions.splice(0..0, actions);
                     }
                     match desktop::notify(&self.session, &spec).await {
                         Ok(id) => {

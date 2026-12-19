@@ -343,6 +343,23 @@ shrink it. The steps beside Windows (above) stay; for a Linux system:
 | `shrink`, btrfs | Mounted on `/run/sherlockos-install/target.shrink`, `btrfs filesystem resize` (btrfs moves its data out of the end itself; a shrink it cannot do fails without a change), unmounted, then `sfdisk -N` as for ext4, then `btrfs check --readonly` | yes |
 | `partition` | As beside Windows: in the largest free space, after the shrunk partition (Pop!_OS's swap at the end of the disk stays where it is) | |
 
+**The boot** (lot S-41d). `check` keeps what the probe reads of the disk (`others::survey`,
+in the journal: `other system: …`, `loader: …`). The disk's EFI partition is shared when it has
+64 MiB free and no other system keeps a GRUB of its own in its `/grub` (an Arch Linux whose EFI
+partition is its `/boot`), where SherlockOS's goes; otherwise SherlockOS makes its own (512 MiB)
+at the start of the free space, as beside Windows. `grub-install` writes `EFI/SherlockOS` and the
+firmware's entry « SherlockOS », first in the boot order; the other systems' entries (Pop!_OS's
+« Linux Boot Manager », Ubuntu's « ubuntu ») stay, and so do their folders and the fallback path,
+marked in `/etc/sherlockos/grub-not-fallback`. `/efi/grub/other-systems.cfg` gets an entry for
+each system os-prober finds on an EFI partition (Windows), and for each loader the probe found
+that os-prober does not list: shim (`EFI/ubuntu/shimx64.efi`, `EFI/fedora/shimx64.efi`), GRUB,
+systemd-boot (`EFI/systemd/systemd-bootx64.efi`, Pop!_OS's), each chainloaded from its EFI
+partition by its UUID and named after its system (« Pop!_OS », « Ubuntu »; the name GRUB-quoted).
+Pop!_OS's entry starts its systemd-boot, which shows its own menu, its recovery included.
+
+A system updated later may put itself first in the boot order again (Ubuntu's `grub-install`
+does): the firmware's boot menu, or its settings, gives SherlockOS back; nothing is lost.
+
 The other system's files are never written but by its own tools' shrink; its UUIDs do not change,
 so its `/etc/fstab` and its loader's entries still name it. Beside an encrypted system, or with no
 shrink at all, `shrink` is `null`: SherlockOS goes into the free space as it is.
@@ -449,8 +466,8 @@ machine), most of it through the recipe it shares with the engine,
 | `bootloader` | `grub-install`: `EFI/SherlockOS/grubx64.efi` with the firmware's entry « SherlockOS », the fallback `EFI/BOOT/BOOTX64.EFI` | package (GRUB written again by its hook with the same options, lot S-25); the firmware's entry: never |
 | `finish` | `/var/log/sherlockos-install.log`, `/var/log/sherlockos/key-*` | never |
 
-| `bootloader`, beside Windows | `/efi/grub/other-systems.cfg`: an entry for each system `os-prober` found | never (a system added later: run `os-prober` again) |
-| `bootloader`, beside Windows | `/etc/sherlockos/grub-not-fallback`: the fallback path is Windows' | never |
+| `bootloader`, beside other systems | `/efi/grub/other-systems.cfg`: an entry for each system `os-prober` found, and each loader of another Linux system (lot S-41d) | never (a system added later: run `os-prober` again) |
+| `bootloader`, beside other systems | `/etc/sherlockos/grub-not-fallback`: the fallback path is the other system's | never |
 
 | `partition`, `encrypt`, encrypted | The clear `/boot` (ext4), the LUKS2 container, its recovery key in a second slot | never |
 | `configure`, encrypted | `/boot` in `/etc/fstab`, `/etc/mkinitcpio.conf.d/zz-sherlockos-luks.conf`, `cryptdevice=` in `/etc/kernel/cmdline` | migration |
@@ -515,7 +532,9 @@ the root, then writes POPOS-OK, or POPOS-BROKEN), installs with `beside-linux.js
 shrunk to 16 GiB), then boots SherlockOS from its firmware entry to `BOOT-OK`, and the disk with
 new firmware variables: the fallback path, still Pop!_OS's, starts it to POPOS-OK, every file of
 its root the same after the shrink (`INSTALL_OTHER_FALLBACK`, `INSTALL_OTHER_MARKER`,
-`INSTALL_OTHER_FAIL` of `install.sh`).
+`INSTALL_OTHER_FAIL` of `install.sh`); last, with SherlockOS's firmware variables again, the entry
+« Pop!_OS » of GRUB's menu (the one before the firmware's settings) chainloads its systemd-boot,
+to POPOS-OK (lot S-41d).
 
 `just test-install-encrypted <iso>` installs `encrypted.json`, then boots the disk: GRUB reads
 the kernels on the clear `/boot`, and the splash asks the passphrase (it does not ask on the

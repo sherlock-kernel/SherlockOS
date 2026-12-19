@@ -509,8 +509,8 @@ impl Quick {
         self.held = None;
         Task::batch([
             stopped,
-            // The sharing agent asks the card again, started by the bus the first time, on a
-            // computer with a Wi-Fi interface only.
+            // The sharing agent asks the card again, started by the bus the first time: on
+            // every computer, Quick Share needing no card (lot AN-13).
             Task::perform(apple::wake(), |r| Message::AppleCalled(r.err())),
             self.read_do_not_disturb(),
             self.read(Service::Wifi),
@@ -1302,7 +1302,7 @@ impl Quick {
             row![self.wifi_tile(), self.bluetooth_tile()].spacing(panels::TILE_GAP),
             // « Mode jeu » and « Carte graphique » are not there: nothing behind them yet
             // (D-20f). The tile keeps its width, half the row.
-            // « Appareils Apple » in the other half once the card can (ADR 0072).
+            // « Recevoir » in the other half once the sharing agent runs (ADR 0072, AN-13).
             row![self.do_not_disturb_tile(), self.apple_slot()].spacing(panels::TILE_GAP),
         ]
         .spacing(panels::TILE_GAP);
@@ -1353,8 +1353,8 @@ impl Quick {
         )
     }
 
-    /// The « Appareils Apple » tile, or the room it would take: absent, never greyed out,
-    /// while the card cannot.
+    /// The « Recevoir » tile (Apple devices through the card, Android ones through Quick Share),
+    /// or the room it would take: absent, never greyed out, while the agent offers nothing.
     fn apple_slot(&self) -> Element<'_, Message> {
         if !self.apple.shown() {
             return space::horizontal().into();

@@ -14,6 +14,7 @@ SherlockOS is not affiliated with Apple, and names iCloud only to say what it wo
 | `sherlockos-icloud` | `desktop/icloud-agent` | The session service: `org.sherlockos.ICloud1` on the session bus, the session in the keyring, the FUSE file system, the cache, the uploads | IC-04, IC-06, IC-09 |
 | Control Room | « Appareils Apple » › « Compte Apple » | Sign in, the code, the errors, « Se déconnecter » | IC-05 |
 | Calendars | `icloud`'s `dav`, `caldav`, `ical`, `rrule`; the service's `dav`; the bar's agenda | CalDAV with an app-specific password, the events under the bar's calendar, read-only | IC-11 |
+| Contacts | `icloud`'s `carddav`, `vcard`; the service's `dav`; the launcher's `contacts.rs` | CardDAV with the same password, the contacts in the launcher's search, read-only | IC-12 |
 | Evidence | The « iCloud » section of the sidebar | « iCloud Drive » and « Photos iCloud », the state of each file, the menu, the onboarding card | IC-07, IC-09 |
 
 ## The sign-in, step by step
@@ -148,13 +149,18 @@ of Apple.
 | `SendSms(u phone)` | Sends the code by text message to this number instead |
 | `Retry()` | After ADP, the web access, Apple refusing or the network: asks again with the kept session |
 | `SignOut()` | Forgets everything (below) |
+| `Download(as paths)` | « Télécharger maintenant »: the files, or everything the folders hold, downloaded (lot IC-06) |
+| `Keep(as paths, b on)` | « Toujours conserver sur cet appareil »: downloaded and never freed; a kept folder's new files too |
+| `FreeUp(as paths)` | « Libérer de l'espace »: the contents removed from the cache, no longer kept; a file waiting to be sent stays |
 
 The methods return at once; the answer comes as the properties change, each announced by
 `PropertiesChanged`: `State` (`signed-out`, `signing-in`, `needs-code`, `ready`, `offline`,
 `needs-password`, `blocked`), `AppleId`, `Name`, `Error` (`icloud::Error::id`, empty for
 none), `Phones` (`a(us)`, the numbers as Apple hides them), `CodeSent` (`device`, `sms:<id>`),
 `Drive`, `Photos`, `PausedUntil` (seconds since the epoch: nothing is asked to Apple before),
-`Kept` (the session is in the keyring).
+`Kept` (the session is in the keyring). Read when asked, not announced: `DrivePath` (where iCloud
+Drive is mounted, empty when it is not) and `Pending` (the files waiting to be sent). The paths
+of `Download`, `Keep` and `FreeUp` are absolute, in the mount.
 
 **The states.** A wrong password leaves `signed-out` with the error; a wrong or expired code
 stays on `needs-code`. ADP, the web access off and new terms are `blocked`: the session is kept,
@@ -179,9 +185,84 @@ code.
 cache `~/.cache/sherlockos/icloud` deleted, the memory emptied. The next sign-in asks the code
 again.
 
+**« Se déconnecter »** unmounts iCloud Drive too, before its cache is deleted; a file written
+and not sent yet is lost with it.
+
 **The log.** The state and the error's identifier, never the Apple ID, a password, a code or a
 token: `tests/log.rs` signs in, renews, fails and signs out under a subscriber that records
 everything, and looks for each.
+
+## iCloud Drive's file system
+
+`desktop/icloud-agent/src/drive` and `fuse.rs` (lot IC-06). While an account is there (ready,
+offline, blocked or waiting for its password), the service mounts iCloud Drive with FUSE at
+`$XDG_RUNTIME_DIR/sherlockos-icloud/iCloud Drive`: `fuser` speaks the protocol without
+libfuse, `fusermount3` (package `fuse3`) mounts, and unmounts once the service is gone
+(`auto_unmount`; with a fusermount3 older than 3.15, which cannot do it without `allow_other`, the service unmounts as it stops, and a mount left by a crash is detached at the next start). The mount is the user's alone (`default_permissions`, folders 0700, files
+0600, no `allow_other`), without devices nor set-user-ID; four threads serve it, so that a
+download blocks one of them only. Apple is asked only while the account is `ready`.
+
+**The cache** is the account's folder of `~/.cache/sherlockos/icloud` (a hash of the Apple ID,
+0700): `listings/` (each folder's listing, named by a hash of its identifier), `files/` (the
+contents, under numbers of ours, never Apple's names) and `index.json` (each file's content,
+whether it is whole, kept, waiting to be sent, when it was last used; the kept folders; the files
+made here not sent yet). Each is written to a temporary file then renamed.
+
+| What a program does | What happens |
+| --- | --- |
+| Lists a folder | From Apple when its copy is older than 30 s, from the cache otherwise or offline; a folder never listed offline is `ENETUNREACH` |
+| Opens a file in iCloud only | Downloaded into the cache first (`downloading`), then read from it; offline, `ENETUNREACH` at once |
+| Opens a downloaded file | Read from the cache, online or not; a newer content on iCloud (another etag) is downloaded again |
+| Writes and closes | Written to the cache, sent 2 s after it is closed (`waiting-upload`, `uploading`), the same document when it is one of iCloud's; offline, it waits, even across a restart |
+| Makes a file | Made in the cache and sent once closed, offline too |
+| Writes a copy and renames it over a file (an editor's save) | The copy becomes the file's new content, sent as the same document: no « Notes 2.txt », no copy left on iCloud |
+| Makes a folder, renames, moves, deletes | Done on iCloud (`createFolders`, `renameItems`, `moveItems`, `moveItemsToTrash`, « Suppressions récentes »); offline, `ENETUNREACH`; a folder with something in it is not removed (`ENOTEMPTY`) |
+| Reads `user.sherlockos.icloud.state` | `cloud`, `local`, `kept`, `downloading`, `waiting-upload`, `uploading` or `error`; a folder says `kept` when it or one above it is kept |
+| `stat` | Apple's size and date; a file in iCloud only takes no block, so `du` says 0 |
+| `statfs` | The cache's disk: what can be written before it is sent |
+
+Two items whose names are one once cleaned (NFD and NFC, a `/` shown as « ∕ ») are told apart:
+« Café (2).txt ». A file deleted on iCloud leaves the tree and the cache when its folder is
+listed again; one written here and deleted on iCloud is sent again as a new file. A file sent
+while a listing already showed it is not shown twice.
+
+**The cache's room**: downloaded files not kept are freed oldest first once the cache passes 10 %
+of the disk's free room (at least 1 GiB, at most 50 GiB). A kept file, a file waiting to be sent
+and an open file are never freed.
+
+**The session**: the file system's calls use clients made from the session the agent keeps,
+handed over each time it changes. A call Apple answers « session ended » asks the agent to renew
+it (once a minute at most), waits for the new session up to 20 s and calls once more.
+
+## iCloud Drive in Evidence
+
+`desktop/evidence/src/icloud.rs`, `app/icloud.rs` and `view/icloud.rs` (lot IC-07). Evidence never
+speaks to Apple: it reads the mount and follows `org.sherlockos.ICloud1` on the session bus (its
+`State` and `Pending`, again after each of its signals and when the service starts or stops).
+
+- **The sidebar** has an « iCloud » section after the favourites, as in the Finder, with
+  « iCloud Drive » always there. Offline, its icon is the network crossed out; the files waiting
+  to be sent are counted beside it.
+- **Without an account** (or without the service), « iCloud Drive » shows a card in the listing's
+  place: what it is, and « Se connecter au compte Apple », which opens Control Room's « Compte
+  Apple » (`control-room --page apple`). While a sign-in goes on, the card says it continues there.
+- **The path bar** starts at « iCloud Drive », and the window's title names it.
+- **Each file** shows its state beside its name, in the four presentations: a cloud while it is
+  in iCloud only, a turning circle while it downloads, an arrow up while it waits to be sent or
+  goes, a salmon cloud after a failure; nothing once it is here. The state is the extended
+  attribute `user.sherlockos.icloud.state`. A file in iCloud only is not downloaded for its
+  preview nor its thumbnail, and a folder is not opened to count its items.
+- **The menu** of a selection in iCloud Drive has, after « Demander à Sherlock » : « Télécharger
+  maintenant » (while one is in iCloud only and Apple is in reach), « Conserver le
+  téléchargement » (ticked when all are kept; it takes them back), « Libérer de l'espace » (while
+  one is downloaded). A folder gets all three. They call `Download`, `Keep` and `FreeUp`.
+- **The banner** above the listing, in iCloud Drive: offline (the downloaded files open, the
+  changes leave once the connection is back, how many wait), the session ended (« Se
+  reconnecter »), iCloud refusing (« Voir pourquoi »), both buttons opening Control Room.
+- **Deleting** asks first, as on a server, rather than downloading everything into the trash
+  here: « Supprimer d'iCloud Drive ? », the items staying 30 days in « Suppressions récentes ».
+- The folder shown is read again every 3 s: the mount sends no inotify event, and the states
+  change as files come and go.
 
 ## Control Room, « Compte Apple »
 
@@ -286,6 +367,42 @@ forgotten by « Déconnecter », by « Se déconnecter » (with the events' cach
 refuses it (revoked at account.apple.com: the row then asks a new one). A locked keyring keeps
 nothing: the calendars last until the service stops.
 
+## Contacts (CardDAV)
+
+Lot IC-12. The same app-specific password opens the contacts: CardDAV at
+`contacts.icloud.com`, read with the calendars, kept with them, forgotten with them. **Read-only**
+as well.
+
+**What the user sees.** The row « Calendriers et contacts » says « Connecté, 3 calendriers ·
+214 contacts ». The launcher's search finds a contact by its name, its organisation, an address
+or a number (« 06 12 » finds `+33 6 12…`), in a section « Contacts » after the open windows:
+Enter writes to the first address, Ctrl + K offers to write, call (`mailto:` and `tel:` by
+`xdg-open`) or copy each address and number (`docs/launcher.md`).
+
+**The client** (`icloud::carddav`, `vcard`). `PROPFIND` of `current-user-principal` at
+`contacts.icloud.com/`, of `addressbook-home-set` at the principal (a home on a host of Apple's,
+`p42-contacts.icloud.com`), of the home's address books at depth 1 with their `getctag`; then,
+for each book, the cards' addresses (`PROPFIND` depth 1) and the cards by
+`addressbook-multiget`, 100 at a time, 20,000 at most. vCard 3.0 and 4.0: lines unfolded,
+Apple's groups of lines (`item1.EMAIL`), `FN`, else `N`'s given and family names, else the
+organisation; `ORG`, `EMAIL` (one `@`, no space, 254 characters), `TEL` (3 to 20 digits and the
+signs of a number), 8 of each, 128 characters each, control and bidirectional characters
+dropped. Apple's groups (`X-ADDRESSBOOKSERVER-KIND:group`) and a card without an address or a
+number are not contacts.
+
+**The service.** The contacts are read with the calendars, by the same worker, at the same
+moments; an address book whose `getctag` did not change keeps the contacts read before. A
+failure of the contacts alone (no address book, an unexpected answer) keeps those read before
+and the calendars; the password refused, Apple refusing or the network gone stop both. The
+contacts are kept in the same cache file (`calendars.json`, 0600), by name. On the bus:
+
+| Member | What it does |
+| --- | --- |
+| `Contacts() → a(sssasas)` | Uid, name, organisation, addresses, numbers, by name |
+| `ContactCount` (u) | How many contacts, for Control Room |
+
+`Changed()` also says the contacts changed.
+
 ## Tests
 
 No test contacts Apple. The fake server (`icloud::fake`, feature `fake`) listens on
@@ -315,11 +432,29 @@ the albums by pages, the lists by rank, the counts, the lookups and the resource
 addresses that end with Apple's `${f}`; it can say the library is still indexing, refuse as with
 ADP, expire the addresses given and delete a photo. `tests/photos.rs` covers each.
 
+The fake CalDAV and CardDAV (`fake_dav.rs`) hold the calendars « Maison » and « Travail », a
+list of reminders, and an address book of « Léa Martin » (an organisation, an address in an
+`item1.` group, a mobile number), Marc Dubois (a number only), Grace Hopper (an address only)
+and Apple's group « Famille »; `tests/calendars.rs` and `tests/contacts.rs` cover them, and
+`icloud-agent`'s `tests/calendars.rs` the worker: the contacts read with the calendars, again
+only when their tag changes, forgotten by « Déconnecter ».
+
 `desktop/icloud-agent/tests/agent.rs` runs the service's states against the fake server with
 the keyring in memory (a code, a text message, a wrong password, Apple refusing and the pause,
 ADP then « Réessayer », the session ended by Apple, offline, a locked keyring, « Se
 déconnecter »); `tests/bus.rs` signs in and out through `org.sherlockos.ICloud1` on a private
 `dbus-daemon`, never the user's bus nor keyring.
+
+`desktop/icloud-agent/tests/drive.rs` runs the file system's calls against the fake drive
+without mounting: the tree from Apple then from the cache offline, a download once then the
+cache, a newer content downloaded again, a write sent once settled as the same document, a new
+file, an editor's save, folders made, items renamed, moved and trashed, everything refused
+offline with `ENETUNREACH`, what is written offline sent after a restart, « Toujours
+conserver » and « Libérer de l'espace », the room, an upload Apple refuses, a file deleted on
+iCloud. `tests/fuse.rs` mounts the drive in a folder of the test and goes through the kernel:
+the listing, the modes, the size without blocks, the state attribute, a file read, written and
+sent, a folder made, a move, offline; it needs `/dev/fuse` and `fusermount3`, which SherlockOS
+and the CI have, and says so without them.
 
 The fake CalDAV (`fake_dav.rs`) answers as iCloud does: the principal under `/caldav/`, the
 home on another « host » (`/caldav-p42/1234567890/calendars/`), unprefixed `DAV:` elements,
@@ -343,3 +478,8 @@ the sign-in.
 
 What only a real account can confirm is in `docs/icloud-test-plan.md` (lot IC-13), the owner's
 steps.
+
+`desktop/evidence/src/scenarios.rs` (`icloud_drive_shows_its_states_its_menu_its_banner_and_its_card`)
+plays a folder named as the mount, its states given by the test: the section, the path bar, the
+marks, the menu as the states allow, the question before deleting, the banner offline and the card
+without an account; captures `evidence-icloud-{drive,menu,offline,card}-{dark,light}`.

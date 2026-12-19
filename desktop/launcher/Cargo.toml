@@ -54,6 +54,8 @@ sherlock-ui = { path = "../sherlock-ui", features = ["layer-shell", "markdown"] 
 sherlock-3d = { path = "../sherlock-3d" }
 # Sherlock's single state (lot A-24): `listening` while the panel waits for a request.
 sherlock-state = { path = "../../sherlock/sherlock-state" }
+# The iCloud contacts of the session's service (lot IC-12): the version the dock pins.
+zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
 serde_json = "=1.0.154"
 thiserror = "=2.0.21"
 tracing = "=0.1.44"
