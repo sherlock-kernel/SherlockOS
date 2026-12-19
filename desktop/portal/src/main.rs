@@ -75,17 +75,17 @@ fn serve() -> zbus::Result<()> {
         // takes the question when the sheet cannot show.
         .serve_at(
             OBJECT_PATH,
-            access::Access::new(std::env::current_exe()?, Some(access::GTK)),
+            access::Access::new(sherlock_ui::program::own()?, Some(access::GTK)),
         )?
         // Who the user is, asked in the same sheet (lot UX-07b), with the same fallback.
         .serve_at(
             OBJECT_PATH,
-            portal::account::Account::new(std::env::current_exe()?, Some(access::GTK)),
+            portal::account::Account::new(sherlock_ui::program::own()?, Some(access::GTK)),
         )?
         // « Ouvrir avec », the same sheet with a list (lot UX-07c), with the same fallback.
         .serve_at(
             OBJECT_PATH,
-            portal::opener::AppChooser::new(std::env::current_exe()?, Some(access::GTK)),
+            portal::opener::AppChooser::new(sherlock_ui::program::own()?, Some(access::GTK)),
         )?
         .serve_at(
             SHARES_PATH,

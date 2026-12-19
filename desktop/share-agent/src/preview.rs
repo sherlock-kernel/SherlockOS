@@ -156,7 +156,7 @@ pub fn decode_with(program: &Path, bytes: &[u8]) -> Option<Picture> {
 
 /// Decodes with this very program.
 pub fn decode(bytes: &[u8]) -> Option<Picture> {
-    let program = std::env::current_exe().ok()?;
+    let program = sherlock_ui::program::own().ok()?;
     decode_with(&program, bytes)
 }
 

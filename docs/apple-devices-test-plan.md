@@ -43,7 +43,7 @@ Built so that a machine whose card cannot, or whose user never asks, is left as 
 ## 1. The package, before anything uses it
 
 1. `pacman -Qi owly hostapd | grep -E '^(Name|Version|Required By)'`: `owly`
-   `0.5.0.r4.gb611c30-1` and `hostapd`, both required by `sherlockos-hardware`.
+   `0.5.0.r4.gb611c30-2` (or later) and `hostapd`, both required by `sherlockos-hardware`.
 2. `systemctl is-enabled owlyd; systemctl is-active owlyd`: `disabled` (or `static`) and
    `inactive`. `systemctl is-enabled hostapd`: `disabled`. Nothing was started by the update.
 3. `nmcli -t -f STATE general`: `connected`, as before the update. `ls
@@ -176,6 +176,71 @@ Use the same photo every time (a few MB, from the iPhone's library). Write its s
    - `aggregation = true` (the phone's Block Ack request accepted);
    - `channels = [149]`.
    Remove the file afterwards: the defaults are back.
+
+## 10. On the MT7925 and the MT7921 (ADR 0081)
+
+These checks follow the update that brings `owly` `0.5.0.r4.gb611c30-2`, with patch 0004.
+
+- On the desktop (MT7925 `14c3:7925`, Wi-Fi on channel 60), the session now offers receiving.
+  The Wi-Fi is cut for the minute of a window.
+- On the laptop (MT7921 `14c3:7961`), nothing changes: exclusive mode, as before.
+
+Neither card's driver changed: the kernel's own `mt7925e` and `mt7921e` run them. Do it on each
+machine, the MT7925 first.
+
+1. **The Wi-Fi still connects.** After the update and the restart, before opening anything, run
+   `nmcli -t -f STATE general` and `ping -c 5 1.1.1.1`.
+   - Expected: `connected`, and the pings answered.
+   - `systemctl is-active owlyd` says `inactive`, or `active` if the bar already asked for a
+     report. Either way, nothing is held.
+2. **What the card says.** Run `owly doctor --json; echo $?`.
+   - On the MT7925: `"device": "14c3:7925"`, `"status": "tested"`, `"mode": "exclusive"`,
+     `"channel": 44`, `"missing": []`, exit `0`. The first of `issues` says « Wi-Fi is on
+     5300 MHz, a channel AirDrop can't share… ».
+     (Before the update, it said `"mode": "shared"` and a `radio` entry about 5300 MHz.)
+   - On the MT7921: `"device": "14c3:7961"`, `"mode": "exclusive"`, `"missing": []`.
+   - Check the Wi-Fi again with `nmcli -t -f STATE general`: still `connected`. The report
+     changed nothing.
+3. **The desktop shows it.** In Control Room › Appareils Apple:
+   - « Recevoir » is there, with « Le Wi-Fi est coupé pendant la réception : elle dure 1 minute,
+     puis le Wi-Fi revient. »;
+   - the quick settings show the « Appareils Apple » tile.
+4. **AirDrop receive from an iPhone.**
+   1. On the iPhone, open Control Center › AirDrop › « Tout le monde pendant 10 minutes ».
+   2. On the computer, click « Recevoir », then « Activer » on the sheet. The Wi-Fi drops.
+   3. On the iPhone, share a photo of a few MB.
+   4. The computer's name shows in the iPhone's list. Write down after how long, and tap it.
+   5. The request's sheet shows the iPhone's name and the file. Click « Accepter ».
+   - Expected: the file is whole in « Téléchargements », and a notification names it.
+   - Keep the `kb_per_s` of the agent's line: `journalctl --user -b | grep 'files whole'`.
+   - If the name never shows in 60 s, write that down and go to step 7: it is the finding this
+     test is for.
+5. **The Wi-Fi comes back.** At the end of the minute, or after « Arrêter »:
+   - within 60 s, a notification « Le Wi-Fi est rétabli. »;
+   - `nmcli -t -f STATE general` says `connected`.
+   Then check it holds. Owly's table says the MT7925's firmware can stop receiving after a
+   monitor interface is removed. Run `ping -c 300 -i 1 1.1.1.1`, five minutes:
+   - Expected: no gap longer than a few seconds.
+   - Write down the losses.
+6. **AirDrop send.**
+   1. In Evidence, right-click a photo › « Envoyer à un appareil Apple… », then « Activer ».
+   2. On the iPhone, unlock it and keep AirDrop on « Tout le monde ».
+   3. The iPhone shows in the sheet within about 30 s. Click it.
+   4. Accept on the iPhone.
+   - Expected: the sheet shows the progress, then that it was sent, and the photo is on the
+     iPhone.
+   - Then the Wi-Fi comes back, as in step 5.
+7. **If something failed.** Keep these and send them back:
+   - `journalctl -b -u owlyd`;
+   - `journalctl --user -b | grep -E 'receiving:|sending:|owly'`;
+   - `journalctl -k -b | grep -i -E 'mt79|mt76'`;
+   - `cat /run/owly/*.log` if any;
+   - the output of step 2.
+   If the Wi-Fi does not come back by itself, do these in order:
+   1. `sudo systemctl restart owlyd`: Owly gives the station back from its journal.
+   2. Else `nmcli radio wifi off; nmcli radio wifi on`.
+   3. Else restart the computer.
+   Nothing of the driver was changed, so a restart always brings the stock Wi-Fi back.
 
 ## What to send back
 

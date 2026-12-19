@@ -334,6 +334,36 @@ pub async fn controllers_found(bus: &Connection) -> Result<Bluetooth> {
     })
 }
 
+/// Makes every adapter pairable (`Pairable` on) where it is not; returns those it changed.
+///
+/// BlueZ leaves an adapter not pairable without `AlwaysPairable` in its `main.conf` (off by
+/// default), and nothing of the session turned it on: an iPhone's LE bonding, which ANCS needs,
+/// and a device that pairs back (a headset, a keyboard) were refused. As GNOME and KDE, the
+/// adapter is pairable while the session's agent is there to ask the user
+/// (`bluetooth_agent::serve`), and for a pairing or Phone Link's notifications.
+pub async fn pairable(bus: &Connection) -> Result<Vec<String>> {
+    let mut changed = Vec::new();
+    for (path, interfaces) in objects(bus).await? {
+        let Some(adapter) = interfaces.get(ADAPTER) else {
+            continue;
+        };
+        if flag(adapter, "Pairable") {
+            continue;
+        }
+        set(
+            bus,
+            SERVICE,
+            path.as_str(),
+            ADAPTER,
+            "Pairable",
+            Value::from(true),
+        )
+        .await?;
+        changed.push(path.to_string());
+    }
+    Ok(changed)
+}
+
 async fn objects(bus: &Connection) -> Result<Objects> {
     let reply = bus
         .call_method(
@@ -407,13 +437,35 @@ async fn call(bus: &Connection, path: &str, interface: &str, method: &str) -> Re
 }
 
 /// Looks for devices around (`on`), or stops looking.
+///
+/// A scan already running is not a failure: BlueZ keeps one discovery per client and answers
+/// `InProgress` to a second `StartDiscovery` from the same connection, while another client
+/// (the share agent looking for Quick Share and AirDrop, the bar) may scan at the same time.
+/// Stopping a scan BlueZ no longer holds (the adapter went off, the connection was renewed)
+/// is done too.
 pub async fn discover(bus: &Connection, adapter: &str, on: bool) -> Result<()> {
     let method = if on {
         "StartDiscovery"
     } else {
         "StopDiscovery"
     };
-    call(bus, adapter, ADAPTER, method).await
+    match call(bus, adapter, ADAPTER, method).await {
+        Err(problem) if scan_as_asked(&problem, on) => Ok(()),
+        done => done,
+    }
+}
+
+/// Whether BlueZ's answer `problem` to `StartDiscovery` (`on`) or `StopDiscovery` means the
+/// adapter already does what was asked.
+fn scan_as_asked(problem: &Problem, on: bool) -> bool {
+    let (name, detail) = bluez_error(problem);
+    if on {
+        name == "org.bluez.Error.InProgress" || name == "org.bluez.Error.Busy"
+    } else {
+        name == "org.bluez.Error.NotReady"
+            || (name == "org.bluez.Error.Failed"
+                && detail.to_ascii_lowercase().contains("no discovery started"))
+    }
 }
 
 /// Connects a paired device: its profiles, audio through PipeWire's BlueZ plugin. Already
@@ -941,11 +993,54 @@ async fn unregister(bus: &Connection) {
     let _ = bus.object_server().remove::<Agent, _>(AGENT_PATH).await;
 }
 
+/// The pairing under way on each connection (by its bus and unique name): its number and its device.
+/// One at a time per connection, as BlueZ takes one agent per client: a newer one (the page
+/// left and opened again, another device clicked) takes over from an older one still waiting or
+/// left behind, instead of failing with « déjà en cours » until the program restarts.
+static CURRENT: Mutex<Option<HashMap<String, Held>>> = Mutex::new(None);
+
+/// A pairing under way on a connection.
+#[derive(Debug, Default)]
+struct Held {
+    number: u64,
+    /// Empty until its agent is served.
+    device: String,
+}
+
+static NUMBER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// What `CURRENT` holds for `bus`, given to `f`.
+fn current<T>(bus: &Connection, f: impl FnOnce(&mut Option<Held>) -> T) -> T {
+    // The bus's own id too: two buses give the same unique names (the tests' each).
+    let me = format!(
+        "{} {}",
+        bus.server_guid(),
+        bus.unique_name()
+            .map(ToString::to_string)
+            .unwrap_or_default()
+    );
+    let mut all = CURRENT.lock().unwrap_or_else(PoisonError::into_inner);
+    let all = all.get_or_insert_with(HashMap::new);
+    let mut held = all.remove(&me);
+    let answer = f(&mut held);
+    if let Some(held) = held {
+        all.insert(me, held);
+    }
+    answer
+}
+
+/// Whether pairing number `mine` is still the current one on `bus`.
+fn still_current(bus: &Connection, mine: u64) -> bool {
+    current(bus, |held| held.as_ref().is_some_and(|h| h.number == mine))
+}
+
 /// Undoes a pairing left before its end: `CancelPairing` while `Pair` is under way, then the
 /// agent unregistered, on the connection's own executor since the pairing's future is gone.
+/// Nothing when a newer pairing took over: the agent is the newer one's.
 struct Cleanup {
     bus: Connection,
     device: String,
+    number: u64,
     /// `Pair` has not answered yet.
     pairing: bool,
     armed: bool,
@@ -957,11 +1052,12 @@ impl Drop for Cleanup {
             return;
         }
         let (bus, device, pairing) = (self.bus.clone(), self.device.clone(), self.pairing);
+        let number = self.number;
         let undo = async move {
             if pairing && let Err(problem) = cancel_pairing(&bus, &device).await {
                 tracing::warn!(%problem, "the pairing left could not be cancelled");
             }
-            unregister(&bus).await;
+            end(&bus, number).await;
         };
         self.bus
             .executor()
@@ -970,30 +1066,82 @@ impl Drop for Cleanup {
     }
 }
 
+/// The end of pairing number `number`, when no newer one took over: the agent unregistered and
+/// removed.
+async fn end(bus: &Connection, number: u64) {
+    let mine = current(bus, |held| {
+        let mine = held.as_ref().is_some_and(|h| h.number == number);
+        if mine {
+            *held = None;
+        }
+        mine
+    });
+    if mine {
+        unregister(bus).await;
+    }
+}
+
+/// Takes over from an older pairing of this program, if one is left: its `Pair` cancelled, its
+/// agent unregistered and removed.
+async fn take_over(bus: &Connection, number: u64) {
+    let older = current(bus, |held| {
+        let older = held.take();
+        *held = Some(Held {
+            number,
+            ..Held::default()
+        });
+        older
+    });
+    let Some(Held { device, .. }) = older else {
+        return;
+    };
+    if !device.is_empty() {
+        tracing::info!(device, "a newer pairing takes over");
+        let _ = cancel_pairing(bus, &device).await;
+    }
+    unregister(bus).await;
+}
+
 async fn pair_with(
     bus: &Connection,
     device: &str,
     events: mpsc::UnboundedSender<Pairing>,
 ) -> Result<()> {
+    let number = NUMBER.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    let bluez = bluez_owner(bus).await?;
+    take_over(bus, number).await;
     let agent = Agent {
         events,
-        bluez: bluez_owner(bus).await?,
+        bluez,
         device: device.to_owned(),
     };
-    if !bus.object_server().at(AGENT_PATH, agent).await? {
+    if !bus.object_server().at(AGENT_PATH, agent).await? || !still_current(bus, number) {
+        // Another pairing started in the meantime: it is the newer one.
         return Err(Problem::Failed(String::from(
             "org.bluez.Error.InProgress: a pairing is already under way",
         )));
     }
-    // BlueZ asks the agent right after the pairing starts: zbus must read its calls by then
-    // (lot Q-59b).
-    crate::bus::objects_listening(bus).await?;
+    current(bus, |held| {
+        if let Some(held) = held.as_mut() {
+            device.clone_into(&mut held.device);
+        }
+    });
+    // From here on, whatever ends the pairing (an error, the stream dropped) cleans up.
     let mut cleanup = Cleanup {
         bus: bus.clone(),
         device: device.to_owned(),
+        number,
         pairing: false,
         armed: true,
     };
+    // BlueZ asks the agent right after the pairing starts: zbus must read its calls by then
+    // (lot Q-59b).
+    crate::bus::objects_listening(bus).await?;
+    // Pairable, as GNOME and KDE are while their page is open: a device that pairs back (a
+    // headset, a keyboard) is refused by an adapter that is not (`pairable`).
+    if let Err(problem) = pairable(bus).await {
+        tracing::warn!(%problem, "the adapter could not be made pairable");
+    }
     let path = ObjectPath::from_static_str_unchecked(AGENT_PATH);
     let registered = bus
         .call_method(
@@ -1028,7 +1176,7 @@ async fn pair_with(
         Err(error) => Err(Problem::from(error)),
     };
     cleanup.armed = false;
-    unregister(bus).await;
+    end(bus, number).await;
     paired
 }
 
@@ -1316,6 +1464,34 @@ mod tests {
             .collect();
         assert_eq!(names, [("AirPods Pro", Kind::Earbuds, true)]);
         assert_eq!(read.beacons.count, 1);
+    }
+
+    #[test]
+    fn a_scan_already_running_or_already_stopped_is_what_was_asked() {
+        let failed = |text: &str| Problem::Failed(text.to_owned());
+        for text in [
+            "org.bluez.Error.InProgress: Operation already in progress",
+            "org.bluez.Error.InProgress: In Progress",
+            "org.bluez.Error.Busy: Operation already in progress",
+        ] {
+            assert!(scan_as_asked(&failed(text), true), "{text}");
+            assert!(!scan_as_asked(&failed(text), false), "{text}");
+        }
+        for text in [
+            "org.bluez.Error.Failed: No discovery started",
+            "org.bluez.Error.NotReady: Resource Not Ready",
+        ] {
+            assert!(scan_as_asked(&failed(text), false), "{text}");
+        }
+        // A real failure stays one.
+        assert!(!scan_as_asked(
+            &failed("org.bluez.Error.NotReady: Resource Not Ready"),
+            true
+        ));
+        assert!(!scan_as_asked(
+            &failed("org.bluez.Error.NotAuthorized: Operation Not Authorized"),
+            true
+        ));
     }
 
     #[test]

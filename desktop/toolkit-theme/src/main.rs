@@ -56,7 +56,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         ["install"] => {
             let mut files = install::files(&layout, accent()?);
-            let program = std::fs::read(std::env::current_exe()?)?;
+            let program = std::fs::read(sherlock_ui::program::own()?)?;
             files.push(install::File {
                 path: layout.program(),
                 content: program,
