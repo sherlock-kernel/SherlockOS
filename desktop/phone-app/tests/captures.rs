@@ -1,8 +1,8 @@
 //! The captures of « Téléphone » (`phone-<screen>-<theme>` in the target's `tmp` folder),
 //! compared with `desktop/visual-check/references` after the CI's tests: the conversations and
-//! one open, a new message, the keypad, a call under way, a call that rings, the contacts, the
-//! iPhone away; the Android phone's conversation with an MMS's photo, and its list beside the
-//! iPhone's card (lot AN-08); its calls of the session and its call that rings (lot AN-09). A
+//! one open, a new message, the keypad, a call under way, a call that rings, the contacts' whole
+//! list and its search (lot PL-09), the iPhone away; the Android phone's conversation with an MMS's photo, and its list beside the
+//! iPhone's card (lot AN-08); its calls of the session and its call that rings (lot AN-09), its contacts. A
 //! fixed day and zone, so that the times shown hold still.
 
 // The helpers may unwrap like the tests (clippy.toml).
@@ -14,8 +14,8 @@ use iced_test::simulator::Simulator;
 use phone::bus::Part;
 use phone_app::app::{App, Pane, Section, Service};
 use phone_app::service::{
-    Attachment, Call, CallState, Conversation, HANDSET_CALL, Kind, Link, Recent, RecentKind,
-    Snapshot, Status, Text,
+    Attachment, Call, CallState, Conversation, HANDSET_CALL, Kind, Link, Person, Recent,
+    RecentKind, Snapshot, Status, Text,
 };
 use sherlock_ui::color::{self, Theme};
 use sherlock_ui::theme;
@@ -202,6 +202,42 @@ fn photo() -> Attachment {
     }
 }
 
+fn person(name: &str, numbers: &[&str], emails: &[&str]) -> Person {
+    Person {
+        name: name.into(),
+        numbers: numbers.iter().map(|n| (*n).to_owned()).collect(),
+        emails: emails.iter().map(|e| (*e).to_owned()).collect(),
+    }
+}
+
+/// Fictitious contacts, by section letter then name as « Téléphone » sorts them.
+fn people() -> Vec<Person> {
+    vec![
+        person("Ada Lovelace", &["+44 7700 900123"], &[]),
+        person("Albert Camus", &["+33 6 21 43 65 87"], &[]),
+        person("Émile Zola", &["+33 6 45 23 11 09"], &["emile@example.org"]),
+        person("Hélène Boucher", &["+33 7 12 98 34 56"], &[]),
+        person("Irène Joliot", &["+33 6 55 44 33 22"], &[]),
+        person("Marc Bloch", &["+33 6 11 22 33 44"], &[]),
+        person("Marguerite Yourcenar", &["+33 6 77 66 55 44"], &[]),
+        person(
+            "Marie Curie",
+            &["+33 6 12 34 56 78", "01 44 27 00 00"],
+            &["marie@example.org", "m.curie@example.com"],
+        ),
+        person("Mathilde", &["+33 7 01 02 03 04"], &[]),
+        person(
+            "Paul Langevin",
+            &["+33 6 98 76 54 32"],
+            &["paul@example.org"],
+        ),
+        person("Pierre", &["+33 6 11 22 33 45"], &[]),
+        person("Simone Veil", &["+33 6 30 20 10 00"], &[]),
+        person("Victor Hugo", &["+33 6 18 02 18 85"], &[]),
+        person("3615 Météo", &["3615"], &[]),
+    ]
+}
+
 fn capture(app: &App, name: &str, theme_name: &str) {
     sherlock_ui::motion::set_thread_still(Some(true));
     let mut ui = Simulator::with_size(phone_app::settings(), phone_app::look::WINDOW, app.view());
@@ -301,16 +337,21 @@ fn captures_of_the_phone() {
     strip.section = Section::Messages;
     screens.push(("incoming-strip", strip));
 
-    let mut contacts = window(snapshot());
+    // The whole list at once, by section letter; the contact chosen on the right.
+    let mut listed = snapshot();
+    listed.contacts_count = 14;
+    let mut contacts = window(listed.clone());
     contacts.section = Section::Contacts;
-    contacts.contacts = Some(vec![
-        ("Irène Joliot".into(), "+33 6 55 44 33 22".into()),
-        ("Marc Bloch".into(), "+33 6 11 22 33 44".into()),
-        ("Marie Curie".into(), "+33 6 12 34 56 78".into()),
-        ("Paul Langevin".into(), "+33 6 98 76 54 32".into()),
-        ("Pierre".into(), "+33 6 11 22 33 44".into()),
-    ]);
+    contacts.contacts = Some(people());
+    contacts.contact = Some(7);
     screens.push(("contacts", contacts));
+
+    // The search filters the list as it is typed.
+    let mut search = window(listed);
+    search.section = Section::Contacts;
+    search.contacts = Some(people());
+    search.contacts_query = "ma".into();
+    screens.push(("contacts-search", search));
 
     // The Android phone alone: a conversation with its history and a photo.
     let mut android = App::empty(Link::Session);
@@ -388,6 +429,19 @@ fn captures_of_the_phone() {
     ringing.android = Some(Box::new(shown));
     ringing.kind = Kind::Android;
     screens.push(("android-incoming", ringing));
+
+    // The Android phone's contacts, shown the same.
+    let mut android_contacts = App::empty(Link::Session);
+    android_contacts.epoch = NOW;
+    android_contacts.offset = Some(PARIS);
+    android_contacts.service = Service::Absent;
+    let mut six = galaxy();
+    six.contacts_count = 6;
+    android_contacts.android = Some(Box::new(six));
+    android_contacts.kind = Kind::Android;
+    android_contacts.section = Section::Contacts;
+    android_contacts.contacts = Some(people()[..6].to_vec());
+    screens.push(("android-contacts", android_contacts));
 
     let mut away = snapshot();
     away.connected = false;

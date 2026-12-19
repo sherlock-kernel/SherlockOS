@@ -4027,6 +4027,7 @@ dependencies = [
 name = "phone-app"
 version = "2027.0.0"
 dependencies = [
+ "app-search",
  "appearance-config",
  "iced",
  "iced_exwlshell",
