@@ -840,6 +840,8 @@ mod tests {
     fn a_tab_is_held_at_the_press_and_its_menu_moves_it_to_a_window() {
         let _turn = theme_turn();
         let mut app = named_tabs();
+        // The prompt's time, fixed for the captures.
+        app.clock = Some("21:46".into());
         settle_at(&mut app, LAPTOP);
         let on = name_bounds(&app, "api", LAPTOP).unwrap().center();
         let press = [button(mouse::Event::ButtonPressed, mouse::Button::Left)];
