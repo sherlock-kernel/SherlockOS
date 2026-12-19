@@ -160,6 +160,18 @@ pub enum Msg {
     Cleared(bool),
     /// « Ouvrir Téléphone ».
     OpenApp,
+    /// « iPhone » or « Android » chosen at the top of the page (lot AN-05).
+    Branch(Branch),
+    /// The Android phones (lot AN-05).
+    Android(crate::android::Msg),
+}
+
+/// The kind of phone the page sets up: Phone Link's iPhone or an Android phone (ADR 0079:
+/// one page, two branches).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Branch {
+    IPhone,
+    Android,
 }
 
 /// What the page knows.
@@ -179,6 +191,10 @@ pub struct PhoneLink {
     pub bus: Option<String>,
     /// The name the iPhone lists this computer by: its host name, which BlueZ gives the adapter.
     pub computer: String,
+    /// The branch the user chose; `None` follows the phones there (`branch`).
+    pub chosen_branch: Option<Branch>,
+    /// The Android phones, from `sherlockos-android`.
+    pub android: crate::android::Android,
 }
 
 impl Default for PhoneLink {
@@ -190,6 +206,8 @@ impl Default for PhoneLink {
             clearing: false,
             cleared: false,
             bus: None,
+            chosen_branch: None,
+            android: crate::android::Android::default(),
             computer: std::fs::read_to_string("/proc/sys/kernel/hostname")
                 .map(|name| name.trim().to_owned())
                 .unwrap_or_default(),
@@ -238,6 +256,19 @@ impl PhoneLink {
         Some(Phone { address, name })
     }
 
+    /// The branch shown: the one chosen, else Android once an Android phone is paired and no
+    /// iPhone is, else the iPhone's.
+    pub fn branch(&self, config: &desktop_config::phone::Config) -> Branch {
+        if let Some(branch) = self.chosen_branch {
+            return branch;
+        }
+        let iphone = config.phone.is_some() || self.linked() || !self.choices().is_empty();
+        match self.android.has_paired() && !iphone {
+            true => Branch::Android,
+            false => Branch::IPhone,
+        }
+    }
+
     /// The link is up: the service is connected to the phone.
     pub fn linked(&self) -> bool {
         self.read.as_ref().is_some_and(|r| r.connected)
@@ -267,7 +298,12 @@ impl PhoneLink {
     pub fn open(&mut self) -> Task<Msg> {
         self.clearing = false;
         self.cleared = false;
-        Task::batch([read_phones(), self.read_service()])
+        // The tests' private bus is the Android service's too.
+        if self.bus.is_some() {
+            self.android.bus.clone_from(&self.bus);
+        }
+        let android = self.android.open().map(Msg::Android);
+        Task::batch([read_phones(), self.read_service(), android])
     }
 
     pub fn update(&mut self, message: Msg) -> Task<Msg> {
@@ -282,7 +318,12 @@ impl PhoneLink {
                 self.read = read.map(|r| *r);
             }
             Msg::Changed => return read_phones(),
-            Msg::Tick => return self.read_service(),
+            Msg::Tick => {
+                let android = self.android.read_service().map(Msg::Android);
+                return Task::batch([self.read_service(), android]);
+            }
+            Msg::Branch(branch) => self.chosen_branch = Some(branch),
+            Msg::Android(message) => return self.android.update(message).map(Msg::Android),
             Msg::AskClear => {
                 self.clearing = true;
                 self.cleared = false;

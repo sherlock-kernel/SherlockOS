@@ -580,6 +580,8 @@ pub enum Change {
     LinkPhone(Address),
     LinkPart(crate::phone_link::Part, bool),
     LinkMuted(&'static str, bool),
+    /// The Android phone's clipboard both ways (lot AN-05).
+    LinkClipboard(bool),
     /// After how long the screens go off (« Énergie », lot D-32).
     ScreenOff(Delay),
     ClipboardHistory(bool),
@@ -861,6 +863,8 @@ pub struct App {
     pub(crate) apple: crate::apple::Apple,
     /// The phones and Phone Link's service, while the « Téléphone » page is open (lot PL-08).
     pub(crate) phone_link: crate::phone_link::PhoneLink,
+    /// The QR codes of the Android phone's set-up (lot AN-05).
+    pub(crate) android_codes: crate::android::Codes,
     /// The Apple account, from the iCloud service (lot IC-05).
     pub(crate) icloud: crate::icloud::Icloud,
     /// The system and the machine, once read (« À propos », lot D-26e), and where from.
@@ -998,6 +1002,7 @@ impl App {
             fans: crate::fans::Fans::default(),
             apple: crate::apple::Apple::default(),
             phone_link: crate::phone_link::PhoneLink::default(),
+            android_codes: crate::android::Codes::default(),
             icloud: crate::icloud::Icloud::default(),
             about: None,
             security: crate::security::View::default(),
@@ -1511,6 +1516,17 @@ impl App {
                 }
             }
             Message::Open(setting) => {
+                // The Android phone's settings are in the page's Android branch (lot AN-05).
+                if matches!(
+                    setting,
+                    Setting::PhoneAndroid
+                        | Setting::PhoneAndroidAddress
+                        | Setting::PhoneClipboard
+                        | Setting::PhoneRing
+                        | Setting::PhoneForget
+                ) {
+                    self.phone_link.chosen_branch = Some(crate::phone_link::Branch::Android);
+                }
                 let opened = self.go(setting.page());
                 // The mark on the setting a search found is the answer itself, and moves
                 // nothing: it shows whatever « Réduire les animations » says (lot UX-03).
@@ -2330,7 +2346,10 @@ pub(crate) fn file_of(change: Change) -> File {
         Change::DesktopSounds(_) | Change::SoundTheme(_) | Change::SoundEvent(..) => File::Sounds,
         Change::LockAfter(_) | Change::LockWarning(_) => File::Lock,
         Change::DynamicLock(..) | Change::Phone(_) | Change::Sensitivity(_) => File::DynamicLock,
-        Change::LinkPhone(_) | Change::LinkPart(..) | Change::LinkMuted(..) => File::Phone,
+        Change::LinkPhone(_)
+        | Change::LinkPart(..)
+        | Change::LinkMuted(..)
+        | Change::LinkClipboard(_) => File::Phone,
         Change::ScreenOff(_) => File::Power,
         Change::Layout(_)
         | Change::RepeatDelay(_)
@@ -2539,6 +2558,7 @@ fn apply(s: &mut Settings, change: Change) {
         Change::LinkPhone(phone) => s.phone.phone = Some(phone),
         Change::LinkPart(part, on) => part.set(&mut s.phone, on),
         Change::LinkMuted(app, muted) => s.phone.set_muted(app, muted),
+        Change::LinkClipboard(on) => s.phone.clipboard = on,
         Change::LockWarning(Warning(seconds)) => s.lock.warn_seconds = seconds,
         Change::ScreenOff(Delay(minutes)) => s.power.screen_off_minutes = minutes,
         Change::ClipboardHistory(on) => s.clipboard.history = on,

@@ -278,6 +278,19 @@ fn the_bus_shows_the_phones_and_takes_commands() {
     let served = connection.clone();
     let loop_events = events.clone();
     let vault_for = vault.clone();
+    // What the plugins saw (lot AN-05): a phone's signal and an application.
+    let seen = android_link::seen::Shared::default();
+    {
+        let mut seen = android_link::seen::lock(&seen);
+        seen.signals.insert(
+            String::from("a1b2c3d4e5f6a7b8"),
+            android_link::seen::Signal {
+                network: String::from("LTE"),
+                bars: 3,
+            },
+        );
+        seen.app("com.whatsapp", "WhatsApp");
+    }
     let thread = thread::spawn(move || {
         android_link::serve(
             served,
@@ -286,6 +299,7 @@ fn the_bus_shows_the_phones_and_takes_commands() {
             loop_events,
             receiver,
             Vec::new(),
+            seen,
         )
         .unwrap()
     });
@@ -328,6 +342,24 @@ fn the_bus_shows_the_phones_and_takes_commands() {
         assert!(Instant::now() < deadline, "{devices:?}");
         thread::sleep(Duration::from_millis(50));
     }
+    // The signal and the applications, as the page reads them.
+    let call = |method: &str| {
+        zbus::block_on(client.call_method(
+            Some(connection.unique_name().unwrap().as_str()),
+            android_link::bus::PATH,
+            Some(android_link::bus::INTERFACE),
+            method,
+            &(),
+        ))
+        .unwrap()
+    };
+    let signals: Vec<(String, String, u8)> = call("Signals").body().deserialize().unwrap();
+    assert_eq!(
+        signals,
+        [("a1b2c3d4e5f6a7b8".to_owned(), "LTE".to_owned(), 3)]
+    );
+    let apps: Vec<(String, String)> = call("Apps").body().deserialize().unwrap();
+    assert_eq!(apps, [("com.whatsapp".to_owned(), "WhatsApp".to_owned())]);
     // An address that is not one is refused.
     let refused = zbus::block_on(client.call_method(
         Some(connection.unique_name().unwrap().as_str()),
