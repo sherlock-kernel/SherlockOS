@@ -403,7 +403,7 @@ test-update:
 
 # Checks the scripts of the publication, of the updates and of the CI's machines with shellcheck (docs/publishing.md, docs/ci.md)
 check-scripts:
-    shellcheck -x .github/scripts/changes.sh .github/scripts/ci-host.sh
+    shellcheck -x .github/scripts/changes.sh .github/scripts/ci-host.sh .github/scripts/owly-hwsim.sh
     shellcheck -x distro/packages/check-modules.sh distro/packages/check-published.sh distro/packages/publish.sh distro/packages/reuse.sh distro/packages/sign.sh distro/packages/release.sh distro/packages/build-any.sh distro/packages/tests/*.sh distro/packages/tests/fake-gh distro/packages/sherlockos-keyring/PKGBUILD distro/update/sherlockos-update distro/update/sherlockos-update-notify distro/update/sherlockos-update-settings distro/update/advance-arch-snapshot.sh distro/update/check-migrations.sh distro/update/tests/*.sh distro/packages/sherlockos-update/PKGBUILD distro/update/sherlockos-migrate distro/update/sherlockos-update-modules distro/update/sherlockos-update-apps distro/update/sherlockos-update-aur
     shellcheck -x distro/packages/sherlockos/boot/sherlockos-grub-install distro/packages/sherlockos/boot/tests/test-grub-install.sh distro/image/tests/test-key-nvidia.sh
     shellcheck -x distro/packages/sherlockos/boot/sherlockos-secure-boot distro/packages/sherlockos/boot/sherlockos-secure-boot.post distro/packages/sherlockos/boot/tests/test-secure-boot.sh distro/tests/secure-boot.sh distro/tests/tpm.sh

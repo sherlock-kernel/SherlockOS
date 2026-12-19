@@ -5,11 +5,13 @@
 # by sherlockos-hardware.
 #
 # From upstream's main at a pinned commit, the first with the JSON interface (docs/cli-json.md),
-# with three patches, each offered upstream and dropped when it is taken:
+# with four patches, each offered upstream and dropped when it is taken:
 #   0001  upstream pull request 149: the MT7921's exclusive mode through a hidden access point,
 #         which needs hostapd (the reference laptop's card does not work without it)
 #   0002  the request's preview in the JSON request event (`icon`)
 #   0003  the MT7921 14c3:7961 marked tested, from the owner's measurements
+#   0004  the MT7925 in exclusive mode where its access point is off AWDL's channels or Wi-Fi is
+#         not connected, instead of refusing (ADR 0081: the owner's desktop is on channel 60)
 # Upstream's files are installed as they are, by upstream's own packaging/install.sh: the unit
 # with its sandbox and its two capabilities, the D-Bus policy and activation file, the polkit
 # action, NetworkManager's unmanaged interfaces and udev's link file for awdl0 (both match only
@@ -19,7 +21,7 @@
 pkgname=owly
 _commit=b611c3024924cf9fa20a048dfeaaafd3ce1e39c2
 pkgver=0.5.0.r4.gb611c30
-pkgrel=1
+pkgrel=2
 pkgdesc="AirDrop's Wi-Fi radio on Linux: AWDL in user space, the owlyd radio service and the owly command"
 arch=('x86_64')
 url='https://github.com/t4t5/owly'
@@ -36,11 +38,13 @@ source=("$pkgname-$_commit.tar.gz::https://github.com/t4t5/owly/archive/$_commit
         0001-upstream-pr-149-mt7921e-hidden-ap.patch
         0002-the-requests-preview-in-json.patch
         0003-the-mt7921-14c3-7961-tested.patch
+        0004-the-mt7925-exclusive-off-channel.patch
         50-sherlockos-owly.rules)
 sha256sums=('88b4fd9ec53ef4724df7806a6400543052ed25ff304fe063143395da15b0575e'
             '7c32b796c50da6bbaba3ddda91d655533b00b6ceb98342c664f04823066ce228'
             '60f3f1dcf28015a284a87b4bdc4ec9b954cb1b03a29d8946acf823b1700e8e74'
             'b41c35c459541aca66d5baa8608ffad1d462f54fdbd0a62f4b82cfbfb6bc0ff4'
+            '23f73c83577586b91d5b9ecf1093c597a7ad3a6f0d9aa66b6184fc353de2dd96'
             'c4dc7db07fb0d3269a30c676103e162f11f100508e5cecdc4ec5c0d602ac6a6f')
 
 prepare() {
@@ -63,9 +67,11 @@ build() {
 check() {
   cd "$pkgname-$_commit"
   export CARGO_TARGET_DIR=target
-  # Upstream's own check, and the quirks table the patches change (the MT7921's entries).
+  # Upstream's own check, the quirks table the patches change (the MT7921's and the MT7925's
+  # entries), and the radio's setup against the fake card (patch 0004's fallback among them).
+  # The hwsim test passes without doing anything here: the CI's owly-hwsim job runs it.
   cargo test --frozen --release -p owlyd -p owly-cli
-  cargo test --frozen --release -p owly-radio --lib quirks
+  cargo test --frozen --release -p owly-radio --lib --test injection
 }
 
 package() {
