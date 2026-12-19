@@ -325,9 +325,9 @@ mod tests {
     #[test]
     fn disk_at_the_keyboard() {
         i18n::set_thread_language(Some(i18n::Language::French));
-        // Two disks, « Tout effacer », « À côté de Windows », the encryption, « Retour »,
-        // « Suivant ».
-        walk(Page::Disk, 7, 1, |m| matches!(m, Message::Disk(1)));
+        // Two disks, « Tout effacer », « À côté de Windows », « Dans l'espace libre », the
+        // encryption, « Retour », « Suivant ».
+        walk(Page::Disk, 8, 1, |m| matches!(m, Message::Disk(1)));
     }
 
     #[test]
