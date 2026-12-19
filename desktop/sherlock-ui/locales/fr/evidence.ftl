@@ -515,3 +515,28 @@ evidence-pick-files = { $count ->
     [one] { $count } fichier à enregistrer
    *[other] { $count } fichiers à enregistrer
 }
+evidence-icloud = iCloud
+evidence-icloud-drive = iCloud Drive
+evidence-icloud-card-title = Tes fichiers iCloud, dans Evidence
+evidence-icloud-card-line = Connecte ton compte Apple pour retrouver iCloud Drive ici. Un fichier se télécharge quand tu l'ouvres, et ceux que tu choisis de garder restent disponibles hors ligne.
+evidence-icloud-card-sign-in = Se connecter au compte Apple
+evidence-icloud-card-signing = La connexion à ton compte Apple se poursuit dans Control Room.
+evidence-icloud-open-settings = Ouvrir Control Room
+evidence-icloud-offline = Hors ligne : les fichiers téléchargés s'ouvrent, et tes modifications partiront au retour de la connexion.
+evidence-icloud-pending = { $count ->
+    [one] { $count } fichier en attente d'envoi
+   *[other] { $count } fichiers en attente d'envoi
+}
+evidence-icloud-needs-password = Ta session iCloud a pris fin : reconnecte-toi pour qu'iCloud Drive se synchronise.
+evidence-icloud-sign-in-again = Se reconnecter
+evidence-icloud-blocked = iCloud refuse l'accès à tes fichiers pour le moment ; ceux déjà téléchargés restent disponibles.
+evidence-icloud-why = Voir pourquoi
+evidence-icloud-download = Télécharger maintenant
+evidence-icloud-keep = Conserver le téléchargement
+evidence-icloud-free-up = Libérer de l'espace
+evidence-icloud-delete-menu = Supprimer…
+evidence-icloud-delete-question = Supprimer d'iCloud Drive ?
+evidence-icloud-delete-detail = { $count ->
+    [one] L'élément reste 30 jours dans « Suppressions récentes », sur iCloud.com et tes appareils Apple.
+   *[other] Les { $count } éléments restent 30 jours dans « Suppressions récentes », sur iCloud.com et tes appareils Apple.
+}

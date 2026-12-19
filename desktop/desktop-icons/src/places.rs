@@ -150,6 +150,7 @@ fn item(path: &Path, name: &str) -> Entry {
         labels: Labels::default(),
         depth: 0,
         tags: Vec::new(),
+        cloud: None,
     }
 }
 

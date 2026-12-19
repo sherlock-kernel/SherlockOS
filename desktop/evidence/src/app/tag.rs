@@ -68,19 +68,31 @@ impl App {
         chosen.peek().is_some() && chosen.all(|e| e.tags.contains(name))
     }
 
-    /// The dots of an item's tags beside its name, if it has some of the colours'.
+    /// The dots of an item's tags beside its name, if it has some of the colours', and its
+    /// state in iCloud Drive (lot IC-07).
     pub(crate) fn tag_marks<'a>(
         &self,
         entry: &crate::listing::Entry,
     ) -> Option<iced::Element<'a, Message>> {
         let colors = self.tag_colors(&entry.tags);
-        (!colors.is_empty()).then(|| {
+        let dots = (!colors.is_empty()).then(|| {
             sherlock_ui::component::tag_dots(
                 &colors,
                 sherlock_ui::evidence::TAG_DOT,
                 sherlock_ui::color::palette().window,
             )
-        })
+        });
+        match (dots, crate::view::cloud_mark(entry)) {
+            (dots, Some(cloud)) => Some(
+                iced::widget::Row::new()
+                    .push(dots)
+                    .push(cloud)
+                    .spacing(sherlock_ui::metrics::GAP_ICON)
+                    .align_y(iced::Alignment::Center)
+                    .into(),
+            ),
+            (dots, None) => dots,
+        }
     }
 
     /// The colours of an item's tags, in their order.
