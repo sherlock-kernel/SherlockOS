@@ -150,6 +150,15 @@ pub mod text {
     }
     pub const NEARBY_SOMEONE: Tr = Tr("share-nearby-someone");
     pub const CODE_CHECK: Tr = Tr("share-code-check");
+    /// The QR code a phone scans to receive (lot AN-15).
+    pub const CODE_ROW: Tr = Tr("share-code-row");
+    pub const CODE_ROW_LINE: Tr = Tr("share-code-row-line");
+    pub fn code_title(count: usize) -> String {
+        crate::t!("share-code-title", count = count)
+    }
+    pub const CODE_HOW: Tr = Tr("share-code-how");
+    pub const CODE_WAITING: Tr = Tr("share-code-waiting");
+    pub const CODE_BACK: Tr = Tr("share-code-back");
     pub const TEXT_RECEIVED: Tr = Tr("share-text-received");
     pub const NO_ROOM: Tr = Tr("share-no-room");
     pub const NO_ROOM_BODY: Tr = Tr("share-no-room-body");
