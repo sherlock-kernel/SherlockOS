@@ -15,6 +15,12 @@ fn a_phone_book_is_read() {
     );
     assert_eq!(contacts[0].numbers, ["+33 6 12 34 56 78", "01 23 45 67 89"]);
     assert_eq!(contacts[2].numbers, ["+1 (555) 010-0199"]);
+    // Grouped or not, `mailto:` dropped, each address once.
+    assert_eq!(
+        contacts[0].emails,
+        ["claire@example.org", "c.martin@example.com"]
+    );
+    assert!(contacts[1].emails.is_empty());
 }
 
 #[test]

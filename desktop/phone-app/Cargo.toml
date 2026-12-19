@@ -35,6 +35,9 @@ zbus = { version = "=5.19.0", default-features = false, features = ["async-io", 
 # The thumbnails of the Android phone's MMS (PNG, as KDE Connect sends them, or JPEG): the
 # version and decoders the store pins.
 image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png"] }
+# « Contacts »' search, case and accents ignored as the launcher's (workspace crate, standard
+# library only).
+app-search = { path = "../app-search" }
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
     "env-filter",

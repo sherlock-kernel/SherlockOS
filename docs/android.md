@@ -388,7 +388,7 @@ for two minutes, with « Réessayer ».
 | `ContactsCount` | The contacts read |
 | `Conversations() → a(ssssxbu)`, `MessagesOf(key) → a(txbssa(xsay))` | As `Phone1`'s, the messages with their attachments (part, type, thumbnail) |
 | `Send(number, text)`, `Retry(id)`, `MarkRead(key)`, `SaveAttachment(id, part)` | `number` is one or several, separated by commas; a phone not linked is an error |
-| `SearchContacts(query)`, `ContactName(number)` | From the contacts read |
+| `SearchContacts(query)`, `ListContacts()`, `ContactName(number)` | From the contacts read, as `Phone1`'s |
 | `Changed` | At each change, coalesced |
 
 **Why a backend in « Téléphone » and not a window of its own.** Phone Link and Link to Windows
