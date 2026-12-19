@@ -777,6 +777,7 @@ screenshots.
 | AD-07 | Control Room's « Appareils Apple » page: the card, the name others see, who can send | Done (#1209) |
 | AD-08 | The documentation and the manual test plan for the reference laptop | Done with AD-07 (#1209): `docs/apple-devices.md`, `docs/apple-devices-test-plan.md` (the desktop steps); the owner's test on the reference laptop to come |
 | AD-09 | Where the time of a receive goes: one journal line per step with its duration and the transfer's KB/s; the agent woken by Owly's output; the MT7921's speed explained (hidden access point, no Block Ack) and its tests in the plan | Done (#1286); the owner's timed receives and step 9 to come |
+| AD-10 | AirDrop on the MediaTek cards without an mt76 of our own (ADR 0081): the desktop's MT7925 was refused for its router's channel (60), not for its driver; Owly's patch 0004 runs exclusive mode there; Owly's hwsim test in the CI (`ci-owly.yml`); the owner's checks on both cards (test plan, step 10) | In progress; the owner's test to come |
 
 ## iCloud
 
@@ -799,7 +800,7 @@ FUSE, the state of each file, a fake iCloud server for every test.
 | IC-10 | Advanced Data Protection: the approval on a trusted device (`enableDeviceConsentForPCS`, `requestPCS`), asked again when it expires | Planned |
 | IC-11 | Calendars: CalDAV with an app-specific password, the events in the bar's calendar panel | Done (#1418) |
 | IC-12 | Contacts: CardDAV with the same password, in the launcher's search | Done (#1419) |
-| IC-13 | The owner's test plan on his account (`docs/icloud-test-plan.md`) | Planned |
+| IC-13 | The owner's test plan on his account (`docs/icloud-test-plan.md`) | Done (#1425) |
 
 ## Phone Link
 

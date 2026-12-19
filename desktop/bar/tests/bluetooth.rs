@@ -91,6 +91,12 @@ mod tests {
         agent: Option<(String, OwnedObjectPath)>,
         unregistered: usize,
         scanning: Vec<bool>,
+        /// The clients discovering, by unique name.
+        discovering: Vec<String>,
+        /// The adapter's `Pairable`, false as BlueZ leaves it without `AlwaysPairable`.
+        pairable: bool,
+        /// `Pairable` when each `Pair` came.
+        pairable_at_pair: Vec<bool>,
         removed: Vec<String>,
         /// Devices whose pairing was cancelled.
         cancelled: Vec<String>,
@@ -111,9 +117,15 @@ mod tests {
             agent: OwnedObjectPath,
             _capability: String,
             #[zbus(header)] header: zbus::message::Header<'_>,
-        ) {
+        ) -> Result<(), Scan> {
             let owner = header.sender().map(|s| s.to_string()).unwrap_or_default();
-            lock(&self.0).agent = Some((owner, agent));
+            let mut state = lock(&self.0);
+            // Like BlueZ: one agent per client.
+            if state.agent.as_ref().is_some_and(|(o, _)| *o == owner) {
+                return Err(Scan::AlreadyExists(String::from("Already Exists")));
+            }
+            state.agent = Some((owner, agent));
+            Ok(())
         }
 
         fn unregister_agent(&self, _agent: OwnedObjectPath) {
@@ -121,6 +133,17 @@ mod tests {
             state.agent = None;
             state.unregistered += 1;
         }
+    }
+
+    /// BlueZ's answers to a discovery asked twice or stopped without one.
+    #[derive(Debug, zbus::DBusError)]
+    #[zbus(prefix = "org.bluez.Error")]
+    enum Scan {
+        #[zbus(error)]
+        ZBus(zbus::Error),
+        InProgress(String),
+        Failed(String),
+        AlreadyExists(String),
     }
 
     struct Adapter(Shared);
@@ -132,12 +155,44 @@ mod tests {
             true
         }
 
-        fn start_discovery(&self) {
-            lock(&self.0).scanning.push(true);
+        #[zbus(property)]
+        fn pairable(&self) -> bool {
+            lock(&self.0).pairable
         }
 
-        fn stop_discovery(&self) {
-            lock(&self.0).scanning.push(false);
+        #[zbus(property)]
+        fn set_pairable(&mut self, pairable: bool) {
+            lock(&self.0).pairable = pairable;
+        }
+
+        /// Like BlueZ: one discovery per client, a second `StartDiscovery` from the same one is
+        /// `InProgress`, `StopDiscovery` without one is `Failed`.
+        fn start_discovery(
+            &self,
+            #[zbus(header)] header: zbus::message::Header<'_>,
+        ) -> Result<(), Scan> {
+            let client = header.sender().map(|s| s.to_string()).unwrap_or_default();
+            let mut state = lock(&self.0);
+            if state.discovering.contains(&client) {
+                return Err(Scan::InProgress("Operation already in progress".into()));
+            }
+            state.discovering.push(client);
+            state.scanning.push(true);
+            Ok(())
+        }
+
+        fn stop_discovery(
+            &self,
+            #[zbus(header)] header: zbus::message::Header<'_>,
+        ) -> Result<(), Scan> {
+            let client = header.sender().map(|s| s.to_string()).unwrap_or_default();
+            let mut state = lock(&self.0);
+            let Some(at) = state.discovering.iter().position(|c| *c == client) else {
+                return Err(Scan::Failed("No discovery started".into()));
+            };
+            state.discovering.remove(at);
+            state.scanning.push(false);
+            Ok(())
         }
 
         async fn remove_device(
@@ -247,7 +302,12 @@ mod tests {
                 iced::futures::future::pending::<()>().await;
             }
             let device = header.path().map(|p| p.to_owned()).unwrap();
-            let agent = lock(&self.state).agent.clone();
+            let agent = {
+                let mut state = lock(&self.state);
+                let pairable = state.pairable;
+                state.pairable_at_pair.push(pairable);
+                state.agent.clone()
+            };
             let Some((owner, path)) = agent else {
                 return Err(fdo::Error::Failed(String::from("no agent")));
             };
@@ -450,6 +510,25 @@ mod tests {
     }
 
     #[test]
+    fn a_scan_already_running_is_no_error_nor_is_stopping_one_gone() {
+        let mut bus = Bus::start("scan-twice");
+        let state = Shared::default();
+        bluez(&mut bus, &state);
+        let client = bus.connect();
+        // Another client (the share agent looking for Quick Share and AirDrop) scans already.
+        let other = bus.connect();
+        zbus::block_on(bluetooth::discover(&other, ADAPTER, true)).unwrap();
+        zbus::block_on(bluetooth::discover(&client, ADAPTER, true)).unwrap();
+        // The page asks again on the same connection: BlueZ answers InProgress.
+        zbus::block_on(bluetooth::discover(&client, ADAPTER, true))
+            .expect("a scan already running is what was asked");
+        zbus::block_on(bluetooth::discover(&client, ADAPTER, false)).unwrap();
+        zbus::block_on(bluetooth::discover(&client, ADAPTER, false))
+            .expect("a scan already stopped is what was asked");
+        assert_eq!(lock(&state).scanning, [true, true, false]);
+    }
+
+    #[test]
     fn a_device_found_pairs_once_its_code_is_confirmed_then_is_trusted_and_connected() {
         let mut bus = Bus::start("pair");
         let state = Shared::default();
@@ -598,6 +677,41 @@ mod tests {
         wait(&state, "the agent unregistered", |s| {
             s.agent.is_none() && s.unregistered == 1
         });
+    }
+
+    /// The owner's desktop (16/12): a pairing left waiting kept its agent, and every pairing
+    /// after it failed with « déjà en cours » without reaching BlueZ. A newer one takes over:
+    /// the older `Pair` cancelled, its agent replaced. The adapter is made pairable for
+    /// the pairing, as BlueZ leaves it off without `AlwaysPairable`.
+    #[test]
+    fn a_newer_pairing_takes_over_from_one_left_waiting_on_a_pairable_adapter() {
+        let mut bus = Bus::start("take-over");
+        let state = Shared::default();
+        bluez(&mut bus, &state);
+        let client = bus.connect();
+        // The watch never answers `Pair`: its pairing waits, its stream kept.
+        let (stop, stopped) = iced::futures::channel::oneshot::channel::<()>();
+        let waiting = client.clone();
+        let left = std::thread::spawn(move || {
+            zbus::block_on(async move {
+                let events = bluetooth::pair(waiting, WATCH.to_owned());
+                let mut events = events.take_until(stopped);
+                while events.next().await.is_some() {}
+            });
+        });
+        wait(&state, "the watch's pairing", |s| s.agent.is_some());
+        let (asked, result) = pair(&client, KEYBOARD, true);
+        assert_eq!(asked, [Asked::Confirm(String::from("123456"))]);
+        assert_eq!(result, Ok(()));
+        assert!(device(&read(&client), KEYBOARD).paired);
+        assert_eq!(lock(&state).cancelled, [WATCH]);
+        stop.send(()).unwrap();
+        left.join().unwrap();
+        let state = lock(&state);
+        assert!(state.agent.is_none(), "no agent left");
+        // Pairable when `Pair` came (the watch never got to it).
+        assert_eq!(state.pairable_at_pair, [true]);
+        assert!(state.pairable);
     }
 
     #[test]

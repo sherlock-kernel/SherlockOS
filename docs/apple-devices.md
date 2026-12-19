@@ -348,6 +348,32 @@ pin (b611c30), and `owly` has no option for the channel, the width or the rate. 
 `/etc/owly/radio.toml` keys that could still matter on this card (`channels`, `aggregation`,
 `tx_amsdu`) are untried on it. The test plan's step 9 tries them, one at a time.
 
+## The MediaTek cards (ADR 0081)
+
+Both MediaTek cards run on the kernel's own driver. SherlockOS does not patch `mt76`.
+
+| Card | Its access point | Mode | Wi-Fi while receiving |
+| --- | --- | --- | --- |
+| MT7925 (`mt7925e`) | on channel 6, 44 or 149 | shared, Owly's own `tested` entry | kept, 10 minutes |
+| MT7925 (`mt7925e`) | on any other channel (the owner's desktop: 60, 5300 MHz), or not connected | exclusive: a hidden access point on 44, the package's patch 0004 | cut, 1 minute, the sheet first |
+| MT7921 `14c3:7961` | anywhere | exclusive: a hidden access point (patches 0001 and 0003) | cut, 1 minute, the sheet first |
+
+**Before patch 0004.** The desktop's MT7925 is connected on channel 60. Owly refused it with
+`radio` (« Your Wi-Fi network is on 5300 MHz… »), and the agent's `Card` was `network`.
+
+**With patch 0004.** The probe and the radio's setup choose exclusive mode for that card when
+shared mode cannot share. The quirks table's `exclusive_off_channel` allows it on `mt7925e`
+only. The agent reads `mode: exclusive` as for any card that cuts the Wi-Fi, and offers
+receiving. If the router later moves to 6, 44 or 149, the next report says `shared`, and the
+Wi-Fi stays up during a window.
+
+A patched `mt76` would bring back the MT7921's active monitor, and its speed. It is not
+shipped: it would make no card work that does not work already. ADR 0081 says when it would
+come back, and how it would be built, signed and kept: in the kernel set, beside the stock
+modules, proposed to those cards only.
+
+The owner's checks are in the test plan, step 10.
+
 ## What only a real card and an Apple device can confirm
 
 The tests use Owly's documented output, never a radio. Only the reference laptop with an
