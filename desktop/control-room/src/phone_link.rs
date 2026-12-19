@@ -324,11 +324,15 @@ async fn bus(address: Option<&str>) -> zbus::Result<zbus::Connection> {
     builder.method_timeout(TIMEOUT).build().await
 }
 
-/// The service's properties and applications, when it runs: never started from here.
+/// The service's properties and applications. Started by the bus when it does not run yet
+/// (`session/org.sherlockos.Phone.service`): a session older than the update that brought it.
 pub async fn read(address: Option<String>) -> Option<Read> {
     let bus = bus(address.as_deref()).await.ok()?;
     let dbus = zbus::fdo::DBusProxy::new(&bus).await.ok()?;
     let name = zbus::names::BusName::try_from(NAME).ok()?;
+    if let Ok(known) = zbus::names::WellKnownName::try_from(NAME) {
+        let _ = dbus.start_service_by_name(known, 0).await;
+    }
     if !dbus.name_has_owner(name).await.ok()? {
         return None;
     }

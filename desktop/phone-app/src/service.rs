@@ -479,6 +479,10 @@ pub async fn read(bus: &Connection) -> Result<Snapshot, Unread> {
         .await
         .map_err(|e| Unread::Silent(e.to_string()))?;
     let name = zbus::names::BusName::try_from(NAME).map_err(|e| Unread::Silent(e.to_string()))?;
+    // Started by the bus when it does not run yet (`session/org.sherlockos.Phone.service`).
+    if let Ok(known) = zbus::names::WellKnownName::try_from(NAME) {
+        let _ = dbus.start_service_by_name(known, 0).await;
+    }
     if !dbus.name_has_owner(name).await.unwrap_or(false) {
         return Err(Unread::Absent);
     }
@@ -573,6 +577,10 @@ type DeviceLine = (String, String, String, String, bool, String);
 pub async fn read_android(bus: &Connection) -> Option<Snapshot> {
     let dbus = zbus::fdo::DBusProxy::new(bus).await.ok()?;
     let name = zbus::names::BusName::try_from(android::NAME).ok()?;
+    // Started by the bus when it does not run yet (`session/org.sherlockos.Android1.service`).
+    if let Ok(known) = zbus::names::WellKnownName::try_from(android::NAME) {
+        let _ = dbus.start_service_by_name(known, 0).await;
+    }
     if !dbus.name_has_owner(name).await.unwrap_or(false) {
         return None;
     }
