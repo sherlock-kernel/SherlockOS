@@ -483,6 +483,15 @@ async fn register(bus: &Connection) -> Result<()> {
             &(&path,),
         )
         .await;
+    if default.is_ok() {
+        // The session's agent is there to ask the user: the adapter can take pairings, an
+        // iPhone's LE bonding for its notifications among them (`bluetooth::pairable`).
+        match crate::bluetooth::pairable(bus).await {
+            Ok(changed) if !changed.is_empty() => tracing::info!(?changed, "made pairable"),
+            Ok(_) => {}
+            Err(problem) => tracing::warn!(%problem, "the adapters could not be made pairable"),
+        }
+    }
     if let Err(error) = default {
         let _ = bus
             .call_method(

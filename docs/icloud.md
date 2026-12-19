@@ -270,6 +270,36 @@ and an open file are never freed.
 handed over each time it changes. A call Apple answers « session ended » asks the agent to renew
 it (once a minute at most), waits for the new session up to 20 s and calls once more.
 
+## iCloud Drive in Evidence
+
+`desktop/evidence/src/icloud.rs`, `app/icloud.rs` and `view/icloud.rs` (lot IC-07). Evidence never
+speaks to Apple: it reads the mount and follows `org.sherlockos.ICloud1` on the session bus (its
+`State` and `Pending`, again after each of its signals and when the service starts or stops).
+
+- **The sidebar** has an « iCloud » section after the favourites, as in the Finder, with
+  « iCloud Drive » always there. Offline, its icon is the network crossed out; the files waiting
+  to be sent are counted beside it.
+- **Without an account** (or without the service), « iCloud Drive » shows a card in the listing's
+  place: what it is, and « Se connecter au compte Apple », which opens Control Room's « Compte
+  Apple » (`control-room --page apple`). While a sign-in goes on, the card says it continues there.
+- **The path bar** starts at « iCloud Drive », and the window's title names it.
+- **Each file** shows its state beside its name, in the four presentations: a cloud while it is
+  in iCloud only, a turning circle while it downloads, an arrow up while it waits to be sent or
+  goes, a salmon cloud after a failure; nothing once it is here. The state is the extended
+  attribute `user.sherlockos.icloud.state`. A file in iCloud only is not downloaded for its
+  preview nor its thumbnail, and a folder is not opened to count its items.
+- **The menu** of a selection in iCloud Drive has, after « Demander à Sherlock » : « Télécharger
+  maintenant » (while one is in iCloud only and Apple is in reach), « Conserver le
+  téléchargement » (ticked when all are kept; it takes them back), « Libérer de l'espace » (while
+  one is downloaded). A folder gets all three. They call `Download`, `Keep` and `FreeUp`.
+- **The banner** above the listing, in iCloud Drive: offline (the downloaded files open, the
+  changes leave once the connection is back, how many wait), the session ended (« Se
+  reconnecter »), iCloud refusing (« Voir pourquoi »), both buttons opening Control Room.
+- **Deleting** asks first, as on a server, rather than downloading everything into the trash
+  here: « Supprimer d'iCloud Drive ? », the items staying 30 days in « Suppressions récentes ».
+- The folder shown is read again every 3 s: the mount sends no inotify event, and the states
+  change as files come and go.
+
 ## Control Room, « Compte Apple »
 
 Lot IC-05. « Appareils Apple » is always in the sidebar now; its first card is the account
@@ -497,3 +527,8 @@ the sign-in.
 
 What only a real account can confirm is in `docs/icloud-test-plan.md` (lot IC-13), the owner's
 steps.
+
+`desktop/evidence/src/scenarios.rs` (`icloud_drive_shows_its_states_its_menu_its_banner_and_its_card`)
+plays a folder named as the mount, its states given by the test: the section, the path bar, the
+marks, the menu as the states allow, the question before deleting, the banner offline and the card
+without an account; captures `evidence-icloud-{drive,menu,offline,card}-{dark,light}`.

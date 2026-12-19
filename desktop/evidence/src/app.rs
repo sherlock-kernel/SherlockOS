@@ -54,6 +54,8 @@ pub use network::{Field, Login};
 mod here;
 /// A saved server changed, starred, removed (lot E-43).
 mod host_edit;
+/// iCloud Drive: its account followed, its menu (lot IC-07).
+mod icloud;
 mod servers;
 /// The two panes, a local folder beside a server's (lot E-39).
 mod side;
@@ -398,6 +400,11 @@ pub enum Command {
     OpenInNewTab,
     /// « Ouvrir » on a place of the sidebar whose menu is open.
     PlaceOpen,
+    /// iCloud Drive (lot IC-07): « Télécharger maintenant », « Conserver le
+    /// téléchargement » on or off, « Libérer de l'espace » for the selection.
+    ICloud(crate::icloud::Ask),
+    /// Control Room's « Compte Apple », to sign in or see why iCloud refuses.
+    ICloudAccount,
 }
 
 /// What the menu's row of tags does.
@@ -678,6 +685,10 @@ pub enum Message {
     PlaceTab(Location),
     /// The folder shown changed, by another program (lot E-09).
     FolderChanged(PathBuf),
+    /// The Apple account, as `sherlockos-icloud` says it now (lot IC-07).
+    ICloud(crate::icloud::Account),
+    /// A request of iCloud's menu was made: the folder is reread to show the new states.
+    ICloudAsked,
     /// The file servers of the network, found now (lot E-07).
     Servers(Vec<crate::network::Server>),
     /// A click on a server: connect to it, or open it when it is.
@@ -879,6 +890,10 @@ pub struct App {
     pub(crate) preview_fade: Option<Fade>,
     /// Volumes of the sidebar, and the one whose menu is open.
     pub(crate) volumes: Vec<Volume>,
+    /// iCloud (lot IC-07): the account as the service says it, and whether the sidebar shows
+    /// its section (always with the live sources; the tests that show it say so).
+    pub(crate) icloud: crate::icloud::Account,
+    pub(crate) icloud_section: bool,
     /// The tabs of the window (lot D-27b).
     pub(crate) tabs: tabs::Tabs,
     /// The program a tab moved to a new window runs: Evidence itself, in the application
@@ -990,6 +1005,7 @@ impl App {
             false => Location::Folder(config.start.clone()),
         };
         let (width, height) = metrics::REFERENCE_WINDOW;
+        let icloud_section = config.watch_devices;
         let mut app = Self {
             main: None,
             popups: Popups::default(),
@@ -1061,9 +1077,11 @@ impl App {
             content_fade: None,
             preview_fade: None,
             volumes: Vec::new(),
+            icloud: crate::icloud::Account::default(),
+            icloud_section,
             tabs: tabs::Tabs::default(),
             evidence_program: crate::menubar::enabled()
-                .then(|| std::env::current_exe().ok())
+                .then(|| sherlock_ui::program::own().ok())
                 .flatten(),
             steps: crate::undo::History::default(),
             folder_changed: false,
@@ -1243,6 +1261,12 @@ impl App {
         // The folder shown, watched for the changes of other programs (lot E-09); only with
         // the live sources, never in the tests.
         let folder = match &self.location {
+            // iCloud Drive sends none either, and its files change state: it is read again every
+            // few seconds (lot IC-07).
+            Location::Folder(dir) if self.config.watch_devices && crate::icloud::is_icloud(dir) => {
+                Subscription::run_with(crate::watch::Watched(dir.clone()), crate::icloud::looks)
+                    .map(Message::FolderChanged)
+            }
             // A server's folder sends no inotify event: it is reread after each operation.
             Location::Folder(dir)
                 if self.config.watch_devices && !crate::remote::is_remote(dir) =>
@@ -1254,6 +1278,12 @@ impl App {
         };
         // A window closed: the main one ends the program, a menu's popup closes its menu.
         let closed = window::close_events().map(Message::WindowClosed);
+        // The Apple account, as `sherlockos-icloud` says it (lot IC-07).
+        let icloud = if self.config.watch_devices {
+            Subscription::run(crate::icloud::stream).map(Message::ICloud)
+        } else {
+            Subscription::none()
+        };
         let devices = if self.config.watch_devices && self.config.devices.is_some() {
             Subscription::run(crate::udisks::stream).map(Message::Devices)
         } else {
@@ -1305,6 +1335,7 @@ impl App {
             network,
             mounts,
             ssh_hosts,
+            icloud,
             self.sherlock_subscription(),
         ])
     }
@@ -1359,6 +1390,10 @@ impl App {
         match location {
             Location::Trash => texts::TRASH.into(),
             Location::Folder(dir) if *dir == self.config.home => texts::HOME.into(),
+            // iCloud Drive at its root, by its name (lot IC-07).
+            Location::Folder(dir) if crate::icloud::root().as_ref() == Some(dir) => {
+                texts::ICLOUD_DRIVE.into()
+            }
             // A server's folder at its root: the server's name (lot E-34).
             Location::Folder(dir)
                 if let Some((address, mount)) = crate::remote::mount_of(dir)
@@ -2134,6 +2169,12 @@ impl App {
                     self.folder_changed = true;
                 }
             }
+            Message::ICloud(account) => return self.icloud_changed(account),
+            Message::ICloudAsked => {
+                if self.in_icloud() {
+                    self.folder_changed = true;
+                }
+            }
             Message::Loaded(generation, result) => {
                 crate::startup::first(&LISTED, "folder listed");
                 if generation == self.generation {
@@ -2402,7 +2443,9 @@ impl App {
         );
         // No git on a server: it would read every folder up to the root over the network.
         let git = match self.location.clone() {
-            Location::Folder(dir) if !crate::remote::is_remote(&dir) => {
+            Location::Folder(dir)
+                if !crate::remote::is_remote(&dir) && !crate::icloud::is_icloud(&dir) =>
+            {
                 let target = dir.clone();
                 Task::perform(async move { git::status(&target) }, move |repo| {
                     Message::Git(dir.clone(), repo)
@@ -2430,6 +2473,8 @@ impl App {
     fn loaded(&mut self, result: Result<Vec<Entry>, ()>) -> Task<Message> {
         match result {
             Ok(entries) => self.all = entries,
+            // iCloud Drive without an account is not mounted: its card says why (IC-07).
+            Err(()) if self.icloud_card_shown() => self.all.clear(),
             Err(()) => {
                 self.all.clear();
                 self.notice = Some(Notice {
@@ -2621,7 +2666,8 @@ impl App {
                 + metrics::LIST_HEADER_HEIGHT
                 + 3.0 * metrics::BORDER_WIDTH
                 + tabs
-                + self.filter_bar_height(),
+                + self.filter_bar_height()
+                + self.icloud_banner_height(),
         )
     }
 
@@ -2865,8 +2911,10 @@ impl App {
                     MenuItem::Tags(TagRow::Give),
                     Separator,
                     Action {
-                        // A server has no trash (lot E-34).
-                        label: if self
+                        // A server has no trash (lot E-34); iCloud Drive has its own (IC-07).
+                        label: if self.in_icloud() {
+                            texts::ICLOUD_DELETE_MENU.get()
+                        } else if self
                             .current_dir()
                             .is_some_and(|d| crate::remote::is_remote(&d))
                         {
@@ -2880,6 +2928,16 @@ impl App {
                         checked: false,
                     },
                 ];
+                // iCloud Drive (lot IC-07): download, keep, free up, after « Ouvrir avec »,
+                // as the Finder puts them.
+                let icloud = self.icloud_items();
+                if !icloud.is_empty() {
+                    let at = items
+                        .iter()
+                        .position(|i| matches!(i, Separator))
+                        .unwrap_or(items.len());
+                    items.splice(at..at, [vec![Separator], icloud].concat());
+                }
                 // Files with Apple devices and Android phones (lots AD-06, AN-10), after
                 // « Demander à Sherlock ».
                 if self.apple_offered() {
@@ -3263,7 +3321,8 @@ impl App {
             + metrics::TOOLBAR_HEIGHT
             + metrics::LIST_HEADER_HEIGHT
             + 3.0 * metrics::BORDER_WIDTH
-            + metrics::LIST_TOP_GAP;
+            + metrics::LIST_TOP_GAP
+            + self.icloud_banner_height();
         let left = self.panes().left_width() + metrics::LIST_PADDING + metrics::LIST_ROW_HEIGHT;
         self.open_menu(Point::new(left, top + row - self.scroll.0));
     }
@@ -3656,6 +3715,21 @@ impl App {
                     return self.go(place);
                 }
             }
+            Command::ICloud(ask) if !in_trash && !selected.is_empty() => {
+                return Task::perform(
+                    async move {
+                        if let Err(error) = crate::icloud::ask(ask, &selected) {
+                            tracing::warn!("iCloud did not take the request: {error}");
+                        }
+                    },
+                    |()| Message::ICloudAsked,
+                );
+            }
+            Command::ICloudAccount => {
+                let mut settings = Process::new("control-room");
+                settings.arg("--page").arg("apple");
+                return self.launch(settings);
+            }
             // On an SSH server, Inquiry opens a shell there (lots E-34, E-41).
             Command::OpenTerminal => return self.terminal_here(),
             Command::ToggleBookmark => return self.toggle_bookmark(),
@@ -3846,8 +3920,13 @@ impl App {
     /// Runs an operation off the interface thread, and keeps its step for Ctrl+Z (lot E-10).
     /// Puts `paths` in the trash, off the interface thread; undone by Ctrl+Z.
     pub(super) fn trash_paths(&mut self, paths: Vec<PathBuf>) -> Task<Message> {
-        // A server has no trash: deleting asks first, then deletes for good (lot E-34).
-        if paths.iter().any(|p| crate::remote::is_remote(p)) {
+        // A server has no trash: deleting asks first, then deletes for good (lot E-34). iCloud
+        // Drive keeps what it deletes 30 days in « Suppressions récentes »: it asks too, rather
+        // than download everything into the trash here (lot IC-07).
+        if paths
+            .iter()
+            .any(|p| crate::remote::is_remote(p) || crate::icloud::is_icloud(p))
+        {
             self.remote.confirm_delete = Some(paths);
             return Task::none();
         }
@@ -4180,6 +4259,22 @@ impl App {
             Location::Folder(dir) => dir,
         };
         let home = &self.config.home;
+        // A folder of iCloud Drive starts at « iCloud Drive » (lot IC-07).
+        if let Some(root) = crate::icloud::root().filter(|root| dir.starts_with(root)) {
+            let mut crumbs = vec![(
+                texts::ICLOUD_DRIVE.get().to_owned(),
+                Location::Folder(root.clone()),
+            )];
+            let mut path = root.clone();
+            for part in dir.strip_prefix(&root).unwrap_or(Path::new("")).iter() {
+                path.push(part);
+                crumbs.push((
+                    part.to_string_lossy().into_owned(),
+                    Location::Folder(path.clone()),
+                ));
+            }
+            return crumbs;
+        }
         // A server's folder starts at the server, by its name (lot E-34).
         if let Some((address, mount)) = crate::remote::mount_of(dir) {
             let mut crumbs = vec![(address.display(), Location::Folder(mount.clone()))];
