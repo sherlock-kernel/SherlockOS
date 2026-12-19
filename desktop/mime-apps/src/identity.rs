@@ -254,7 +254,7 @@ impl Proc {
 
 /// The desktop id in our scope's name `app-sherlockos-<escaped id>-<random>.scope`, unescaped
 /// as `launch::unit` escaped it.
-fn scope_id(cgroup: &str) -> Option<String> {
+pub fn scope_id(cgroup: &str) -> Option<String> {
     let rest = cgroup.strip_prefix(SCOPE_PREFIX)?.strip_suffix(".scope")?;
     let (escaped, random) = rest.rsplit_once('-')?;
     if random.is_empty() || !random.chars().all(|c| c.is_ascii_hexdigit()) {

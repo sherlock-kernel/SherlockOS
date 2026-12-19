@@ -19,6 +19,12 @@
 //!   `sd_journal_stream_fd(3)` does, under the same identifier.
 //! - Neither (the tests, a session without systemd): no output, as before.
 //!
+//! In a scope, `choom` (util-linux) raises the application's OOM score adjustment to
+//! `OOM_SCORE_ADJUST` before `systemd-cat` (lot Q-330, `docs/memory.md`): the session runs at
+//! -900, and an application, a Wine installer or a build started from a terminal is what the
+//! kernel stops first when memory runs out, never the compositor, the session bus or the sound,
+//! as Android and ChromeOS rank the applications above the system.
+//!
 //! The standard output is logged as info, the standard error as warning, as GLib does for the
 //! applications GNOME starts. `SHERLOCKOS_APP_SCOPES=0` leaves the scopes out, the journal kept.
 
@@ -42,6 +48,10 @@ pub const SCOPES_VAR: &str = "SHERLOCKOS_APP_SCOPES";
 /// syslog's priorities of the standard output and of the standard error.
 pub const INFO: u8 = 6;
 pub const WARNING: u8 = 4;
+/// The OOM score adjustment of an application (lot Q-330): above the user's services (100) and
+/// far above the session (-900), so that the kernel, when memory runs out, stops the largest
+/// application first.
+pub const OOM_SCORE_ADJUST: i32 = 300;
 
 /// How this session starts its applications.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,6 +62,9 @@ pub enum Way {
         systemd_cat: PathBuf,
         /// Where what `systemd-run` itself says (a refusal) goes.
         journal: PathBuf,
+        /// util-linux's `choom`, which gives the application `OOM_SCORE_ADJUST`; without it the
+        /// application keeps the session's.
+        choom: Option<PathBuf>,
     },
     /// The standard output and error on journald's stream socket at this path.
     Journal(PathBuf),
@@ -85,6 +98,7 @@ impl Way {
                 systemd_run,
                 systemd_cat,
                 journal: journal.to_owned(),
+                choom: find(&path, "choom"),
             };
         }
         Self::Journal(journal.to_owned())
@@ -104,13 +118,20 @@ impl Way {
                 systemd_run,
                 systemd_cat,
                 journal,
+                choom,
             } if crate::entry::is_executable(&program.to_string_lossy()) => {
                 let mut command = Command::new(systemd_run);
                 command
                     .args(["--user", "--scope", "--quiet", "--collect"])
                     .arg(format!("--unit={}", unit(&name, random())))
                     .arg(format!("--description={name}"))
-                    .arg("--")
+                    .arg("--");
+                if let Some(choom) = choom {
+                    command
+                        .arg(choom)
+                        .args(["-n", &OOM_SCORE_ADJUST.to_string(), "--"]);
+                }
+                command
                     .arg(systemd_cat)
                     .arg(format!("--identifier={name}"))
                     .arg(format!("--priority={}", priority_name(INFO)))
@@ -285,6 +306,7 @@ mod tests {
         std::fs::create_dir_all(&bin).unwrap();
         script(&bin.join("systemd-run"), "exit 0");
         script(&bin.join("systemd-cat"), "exit 0");
+        script(&bin.join("choom"), "exit 0");
         let env = |scopes: Option<&'static str>| {
             let (runtime, bin) = (runtime.clone(), bin.clone());
             move |key: &str| match key {
@@ -308,7 +330,13 @@ mod tests {
                 systemd_run: bin.join("systemd-run"),
                 systemd_cat: bin.join("systemd-cat"),
                 journal: journal.clone(),
+                choom: Some(bin.join("choom")),
             }
+        );
+        std::fs::remove_file(bin.join("choom")).unwrap();
+        assert!(
+            matches!(Way::detect_with(env(None), &journal), Way::Scope { choom: None, .. }),
+            "no choom: a scope still, at the session's score"
         );
         assert_eq!(
             Way::detect_with(env(Some("0")), &journal),
@@ -330,6 +358,7 @@ mod tests {
             systemd_run: "/usr/bin/systemd-run".into(),
             systemd_cat: "/usr/bin/systemd-cat".into(),
             journal: "/nonexistent/stdout".into(),
+            choom: Some("/usr/bin/choom".into()),
         };
         let mut command = way.command("org.example.Editor.desktop", "sh");
         command.arg("--new");
@@ -345,6 +374,10 @@ mod tests {
             args[5..],
             [
                 "--description=org.example.Editor",
+                "--",
+                "/usr/bin/choom",
+                "-n",
+                "300",
                 "--",
                 "/usr/bin/systemd-cat",
                 "--identifier=org.example.Editor",
@@ -364,6 +397,7 @@ mod tests {
             systemd_run: "/usr/bin/systemd-run".into(),
             systemd_cat: "/usr/bin/systemd-cat".into(),
             journal: "/nonexistent/stdout".into(),
+            choom: None,
         };
         let mut command = way.command("missing", "/nonexistent/program");
         assert_eq!(command.get_program(), "/nonexistent/program");
@@ -377,10 +411,12 @@ mod tests {
         let run_rest = "while [ \"$1\" != -- ]; do shift; done; shift; exec \"$@\"";
         script(&dir.join("systemd-run"), run_rest);
         script(&dir.join("systemd-cat"), run_rest);
+        script(&dir.join("choom"), run_rest);
         let way = Way::Scope {
             systemd_run: dir.join("systemd-run"),
             systemd_cat: dir.join("systemd-cat"),
             journal: dir.join("missing"),
+            choom: Some(dir.join("choom")),
         };
         let marker = dir.join("ran");
         let mut command = way.command("sample.desktop", "sh");
@@ -388,6 +424,35 @@ mod tests {
         command.arg(&marker);
         assert!(command.status().unwrap().success());
         assert_eq!(std::fs::read_to_string(&marker).unwrap(), "one arg");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn through_the_scope_the_application_gets_the_score_of_an_application() {
+        // util-linux's choom, where it is installed (the Arch container of the CI).
+        let choom = Path::new("/usr/bin/choom");
+        if !choom.exists() {
+            return;
+        }
+        let dir = scratch("choom");
+        let run_rest = "while [ \"$1\" != -- ]; do shift; done; shift; exec \"$@\"";
+        script(&dir.join("systemd-run"), run_rest);
+        script(&dir.join("systemd-cat"), run_rest);
+        let way = Way::Scope {
+            systemd_run: dir.join("systemd-run"),
+            systemd_cat: dir.join("systemd-cat"),
+            journal: dir.join("missing"),
+            choom: Some(choom.to_owned()),
+        };
+        let marker = dir.join("score");
+        let mut command = way.command("sample.desktop", "sh");
+        command.args(["-c", "cat /proc/self/oom_score_adj > \"$1\"", "sh"]);
+        command.arg(&marker);
+        assert!(command.status().unwrap().success());
+        assert_eq!(
+            std::fs::read_to_string(&marker).unwrap().trim(),
+            OOM_SCORE_ADJUST.to_string()
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -23,6 +23,8 @@ programs="$programs sherlockos-phone-app"
 programs="$programs sherlockos-icloud"
 # Android phones through KDE Connect (ADR 0079).
 programs="$programs sherlockos-android"
+# The notification of an application stopped because memory was full (lot Q-330).
+programs="$programs sherlockos-memory-watch"
 
 icons=/usr/local/share/icons
 themes="sherlockos sherlockos-light"

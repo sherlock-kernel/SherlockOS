@@ -130,6 +130,7 @@ pub const SOURCES: &[(Language, &str, &str)] = domains![
     "desktop",
     "phone",
     "android",
+    "memory",
 ];
 
 /// The language chosen, 0 until read from the session.
