@@ -50,9 +50,10 @@ of the desktop (`docs/sherlock-capabilities.md`).
 | The code is sent once, never logged, and the field is emptied after | IC-02, IC-05 |
 | Logs name the step and Apple's error code, never a header value, a cookie, a body or the Apple ID (the account is « the account ») | IC-02 |
 | `SignIn`, `SendCode` and `SignOut` are refused from another user (the session bus is the user's) and from a caller once a sign-in is under way | IC-04 |
+| « Se déconnecter » deletes the keyring item, unmounts iCloud Drive and Photos iCloud, deletes the cache (files, listings, the library's walk, Apple's renderings), forgets everything in memory, then tells Apple when the network is there | IC-04, IC-06, IC-09 |
+| A photo's download addresses, which open the photo to whoever has them until they expire, live in the service's memory only: the cache's lists keep names, sizes and dates, never an address | IC-09 |
 | The app-specific password crosses the session bus once (`Connect`), is checked with Apple before it is kept, lives in the keyring only (an item of its own, `service=icloud-dav`, with the account it belongs to), goes out only in the `Authorization` header over HTTPS to Apple's hosts, and is never a property, a log line or a `Debug` output (`tests/log.rs`, `dav::tests`) | IC-11 |
 | The app-specific password is forgotten by « Déconnecter », by « Se déconnecter », when another account signs in, and when Apple refuses it (revoked); the calendars' cache goes with it | IC-11 |
-| « Se déconnecter » deletes the keyring item, unmounts, deletes the cache (files, listings, thumbnails put there by the service), forgets everything in memory, then tells Apple when the network is there | IC-04, IC-06 |
 
 ### The network
 
@@ -78,6 +79,8 @@ of the desktop (`docs/sherlock-capabilities.md`).
 | JSON parsed into typed structures; unknown fields ignored, missing ones an error of the call, never a panic | IC-02 |
 | Names cleaned before they become file names: NFD made NFC, no `/`, NUL, control or bidirectional character, not `.` nor `..`, at most 255 bytes; two names equal after cleaning get a suffix | IC-03, IC-06 |
 | Files of the cache named by numbers of ours and listings by a hash of the folder's identifier, never by Apple's name; the cache's paths are built by us | IC-06 |
+| Photos iCloud is mounted read only (`ro`, folders 0500, files 0400): nothing a program does there reaches Apple but a download; a rendering's hidden file is named by a hash of the photo's identifier, and Evidence follows a rendering's attribute only to a plain path inside the mount | IC-09 |
+| The cache's copies are checked again when read back: plain identifiers, clean names, bounded sizes; a list past 128 MiB is not read and the library is walked again | IC-09 |
 | Sizes and dates bounded (no negative size, no date past 9999); counts bounded (100,000 items in a folder) | IC-03, IC-06 |
 | Text shown to the user (the account's name, a phone number, an album's name) cleaned as AirDrop's names are (`owly_session::clean`) | IC-04, IC-09 |
 | Pictures from Apple (renderings) are decoded in a time-limited subprocess for HEIC, as Q-307 does, and by `image` with size limits for JPEG | IC-09 |
@@ -90,7 +93,7 @@ of the desktop (`docs/sherlock-capabilities.md`).
 | After Apple refuses (503, a bare 403, 429), nothing is tried for 15 minutes; after `-20209` (locked), nothing until the user signs in again | IC-02, IC-04 |
 | A code is asked to the device once per sign-in; « Recevoir un SMS » at most once a minute | IC-04, IC-05 |
 | The session is renewed with what is kept (`validate`, then `accountLogin`), at most every 6 hours and after a sleep | IC-04 |
-| Listings read when a folder is opened, not crawled; the library of Photos read by pages when it is shown | IC-06, IC-09 |
+| Listings read when a folder is opened, not crawled; the library of Photos walked once in the background, a page of 100 at a time, kept in the cache, its count checked every 5 minutes (new photos read from the newest page down, the whole walked again after a deletion or once a day); an album read when opened, again only when Apple counts another number or after 30 minutes | IC-06, IC-09 |
 
 ### Tests and the CI
 

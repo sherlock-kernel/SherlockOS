@@ -20,7 +20,7 @@ use fuser::{
 use crate::drive::{Attr, Drive, Failure, STATE};
 
 /// How long the kernel keeps names and attributes.
-const TTL: Duration = Duration::from_secs(1);
+pub(crate) const TTL: Duration = Duration::from_secs(1);
 /// The session's threads: a download blocks one.
 const THREADS: usize = 4;
 
@@ -35,7 +35,7 @@ fn errno(failure: Failure) -> Errno {
     Errno::from_i32(failure.errno())
 }
 
-fn time(seconds: i64) -> SystemTime {
+pub(crate) fn time(seconds: i64) -> SystemTime {
     UNIX_EPOCH + Duration::from_secs(u64::try_from(seconds).unwrap_or(0))
 }
 
@@ -417,7 +417,7 @@ pub fn mount_point() -> Option<PathBuf> {
     Some(runtime.join("sherlockos-icloud").join("iCloud Drive"))
 }
 
-/// A mounted drive: unmounted when dropped.
+/// A mounted file system: unmounted when dropped.
 pub struct Mounted {
     session: Option<fuser::BackgroundSession>,
     pub path: PathBuf,
@@ -433,9 +433,24 @@ impl Drop for Mounted {
     }
 }
 
+/// `$XDG_RUNTIME_DIR/sherlockos-icloud/Photos iCloud` (lot IC-09), beside iCloud Drive.
+pub fn photos_mount_point() -> Option<PathBuf> {
+    Some(mount_point()?.with_file_name("Photos iCloud"))
+}
+
 /// Mounts `drive` at `path`, made if missing (0700). A mount left by a service that stopped
 /// is unmounted first.
 pub fn mount(drive: Arc<Drive>, path: &Path) -> std::io::Result<Mounted> {
+    mount_fs(|| DriveFs::new(drive.clone()), path, false)
+}
+
+/// Mounts the file system `make` builds at `path`, made if missing (0700), read only when `read_only`.
+/// A mount left by a service that stopped is unmounted first.
+pub fn mount_fs<F: fuser::Filesystem + Send + Sync + 'static>(
+    make: impl Fn() -> F,
+    path: &Path,
+    read_only: bool,
+) -> std::io::Result<Mounted> {
     use std::os::unix::fs::DirBuilderExt as _;
     if std::fs::metadata(path).is_err() {
         // A dead mount answers ENOTCONN: detached before it is mounted again.
@@ -458,8 +473,11 @@ pub fn mount(drive: Arc<Drive>, path: &Path) -> std::io::Result<Mounted> {
         MountOption::NoSuid,
         MountOption::AutoUnmount,
     ];
+    if read_only {
+        config.mount_options.push(MountOption::RO);
+    }
     config.n_threads = Some(THREADS);
-    let session = match fuser::Session::new(DriveFs::new(drive.clone()), path, &config) {
+    let session = match fuser::Session::new(make(), path, &config) {
         Ok(session) => session,
         // `auto_unmount` without `allow_other` needs fusermount3 3.15: an older one mounts
         // without it, the mount then left to `Mounted`'s drop and to the next start's
@@ -469,7 +487,7 @@ pub fn mount(drive: Arc<Drive>, path: &Path) -> std::io::Result<Mounted> {
             config
                 .mount_options
                 .retain(|option| *option != MountOption::AutoUnmount);
-            fuser::Session::new(DriveFs::new(drive), path, &config)?
+            fuser::Session::new(make(), path, &config)?
         }
         Err(error) => return Err(error),
     }

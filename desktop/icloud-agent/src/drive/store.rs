@@ -129,7 +129,7 @@ pub struct Store {
 }
 
 /// The name of a listing's file.
-fn hashed(id: &str) -> String {
+pub(crate) fn hashed(id: &str) -> String {
     Sha256::digest(id.as_bytes())
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -138,15 +138,20 @@ fn hashed(id: &str) -> String {
 
 /// Reads `path` within `MAX_FILE`.
 fn read(path: &Path) -> Option<Vec<u8>> {
+    read_within(path, MAX_FILE)
+}
+
+/// Reads `path` within `max` bytes.
+pub(crate) fn read_within(path: &Path, max: u64) -> Option<Vec<u8>> {
     use std::io::Read as _;
     let file = std::fs::File::open(path).ok()?;
     let mut bytes = Vec::new();
-    file.take(MAX_FILE).read_to_end(&mut bytes).ok()?;
+    file.take(max).read_to_end(&mut bytes).ok()?;
     Some(bytes)
 }
 
 /// Writes `bytes` to `path` through a temporary file.
-fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let temporary = path.with_extension("part");
     let mut file = std::fs::OpenOptions::new()
         .write(true)
@@ -240,13 +245,7 @@ impl Store {
 
     /// The disk the cache is on, as `statvfs` tells it.
     fn statvfs(&self) -> Option<libc::statvfs> {
-        let path = std::ffi::CString::new(self.root.as_os_str().as_encoded_bytes()).ok()?;
-        let mut stat = std::mem::MaybeUninit::<libc::statvfs>::zeroed();
-        // SAFETY: `path` is a valid C string, `stat` a buffer of the right type that statvfs
-        // fills when it returns 0.
-        let done = unsafe { libc::statvfs(path.as_ptr(), stat.as_mut_ptr()) };
-        // SAFETY: statvfs returned 0, so it filled `stat`.
-        (done == 0).then(|| unsafe { stat.assume_init() })
+        statvfs(&self.root)
     }
 
     /// The disk's free room for the cache, in bytes.
@@ -265,6 +264,17 @@ impl Store {
             )
         })
     }
+}
+
+/// The disk `path` is on, as `statvfs` tells it.
+pub(crate) fn statvfs(path: &Path) -> Option<libc::statvfs> {
+    let path = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).ok()?;
+    let mut stat = std::mem::MaybeUninit::<libc::statvfs>::zeroed();
+    // SAFETY: `path` is a valid C string, `stat` a buffer of the right type that statvfs fills
+    // when it returns 0.
+    let done = unsafe { libc::statvfs(path.as_ptr(), stat.as_mut_ptr()) };
+    // SAFETY: statvfs returned 0, so it filled `stat`.
+    (done == 0).then(|| unsafe { stat.assume_init() })
 }
 
 #[cfg(test)]

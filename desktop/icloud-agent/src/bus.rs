@@ -5,13 +5,14 @@
 //! device's code), `SendSms(u phone)`, `Retry()`, `SignOut()`; for iCloud Drive's items, by
 //! their paths in the mount (lot IC-06): `Download(as paths)` (« Télécharger maintenant »),
 //! `Keep(as paths, b on)` (« Toujours conserver sur cet appareil »), `FreeUp(as paths)`
-//! (« Libérer de l'espace »). They return at once; the answer comes as the properties change.
+//! (« Libérer de l'espace »); `Download` and `FreeUp` take paths of Photos iCloud's mount as
+//! well (lot IC-09). They return at once; the answer comes as the properties change.
 //! Properties, each announced by `PropertiesChanged`: `State` (s, `status::State::id`),
 //! `AppleId` (s), `Name` (s), `Error` (s, `icloud::Error::id`, empty for none), `Phones`
 //! (a(us)), `CodeSent` (s: device, sms:<id> or empty), `Drive` (b), `Photos` (b), `PausedUntil`
 //! (t, seconds since the epoch), `Kept` (b). Read when asked, not announced: `DrivePath` (s,
-//! where iCloud Drive is mounted, empty when it is not), `Pending` (u, the files waiting to be
-//! sent).
+//! where iCloud Drive is mounted, empty when it is not), `PhotosPath` (s, where Photos iCloud is
+//! mounted, lot IC-09), `Pending` (u, the files waiting to be sent).
 //!
 //! The password crosses the user's own session bus once, to this service, which forgets it as
 //! soon as Apple answered; it is never a property, never logged.
@@ -116,6 +117,14 @@ impl ICloud {
     #[zbus(property(emits_changed_signal = "false"))]
     fn drive_path(&self) -> String {
         self.drives.as_ref().map(|d| d.path()).unwrap_or_default()
+    }
+
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn photos_path(&self) -> String {
+        self.drives
+            .as_ref()
+            .map(|d| d.photos_path())
+            .unwrap_or_default()
     }
 
     #[zbus(property(emits_changed_signal = "false"))]
