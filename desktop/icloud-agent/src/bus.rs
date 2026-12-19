@@ -2,7 +2,8 @@
 //! the service, and what it says of the account.
 //!
 //! Methods: `SignIn(s apple_id, s password)`, `SendCode(s code, u phone)` (0 for a trusted
-//! device's code), `SendSms(u phone)`, `Retry()`, `SignOut()`; for iCloud Drive's items, by
+//! device's code), `SendSms(u phone)`, `Retry()`, `Approve()` (ADP's approval asked on the
+//! trusted devices, lot IC-10), `SignOut()`; for iCloud Drive's items, by
 //! their paths in the mount (lot IC-06): `Download(as paths)` (« Télécharger maintenant »),
 //! `Keep(as paths, b on)` (« Toujours conserver sur cet appareil »), `FreeUp(as paths)`
 //! (« Libérer de l'espace »); `Download` and `FreeUp` take paths of Photos iCloud's mount as
@@ -96,6 +97,10 @@ impl ICloud {
 
     fn retry(&self) {
         self.send(Command::Retry);
+    }
+
+    fn approve(&self) {
+        self.send(Command::Approve);
     }
 
     fn sign_out(&self) {

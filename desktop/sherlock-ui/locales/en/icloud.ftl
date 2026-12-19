@@ -43,7 +43,13 @@ icloud-error-refused = Apple refuses the sign-in for now. Try again in 15 minute
 icloud-error-offline = No Internet connection.
 icloud-error-terms = Apple asks you to accept new terms. Open icloud.com in a browser, accept them, then press « Try Again ».
 icloud-error-web-access-off = Access to iCloud data on the web is off. Turn it on on your iPhone (Settings › your name › iCloud › Access iCloud Data on the Web), then press « Try Again ».
-icloud-error-adp = Advanced Data Protection is on for this account: iCloud Drive and iCloud Photos can be read only on your Apple devices. To use them here, turn it off on your iPhone (Settings › your name › iCloud › Advanced Data Protection), then press « Try Again ».
+icloud-error-adp = Advanced Data Protection is on for this account: iCloud Drive and iCloud Photos open here only once the access is approved on one of your Apple devices.
+icloud-error-adp-denied = The request was not approved. Ask again, then press « Allow » on your iPhone within five minutes.
+icloud-error-adp-expired = The approval given on your iPhone expired: iCloud Drive and iCloud Photos wait for a new approval.
+icloud-approve = Ask for Approval on the iPhone
+icloud-approving = Approve the request on your iPhone…
+icloud-approving-note = A request to access your iCloud data shows on your iPhone and your other Apple devices. Unlock one and press « Allow »: SherlockOS waits for your answer for five minutes.
+icloud-adp-off = Another way: turn Advanced Data Protection off on your iPhone (Settings › your name › iCloud › Advanced Data Protection), then press « Try Again ». Access to iCloud data on the web must stay on either way.
 icloud-error-not-signing-in = The sign-in was interrupted. Start it again.
 icloud-error-unexpected = iCloud answered in an unexpected way. Try again later.
 

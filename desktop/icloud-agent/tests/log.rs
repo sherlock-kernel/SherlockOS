@@ -86,6 +86,58 @@ mod tests {
     }
 
     #[test]
+    fn adp_s_approval_logs_no_pcs_cookie() {
+        let log = Log::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_writer(move || writer.clone())
+            .finish();
+        let server = Server::start(Fake::new(vec![FakeAccount {
+            two_factor: false,
+            adp: true,
+            ..FakeAccount::ada()
+        }]));
+        tracing::subscriber::with_default(subscriber, || {
+            let mut agent = Agent::new(
+                server.endpoints(),
+                Arc::new(Memory::default()),
+                "iCloud".to_owned(),
+                None,
+            );
+            run(&mut agent, sign_in(PASSWORD));
+            run(&mut agent, Command::Approve);
+            for _ in 0..10 {
+                run(&mut agent, Command::Poll);
+            }
+            assert_eq!(agent.status().state.id(), "ready");
+            server.state().consent.expire();
+            run(&mut agent, Command::Renew);
+            assert_eq!(agent.status().error, "adp-expired");
+        });
+        let written = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        assert!(written.contains("approval was given"), "{written}");
+        let kept = server.state();
+        assert_eq!(kept.consent.given.len(), 0);
+        // Every PCS cookie the client sent back, and every one the server gave.
+        let mut secrets: Vec<String> = Vec::new();
+        for request in &kept.requests {
+            for pair in request.header("Cookie").unwrap_or("").split("; ") {
+                if let Some((name, value)) = pair.split_once('=')
+                    && name.starts_with("X-APPLE-WEBAUTH-PCS-")
+                {
+                    secrets.push(value.to_owned());
+                }
+            }
+        }
+        assert!(!secrets.is_empty());
+        for secret in secrets.iter().map(String::as_str).chain([PASSWORD, ADA]) {
+            assert!(!written.contains(secret), "{secret} in the log");
+        }
+        assert!(!written.contains("X-APPLE-WEBAUTH-PCS-Documents="));
+    }
+
+    #[test]
     fn the_calendars_log_no_password_and_no_event() {
         use icloud_agent::dav::{Ask, Worker};
         use icloud_agent::status::{State, Status};

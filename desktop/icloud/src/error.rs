@@ -31,9 +31,17 @@ pub enum Error {
     /// « Accéder aux données iCloud sur le Web » is off (`isWebAccessAllowed` false).
     #[error("web access off")]
     WebAccessOff,
-    /// Advanced Data Protection is on (`isICDRSDisabled`).
+    /// Advanced Data Protection is on (`isICDRSDisabled`) and iCloud Drive and Photos wait for
+    /// the approval on a trusted device (lot IC-10).
     #[error("advanced data protection on")]
     Adp,
+    /// The approval was asked and not given: refused on the device, not answered in time, or
+    /// the notification could not be sent.
+    #[error("approval not given")]
+    AdpDenied,
+    /// The approval given earlier is over: Apple wants it again.
+    #[error("approval expired")]
+    AdpExpired,
     /// Apple refuses for now: a 503, a bare 403, a 429. Nothing is tried for a while.
     #[error("refused by Apple")]
     Refused,
@@ -107,6 +115,11 @@ impl Error {
         matches!(self, Self::Refused | Self::Locked | Self::TooManyAttempts)
     }
 
+    /// Whether it is ADP waiting for its approval, whichever way (lot IC-10).
+    pub fn adp(&self) -> bool {
+        matches!(self, Self::Adp | Self::AdpDenied | Self::AdpExpired)
+    }
+
     /// A short identifier for the bus and the log: `wrong-password`, `adp`…
     pub fn id(&self) -> &'static str {
         match self {
@@ -119,6 +132,8 @@ impl Error {
             Self::Terms => "terms",
             Self::WebAccessOff => "web-access-off",
             Self::Adp => "adp",
+            Self::AdpDenied => "adp-denied",
+            Self::AdpExpired => "adp-expired",
             Self::Refused => "refused",
             Self::Offline => "offline",
             Self::NeedsPassword => "needs-password",
@@ -145,6 +160,8 @@ impl Error {
             "terms" => Self::Terms,
             "web-access-off" => Self::WebAccessOff,
             "adp" => Self::Adp,
+            "adp-denied" => Self::AdpDenied,
+            "adp-expired" => Self::AdpExpired,
             "refused" => Self::Refused,
             "offline" => Self::Offline,
             "needs-password" => Self::NeedsPassword,
@@ -177,6 +194,8 @@ mod tests {
             Error::Terms,
             Error::WebAccessOff,
             Error::Adp,
+            Error::AdpDenied,
+            Error::AdpExpired,
             Error::Refused,
             Error::Offline,
             Error::NeedsPassword,

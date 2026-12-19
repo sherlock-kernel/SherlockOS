@@ -134,6 +134,8 @@ impl From<Error> for Failure {
             | Error::NeedsPassword
             | Error::Refused
             | Error::Adp
+            | Error::AdpDenied
+            | Error::AdpExpired
             | Error::WebAccessOff
             | Error::Terms
             | Error::Locked => Self::Offline,

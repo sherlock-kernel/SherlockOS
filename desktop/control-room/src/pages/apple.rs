@@ -222,7 +222,7 @@ impl App {
                 );
                 lines.push(buttons(row_buttons));
             }
-            "ready" | "offline" | "blocked" | "needs-password" => {
+            "ready" | "offline" | "blocked" | "needs-password" | "approving" => {
                 lines.push(self.row(
                     Setting::AppleAccount,
                     width,
@@ -237,9 +237,19 @@ impl App {
                         lines.push(ui::description(ic::SESSION_ENDED.get()).into());
                         lines.push(self.password_field());
                     }
+                    // ADP's approval awaited on the iPhone (lot IC-10).
+                    "approving" => {
+                        lines.push(busy_line(ic::APPROVING.get()));
+                        lines.push(ui::description(ic::APPROVING_NOTE.get()).into());
+                    }
                     _ => {}
                 }
                 lines.extend(error.map(error_line));
+                // ADP: the approval asked from here, or the protection turned off.
+                let adp = read.state == "blocked" && ic::is_adp(&read.error);
+                if adp {
+                    lines.push(ui::description(ic::ADP_OFF.get()).into());
+                }
                 if !read.kept && read.state != "needs-password" {
                     lines.push(ui::description(ic::NOT_KEPT.get()).into());
                 }
@@ -257,6 +267,23 @@ impl App {
                     ui::secondary_button(ic::SIGN_OUT.get(), Some(ac(Account::AskSignOut))).into(),
                 ];
                 match read.state.as_str() {
+                    "blocked" if adp => {
+                        let free = !icloud.sent;
+                        row_buttons.push(
+                            ui::secondary_button(ic::RETRY.get(), free.then(|| ac(Account::Retry)))
+                                .into(),
+                        );
+                        let approve = ui::primary_button(
+                            ic::APPROVE.get(),
+                            free.then(|| ac(Account::Approve)),
+                        );
+                        // Narrow, the long button gets a line of its own, above the others.
+                        if width < sherlock_ui::control_room::STACK_WIDTH {
+                            lines.push(buttons(vec![approve.into()]));
+                        } else {
+                            row_buttons.push(approve.into());
+                        }
+                    }
                     "blocked" | "offline" => row_buttons.push(
                         ui::primary_button(
                             ic::RETRY.get(),
