@@ -1519,6 +1519,17 @@ grab goes on, so that the drag goes into it and is dropped there. Escape ends th
 dock as anywhere: the dock hears it leave. An X11 drag reaching the band is carried to the
 Wayland side like over any Wayland surface (`dnd_x11.rs`), then reaches the dock the same way.
 
+### A window carried by the drag (`xdg_toplevel_drag_v1`)
+
+The compositor offers `xdg_toplevel_drag_manager_v1` to every client (`src/toplevel_drag.rs`,
+not in smithay 0.7): Inquiry tears its tabs off into windows with it, as Chrome and Firefox do
+on KWin and Mutter. The client starts an ordinary drag whose source has a toplevel drag, and
+attaches a toplevel with an offset; until the drop or the cancel, that window's geometry stays
+at the pointer less the offset, in front. Attached before its first content, it shows there
+rather than centered. It is left out of what is under the pointer (`State::hit`), so the drag
+enters the window beneath it: a tab dropped on another window's tab bar goes there. Dropped, it
+stays where it is, without snapping. `tests/toplevel_drag.rs` holds it to that.
+
 There is no window switcher yet (Alt + Tab, left of lot UX-16): during a drag, Alt + Tab goes to
 the application that has the keyboard, as any key. Super + Tab opens Mission Control, but its
 cards take no drop: the drag has no surface under it there. The dock is the way to another
