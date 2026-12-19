@@ -115,6 +115,8 @@ impl Card {
                 Some(Command::CancelSend),
             ),
             Card::Send(Shown::Progress { .. }) => (None, Some(Command::CancelSend)),
+            // « Retour » to the list; « Annuler ».
+            Card::Send(Shown::Code { .. }) => (Some(Command::HideCode), Some(Command::CancelSend)),
             // The rows choose; « Annuler ».
             Card::Choose { .. } => (None, Some(Command::Choose(Choice::Cancel))),
             Card::Nearby(request) => (
@@ -144,6 +146,9 @@ impl Card {
 }
 
 /// The sheets' surface and what it shows.
+/// The QR code's side, its white margin outside (lot AN-15).
+const CODE_SIZE: f32 = 208.0;
+
 pub struct Sheet {
     commands: Sender<Command>,
     pub surface: Option<Id>,
@@ -158,6 +163,8 @@ pub struct Sheet {
     closing: Option<Fade>,
     origin: Instant,
     now: Duration,
+    /// The QR code of the sheet `Shown::Code`, encoded once (lot AN-15).
+    code: Option<(String, iced::widget::qr_code::Data)>,
 }
 
 impl Sheet {
@@ -173,6 +180,7 @@ impl Sheet {
             closing: None,
             origin: Instant::now(),
             now: Duration::ZERO,
+            code: None,
         }
     }
 
@@ -332,16 +340,17 @@ impl Sheet {
                     .iter_mut()
                     .find(|card| matches!(card, Card::Send(_)))
                 {
-                    let picker_to_progress = matches!(
-                        (&*kept, &shown),
-                        (Shown::Picker { .. }, Shown::Progress { .. })
-                    );
-                    *kept = shown;
-                    if picker_to_progress {
+                    // Another face (the list, the QR code, the progress) arms again.
+                    let other_face =
+                        std::mem::discriminant(&*kept) != std::mem::discriminant(&shown);
+                    *kept = shown.clone();
+                    self.encode(&shown);
+                    if other_face {
                         self.shown_at = self.clock();
                     }
                     return Task::none();
                 }
+                self.encode(&shown);
                 self.push(Card::Send(shown))
             }
             Show::CloseSend => self.remove(|card| matches!(card, Card::Send(_))),
@@ -354,6 +363,22 @@ impl Sheet {
                 self.remove(|card| matches!(card, Card::Nearby(request) if request.id == id))
             }
         }
+    }
+
+    /// Encodes the QR code of `shown` once, when it is a new one.
+    fn encode(&mut self, shown: &Shown) {
+        let Shown::Code { url, .. } = shown else {
+            return;
+        };
+        if self.code.as_ref().is_some_and(|(kept, _)| kept == url) {
+            return;
+        }
+        self.code = iced::widget::qr_code::Data::with_error_correction(
+            url.as_bytes(),
+            iced::widget::qr_code::ErrorCorrection::Medium,
+        )
+        .ok()
+        .map(|data| (url.clone(), data));
     }
 
     fn push(&mut self, card: Card) -> Task<Message> {
@@ -630,6 +655,28 @@ impl Sheet {
                 {
                     list = list.push(ui::description(texts::SEND_NONE.get()));
                 }
+                // A phone that does not show itself scans a QR code instead (lot AN-15): the
+                // way Samsung's phones receive from a computer.
+                if *quick {
+                    let row = row![
+                        ui::icon(Icon::Grid, metrics::ICON_SIZE_SMALL, p.accent_text),
+                        column![
+                            ui::body(texts::CODE_ROW.get()).wrapping(text::Wrapping::None),
+                            ui::description(texts::CODE_ROW_LINE.get()),
+                        ],
+                    ]
+                    .spacing(metrics::GAP_ICON)
+                    .align_y(Alignment::Center);
+                    let pick = armed.then(|| Message::Pick(String::from(crate::nearby_send::CODE)));
+                    list = list.push(ui::pressable(
+                        iced::widget::button(row)
+                            .on_press_maybe(pick)
+                            .width(Length::Fill)
+                            .padding(metrics::GAP_INLINE / 2.0)
+                            .style(sherlock_ui::theme::icon_button),
+                        armed,
+                    ));
+                }
                 content = content.push(list);
                 let again = match apple {
                     Apple::Waiting => Some(texts::SEARCH_APPLE.get()),
@@ -640,6 +687,43 @@ impl Sheet {
                 main = again
                     .filter(|_| !searching)
                     .map(|label| (label, armed.then_some(Message::Primary)));
+            }
+            Shown::Code { count, url } => {
+                content = content.push(title(texts::code_title(*count)));
+                content = content.push(
+                    ui::description(texts::CODE_HOW.get())
+                        .align_x(Alignment::Center)
+                        .width(Length::Fill),
+                );
+                if let Some((_, data)) = self.code.as_ref().filter(|(kept, _)| kept == url) {
+                    // Dark cells on white in both themes: what cameras read best.
+                    let code = iced::widget::qr_code(data).total_size(CODE_SIZE).style(
+                        |_: &iced::Theme| iced::widget::qr_code::Style {
+                            cell: iced::Color::BLACK,
+                            background: iced::Color::WHITE,
+                        },
+                    );
+                    content = content.push(
+                        container(code)
+                            .padding(metrics::GAP_INLINE)
+                            .style(|_: &iced::Theme| container::Style {
+                                background: Some(iced::Background::Color(iced::Color::WHITE)),
+                                border: iced::Border::default()
+                                    .rounded(sherlock_ui::auth::DETAILS_RADIUS),
+                                ..container::Style::default()
+                            })
+                            .center_x(Length::Fill),
+                    );
+                }
+                content = content.push(
+                    row![
+                        ui::spinner(metrics::ICON_SIZE_SMALL),
+                        ui::description(texts::CODE_WAITING.get()),
+                    ]
+                    .spacing(metrics::GAP_ICON)
+                    .align_y(Alignment::Center),
+                );
+                main = Some((texts::CODE_BACK.get(), armed.then_some(Message::Primary)));
             }
             Shown::Progress {
                 name,

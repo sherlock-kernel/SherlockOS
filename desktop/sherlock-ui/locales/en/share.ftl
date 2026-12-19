@@ -108,3 +108,15 @@ share-code-check = Check that the device shows the same code.
 share-text-received = Text received
 share-no-room = Not enough space
 share-no-room-body = The files were not received: the disk does not have enough free space.
+
+# Lot AN-15: the QR code a phone scans to receive by Quick Share (Galaxy phones, and any phone
+# that does not show the computer).
+share-code-row = Show a QR code
+share-code-row-line = For a Galaxy, or a phone that does not appear
+share-code-title = { $count ->
+    [one] Send the file by QR code
+   *[other] Send the { $count } files by QR code
+}
+share-code-how = On the phone, open the camera and point it at this code: sending starts as soon as it reads it. The phone must be on the same Wi-Fi.
+share-code-waiting = Waiting for the phone…
+share-code-back = Back

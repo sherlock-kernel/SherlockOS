@@ -232,6 +232,19 @@ impl App {
 
     /// The question before deleting a server's items for good: a server has no trash.
     pub(crate) fn delete_dialog(&self, count: usize) -> Element<'_, Message> {
+        // iCloud Drive keeps them 30 days in « Suppressions récentes » (lot IC-07).
+        let icloud = self
+            .remote
+            .confirm_delete
+            .as_ref()
+            .is_some_and(|paths| paths.iter().any(|p| crate::icloud::is_icloud(p)));
+        let (question, detail) = match icloud {
+            true => (t::ICLOUD_DELETE_QUESTION, t::icloud_delete_detail(count)),
+            false => (
+                t::DELETE_FOR_GOOD_QUESTION,
+                t::delete_for_good_detail(count),
+            ),
+        };
         let actions = row![
             space::horizontal(),
             ui::secondary_button(
@@ -245,10 +258,10 @@ impl App {
         ]
         .spacing(metrics::BUTTON_STACK_GAP);
         let card = column![
-            ui::body(t::DELETE_FOR_GOOD_QUESTION)
+            ui::body(question)
                 .font(typography::ui_semibold())
                 .size(typography::card_title_size()),
-            ui::description(t::delete_for_good_detail(count)),
+            ui::description(detail),
             actions,
         ]
         .spacing(metrics::PREVIEW_GAP);

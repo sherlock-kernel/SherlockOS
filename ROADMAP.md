@@ -793,7 +793,7 @@ FUSE, the state of each file, a fake iCloud server for every test.
 | IC-04 | `sherlockos-icloud`: `org.sherlockos.ICloud1` on the session bus, the session in the Secret Service keyring, renewed at the start, after a sleep and every 6 hours, « Se déconnecter » that wipes everything, the pause after Apple refuses; the session and the package | Done (#1375) |
 | IC-05 | Control Room: « Compte Apple » first on « Appareils Apple » (shown always): the form, the six boxes of the code, « Recevoir un SMS », the errors in French, the account once signed in, « Se déconnecter » | Done (#1379) |
 | IC-06 | The FUSE file system of iCloud Drive: the tree from the cache, a file downloaded when opened, sent when closed, the state of each file as an extended attribute, the cache's room, offline | Done (#1392) |
-| IC-07 | Evidence: the « iCloud » section with « iCloud Drive », the state of each file, « Télécharger maintenant », « Toujours conserver sur cet appareil », « Libérer de l'espace », the offline banner, the onboarding card | Planned |
+| IC-07 | Evidence: the « iCloud » section with « iCloud Drive », the state of each file, « Télécharger maintenant », « Conserver le téléchargement », « Libérer de l'espace », the offline banner, the onboarding card | Done (#1424) |
 | IC-08 | iCloud Photos' calls: the library by pages, the smart albums, the user's albums, the originals, the Live Photos' videos, the renderings; against the fake server | Done (#1391) |
 | IC-09 | « Photos iCloud » in the file system and Evidence: « Photothèque » by month, « Favoris », « Vidéos », the albums, thumbnails from Apple's renderings, HEIC and Live Photos | Planned |
 | IC-10 | Advanced Data Protection: the approval on a trusted device (`enableDeviceConsentForPCS`, `requestPCS`), asked again when it expires | Planned |
@@ -848,7 +848,7 @@ Room page as the iPhone's (ADR 0078). Quick Share for files with Android phones,
 | AN-12 | The `quick-share` library: the mDNS service and endpoint, UKEY2, the secure channel, the frames, the four-digit code; receiving and sending; tested against itself and a fake phone on the loopback | Done |
 | AN-13 | Quick Share receiving in `sherlockos-share`: the same « Recevoir » window and tile as AirDrop's, on every computer (no card needed); mDNS (`mdns-sd`) and the BLE `FE2C` advertisement for its length only; the request's sheet with the four digits; « Recevoir de quel appareil ? » when one card would cut the Wi-Fi Quick Share needs; tested on the loopback, BLE against a fake BlueZ | Done |
 | AN-14 | Quick Share sending: Android devices found by mDNS (the BLE advertisement waking the phones) beside the linked phones and the Apple devices in the same picker, the four digits while the device answers; « Envoyer à un appareil… » offered on every computer (Evidence, the desktop, the launcher) | Done |
-| AN-15 | Quick Share with Galaxy phones: the QR code | Planned |
+| AN-15 | Quick Share with Galaxy phones: « Afficher un code QR » in the picker, the phone that scans it (visible, or hidden and its name sealed) recognized on the network and sent the files at once, signed with the code's key so it receives without asking | Done |
 | AN-16 | Samsung's extras (`scrcpy`, the set-up's advice for One UI), what is not possible said, the owner's test plan with an Android phone and a Galaxy | Planned |
 
 ## Interface and experience

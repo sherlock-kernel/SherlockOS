@@ -217,6 +217,7 @@ impl Nearby {
             folder: folder.clone(),
             fallback_name: String::from("fichier"),
             answer_within: ANSWER_WITHIN,
+            code: None,
         };
         {
             let shared = shared.clone();
