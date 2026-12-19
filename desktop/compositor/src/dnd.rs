@@ -189,6 +189,7 @@ impl ClientDndGrabHandler for State {
             held: None,
             finished: None,
         });
+        self.toplevel_drag_started(start);
         self.queue_redraw();
     }
 
@@ -337,6 +338,11 @@ impl State {
     /// A drag is under way (started by a Wayland client).
     pub fn dragging(&self) -> bool {
         self.dnd.drag.is_some()
+    }
+
+    /// The source of the drag under way.
+    pub(crate) fn drag_source(&self) -> Option<&WlDataSource> {
+        self.dnd.drag.as_ref()?.source.as_ref()
     }
 
     /// The pointer moved to `location` during a drag, over `hit`. `true`: smithay's grab must

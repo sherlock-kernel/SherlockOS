@@ -441,8 +441,16 @@ impl App {
             Setting::PhoneNotifications
             | Setting::PhoneMessages
             | Setting::PhoneCalls
-            | Setting::PhoneContacts => {
+            | Setting::PhoneContacts
+            | Setting::PhoneClipboard => {
                 crate::pages::phone::short_name(setting).unwrap_or(setting.entry().1)
+            }
+            // The Android phone's applications (lot AN-05).
+            Setting::PhoneApps
+                if self.phone_link.branch(&self.settings.phone)
+                    == crate::phone_link::Branch::Android =>
+            {
+                sherlock_ui::phone_settings::ANDROID_APPS.get()
             }
             _ => setting.entry().1,
         };

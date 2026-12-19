@@ -19,6 +19,7 @@
 //! - no notification of a missed call: the phone's dialer gives one, and AN-04 shows it.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -307,6 +308,8 @@ pub struct CallsPlugin {
     shared: Shared,
     bus: Connection,
     grace: Duration,
+    /// `phone.conf`, whose `calls` switch is read at each packet (lot AN-05).
+    settings: Option<PathBuf>,
 }
 
 impl CallsPlugin {
@@ -315,7 +318,14 @@ impl CallsPlugin {
             shared,
             bus,
             grace: HFP_GRACE,
+            settings: None,
         }
+    }
+
+    /// `phone.conf`'s `calls = false`: the phone's calls no longer ring on the desktop.
+    pub fn with_settings(mut self, settings: Option<PathBuf>) -> CallsPlugin {
+        self.settings = settings;
+        self
     }
 
     /// The moment HFP is given (the tests' is short).
@@ -363,6 +373,10 @@ impl Plugin for CallsPlugin {
     }
 
     fn packet(&mut self, peer: &Peer, packet: Packet) {
+        if !crate::switched_on(self.settings.as_deref(), |c| c.calls) {
+            tracing::debug!(device = %peer.id, "the phone's calls are switched off");
+            return;
+        }
         let Some(said) = Said::parse(&packet) else {
             tracing::debug!(device = %peer.id, "a call's packet unreadable");
             return;

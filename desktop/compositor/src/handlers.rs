@@ -239,7 +239,9 @@ impl State {
                 let workspace = self.workspace_of(parent);
                 self.move_to_workspace(&window, &workspace);
             }
-            if let (false, Some(area)) = (filled, self.output_area()) {
+            // Carried by a drag: under the pointer (`toplevel_drag.rs`).
+            let carried = self.carried_shown(&window);
+            if let (false, false, Some(area)) = (filled, carried, self.output_area()) {
                 let over = parent.as_ref().and_then(|p| {
                     let content = self.space.element_geometry(p)?;
                     Some(decorations::frame(p, content))

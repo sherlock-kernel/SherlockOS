@@ -184,7 +184,8 @@ impl App {
             // Only the column of the folder shown holds the items.
             ViewMode::Columns
                 if x < self.shown_column_left()
-                    || x >= self.shown_column_left() + more::COLUMN_WIDTH =>
+                    || x >= self.shown_column_left()
+                        + self.view_memory.widths.miller_at(self.column_dirs.len()) =>
             {
                 None
             }

@@ -18,20 +18,20 @@ use sherlock_ui::theme::Tone;
 use sherlock_ui::{color, metrics, typography};
 
 use crate::app::{App, Change, Message, intern_name};
-use crate::phone_link::{Msg, Part, Phone, State};
+use crate::phone_link::{Branch, Msg, Part, Phone, State};
 use crate::search::{Page, Setting};
 use crate::settings::File;
 use crate::view::error_line;
 
 /// Where a step of the set-up is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Step {
+pub(super) enum Step {
     Done,
     ToDo,
     Waiting,
 }
 
-fn link(message: Msg) -> Message {
+pub(super) fn link(message: Msg) -> Message {
     Message::PhoneLink(message)
 }
 
@@ -52,6 +52,7 @@ pub(crate) fn short_name(setting: Setting) -> Option<&'static str> {
         Setting::PhoneMessages => texts::MESSAGES.get(),
         Setting::PhoneCalls => texts::CALLS.get(),
         Setting::PhoneContacts => texts::CONTACTS.get(),
+        Setting::PhoneClipboard => texts::CLIPBOARD.get(),
         _ => return None,
     })
 }
@@ -60,13 +61,18 @@ impl App {
     pub(crate) fn phone_page(&self, width: f32) -> Vec<Element<'_, Message>> {
         let state = &self.phone_link;
         let config = &self.settings.phone;
-        let mut cards = match state.linked() && state.chosen(config).is_some() {
+        let mut cards = vec![self.branch_card()];
+        if state.branch(config) == Branch::Android {
+            cards.extend(self.android_cards(width));
+            return cards;
+        }
+        cards.extend(match state.linked() && state.chosen(config).is_some() {
             true => vec![
                 self.phone_card(width),
                 self.card(Some(texts::PARTS.get()), self.part_rows(width)),
             ],
             false => vec![self.setup_card(width)],
-        };
+        });
         cards.push(self.apps_card(width));
         cards.push(self.clear_card(width));
         cards.push(self.card(
@@ -82,6 +88,19 @@ impl App {
             ],
         ));
         cards
+    }
+
+    /// « iPhone » or « Android »: the branch of the page (lot AN-05).
+    fn branch_card(&self) -> Element<'_, Message> {
+        let branch = self.phone_link.branch(&self.settings.phone);
+        let choices = [
+            (Branch::IPhone, texts::BRANCH_IPHONE.get()),
+            (Branch::Android, texts::BRANCH_ANDROID.get()),
+        ]
+        .into_iter()
+        .map(|(b, label)| (label, b == branch, Some(link(Msg::Branch(b)))))
+        .collect();
+        self.card(None, vec![ui::segmented(choices)])
     }
 
     /// The iPhone: its menu among the paired phones, or its name alone.
@@ -284,7 +303,11 @@ impl App {
 }
 
 /// An application of the iPhone: its name, whether it is shown, « Muet » and its switch.
-fn app_row<'a>(name: String, help: &'a str, switch: Element<'a, Message>) -> Element<'a, Message> {
+pub(super) fn app_row<'a>(
+    name: String,
+    help: &'a str,
+    switch: Element<'a, Message>,
+) -> Element<'a, Message> {
     let label = column![
         ui::body(name).font(typography::ui_medium()),
         ui::body(help)
@@ -302,7 +325,7 @@ fn app_row<'a>(name: String, help: &'a str, switch: Element<'a, Message>) -> Ele
 
 /// A step of the set-up: its number in a disc (a check once done), its title and its state,
 /// then what to do.
-fn step<'a>(
+pub(super) fn step<'a>(
     number: u8,
     state: Step,
     title: &'a str,

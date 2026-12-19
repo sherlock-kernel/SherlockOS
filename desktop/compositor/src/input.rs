@@ -868,8 +868,12 @@ impl State {
     /// (lots D-24k, D-24l).
     fn popup_hit(&self, pos: Point<f64, Logical>) -> Option<Hit> {
         let now = self.now();
+        let carried = self.carried_window();
         let shown = |w: &&Window| {
-            self.is_visible(w) && self.minimize_progress(w, now).is_none() && !self.is_aside(w)
+            self.is_visible(w)
+                && self.minimize_progress(w, now).is_none()
+                && !self.is_aside(w)
+                && carried.as_ref() != Some(*w)
         };
         for window in self.space.elements().rev().filter(shown) {
             let Some(loc) = self
@@ -899,12 +903,15 @@ impl State {
         // and so are those of a minimize effect, whose drawing is not their place (lot D-19).
         let now = self.now();
         // A window without content (an X11 window before its first buffer) is not drawn: it
-        // takes no click either.
+        // takes no click either. Nor does a window carried by a drag: the drop goes to the one
+        // beneath it.
+        let carried = self.carried_window();
         let shown = |w: &&Window| {
             self.is_visible(w)
                 && self.minimize_progress(w, now).is_none()
                 && !self.is_aside(w)
                 && (crate::has_buffer(w) || is_override_redirect(w))
+                && carried.as_ref() != Some(*w)
         };
         for window in self.space.elements().rev().filter(shown) {
             let loc = self
@@ -1449,6 +1456,8 @@ impl State {
             self.thumbnail_motion(location);
             None
         } else {
+            // A window carried by the drag follows the pointer (`toplevel_drag.rs`).
+            self.carry_window(location);
             let hit = self.hit(location);
             self.hover_decoration(match &hit {
                 Some(Hit::Decoration(window, control)) => Some((window.clone(), *control)),

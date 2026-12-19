@@ -676,6 +676,9 @@ pub mod evidence {
     pub const MENU_WINDOW: Tr = Tr("evidence-menu-window");
     pub const PARENT_FOLDER: Tr = Tr("evidence-parent-folder");
     pub const SHOW_PREVIEW: Tr = Tr("evidence-show-preview");
+    /// The widths of the columns (lot E-46): each to its content, or back to the defaults.
+    pub const FIT_COLUMNS: Tr = Tr("evidence-fit-columns");
+    pub const RESET_COLUMNS: Tr = Tr("evidence-reset-columns");
     /// The toolbar button that shows or hides the preview (lot E-08).
     pub const PREVIEW_BUTTON: Tr = Tr("evidence-preview-button");
     pub const REFRESH: Tr = Tr("evidence-refresh");

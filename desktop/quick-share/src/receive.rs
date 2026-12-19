@@ -76,6 +76,9 @@ pub struct Offer {
     pub pin: String,
     pub files: Vec<FileOffer>,
     pub texts: Vec<TextOffer>,
+    /// The sender signed with the QR code `Receiving::code` (lot AN-15): a phone receives
+    /// without asking.
+    pub by_code: bool,
 }
 
 impl Offer {
@@ -118,6 +121,8 @@ pub struct Receiving {
     pub fallback_name: String,
     /// How long the user is given to answer.
     pub answer_within: Duration,
+    /// The QR code this side scanned (`qr::URL…`), as a phone does; None for a computer.
+    pub code: Option<String>,
 }
 
 /// What came.
@@ -161,7 +166,7 @@ fn text_kind(kind: Option<i32>) -> TextKind {
 pub fn receive(stream: TcpStream, how: &Receiving, host: &mut dyn Host) -> Result<Received, Error> {
     let mut connection = Connection::new(stream)?;
     let (peer, done) = handshake(&mut connection)?;
-    let offer = introduction(&mut connection, peer, done.pin(), how)?;
+    let offer = introduction(&mut connection, peer, &done, how)?;
     host.offered(&offer);
     let answer = wait_for_answer(&mut connection, how, host)?;
     let status = match answer {
@@ -241,10 +246,12 @@ fn handshake(connection: &mut Connection) -> Result<(Peer, ukey2::Done), Error> 
 fn introduction(
     connection: &mut Connection,
     peer: Peer,
-    pin: String,
+    done: &ukey2::Done,
     how: &Receiving,
 ) -> Result<Offer, Error> {
-    send_paired_key(connection)?;
+    send_paired_key(connection, None)?;
+    let pin = done.pin();
+    let mut by_code = false;
     let deadline = Instant::now() + STEP;
     let mut result_sent = false;
     loop {
@@ -264,6 +271,12 @@ fn introduction(
         match v1.r#type.and_then(|t| sharing::FrameType::try_from(t).ok()) {
             Some(sharing::FrameType::PairedKeyEncryption) if !result_sent => {
                 result_sent = true;
+                let signed = v1
+                    .paired_key_encryption
+                    .and_then(|frame| frame.qr_code_handshake_data);
+                if let (Some(code), Some(signed)) = (&how.code, signed) {
+                    by_code = crate::qr::verify(code, &done.auth[..], &signed);
+                }
                 connection.send_sharing(&wire::sharing(
                     sharing::FrameType::PairedKeyResult,
                     |v1| {
@@ -276,7 +289,9 @@ fn introduction(
             }
             Some(sharing::FrameType::Introduction) => {
                 let intro = v1.introduction.ok_or(Error::Protocol("no introduction"))?;
-                return offer_of(connection, intro, peer, pin, how);
+                let mut offer = offer_of(connection, intro, peer, pin, how)?;
+                offer.by_code = by_code;
+                return Ok(offer);
             }
             Some(sharing::FrameType::Cancel) => return Err(Error::PeerCancelled),
             _ => {}
@@ -284,7 +299,12 @@ fn introduction(
     }
 }
 
-pub(crate) fn send_paired_key(connection: &mut Connection) -> Result<(), Error> {
+/// The paired keys: random, as a device without contacts; `code_signed` is the QR code's
+/// signature of a sender whose code the phone scanned (lot AN-15).
+pub(crate) fn send_paired_key(
+    connection: &mut Connection,
+    code_signed: Option<Vec<u8>>,
+) -> Result<(), Error> {
     let mut secret_id_hash = vec![0u8; 6];
     let mut signed_data = vec![0u8; 72];
     crate::random(&mut secret_id_hash);
@@ -295,6 +315,7 @@ pub(crate) fn send_paired_key(connection: &mut Connection) -> Result<(), Error> 
             v1.paired_key_encryption = Some(PairedKeyEncryptionFrame {
                 signed_data: Some(signed_data),
                 secret_id_hash: Some(secret_id_hash),
+                qr_code_handshake_data: code_signed,
                 ..PairedKeyEncryptionFrame::default()
             });
         },
@@ -366,6 +387,7 @@ fn offer_of(
         pin,
         files,
         texts,
+        by_code: false,
     })
 }
 

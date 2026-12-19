@@ -87,6 +87,8 @@ pub enum Command {
     Lost(String),
     /// What the Quick Share sending said.
     NearbySent(nearby_send::Heard),
+    /// Back from the QR code to the list (lot AN-15).
+    HideCode,
     /// The session ends.
     Quit,
 }
@@ -262,6 +264,7 @@ pub trait Sinks: Send {
         address: std::net::SocketAddr,
         own: Endpoint,
         files: Vec<PathBuf>,
+        code: Option<quick_share::QrKey>,
         commands: Sender<Command>,
     ) -> std::io::Result<nearby_send::Sending>;
 }
@@ -615,11 +618,35 @@ impl<S: Sinks> Controller<S> {
                 self.pick_nearby(&id, now);
                 return;
             }
-            Command::Found(found) => {
-                if let Some(outgoing) = &mut self.outgoing {
-                    outgoing.found(found);
+            // « Afficher un code QR » (lot AN-15): the phone that scans it receives.
+            Command::Pick(id) if id == nearby_send::CODE => {
+                if let Some(outgoing) = &mut self.outgoing
+                    && outgoing.show_code()
+                {
+                    let beacons = outgoing.look_nearby(now);
+                    let own = self.own_service();
+                    self.sinks.look_nearby(own, beacons, self.commands.clone());
                 }
                 self.show_send();
+                return;
+            }
+            Command::HideCode => {
+                if let Some(outgoing) = &mut self.outgoing {
+                    outgoing.hide_code();
+                }
+                self.show_send();
+                return;
+            }
+            Command::Found(found) => {
+                let scanned = self.outgoing.as_mut().and_then(|o| o.found(found));
+                match scanned {
+                    Some(found) => {
+                        tracing::info!(name = found.name, "Quick Share: the QR code scanned");
+                        let code = self.outgoing.as_mut().and_then(Outgoing::take_code);
+                        self.send_nearby_to(found, code, now);
+                    }
+                    None => self.show_send(),
+                }
                 return;
             }
             Command::Lost(id) => {
@@ -773,12 +800,25 @@ impl<S: Sinks> Controller<S> {
         let Some(found) = outgoing.nearby(id) else {
             return;
         };
+        self.send_nearby_to(found, None, now);
+    }
+
+    /// The files go to `found`, signed with the QR code it scanned if it did.
+    fn send_nearby_to(
+        &mut self,
+        found: nearby_send::Found,
+        code: Option<quick_share::QrKey>,
+        now: Instant,
+    ) {
+        let Some(outgoing) = &self.outgoing else {
+            return;
+        };
         let files = outgoing.files().to_vec();
         let own = Endpoint::new(&self.name, quick_share::Kind::Laptop);
         tracing::info!(name = found.name, "Quick Share: sending");
         match self
             .sinks
-            .send_nearby(found.address, own, files, self.commands.clone())
+            .send_nearby(found.address, own, files, code, self.commands.clone())
         {
             Ok(sending) => {
                 if let Some(outgoing) = &mut self.outgoing {
@@ -1324,9 +1364,10 @@ mod tests {
             address: std::net::SocketAddr,
             own: Endpoint,
             files: Vec<PathBuf>,
+            code: Option<quick_share::QrKey>,
             commands: Sender<Command>,
         ) -> std::io::Result<nearby_send::Sending> {
-            nearby_send::Sending::start(address, own, files, commands)
+            nearby_send::Sending::start(address, own, files, code, commands)
         }
     }
 
@@ -2090,14 +2131,17 @@ mod tests {
     struct Receiver {
         pin: Arc<std::sync::Mutex<String>>,
         accept: bool,
+        /// The sender signed with the QR code this phone scanned: it receives without asking.
+        by_code: bool,
     }
 
     impl quick_share::receive::Host for Receiver {
         fn offered(&mut self, offer: &quick_share::Offer) {
             *self.pin.lock().expect("the pin") = offer.pin.clone();
+            self.by_code = offer.by_code;
         }
         fn answer(&mut self) -> Option<quick_share::Answer> {
-            Some(if self.accept {
+            Some(if self.accept || self.by_code {
                 quick_share::Answer::Accept
             } else {
                 quick_share::Answer::Reject
@@ -2116,19 +2160,31 @@ mod tests {
         folder: PathBuf,
         accept: bool,
     ) -> (nearby_send::Found, Arc<std::sync::Mutex<String>>, Receiving) {
+        phone_scans(folder, accept, None)
+    }
+
+    /// The same phone, having scanned the QR code `code` (lot AN-15).
+    fn phone_scans(
+        folder: PathBuf,
+        accept: bool,
+        code: Option<String>,
+    ) -> (nearby_send::Found, Arc<std::sync::Mutex<String>>, Receiving) {
         let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
         let address = listener.local_addr().expect("its address");
         let pin = Arc::new(std::sync::Mutex::new(String::new()));
         let mut host = Receiver {
             pin: pin.clone(),
             accept,
+            by_code: false,
         };
+        let scanned = code.clone();
         let receiving = std::thread::spawn(move || {
             let (stream, _) = listener.accept().expect("the computer");
             let how = quick_share::Receiving {
                 folder,
                 fallback_name: String::from("file"),
                 answer_within: Duration::from_secs(10),
+                code: scanned,
             };
             quick_share::receive(stream, &how, &mut host)
         });
@@ -2142,6 +2198,7 @@ mod tests {
             name: String::from("Pixel 9"),
             kind: quick_share::Kind::Phone,
             address,
+            info: phone.info(),
         };
         (found, pin, receiving)
     }
@@ -2268,6 +2325,86 @@ mod tests {
             .filter(|did| matches!(did, Did::Looked(_)))
             .count();
         assert_eq!(looked, 2);
+        controller.command(Command::CancelSend, Instant::now());
+    }
+
+    /// Lot AN-15: « Afficher un code QR » shows a code and looks for as long as it is shown; a
+    /// hidden Galaxy that scanned it is recognized, its name read from it, sent the files at
+    /// once, signed, and receives without asking. A device that scanned another code is not.
+    #[test]
+    fn a_galaxy_that_scans_the_qr_code_receives_at_once() {
+        let fake = Fake::new();
+        let (mut controller, heard) = nearby_controller(&fake, None);
+        let file = fake.dir.join("photo.jpg");
+        fs::write(&file, b"une photo").expect("written");
+        let t0 = Instant::now();
+        controller.command(Command::Send(vec![file]), t0);
+        controller.command(Command::Pick(String::from(nearby_send::CODE)), t0);
+        let Some(Show::Send(outgoing::Shown::Code { count: 1, url })) =
+            controller.sinks.did.iter().rev().find_map(|did| match did {
+                Did::Show(show @ Show::Send(_)) => Some(show.clone()),
+                _ => None,
+            })
+        else {
+            panic!("no code: {:?}", controller.sinks.did);
+        };
+        assert!(url.starts_with(quick_share::qr::URL));
+        // Still looking after the usual time, while the code is shown.
+        controller.step(t0 + outgoing::BROWSE * 2);
+        assert!(
+            controller
+                .outgoing
+                .as_ref()
+                .is_some_and(Outgoing::looking_nearby)
+        );
+        // A device that scanned another code: nothing.
+        let other = quick_share::QrKey::new().expect("another code");
+        let (mut stranger, _, _) = phone_receives(fake.dir.clone(), false);
+        stranger.info.truncate(17);
+        stranger.info[0] |= 0x10;
+        stranger.info.extend(
+            quick_share::qr::record_of_scan(&other.url(), Some("Inconnu")).expect("a record"),
+        );
+        controller.command(Command::Found(stranger), Instant::now());
+        assert!(matches!(
+            controller.outgoing.as_ref().map(Outgoing::shown),
+            Some(outgoing::Shown::Code { .. })
+        ));
+        // The Galaxy, hidden, that scanned this one.
+        let folder = fake.dir.join("galaxy");
+        fs::create_dir_all(&folder).expect("a folder");
+        let (mut galaxy, _, receiving) = phone_scans(folder, false, Some(url.clone()));
+        galaxy.name = String::new();
+        galaxy.info.truncate(17);
+        galaxy.info[0] |= 0x10;
+        galaxy
+            .info
+            .extend(quick_share::qr::record_of_scan(&url, Some("Galaxy S24")).expect("a record"));
+        controller.command(Command::Found(galaxy), Instant::now());
+        pump(&mut controller, &heard, |c| c.outgoing.is_none());
+        assert!(
+            controller
+                .sinks
+                .did
+                .contains(&Did::Sent(Ended::Delivered(String::from("Galaxy S24")))),
+            "{:?}",
+            controller.sinks.did
+        );
+        let received = receiving.join().expect("the phone").expect("received");
+        assert_eq!(fs::read(&received.files[0]).expect("whole"), b"une photo");
+        // « Retour » from a code goes back to the list.
+        let file = fake.dir.join("b.txt");
+        fs::write(&file, b"b").expect("written");
+        controller.command(Command::Send(vec![file]), Instant::now());
+        controller.command(
+            Command::Pick(String::from(nearby_send::CODE)),
+            Instant::now(),
+        );
+        controller.command(Command::HideCode, Instant::now());
+        assert!(matches!(
+            controller.outgoing.as_ref().map(Outgoing::shown),
+            Some(outgoing::Shown::Picker { .. })
+        ));
         controller.command(Command::CancelSend, Instant::now());
     }
 }
