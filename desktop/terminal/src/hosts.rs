@@ -799,7 +799,7 @@ impl App {
 
     /// A new tab connected to `host`; `checked`, its key known; `secret`, ssh asks Inquiry.
     fn connect(&mut self, host: &Host, checked: bool, secret: bool) {
-        let helper = secret.then(|| std::env::current_exe().ok()).flatten();
+        let helper = secret.then(|| sherlock_ui::program::own().ok()).flatten();
         let resolved = self.hosts.store.resolved(host);
         let tunnel = self.hosts.tunnel.take().and_then(|index| {
             crate::forwards::tunnel(&resolved, index, checked, helper.as_deref())

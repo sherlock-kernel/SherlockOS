@@ -1074,7 +1074,7 @@ impl App {
             volumes: Vec::new(),
             tabs: tabs::Tabs::default(),
             evidence_program: crate::menubar::enabled()
-                .then(|| std::env::current_exe().ok())
+                .then(|| sherlock_ui::program::own().ok())
                 .flatten(),
             steps: crate::undo::History::default(),
             folder_changed: false,
