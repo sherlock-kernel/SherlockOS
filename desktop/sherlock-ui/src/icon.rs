@@ -190,7 +190,7 @@ macro_rules! pictures {
 
 impl Icon {
     /// All the icons, for the tests and the gallery.
-    pub const ALL: [Self; 84] = [
+    pub const ALL: [Self; 85] = [
         Self::Chevron,
         Self::Check,
         Self::Search,

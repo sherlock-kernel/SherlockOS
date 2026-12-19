@@ -120,12 +120,36 @@ pub fn error(id: &str) -> Option<&'static str> {
         "terms" => Tr("icloud-error-terms"),
         "web-access-off" => Tr("icloud-error-web-access-off"),
         "adp" => Tr("icloud-error-adp"),
+        "indexing" => ERROR_INDEXING,
         "not-signing-in" => Tr("icloud-error-not-signing-in"),
         "" | "needs-password" => return None,
         _ => Tr("icloud-error-unexpected"),
     };
     Some(text.get())
 }
+
+/// The folders of « Photos iCloud » (lot IC-09), as the Photos app names its library and its
+/// media types.
+pub const PHOTOS_LIBRARY: Tr = Tr("icloud-photos-library");
+pub const PHOTOS_FAVORITES: Tr = Tr("icloud-photos-favorites");
+pub const PHOTOS_VIDEOS: Tr = Tr("icloud-photos-videos");
+pub const PHOTOS_LIVE: Tr = Tr("icloud-photos-live");
+pub const PHOTOS_SCREENSHOTS: Tr = Tr("icloud-photos-screenshots");
+pub const PHOTOS_PANORAMAS: Tr = Tr("icloud-photos-panoramas");
+pub const PHOTOS_SLOW_MOTION: Tr = Tr("icloud-photos-slow-motion");
+pub const PHOTOS_TIME_LAPSE: Tr = Tr("icloud-photos-time-lapse");
+pub const PHOTOS_BURSTS: Tr = Tr("icloud-photos-bursts");
+pub const PHOTOS_ALBUMS: Tr = Tr("icloud-photos-albums");
+/// The photos Apple gives no date.
+pub const PHOTOS_UNDATED: Tr = Tr("icloud-photos-undated");
+
+/// The name of `month` (1 to 12), in a folder of « Photothèque ».
+pub fn photos_month(month: u32) -> String {
+    crate::t!("icloud-photos-month", month = month)
+}
+
+/// `icloud::Error::Indexing`: iCloud Photos is still indexing the library.
+pub const ERROR_INDEXING: Tr = Tr("icloud-error-indexing");
 
 #[cfg(test)]
 mod tests {
@@ -171,26 +195,3 @@ mod tests {
         assert_eq!(error("needs-password"), None);
     }
 }
-
-/// The folders of « Photos iCloud » (lot IC-09), as the Photos app names its library and its
-/// media types.
-pub const PHOTOS_LIBRARY: Tr = Tr("icloud-photos-library");
-pub const PHOTOS_FAVORITES: Tr = Tr("icloud-photos-favorites");
-pub const PHOTOS_VIDEOS: Tr = Tr("icloud-photos-videos");
-pub const PHOTOS_LIVE: Tr = Tr("icloud-photos-live");
-pub const PHOTOS_SCREENSHOTS: Tr = Tr("icloud-photos-screenshots");
-pub const PHOTOS_PANORAMAS: Tr = Tr("icloud-photos-panoramas");
-pub const PHOTOS_SLOW_MOTION: Tr = Tr("icloud-photos-slow-motion");
-pub const PHOTOS_TIME_LAPSE: Tr = Tr("icloud-photos-time-lapse");
-pub const PHOTOS_BURSTS: Tr = Tr("icloud-photos-bursts");
-pub const PHOTOS_ALBUMS: Tr = Tr("icloud-photos-albums");
-/// The photos Apple gives no date.
-pub const PHOTOS_UNDATED: Tr = Tr("icloud-photos-undated");
-
-/// The name of `month` (1 to 12), in a folder of « Photothèque ».
-pub fn photos_month(month: u32) -> String {
-    crate::t!("icloud-photos-month", month = month)
-}
-
-/// `icloud::Error::Indexing`: iCloud Photos is still indexing the library.
-pub const ERROR_INDEXING: Tr = Tr("icloud-error-indexing");
