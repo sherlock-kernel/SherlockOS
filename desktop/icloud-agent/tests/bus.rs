@@ -244,7 +244,8 @@ mod tests {
 
         let _: () = proxy.call("Approve", &()).unwrap();
         wait_for(&proxy, "State", "approving");
-        assert_eq!(proxy.get_property::<String>("Error").unwrap(), "");
+        // Error is its own property: it may reach the proxy just after State.
+        wait_for(&proxy, "Error", "");
         // The service polls on its own until the cookies come.
         wait_for(&proxy, "State", "ready");
         assert!(proxy.get_property::<bool>("Drive").unwrap());
