@@ -261,6 +261,8 @@ pub struct Notifications {
     /// Where pictures are kept.
     pictures: PathBuf,
     jobs: Option<Sender<Job>>,
+    /// The applications seen, for Control Room's « Muet » (lot AN-05).
+    seen: crate::seen::Shared,
 }
 
 impl Notifications {
@@ -270,7 +272,14 @@ impl Notifications {
             settings,
             pictures,
             jobs: None,
+            seen: crate::seen::Shared::default(),
         }
+    }
+
+    /// The applications seen are kept in `seen`, which the bus object reads.
+    pub fn with_seen(mut self, seen: crate::seen::Shared) -> Notifications {
+        self.seen = seen;
+        self
     }
 
     fn job(&self, job: Job) {
@@ -303,6 +312,7 @@ impl Plugin for Notifications {
             bus: self.bus.clone(),
             settings: self.settings.clone(),
             pictures: self.pictures.clone(),
+            seen: self.seen.clone(),
             own,
             events,
             open: HashMap::new(),
@@ -365,6 +375,7 @@ struct Worker {
     bus: Connection,
     settings: Option<PathBuf>,
     pictures: PathBuf,
+    seen: crate::seen::Shared,
     own: Arc<Own>,
     events: Sender<Event>,
     /// By the desktop's id.
@@ -416,6 +427,14 @@ impl Worker {
     }
 
     fn show(&mut self, peer: &Peer, shown: Shown) {
+        // Seen even when muted or switched off, so that it can be unmuted.
+        if let Some(package) = &shown.package {
+            crate::seen::lock(&self.seen).app(package, &shown.app);
+        }
+        if !crate::switched_on(self.settings.as_deref(), |c| c.notifications) {
+            tracing::debug!("the phone's notifications are switched off");
+            return;
+        }
         let muted = muted(self.settings.as_deref());
         if is_muted(&shown, &muted) {
             tracing::debug!(app = %shown.app, "muted");

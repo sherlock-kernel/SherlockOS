@@ -266,6 +266,9 @@ as not charging. The phone away, the list is empty.
 
 ## Control Room › « Téléphone » (lot PL-08)
 
+The page has two branches, « iPhone » and « Android », chosen at its top; this section is the
+iPhone's, the Android one is in `docs/android.md` (lot AN-05).
+
 The page `phone` of Control Room (`control-room --page phone`; the empty states of
 « Téléphone » open it), in « Connexions » after « Bluetooth ». Its code is
 `desktop/control-room/src/phone_link.rs` (what it reads and asks) and `src/pages/phone.rs` (the
