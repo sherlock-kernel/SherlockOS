@@ -6359,11 +6359,7 @@ fn each_column_of_the_columns_view_has_its_width() {
     // Only the column of the folder shown holds its items, at its new width.
     let y = metrics::LIST_TOP_GAP + 1.0;
     assert_eq!(bench.app.item_at(edge + 50.0, y), Some(0));
-    capture_at(
-        &bench.app,
-        "evidence-columns-sized-columns",
-        (1920.0, 1080.0),
-    );
+    // No capture: the columns above list the system temporary folder, never twice the same.
     // A double click fits the column to its longest name.
     bench.send(Message::ColumnFit(Edge::Miller(here)));
     let fitted = bench.app.view_memory.widths.miller_at(here);
