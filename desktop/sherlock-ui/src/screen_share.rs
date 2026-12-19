@@ -60,6 +60,22 @@ pub mod text {
     pub const STOP: Tr = Tr("screen-share-stop");
     /// The name of the PipeWire stream, which the sound and screen tools of the session show.
     pub const STREAM: Tr = Tr("screen-share-stream");
+    /// A remote desktop without a screen shared: the title, and what the application may do.
+    pub fn control_title(app: &str) -> String {
+        crate::t!("screen-share-control-title", app = app)
+    }
+    pub fn control_detail(app: &str) -> String {
+        crate::t!("screen-share-control-detail", app = app)
+    }
+    /// The switch of a remote desktop that shares a screen: the application may drive the
+    /// mouse and the keyboard.
+    pub fn control(app: &str) -> String {
+        crate::t!("screen-share-control", app = app)
+    }
+    /// The choice kept: the application is not asked again.
+    pub const REMEMBER: Tr = Tr("screen-share-remember");
+    /// The button of a remote control alone.
+    pub const ALLOW: Tr = Tr("screen-share-allow");
 }
 
 /// The name shown for the application `app_id`: the last part of a reverse domain name

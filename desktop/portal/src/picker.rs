@@ -3,6 +3,11 @@
 //! one line each: the application, what it may share, then each source; the picker answers on
 //! its standard output with the numbers of the sources chosen, one a line, or nothing when the
 //! user cancels. Fields are separated by tabs, which names never hold here (they are replaced).
+//!
+//! For a remote desktop (RemoteDesktop, AnyDesk) the request says which devices the
+//! application would drive, whether it may be remembered, and whether it shares a screen at
+//! all; the answer adds `control` when the user lets it drive them, `remember` when the choice
+//! is kept, and `allow` when nothing is shared but the control is allowed.
 
 use std::{
     io::{BufRead as _, BufReader, Read as _, Write as _},
@@ -11,7 +16,7 @@ use std::{
 
 use crate::{
     capture::{Screen, Source, Window},
-    screencast::{MONITOR, Selection, WINDOW},
+    screencast::{DEVICES, MONITOR, Selection, WINDOW},
 };
 
 /// The longest answer read from the picker.
@@ -25,6 +30,22 @@ pub struct Request {
     pub app_id: String,
     pub selection: Selection,
     pub sources: Vec<Source>,
+    /// The devices the application would drive (`KEYBOARD`, `POINTER`): 0, a screen share.
+    pub devices: u32,
+    /// Whether the application asked that the choice be remembered.
+    pub persist: bool,
+    /// Whether a screen or a window is shared: not for a remote control alone.
+    pub cast: bool,
+}
+
+/// What the user answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answer {
+    pub sources: Vec<Source>,
+    /// The application may drive the devices asked.
+    pub control: bool,
+    /// The choice is remembered: the application is not asked again.
+    pub remember: bool,
 }
 
 /// A field on one line, without tabs nor line ends, bounded.
@@ -42,6 +63,12 @@ impl Request {
             s.types,
             u8::from(s.multiple),
             u8::from(s.cursor)
+        ));
+        out.push_str(&format!(
+            "control\t{}\t{}\t{}\n",
+            self.devices,
+            u8::from(self.persist),
+            u8::from(self.cast)
         ));
         for source in &self.sources {
             match source {
@@ -67,6 +94,9 @@ impl Request {
             app_id: String::new(),
             selection: Selection::default(),
             sources: Vec::new(),
+            devices: 0,
+            persist: false,
+            cast: true,
         };
         for line in text.lines() {
             let parts: Vec<&str> = line.split('\t').collect();
@@ -78,6 +108,11 @@ impl Request {
                         multiple: *multiple == "1",
                         cursor: *cursor == "1",
                     }
+                }
+                ["control", devices, persist, cast] => {
+                    request.devices = devices.parse::<u32>().unwrap_or(0) & DEVICES;
+                    request.persist = *persist == "1";
+                    request.cast = *cast != "0";
                 }
                 ["screen", name, description] => request.sources.push(Source::Screen(Screen {
                     name: field(name),
@@ -109,23 +144,57 @@ impl Request {
     }
 }
 
-/// The sources the answer `text` chose among those offered by `request`: none if it chose
-/// none or something not offered, one unless several were allowed.
-pub fn chosen(request: &Request, text: &str) -> Option<Vec<Source>> {
-    let mut chosen = Vec::new();
-    for line in text.lines().filter(|l| !l.trim().is_empty()) {
-        let index: usize = line.trim().parse().ok()?;
-        let (_, source) = request.offered().find(|(i, _)| *i == index)?;
-        if !chosen.contains(source) {
-            chosen.push(source.clone());
+/// What the answer `text` chose among what `request` offered: `None` if it chose nothing or
+/// something not offered, more than one source unless several were allowed, or for a remote
+/// control alone without `allow`. `control` counts only when devices were asked, `remember`
+/// only when the application asked it.
+pub fn chosen(request: &Request, text: &str) -> Option<Answer> {
+    let mut answer = Answer {
+        sources: Vec::new(),
+        control: false,
+        remember: false,
+    };
+    let mut allow = false;
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        match line {
+            "control" => answer.control = request.devices != 0,
+            "remember" => answer.remember = request.persist,
+            "allow" => allow = true,
+            _ => {
+                let index: usize = line.parse().ok()?;
+                let (_, source) = request.offered().find(|(i, _)| *i == index)?;
+                if !answer.sources.contains(source) {
+                    answer.sources.push(source.clone());
+                }
+            }
         }
+    }
+    if !request.cast {
+        return (allow && answer.control && answer.sources.is_empty()).then_some(answer);
     }
     let allowed = if request.selection.multiple {
         usize::MAX
     } else {
         1
     };
-    (!chosen.is_empty() && chosen.len() <= allowed).then_some(chosen)
+    let sources = answer.sources.len();
+    (sources > 0 && sources <= allowed).then_some(answer)
+}
+
+/// The lines the picker writes for `answer`: the numbers of the sources chosen, then what
+/// else the user said. Nothing: cancelled.
+pub fn answer_lines(chosen: &[usize], control: bool, remember: bool, cast: bool) -> Vec<String> {
+    let mut lines: Vec<String> = chosen.iter().map(usize::to_string).collect();
+    if !cast {
+        lines.push(String::from("allow"));
+    }
+    if control {
+        lines.push(String::from("control"));
+    }
+    if remember {
+        lines.push(String::from("remember"));
+    }
+    lines
 }
 
 /// Why the picker gave no answer: the request then fails rather than looking cancelled.
@@ -138,27 +207,10 @@ pub enum Error {
     Failed(std::process::ExitStatus),
 }
 
-/// Asks the user which of `sources` to share for `app_id`, in this same program run with
-/// `--pick`. `Ok(None)`: cancelled.
-pub fn pick(
-    app_id: &str,
-    selection: &Selection,
-    sources: &[Source],
-) -> Result<Option<Vec<Source>>, Error> {
-    let mut command = Command::new(sherlock_ui::program::own()?);
-    command.arg("--pick");
-    let request = Request {
-        app_id: app_id.to_owned(),
-        selection: selection.clone(),
-        sources: sources.to_vec(),
-    };
-    pick_with(command, &request)
-}
-
 /// Asks through the picker that `command` starts: the request on its standard input, the
 /// answer on its standard output. A picker that ends in failure, a panic included, fails the
 /// request.
-pub fn pick_with(mut command: Command, request: &Request) -> Result<Option<Vec<Source>>, Error> {
+pub fn pick_with(mut command: Command, request: &Request) -> Result<Option<Answer>, Error> {
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -215,7 +267,14 @@ mod tests {
                     title: String::from("Notes\nand more"),
                 }),
             ],
+            devices: 0,
+            persist: false,
+            cast: true,
         }
+    }
+
+    fn sources(answer: Option<Answer>) -> Option<Vec<Source>> {
+        answer.map(|a| a.sources)
     }
 
     #[test]
@@ -237,18 +296,21 @@ mod tests {
     fn the_answer_chooses_among_what_is_offered() {
         let mut request = request();
         assert_eq!(
-            chosen(&request, "1\n"),
+            sources(chosen(&request, "1\n")),
             Some(vec![request.sources[1].clone()])
         );
         // Nothing, garbage, a number out of range, or two when one is allowed: cancelled.
-        for answer in ["", "x", "7", "0\n1\n"] {
+        for answer in ["", "x", "7", "0\n1\n", "control", "allow"] {
             assert_eq!(chosen(&request, answer), None, "{answer:?}");
         }
+        // A screen share: neither control nor remember counts.
+        let answer = chosen(&request, "0\ncontrol\nremember").unwrap();
+        assert!(!answer.control && !answer.remember);
         // Screens only: the window is not offered.
         request.selection.types = MONITOR;
         assert_eq!(chosen(&request, "1"), None);
         request.selection.multiple = true;
-        assert_eq!(chosen(&request, "0\n0\n").map(|c| c.len()), Some(1));
+        assert_eq!(chosen(&request, "0\n0\n").map(|c| c.sources.len()), Some(1));
     }
 
     #[test]
@@ -268,6 +330,39 @@ mod tests {
         let mut answers = Command::new("sh");
         answers.args(["-c", "cat >/dev/null; echo 1"]);
         let chosen = pick_with(answers, &request).unwrap();
-        assert_eq!(chosen, Some(vec![request.sources[1].clone()]));
+        assert_eq!(sources(chosen), Some(vec![request.sources[1].clone()]));
+    }
+
+    #[test]
+    fn a_remote_desktop_says_its_devices_and_the_answer_its_control() {
+        let mut request = request();
+        request.devices = 3;
+        request.persist = true;
+        let decoded = Request::decode(&request.encode());
+        assert_eq!(
+            (decoded.devices, decoded.persist, decoded.cast),
+            (3, true, true)
+        );
+        // A screen, the control and the choice remembered.
+        let lines = answer_lines(&[0], true, true, true).join("\n");
+        let answer = chosen(&request, &lines).unwrap();
+        assert_eq!(answer.sources, vec![request.sources[0].clone()]);
+        assert!(answer.control && answer.remember);
+        // The control refused: the screen alone.
+        let answer = chosen(&request, "0").unwrap();
+        assert!(!answer.control && !answer.remember);
+        // A remote control alone: allowed with `allow` and `control`, never with a source.
+        request.cast = false;
+        let decoded = Request::decode(&request.encode());
+        assert!(!decoded.cast);
+        let lines = answer_lines(&[], true, false, false).join("\n");
+        let answer = chosen(&request, &lines).unwrap();
+        assert!(answer.control && answer.sources.is_empty());
+        for refused in ["", "allow", "control", "0\nallow\ncontrol"] {
+            assert_eq!(chosen(&request, refused), None, "{refused:?}");
+        }
+        // Unknown devices are dropped.
+        let odd = Request::decode("control\t12\t0\t1\n");
+        assert_eq!(odd.devices, 0);
     }
 }

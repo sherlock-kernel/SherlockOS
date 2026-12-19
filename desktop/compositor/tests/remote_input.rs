@@ -337,10 +337,10 @@ mod tests {
             .pointer_motion(origin + Point::from((50.0, 50.0)), 2);
         h.turns();
 
-        // The three buttons, another refused.
+        // The buttons of a mouse, another refused.
         remote.button(remote::BTN_LEFT, true);
         remote.button(remote::BTN_LEFT, false);
-        remote.button(0x113, true);
+        remote.button(0x118, true);
         remote.button(remote::BTN_RIGHT, true);
         remote.button(remote::BTN_RIGHT, false);
         h.send(&mut remote);
@@ -393,6 +393,114 @@ mod tests {
         h.send(&mut remote);
         assert_eq!(h.location(), at);
         assert!(h.keys().is_empty());
+        h.state.shutdown();
+    }
+
+    /// Version 2, the portal's RemoteDesktop (AnyDesk): the pointer to a point of a shared
+    /// screen, keys held and released, symbols typed by the layout's keys, the wheel by steps;
+    /// never the session's keys nor the power keys, and what is held released when it goes.
+    #[test]
+    fn the_portal_drives_the_desktop_for_a_remote_desktop() {
+        let event_loop = EventLoop::try_new().unwrap();
+        let mut state = State::new(&event_loop).unwrap();
+        state.add_output((800, 600).into(), 1.0);
+        state.set_keyboard(Config {
+            layout: Some("fr".into()),
+            ..Config::default()
+        });
+        let (server, client) = UnixStream::pair().unwrap();
+        state.insert_client(server);
+        let conn = Connection::from_socket(client).unwrap();
+        let queue = conn.new_event_queue();
+        let registry = conn.display().get_registry(&queue.handle(), ());
+        let mut h = Harness {
+            event_loop,
+            state,
+            conn,
+            queue,
+            app: App::default(),
+            registry,
+            _file: None,
+        };
+        h.until("the globals", |h| !h.app.globals.is_empty());
+        h.window();
+        let mut remote = h.remote(true).unwrap();
+        assert_eq!(remote.version(), 2);
+
+        // The middle of a frame twice the screen's size: the middle of the screen. An unknown
+        // screen, or a frame of no size, moves nothing.
+        remote.motion_absolute("virtual-1", (800.0, 600.0), (1600, 1200));
+        h.send(&mut remote);
+        assert_eq!(h.location(), Point::from((400.0, 300.0)));
+        remote.motion_absolute("HDMI-A-9", (0.0, 0.0), (1600, 1200));
+        remote.motion_absolute("virtual-1", (0.0, 0.0), (0, 0));
+        h.send(&mut remote);
+        assert_eq!(h.location(), Point::from((400.0, 300.0)));
+        // Out of the frame: at its edge.
+        remote.motion_absolute("virtual-1", (-50.0, 9000.0), (800, 600));
+        h.send(&mut remote);
+        let at = h.location();
+        assert_eq!(at.x, 0.0);
+        assert!(at.y > 599.0 && at.y < 600.0, "{at:?}");
+
+        // Over the window again, then the wheel.
+        let window = h.state.focused_window().unwrap();
+        let origin = h.state.space.element_location(&window).unwrap().to_f64();
+        h.state
+            .pointer_motion(origin + Point::from((50.0, 50.0)), 3);
+        h.turns();
+        remote.wheel(false, 2);
+        h.send(&mut remote);
+        assert_eq!(h.app.scrolls, [30.0]);
+
+        // A key held then released; any key of the keyboard.
+        h.keys();
+        remote.key_state(30, true);
+        h.send(&mut remote);
+        assert_eq!(h.keys(), [(30, true)]);
+        remote.key_state(30, false);
+        h.send(&mut remote);
+        assert_eq!(h.keys(), [(30, false)]);
+        // Power, and the session's keys with Control and Alt held: refused.
+        remote.key_state(116, true);
+        remote.key_state(29, true);
+        remote.key_state(56, true);
+        remote.key_state(60, true);
+        remote.key_state(111, true);
+        remote.key_state(56, false);
+        remote.key_state(29, false);
+        h.send(&mut remote);
+        assert_eq!(h.keys(), [(29, true), (56, true), (56, false), (29, false)]);
+
+        // A symbol by the key of the layout: AZERTY's « A » is Shift and Q, held until
+        // released; « @ » is AltGr and « à ».
+        remote.keysym_state(0x41, true);
+        h.send(&mut remote);
+        assert_eq!(h.keys(), [(KEY_LEFTSHIFT, true), (16, true)]);
+        remote.keysym_state(0x41, false);
+        remote.keysym_state(0x40, true);
+        remote.keysym_state(0x40, false);
+        h.send(&mut remote);
+        assert_eq!(
+            h.keys(),
+            [
+                (16, false),
+                (KEY_LEFTSHIFT, false),
+                (100, true),
+                (11, true),
+                (11, false),
+                (100, false)
+            ]
+        );
+
+        // Held when the portal goes: released.
+        remote.key_state(KEY_ENTER, true);
+        remote.keysym_state(0x61, true);
+        h.send(&mut remote);
+        assert_eq!(h.keys(), [(KEY_ENTER, true), (16, true)]);
+        drop(remote);
+        h.turns();
+        assert_eq!(h.keys(), [(KEY_ENTER, false), (16, false)]);
         h.state.shutdown();
     }
 }

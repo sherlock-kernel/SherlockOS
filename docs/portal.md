@@ -40,8 +40,8 @@ application ──D-Bus──▶ xdg-desktop-portal ──D-Bus──▶ sherloc
 - **`SelectSources`** keeps what the application asks for: screens (`MONITOR`) and windows
   (`WINDOW`) only, there is no virtual screen; one source or several (`multiple`); the cursor
   hidden or drawn into the frames (`cursor_mode`: `HIDDEN` or `EMBEDDED`; `METADATA` is not
-  offered and counts as drawn). `persist_mode` and `restore_data` are not kept: the picker asks
-  each time.
+  offered and counts as drawn). `persist_mode` and `restore_data` are read: see « Se souvenir
+  de ce choix » under "Remote desktop".
 - **`Start`** lists the screens and the windows from the compositor, starts the picker and
   waits for the user, off the bus's thread. Cancelled: answer 1. Chosen: one PipeWire stream per
   source, each answered with its node, `source_type` and `size`. A picker that cannot show or
@@ -113,7 +113,61 @@ scale 1.5, with Evidence's window as thumbnail.
 
 ![The picker, windows](../desktop/portal/screenshots/picker-windows.png)
 
-## The bar's indicator
+## Remote desktop: AnyDesk, RustDesk (lot RD-01)
+
+`org.freedesktop.impl.portal.RemoteDesktop` (`remote.rs`): an application the user lets
+control the desktop sees the screen through a screen share of the same session and drives the
+pointer and the keyboard. AnyDesk 8 (Flatpak `com.anydesk.Anydesk`), RustDesk and Chrome Remote
+Desktop ask for it; before this lot the portal had none, GTK's backend has none either, and
+they could only show the screen.
+
+What GNOME and KDE do, and what we kept:
+
+| | GNOME (mutter, xdg-desktop-portal-gnome) | KDE (KWin, xdg-desktop-portal-kde) | SherlockOS |
+| --- | --- | --- | --- |
+| Asking | The screen chooser, with « Allow Remote Interaction » | A dialog « Remote control requested », the devices listed | The picker, with « Laisser AnyDesk contrôler la souris et le clavier », on by default; without a screen, « AnyDesk veut contrôler cet ordinateur » and « Autoriser » |
+| Remembering | `persist_mode` honored without a box | « Allow restoring on future sessions » | « Se souvenir de ce choix », checked, shown when the application asks |
+| Input | mutter's own D-Bus API, then EIS (libei, `ConnectToEIS`, GNOME 46) | KWin's fake input protocol, then EIS (Plasma 6.1) | `sherlock_remote_input_v1` version 2 on the compositor's shell socket; no EIS yet |
+| Shown while active | The screen-sharing indicator | The same | « Arrêter le partage » in the bar, which ends the session |
+
+The calls:
+
+- **`CreateSession`** opens a session of the same kind as the screen shares (`Close`, the
+  indicator), asking for the keyboard and the pointer until `SelectDevices` says otherwise.
+- **`SelectDevices`** keeps the devices asked among `KEYBOARD` (1) and `POINTER` (2); a touch
+  screen (4) is not offered (`AvailableDeviceTypes` is 3). `persist_mode`, `restore_data`.
+- **`ScreenCast.SelectSources`** on the same session selects the screens to show, as for a
+  screen share.
+- **`Start`** asks in the picker (below), or takes the choice remembered. It answers
+  `devices` (those the user let the application drive: 0 when the switch was off),
+  `clipboard_enabled` false, `streams` when a screen is shared, and `persist_mode` with
+  `restore_data` when the choice is kept. The devices granted open a connection to the
+  compositor's `sherlock_remote_input_v1`, version 2; a compositor without it grants none.
+- **`NotifyPointerMotion`**, **`NotifyPointerMotionAbsolute`** (the point of a stream of the
+  session: the compositor scales it to that screen's, or window's, logical place),
+  **`NotifyPointerButton`** (`BTN_LEFT` to `BTN_TASK`), **`NotifyPointerAxis`** (pixels, as
+  two fingers), **`NotifyPointerAxisDiscrete`** (wheel steps), **`NotifyKeyboardKeycode`**
+  (Linux codes, held until released), **`NotifyKeyboardKeysym`** (the key of the layout in use
+  that gives the symbol, with Shift or AltGr when its level asks): sent at once when the
+  device was granted, ignored otherwise or once the session is closed. The compositor refuses
+  them while the session is locked, on the login screen and under Sherlock's consent window,
+  the session's keys (Control + Alt with F1 to F12, Backspace or Delete) and the power keys;
+  what the portal holds is released when its session ends (`docs/compositor.md`, « Input from
+  a paired phone » and its version 2).
+- **`ConnectToEIS`** (version 2 of the interface) is not offered: the interface says version 1,
+  and the frontend tells an application that asks; AnyDesk and RustDesk use the `Notify…`
+  calls.
+
+**« Se souvenir de ce choix »** (`persist.rs`), for a screen share as for a remote desktop.
+When the application asks (`persist_mode` 1 or 2), the picker shows the box, checked; kept, the
+answer carries `restore_data`, `("sherlockos", 1, {screens, windows, devices})`, which
+`xdg-desktop-portal` stores in its permission store under the application's id and hands back
+to that application's next session only. The screens are kept by output name, the windows by
+application id, the devices granted. Handed back, it is taken without asking when every screen
+and window it names is there again and the devices asked are among those it names; otherwise
+the picker asks. Another backend's data, or another version's, is not read. To forget it:
+`flatpak permission-remove screencast <app id>` or `remote-desktop`, as on GNOME.
+
 
 While an application shares, the bar shows « ● Arrêter le partage » before the status pill; one
 click stops every share. The portal announces the applications sharing on the session bus
@@ -317,7 +371,25 @@ share is not remembered. They are the next parts of lot UX-07.
   without a shell socket it ends in failure, says why, and does not panic (lot Q-233).
 - `screencast.rs`: the options keep what can be shared; a stream says its kind and size.
 - `chooser.rs`: screens first and windows after Tab; one choice or several, the arrows; sharing
-  needs a choice; labels; thumbnails shrunk into RGBA.
+  needs a choice; labels; thumbnails shrunk into RGBA. Lot RD-01: a remote desktop's switch
+  on by default and its box checked, each answered only when on, a screen share never
+  answering them, the control alone allowed by « Autoriser » and nothing on Escape; the French
+  texts, captures `portal-remote-desktop` and `portal-remote-control`.
+- `picker.rs` (lot RD-01): the devices, the box and the control alone read back; the answer's
+  `control`, `remember` and `allow` count only when asked, a control alone never with a source.
+- `persist.rs`: what is remembered reads back as `(suv)`, as the frontend hands it in the
+  options; another backend's or version's is not read; every screen and window must be there
+  again; nothing is answered unless asked for and chosen.
+- `remote.rs`: the devices asked are those we have; nothing driven without the device
+  granted. `tests/remote_desktop.rs`: `RemoteDesktop` and `ScreenCast` on a private bus, a
+  script in the place of the picker and a recorder in the place of the compositor, as
+  AnyDesk calls them: cancelled or the control refused, nothing driven; allowed and
+  remembered, the picker asked the devices without a screen, `devices`, `persist_mode`,
+  `restore_data` answered, the indicator lists the application, each `Notify…` reaches the
+  input in order and a button no mouse has nor a stream not shared does not; closed, the
+  indicator goes and nothing is driven; remembered, a later session is not asked; the
+  keyboard alone granted, the pointer drives nothing; more devices than remembered, asked
+  again; `SelectSources` on a remote desktop's session.
 - `files.rs`: the options of each method become the picker's request (what each method takes,
   the filter in use added to the list when missing, the names of `SaveFiles`); the answer
   becomes the results (`uris` as many as asked, the choices asked only, `writable`); a picker

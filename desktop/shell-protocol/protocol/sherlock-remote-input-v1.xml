@@ -3,22 +3,26 @@
   <description summary="the pointer and the keyboard driven by a paired device">
     Private protocol between the compositor and a service of the session that drives the
     pointer and the keyboard for a device the user paired: the Android phone as touchpad and
-    keyboard (ADR 0079, lot AN-11). Like sherlock_shell_v1, its global is only offered to the
+    keyboard (ADR 0079, lot AN-11); and, since version 2, for the portal backend, which drives
+    them for an application the user let control the desktop (RemoteDesktop: AnyDesk,
+    RustDesk, Chrome Remote Desktop). Like sherlock_shell_v1, its global is only offered to the
     clients of the shell socket (ADR 0021): no application can move the pointer nor type.
 
     The compositor takes each request as an event of its own mouse or keyboard, through the
     same path (the focus, the shortcuts, the pointer's constraints), and refuses, doing nothing:
     every request while the session is locked or while Sherlock's consent window is shown, so
-    that a device never unlocks the session nor answers for the user; a button other than the
-    three of a mouse; a key outside the list below; the keys of the session (Control + Alt with
-    F1 to F12, Backspace or Delete: the console switch and the way out).
+    that a device never unlocks the session nor answers for the user; a button other than those
+    of a mouse (BTN_LEFT to BTN_TASK); a key outside the list below; the keys of the session
+    (Control + Alt with F1 to F12, Backspace or Delete: the console switch and the way out).
+    A release always passes; what an object pressed and did not release is released when it
+    goes.
 
     Versioning follows sherlock_shell_v1: a backward compatible change adds requests, events
     or enum entries and bumps the version; an incompatible one renames the interface with a new
     suffix.
   </description>
 
-  <interface name="sherlock_remote_input_v1" version="1">
+  <interface name="sherlock_remote_input_v1" version="2">
     <enum name="modifiers">
       <description summary="the modifiers held around a key or a text, summed"/>
       <entry name="none" value="0"/>
@@ -46,8 +50,9 @@
 
     <request name="button">
       <description summary="a button is pressed or released">
-        button is Linux's code: BTN_LEFT (0x110), BTN_RIGHT (0x111) or BTN_MIDDLE (0x112);
-        another is refused. Pressed: 1, released: 0.
+        button is Linux's code, from BTN_LEFT (0x110) to BTN_TASK (0x117): the left, right
+        and middle buttons, the side ones, back and forward; another is refused. Pressed: 1,
+        released: 0.
       </description>
       <arg name="button" type="uint"/>
       <arg name="pressed" type="uint"/>
@@ -79,6 +84,60 @@
       </description>
       <arg name="text" type="string"/>
       <arg name="modifiers" type="uint" summary="the sum of the entries of modifiers"/>
+    </request>
+
+    <!-- Version 2: the portal's RemoteDesktop. -->
+
+    <request name="motion_absolute" since="2">
+      <description summary="the pointer goes to a point of a screen">
+        The point (x, y) of a frame width × height pixels wide showing the whole screen whose
+        output is named output (wl_output.name): the compositor scales it to the screen's
+        logical place. A point out of the frame is brought back to its edge; an unknown
+        screen, or a frame of no size, is ignored.
+      </description>
+      <arg name="output" type="string"/>
+      <arg name="x" type="fixed"/>
+      <arg name="y" type="fixed"/>
+      <arg name="width" type="uint"/>
+      <arg name="height" type="uint"/>
+    </request>
+
+    <request name="motion_window" since="2">
+      <description summary="the pointer goes to a point of a window">
+        The same, in a frame showing the window whose ext_foreign_toplevel_handle_v1 has the
+        identifier given. A window gone, or hidden, is ignored.
+      </description>
+      <arg name="identifier" type="string"/>
+      <arg name="x" type="fixed"/>
+      <arg name="y" type="fixed"/>
+      <arg name="width" type="uint"/>
+      <arg name="height" type="uint"/>
+    </request>
+
+    <request name="key_state" since="2">
+      <description summary="a key pressed, or released">
+        code is Linux's key code, of a keyboard's keys (1 to 248), but the power, sleep,
+        suspend and wake keys. Held until released: pressed: 1, released: 0. Pressed while
+        Control and Alt are held by this object, a key of the session is refused.
+      </description>
+      <arg name="code" type="uint"/>
+      <arg name="pressed" type="uint"/>
+    </request>
+
+    <request name="keysym_state" since="2">
+      <description summary="the key that gives a symbol pressed, or released">
+        keysym is an X11 keysym: the key that gives it in the layout in use is pressed, with
+        Shift or AltGr when its level asks, and released with them. A symbol no key gives is
+        ignored.
+      </description>
+      <arg name="keysym" type="uint"/>
+      <arg name="pressed" type="uint"/>
+    </request>
+
+    <request name="wheel" since="2">
+      <description summary="steps of a mouse's wheel" />
+      <arg name="axis" type="uint" summary="0: vertical, 1: horizontal"/>
+      <arg name="steps" type="int" summary="at most 100 a request, the sign giving the way"/>
     </request>
   </interface>
 </protocol>

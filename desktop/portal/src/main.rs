@@ -63,12 +63,22 @@ const REAP: std::time::Duration = std::time::Duration::from_secs(1);
 
 fn serve() -> zbus::Result<()> {
     let sessions = Arc::new(Mutex::new(HashMap::new()));
+    let tools = portal::remote::Tools::session()?;
     let screencast = ScreenCast {
         sessions: Arc::clone(&sessions),
+        tools: tools.clone(),
     };
     let bus = zbus::blocking::connection::Builder::session()?
         .name(BUS_NAME)?
         .serve_at(OBJECT_PATH, screencast)?
+        // A remote desktop (AnyDesk, lot RD-01): its sessions are the screen shares'.
+        .serve_at(
+            OBJECT_PATH,
+            portal::remote::RemoteDesktop {
+                sessions: Arc::clone(&sessions),
+                tools,
+            },
+        )?
         // The open and save dialogs, Evidence's picker (lot D-75).
         .serve_at(OBJECT_PATH, files::FileChooser::new(files::evidence()))?
         // What an application is allowed, in the access sheet (lot UX-07a); GTK's backend

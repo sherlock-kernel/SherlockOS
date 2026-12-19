@@ -1,6 +1,8 @@
 //! The pointer and the keyboard driven for a paired device, the client side
 //! (`sherlock_remote_input_v1`, lot AN-11): `sherlockos-android` moves the pointer, clicks,
-//! scrolls and types for the phone used as touchpad and keyboard (ADR 0079). The compositor
+//! scrolls and types for the phone used as touchpad and keyboard (ADR 0079); the portal backend
+//! drives them for an application the user let control the desktop (version 2, RemoteDesktop).
+//! The compositor
 //! offers the protocol on its shell socket only, and refuses what it must (a locked session,
 //! the session's keys): this side only sends.
 
@@ -100,7 +102,7 @@ impl RemoteInput {
         let (globals, queue) =
             registry_queue_init::<Nothing>(&connection).map_err(Error::Globals)?;
         let input: SherlockRemoteInputV1 = globals
-            .bind(&queue.handle(), 1..=1, ())
+            .bind(&queue.handle(), 1..=2, ())
             .map_err(Error::Unsupported)?;
         Ok(Self {
             connection,
@@ -113,7 +115,7 @@ impl RemoteInput {
         self.input.motion(dx, dy);
     }
 
-    /// `button`: [`BTN_LEFT`], [`BTN_RIGHT`] or [`BTN_MIDDLE`].
+    /// `button`: from [`BTN_LEFT`] to `BTN_TASK` (0x117).
     pub fn button(&self, button: u32, pressed: bool) {
         self.input.button(button, u32::from(pressed));
     }
@@ -125,6 +127,50 @@ impl RemoteInput {
     /// A key by Linux's code, pressed and released with `modifiers` held.
     pub fn key(&self, code: u32, modifiers: u32) {
         self.input.key(code, modifiers);
+    }
+
+    /// The version the compositor offers: 2 for the requests of the portal.
+    pub fn version(&self) -> u32 {
+        use wayland_client::Proxy as _;
+        self.input.version()
+    }
+
+    /// The pointer to `(x, y)` of a frame `width` × `height` showing the screen `output`
+    /// (version 2).
+    pub fn motion_absolute(&self, output: &str, (x, y): (f64, f64), (width, height): (u32, u32)) {
+        if self.version() >= 2 {
+            self.input
+                .motion_absolute(output.to_owned(), x, y, width, height);
+        }
+    }
+
+    /// The same in a frame showing the window of the foreign toplevel `identifier` (version 2).
+    pub fn motion_window(&self, identifier: &str, (x, y): (f64, f64), (width, height): (u32, u32)) {
+        if self.version() >= 2 {
+            self.input
+                .motion_window(identifier.to_owned(), x, y, width, height);
+        }
+    }
+
+    /// A key by Linux's code, pressed or released (version 2).
+    pub fn key_state(&self, code: u32, pressed: bool) {
+        if self.version() >= 2 {
+            self.input.key_state(code, u32::from(pressed));
+        }
+    }
+
+    /// The key giving the X11 `keysym`, pressed or released (version 2).
+    pub fn keysym_state(&self, keysym: u32, pressed: bool) {
+        if self.version() >= 2 {
+            self.input.keysym_state(keysym, u32::from(pressed));
+        }
+    }
+
+    /// Steps of a wheel, `horizontal` or not (version 2).
+    pub fn wheel(&self, horizontal: bool, steps: i32) {
+        if self.version() >= 2 {
+            self.input.wheel(u32::from(horizontal), steps);
+        }
     }
 
     /// `text` typed with `modifiers` held around each character.
