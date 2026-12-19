@@ -1,0 +1,59 @@
+# Owly's radio modes on mac80211_hwsim (ADR 0081, docs/apple-devices.md): the owly package's
+# source with our patches, upstream's hwsim test, on simulated radios in network namespaces of
+# their own. The package's other tests run in its check(), in CI distro's `packages` job; this
+# one needs root and a kernel module, so it runs here, on a GitHub machine. Only when the
+# package changes.
+name: CI owly
+
+on:
+  pull_request:
+    paths:
+      - distro/packages/owly/**
+      - .github/workflows/ci-owly.yml
+      - .github/scripts/owly-hwsim.sh
+  push:
+    branches: [main]
+    paths:
+      - distro/packages/owly/**
+      - .github/workflows/ci-owly.yml
+      - .github/scripts/owly-hwsim.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-owly-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: "1"
+
+jobs:
+  owly-hwsim:
+    name: owly-hwsim
+    # ubuntu-24.04's Azure kernel is built without Wi-Fi drivers, so it has no mac80211_hwsim;
+    # 22.04's still has it (as upstream's own CI says).
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # iw, hostapd for shared mode's simulated access point, and the kernel's mac80211_hwsim.
+      - name: Install the radios
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y iw hostapd "linux-modules-extra-$(uname -r)"
+
+      # Owly needs Rust 1.88 or later; the machine's rustup gives the current stable.
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Owly's modes on mac80211_hwsim
+        run: .github/scripts/owly-hwsim.sh "$RUNNER_TEMP/owly"

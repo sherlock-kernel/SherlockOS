@@ -1,0 +1,377 @@
+SherlockOS (ADR 0080): the MT7925 runs exclusive mode where its access point is on none of
+AWDL's channels, or where Wi-Fi is not connected, instead of refusing. The MT7925 is tested in
+shared mode, which shares the AP's channel (6, 44 or 149); the owner's desktop (14c3:7925,
+kernel 7.3.8, 19 December 2026) is connected on channel 60 (5300 MHz), and `owly doctor` says
+« radio: Your Wi-Fi network is on 5300 MHz ». Moving the router is against ADR 0072's first
+rule. The card has an AP mode and a monitor beside it, so exclusive mode's hidden AP (hostapd)
+runs on 44 instead: Wi-Fi is down while the radio is held, then given back.
+
+A new key of the quirks table, `exclusive_off_channel` (shared mode only), set on the mt7925e
+driver; the MT7927's own entry, broken, does not have it. The fallback needs a cell the card can
+start: an ad-hoc cell, or a hidden AP with hostapd installed; otherwise shared mode and its
+message, as before. Tested with the fake card (the probe, the hidden AP up and down, the station
+given back) and on mac80211_hwsim (an AP moved to channel 1). Offered upstream.
+
+diff --git a/crates/owly-radio/drivers.toml b/crates/owly-radio/drivers.toml
+index 4103dba..d22e626 100644
+--- a/crates/owly-radio/drivers.toml
++++ b/crates/owly-radio/drivers.toml
+@@ -53,6 +53,11 @@
+ #                (AUTHORIZED=0) on exclusive mode's hidden AP interface for a
+ #                per-peer hardware WCID, cleaning up on peer expiry and stop
+ #                (default false)
++#   exclusive_off_channel
++#                shared mode only: where the AP is on none of AWDL's
++#                channels, or Wi-Fi isn't connected, run exclusive mode
++#                instead, if the card can start an ad-hoc cell or a hidden
++#                AP (default false)
+ #   issues       known problems, one sentence each, which the probe reports
+ #   notes        the hardware, and what was observed
+ 
+@@ -61,6 +66,7 @@ status = "tested"
+ mode = "shared"
+ reconnect_after_monitor = true
+ mt76_pm_off = true
++exclusive_off_channel = true
+ issues = [
+     "This card sends more slowly than it receives (about 490 kB/s against 1.3 MB/s), since its injected frames leave at most one every 2.5 ms or so.",
+     "This card's Wi-Fi stops receiving after a monitor interface is removed (an mt76 firmware bug), so Owly reconnects it at the end of every session.",
+diff --git a/crates/owly-radio/src/probe.rs b/crates/owly-radio/src/probe.rs
+index 1346231..e2aec07 100644
+--- a/crates/owly-radio/src/probe.rs
++++ b/crates/owly-radio/src/probe.rs
+@@ -182,7 +182,31 @@ pub fn find_station(ops: &dyn Ops, settings: &Settings) -> Result<Station, Missi
+     let mut quirk = quirk.clone();
+     // Concurrent mode keeps Wi-Fi connected; with none to keep, exclusive
+     // mode runs instead, as it did on these cards before.
+-    if quirk.mode == Mode::Concurrent && ops.link_freq(&name).is_none() {
++    // Shared mode shares the AP's channel. Off AWDL's channels, or with no
++    // AP at all, a card whose entry allows it runs exclusive mode instead,
++    // where it can start a cell: Wi-Fi is down while the radio is held,
++    // rather than AirDrop not at all.
++    let link = ops.link_freq(&name);
++    let cell = wiphy.as_ref().is_some_and(|w| {
++        w.supports(IfType::Adhoc) || (w.supports(IfType::Ap) && settings.hostapd.exists())
++    });
++    if quirk.mode == Mode::Shared
++        && quirk.exclusive_off_channel
++        && cell
++        && link.is_none_or(|f| social_channel(f).is_none())
++    {
++        quirk.mode = Mode::Exclusive;
++        quirk.issues.insert(
++            0,
++            match link {
++                Some(f) => format!(
++                    "Wi-Fi is on {f} MHz, a channel AirDrop can't share, so AirDrop runs in exclusive mode: Wi-Fi is down while the radio is held, and comes back after. With the router on channel 6, 44 or 149, it would stay up."
++                ),
++                None => "Wi-Fi isn't connected, so AirDrop runs in exclusive mode. Connected on channel 6, 44 or 149, it runs beside Wi-Fi and keeps it up.".into(),
++            },
++        );
++    }
++    if quirk.mode == Mode::Concurrent && link.is_none() {
+         quirk.mode = Mode::Exclusive;
+         quirk.issues = vec![
+             "Wi-Fi isn't connected, so AirDrop runs in exclusive mode. Connected, it runs beside Wi-Fi and keeps it up.".into(),
+diff --git a/crates/owly-radio/src/quirks.rs b/crates/owly-radio/src/quirks.rs
+index 59dcb0c..03958ef 100644
+--- a/crates/owly-radio/src/quirks.rs
++++ b/crates/owly-radio/src/quirks.rs
+@@ -68,6 +68,13 @@ pub struct Quirk {
+     /// a per-peer hardware WCID instead of its throttled reserved WCID.
+     #[serde(default)]
+     pub ap_peer_sta: bool,
++    /// Shared mode only: where the station's AP is on none of AWDL's
++    /// channels, or the station isn't connected, run exclusive mode
++    /// instead of refusing, if the card can start a cell (an ad-hoc cell,
++    /// or a hidden AP with hostapd). For a card tested in shared mode whose
++    /// owner can't move the router.
++    #[serde(default)]
++    pub exclusive_off_channel: bool,
+     /// Known problems on this hardware, one sentence each, for the person
+     /// at the computer. The probe reports them.
+     #[serde(default)]
+@@ -191,6 +198,9 @@ impl Quirk {
+         if self.ap_peer_sta && self.mode != Mode::Exclusive {
+             return Err("ap_peer_sta requires exclusive mode".into());
+         }
++        if self.exclusive_off_channel && self.mode != Mode::Shared {
++            return Err("exclusive_off_channel requires shared mode".into());
++        }
+         Ok(())
+     }
+ 
+@@ -374,6 +384,27 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn exclusive_off_channel_is_the_mt7925s_and_shared_modes_only() {
++        let quirks = packaged();
++        let (q, _) = quirks.get("mt7925e", Some("14c3:7925"));
++        assert!(q.exclusive_off_channel && q.mode == Mode::Shared);
++        // The MT7927 stays broken, with no way round it.
++        let (q, _) = quirks.get("mt7925e", Some("14c3:7927"));
++        assert!(!q.exclusive_off_channel);
++        for mode in ["exclusive", "active-monitor", "concurrent"] {
++            let result = Quirks::parse(&format!(
++                r#"
++                [drivers.mt7925e]
++                status = "tested"
++                mode = "{mode}"
++                exclusive_off_channel = true
++                "#
++            ));
++            assert!(result.is_err(), "{mode} must reject exclusive_off_channel");
++        }
++    }
++
+     #[test]
+     fn ap_peer_sta_requires_exclusive_mode() {
+         for mode in ["shared", "active-monitor", "concurrent"] {
+diff --git a/crates/owly-radio/tests/hwsim.rs b/crates/owly-radio/tests/hwsim.rs
+index 73ffafd..aff6c9b 100644
+--- a/crates/owly-radio/tests/hwsim.rs
++++ b/crates/owly-radio/tests/hwsim.rs
+@@ -105,6 +105,19 @@ fn modes_on_hwsim() {
+         }
+         if hostapd {
+             results.push(("shared", run_in(STA_NS, "shared")));
++            // The AP moved to channel 1, which AWDL can't share: a card
++            // allowed to runs exclusive mode instead (SherlockOS's 0004).
++            let moved = sh(&format!(
++                r#"ip netns exec {AP_NS} sh -ec '
++                    pid=$(cat {d}/hostapd.pid)
++                    kill $pid
++                    while kill -0 $pid 2>/dev/null; do sleep 0.1; done
++                    sed s/^channel=6$/channel=1/ {d}/hostapd.conf > {d}/hostapd1.conf
++                    hostapd -B -P {d}/hostapd.pid {d}/hostapd1.conf > {d}/hostapd1.log
++                '"#
++            ));
++            assert!(moved, "moving the AP to channel 1 failed");
++            results.push(("shared off channel", run_in(STA_NS, "shared-off-channel")));
+         }
+         results.push(("exclusive", run_in(STA_NS, "exclusive")));
+         results.push(("active-monitor", run_in(STA_NS, "active-monitor")));
+@@ -188,12 +201,17 @@ fn wait_for(what: &str, limit: Duration, mut done: impl FnMut() -> bool) {
+ 
+ /// The settings for this namespace's radio in one mode.
+ fn settings(station: &str, mode: &str, run: &Path) -> Settings {
++    let (mode, off_channel) = match mode {
++        "shared-off-channel" => ("shared", true),
++        mode => (mode, false),
++    };
+     let quirks = Quirks::parse(&format!(
+         r#"
+         [drivers.mac80211_hwsim]
+         status = "tested"
+         mode = "{mode}"
+         channels = [6]
++        exclusive_off_channel = {off_channel}
+         [drivers."*"]
+         status = "untested"
+         mode = "shared"
+@@ -224,6 +242,7 @@ fn inner(scenario: &str) {
+     let rt = tokio::runtime::Runtime::new().unwrap();
+     let played = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match scenario {
+         "shared" => shared(&ops, station, run.path(), &rt),
++        "shared-off-channel" => shared_off_channel(&ops, station, run.path(), &rt),
+         "exclusive" => exclusive(&ops, station, run.path(), &rt),
+         "active-monitor" => active_monitor(&ops, station, run.path(), &rt),
+         "pair" => pair(station, "exclusive", run.path(), &rt),
+@@ -290,6 +309,39 @@ fn shared(ops: &System, sta: &str, run: &Path, rt: &tokio::runtime::Runtime) {
+     let _ = sh(&format!("iw dev {sta} disconnect"));
+ }
+ 
++/// Associated on channel 1, which AWDL can't share: with
++/// `exclusive_off_channel`, the probe says exclusive mode on 6, the cell
++/// comes up there, and the station is given back as it was.
++fn shared_off_channel(ops: &System, sta: &str, run: &Path, rt: &tokio::runtime::Runtime) {
++    assert!(sh(&format!(
++        "ip link set {sta} up
++         iw dev {sta} connect owly-hwsim"
++    )));
++    wait_for("association on channel 1", Duration::from_secs(10), || {
++        ops.link_freq(sta) == Some(2412)
++    });
++    let sta_mac = ops.mac(sta).unwrap();
++    let mut backend = Injection::new(Arc::new(System), settings(sta, "shared-off-channel", run));
++    let caps = backend.probe();
++    assert_eq!(caps.missing, [], "{caps:?}");
++    assert_eq!(caps.mode, Some(owly_radio::quirks::Mode::Exclusive));
++    assert_eq!(caps.channel, Some(6));
++    assert!(caps.issues[0].contains("2412 MHz"), "{caps:?}");
++    rt.block_on(async {
++        let link = backend.up().await.unwrap();
++        assert_eq!(link.mac, sta_mac);
++        let cell = if ops.exists(IBSS) { IBSS } else { sta };
++        assert_eq!(ops.iface_type(cell).as_deref(), Some("IBSS"));
++        assert_eq!(ops.link_freq(cell), Some(2437));
++        tokio::time::sleep(Duration::from_secs(3)).await;
++        assert_eq!(*link.state.borrow(), LinkState::Up);
++        backend.down().await.unwrap();
++    });
++    assert!(!ops.exists(MONITOR) && !ops.exists(IBSS) && !ops.exists("awdl0"));
++    assert_eq!(ops.iface_type(sta).as_deref(), Some("managed"));
++    let _ = sh(&format!("iw dev {sta} disconnect"));
++}
++
+ /// The station taken down, an ad-hoc cell on AWDL's BSSID in its place.
+ fn exclusive(ops: &System, sta: &str, run: &Path, rt: &tokio::runtime::Runtime) {
+     let sta_mac = ops.mac(sta).unwrap();
+diff --git a/crates/owly-radio/tests/injection.rs b/crates/owly-radio/tests/injection.rs
+index fa925dd..535a6e2 100644
+--- a/crates/owly-radio/tests/injection.rs
++++ b/crates/owly-radio/tests/injection.rs
+@@ -591,7 +591,16 @@ fn probe_finds_the_mt7925_ready() {
+ // spec: AWDL-11
+ #[test]
+ fn probe_explains_what_stands_in_the_way() {
+-    let fx = Fx::with(|o| o.freq = Some(5180));
++    // A shared-mode card with no way round its AP's channel (the MT7925's
++    // runs exclusive mode instead: probe_runs_the_mt7925_exclusive_off_channel).
++    let shared = |o: &mut FakeOps| {
++        o.driver = "rtw89_8852be".into();
++        o.device = None;
++    };
++    let fx = Fx::with(|o| {
++        shared(o);
++        o.freq = Some(5180);
++    });
+     fx.ops.ifaces.lock().unwrap().get_mut(STATION).unwrap().freq = Some(5180);
+     let caps = fx.backend().probe();
+     assert!(caps.hardware);
+@@ -599,7 +608,7 @@ fn probe_explains_what_stands_in_the_way() {
+     assert_eq!(caps.missing[0].id, "radio");
+     assert!(caps.missing[0].say.contains("5180 MHz"), "{caps:?}");
+ 
+-    let fx = Fx::new();
++    let fx = Fx::with(shared);
+     fx.ops.ifaces.lock().unwrap().get_mut(STATION).unwrap().freq = None;
+     let caps = fx.backend().probe();
+     assert!(caps.missing[0].say.contains("isn't connected"), "{caps:?}");
+@@ -650,6 +659,111 @@ fn probe_explains_what_stands_in_the_way() {
+     );
+ }
+ 
++/// The MT7925 as SherlockOS's desktop has it (14c3:7925): no ad-hoc mode,
++/// an AP mode, the driver's own regulatory domain.
++fn mt7925_desktop(o: &mut FakeOps) {
++    o.device = Some("14c3:7925".into());
++    let mut w = o.wiphy.lock().unwrap();
++    w.iftypes.retain(|t| *t != IfType::Adhoc);
++    w.active_monitor = false;
++    w.self_managed_reg = true;
++}
++
++/// Wi-Fi on channel 60 (5300 MHz), which AWDL can't share.
++fn on_channel_60(fx: &Fx) {
++    fx.ops.ifaces.lock().unwrap().get_mut(STATION).unwrap().freq = Some(5300);
++}
++
++#[test]
++fn probe_runs_the_mt7925_exclusive_off_channel() {
++    // On a social channel, shared mode as before: Wi-Fi kept.
++    let fx = Fx::with(mt7925_desktop);
++    let caps = fx.backend().probe();
++    assert_eq!(caps.missing, [], "{caps:?}");
++    assert_eq!(caps.mode, Some(Mode::Shared));
++
++    // Off them: exclusive mode through a hidden AP, on 44, and why.
++    let fx = Fx::with(|o| {
++        mt7925_desktop(o);
++        o.freq = Some(5300);
++    });
++    on_channel_60(&fx);
++    let caps = fx.backend().probe();
++    assert_eq!(caps.missing, [], "{caps:?}");
++    assert_eq!(caps.status, Some(Status::Tested));
++    assert_eq!(caps.mode, Some(Mode::Exclusive));
++    assert_eq!(caps.channel, Some(44));
++    assert!(caps.issues[0].contains("5300 MHz"), "{:?}", caps.issues);
++    assert!(
++        caps.issues[0].contains("exclusive mode"),
++        "{:?}",
++        caps.issues
++    );
++
++    // Not connected at all (on Ethernet): exclusive mode too.
++    let fx = Fx::with(mt7925_desktop);
++    fx.ops.ifaces.lock().unwrap().get_mut(STATION).unwrap().freq = None;
++    let caps = fx.backend().probe();
++    assert_eq!(caps.missing, [], "{caps:?}");
++    assert_eq!(caps.mode, Some(Mode::Exclusive));
++    assert!(
++        caps.issues[0].contains("isn't connected"),
++        "{:?}",
++        caps.issues
++    );
++
++    // No hostapd for the hidden AP: shared mode, and the channel said.
++    let fx = Fx::with(mt7925_desktop);
++    on_channel_60(&fx);
++    let mut settings = fx.settings();
++    settings.hostapd = PathBuf::from("/nonexistent/hostapd");
++    let caps = fx.backend_with(settings).probe();
++    assert_eq!(caps.mode, Some(Mode::Shared));
++    assert_eq!(caps.missing[0].id, "radio");
++    assert!(caps.missing[0].say.contains("5300 MHz"), "{caps:?}");
++
++    // Another shared card keeps Owly's own verdict.
++    let fx = Fx::with(|o| {
++        o.driver = "rtw89_8852be".into();
++        o.device = None;
++    });
++    on_channel_60(&fx);
++    let caps = fx.backend().probe();
++    assert_eq!(caps.mode, Some(Mode::Shared));
++    assert_eq!(caps.missing[0].id, "radio");
++}
++
++#[tokio::test(flavor = "multi_thread")]
++async fn the_mt7925_off_channel_runs_a_hidden_ap_and_gives_wi_fi_back() {
++    let fx = Fx::with(mt7925_desktop);
++    on_channel_60(&fx);
++    let mut backend = fx.backend();
++    let link = backend.up().await.unwrap();
++    // The hidden AP on 44, on the station's MAC, the station off the air.
++    assert_eq!(fx.awdl().radio.channel.0, 44);
++    assert_eq!(link.mac, STATION_MAC.parse().unwrap());
++    let calls = fx.ops.calls();
++    assert!(calls.contains(&format!("add phy0 {AP} AP")), "{calls:?}");
++    assert!(
++        calls.contains(&format!("mac {AP} {STATION_MAC}")),
++        "{calls:?}"
++    );
++    assert!(calls.contains(&"write /debug/phy0/mt76/runtime-pm 0".to_string()));
++    // Plain hidden AP: the MT7921's workarounds are its own.
++    assert_eq!(fx.native_opts(), owly_radio::native::Options::default());
++    let conf = std::fs::read_to_string(fx.dir.path().join("hostapd.conf.44")).unwrap();
++    assert!(!conf.contains("basic_rates="), "{conf}");
++
++    backend.down().await.unwrap();
++    let after = fx.since(calls.len());
++    assert!(after.contains(&format!("del {AP}")), "{after:?}");
++    assert!(after.contains(&format!("del {MONITOR}")), "{after:?}");
++    assert!(after.contains(&"write /debug/phy0/mt76/runtime-pm 1".to_string()));
++    // Everything undone, the station managed again.
++    assert_eq!(fx.journal(), None);
++    assert_eq!(fx.ops.kind(STATION).as_deref(), Some("managed"));
++}
++
+ #[test]
+ fn probe_explains_exclusive_cards() {
+     // Intel, connected or not, runs on channel 6.
+@@ -1453,7 +1567,11 @@ async fn a_failed_setup_leaves_nothing_behind() {
+     assert_eq!(fx.journal(), None);
+     assert!(!fx.ops.calls().iter().any(|c| c.starts_with("reconnect")));
+ 
+-    let fx = Fx::new();
++    // A shared-mode card with no way round its AP's channel.
++    let fx = Fx::with(|o| {
++        o.driver = "rtw89_8852be".into();
++        o.device = None;
++    });
+     fx.ops.ifaces.lock().unwrap().get_mut(STATION).unwrap().freq = Some(2412);
+     let e = fx.backend().up().await.unwrap_err();
+     assert_eq!(e.kind, ErrorKind::NotNow);
