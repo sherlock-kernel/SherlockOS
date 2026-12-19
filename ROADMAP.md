@@ -705,9 +705,9 @@ The AUR packages the user installed himself, updated after he read what changed 
 | - | Secure Boot with the machine's own keys (`sbctl`), the encrypted disk unlocked by the TPM2 | Done (#715, #765, #769) |
 | S-30 | A base and modules (Office, Gaming, Development, Creation), chosen at the installation and changed in Control Room (ADR 0060) | Done (#712, #683, #768) |
 | S-41a | Beside another Linux system, the probe: Pop!_OS, Ubuntu, Fedora, Mint… found by their `os-release` (each file system mounted read-only, nothing replayed), their layout (ext4, btrfs and its subvolumes, LUKS, LVM, XFS, swap, Pop!_OS's recovery), their least size, what starts them (systemd-boot, shim and GRUB), a hibernated or unclean system, the disk's free space, Secure Boot; tested on disk images | Done (#1394) |
-| S-41b | Beside another Linux system, the engine: ext4 shrunk (`e2fsck -f`, `resize2fs`, then the partition), btrfs shrunk mounted (`btrfs filesystem resize`), LUKS, LVM and XFS refused; SherlockOS in the free space; the CI's installation beside a Pop!_OS disk | In review |
+| S-41b | Beside another Linux system, the engine: ext4 shrunk (`e2fsck -f`, `resize2fs`, then the partition), btrfs shrunk mounted (`btrfs filesystem resize`), LUKS, LVM and XFS refused; SherlockOS in the free space; the CI's installation beside a Pop!_OS disk | Done (#1395) |
 | S-41c | Beside another Linux system, the window: « À côté de Pop!_OS » (its real name) with the slider, « Dans l'espace libre », the refusals in plain words, the Secure Boot warning on the summary | Planned |
-| S-41d | Beside another Linux system, the boot: the EFI partition shared or SherlockOS's own, an entry of GRUB's menu for each system found (its loader chainloaded, systemd-boot included), the fallback path and the firmware's entries kept | Planned |
+| S-41d | Beside another Linux system, the boot: the EFI partition shared or SherlockOS's own, an entry of GRUB's menu for each system found (its loader chainloaded, systemd-boot included), the fallback path and the firmware's entries kept | In review |
 
 ## Wireless earbuds
 

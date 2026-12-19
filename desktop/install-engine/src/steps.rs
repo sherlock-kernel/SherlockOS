@@ -636,6 +636,48 @@ pub fn systems_beside(
     found
 }
 
+/// The systems of GRUB's menu beside others (lot S-41d): those of [`systems_beside`], then each
+/// loader the probe found on the disk's EFI partitions that `os-prober` does not list (it lists
+/// Windows' boot manager, never shim, GRUB nor systemd-boot), each once, named after the system
+/// it starts (« Pop!_OS »), else after its folder.
+pub fn menu_systems(
+    os_prober: &str,
+    efi: &Path,
+    windows_on_efi: bool,
+    survey: &crate::others::Survey,
+) -> Vec<(PathBuf, String, String)> {
+    let mut found = systems_beside(os_prober, efi, windows_on_efi);
+    for loader in &survey.loaders {
+        let listed = found
+            .iter()
+            .any(|(part, path, _)| part == &loader.efi && path.eq_ignore_ascii_case(&loader.path));
+        if listed {
+            continue;
+        }
+        let name = survey
+            .linux
+            .iter()
+            .find(|linux| linux.loader.as_ref() == Some(loader))
+            .map(|linux| linux.name.clone())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| crate::others::display_name(loader));
+        found.push((loader.efi.clone(), loader.path.clone(), name));
+    }
+    found
+}
+
+/// A name as GRUB reads it between double quotes: `\`, `"` and `$` escaped.
+fn grub_quoted(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for c in name.chars().filter(|c| !c.is_control()) {
+        if matches!(c, '\\' | '"' | '$') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// The other systems' entries, beside Windows: the only file of them, read and counted by the
 /// menu's `entries.cfg` (lot S-19), rewritten neither by `sherlockos-grub-config` nor by
 /// `sherlockos-boot-theme`.
@@ -657,6 +699,7 @@ pub fn efi_entry(name: &str, efi_uuid: &str, path: &str) -> String {
             }
         })
         .collect();
+    let name = grub_quoted(name);
     format!(
         "\nset sherlockos_others=1\n\
          menuentry \"{name}\" --class boot-other-os --unrestricted --id {id} {{\n    \
@@ -1304,6 +1347,69 @@ mod tests {
         let key = recovery_key(&[7u8; 24]);
         assert_eq!(key.len(), 8 * 6 + 7);
         assert!(key.chars().all(|c| c.is_ascii_digit() || c == '-'));
+    }
+
+    /// Beside Pop!_OS and Ubuntu (lot S-41d): their loaders join GRUB's menu under their
+    /// systems' names, Windows' once though both os-prober and the probe found it.
+    #[test]
+    fn the_loaders_of_linux_systems_join_the_menu() {
+        use crate::others::{Layout, Linux, Loader, LoaderKind, State, Survey};
+        let efi = Path::new("/dev/nvme0n1p1");
+        let loader = |path: &str, kind, name: &str| Loader {
+            efi: efi.to_path_buf(),
+            path: path.to_owned(),
+            kind,
+            name: name.to_owned(),
+            uuids: Vec::new(),
+        };
+        let pop = loader(
+            "/EFI/systemd/systemd-bootx64.efi",
+            LoaderKind::SystemdBoot,
+            "Pop!_OS",
+        );
+        let ubuntu = loader("/EFI/ubuntu/shimx64.efi", LoaderKind::Shim, "ubuntu");
+        let windows = loader(
+            "/EFI/Microsoft/Boot/bootmgfw.efi",
+            LoaderKind::Windows,
+            "Windows Boot Manager",
+        );
+        let linux = |name: &str, loader: &Loader| Linux {
+            name: name.to_owned(),
+            pretty_name: name.to_owned(),
+            id: String::new(),
+            id_like: Vec::new(),
+            partition: PathBuf::from("/dev/nvme0n1p3"),
+            bytes: 1 << 40,
+            layout: Layout::Ext4,
+            state: State::Ready,
+            minimum: None,
+            loader: Some(loader.clone()),
+        };
+        let survey = Survey {
+            linux: vec![linux("Pop!_OS", &pop), linux("Ubuntu", &ubuntu)],
+            loaders: vec![
+                windows.clone(),
+                pop,
+                ubuntu,
+                loader("/EFI/arch/grubx64.efi", LoaderKind::Grub, "arch"),
+            ],
+        };
+        let prober =
+            "/dev/nvme0n1p1@/EFI/Microsoft/Boot/bootmgfw.efi:Windows Boot Manager:Windows:efi\n";
+        let names: Vec<String> = menu_systems(prober, efi, true, &survey)
+            .into_iter()
+            .map(|(_, _, name)| name)
+            .collect();
+        assert_eq!(
+            names,
+            ["Windows Boot Manager", "Pop!_OS", "Ubuntu", "Arch Linux"]
+        );
+        let entry = efi_entry("Pop!_OS", "ABCD-1234", "/EFI/systemd/systemd-bootx64.efi");
+        assert!(entry.contains("menuentry \"Pop!_OS\" --class boot-other-os"));
+        assert!(entry.contains("chainloader /EFI/systemd/systemd-bootx64.efi"));
+        // A name GRUB would read otherwise is escaped.
+        let odd = efi_entry("A \"$x\" \\ b", "ABCD-1234", "/EFI/x/grubx64.efi");
+        assert!(odd.contains("menuentry \"A \\\"\\$x\\\" \\\\ b\""), "{odd}");
     }
 
     #[test]
