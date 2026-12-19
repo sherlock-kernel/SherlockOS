@@ -9,6 +9,7 @@ again.
 | Asset | Why it matters |
 | --- | --- |
 | The Apple ID's password | With a code, it opens the whole account: mail, photos, devices, Find My |
+| The app-specific password of calendars and contacts | Opens the calendars and the contacts (CalDAV, CardDAV), and mail, until revoked at account.apple.com; not Drive nor Photos, not the account's settings, and it cannot make another password |
 | The session: the session token, the trust token, the `icloud.com` cookies | Without the password, they read and change iCloud Drive and Photos until Apple ends them; the trust token spares the second factor |
 | A second-factor code | One sign-in, for a few minutes |
 | The files and photos | The user's private data, in the cache and on the way |
@@ -49,6 +50,8 @@ of the desktop (`docs/sherlock-capabilities.md`).
 | The code is sent once, never logged, and the field is emptied after | IC-02, IC-05 |
 | Logs name the step and Apple's error code, never a header value, a cookie, a body or the Apple ID (the account is « the account ») | IC-02 |
 | `SignIn`, `SendCode` and `SignOut` are refused from another user (the session bus is the user's) and from a caller once a sign-in is under way | IC-04 |
+| The app-specific password crosses the session bus once (`Connect`), is checked with Apple before it is kept, lives in the keyring only (an item of its own, `service=icloud-dav`, with the account it belongs to), goes out only in the `Authorization` header over HTTPS to Apple's hosts, and is never a property, a log line or a `Debug` output (`tests/log.rs`, `dav::tests`) | IC-11 |
+| The app-specific password is forgotten by « Déconnecter », by « Se déconnecter », when another account signs in, and when Apple refuses it (revoked); the calendars' cache goes with it | IC-11 |
 | « Se déconnecter » deletes the keyring item, unmounts, deletes the cache (files, listings, thumbnails put there by the service), forgets everything in memory, then tells Apple when the network is there | IC-04, IC-06 |
 
 ### The network
@@ -66,7 +69,12 @@ of the desktop (`docs/sherlock-capabilities.md`).
 
 | Defence | Lot |
 | --- | --- |
-| Every answer read with a bound before it is parsed: 1 MiB for the sign-in's, 4 MiB for a listing or a query; a download is written with its announced size as a bound, and stops past it | IC-02, IC-03, IC-08 |
+| CalDAV's answers parsed by roxmltree, which refuses a DTD: no entity is expanded; iCalendar read with every value bounded (2 MiB an object, 2,000 events, 256 characters a title), a rule walked 200,000 periods and 5,000 occurrences at most | IC-11 |
+| The calendars' cache is 0600 in the 0700 cache, holds the events and the account, never the password | IC-11 |
+| vCards read with every value bounded (256 KiB a card, 8 addresses and numbers, 128 characters each, 20,000 contacts), control and bidirectional characters dropped; an address or a number that does not look like one is left out | IC-12 |
+| A contact's `mailto:` and `tel:` links hold the address or the number alone (`?`, `#`, `&`, spaces dropped): a card cannot add a recipient, a subject or a body; they go to `xdg-open` as one argument, never through a shell | IC-12 |
+| The contacts are kept in the same 0600 cache and forgotten with the events; the launcher reads them on the user's own bus, never from Apple, and logs neither names nor numbers | IC-12 |
+| Every answer read with a bound before it is parsed: 1 MiB for the sign-in's, 4 MiB for a listing or a query (16 MiB for a calendar's report); a download is written with its announced size as a bound, and stops past it | IC-02, IC-03, IC-08 |
 | JSON parsed into typed structures; unknown fields ignored, missing ones an error of the call, never a panic | IC-02 |
 | Names cleaned before they become file names: NFD made NFC, no `/`, NUL, control or bidirectional character, not `.` nor `..`, at most 255 bytes; two names equal after cleaning get a suffix | IC-03, IC-06 |
 | Files of the cache named by numbers of ours and listings by a hash of the folder's identifier, never by Apple's name; the cache's paths are built by us | IC-06 |

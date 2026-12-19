@@ -1590,6 +1590,23 @@ the Super + V panel of the shell (ADR 0030 for pasting).
   panel opens its layer-shell surface on the shell socket (lot Q-287):
   `tests/shell_program_globals.rs` presses Super + V on a session's sockets and checks that the
   program started finds `zwlr_layer_shell_v1` and the history through `shell_protocol::connect`.
+- **The text copied, for a service of the session** (version 2, lot AN-07b): the clipboard
+  shared with a paired Android phone (`sherlockos-android`, `docs/android.md`). A client of the
+  shell socket asks `follow_text`; it gets `text` with the clipboard's text if it is one, then
+  each new text copied, whole (up to 1 MiB) in a sealed memfd with its time, outside the
+  history's batches. The same rules as the history's: nothing while locked, never a secret (the
+  marks above, a password manager), a text only (a picture or files are not followed). It is
+  followed whether the history is on or not: the history's switch is the panel's, the phone's
+  is `phone.conf`'s `clipboard`. `set_text(fd, size, app)` makes a text the clipboard, offered
+  as text to Wayland and X11 and kept in the history from `app` (the phone's name, shown by the
+  panel as the application); the fd must be a regular file in memory (tmpfs, as a memfd), never
+  a pipe or a file a FUSE or network file system could hold, so that the loop never waits;
+  refused while locked, above 1 MiB, empty or not UTF-8. The text given is not sent back to the
+  client that gave it; the others that follow get it. An item put back from the panel is
+  followed too. `shell_protocol::clipboard_text` is the client side; `tests/clipboard.rs`
+  checks it against the compositor: a long text whole, a secret never, the history off still
+  followed, a text given pasted by an application and kept, the last text to a late follower,
+  nothing while locked, and no application's client sees the global.
 
 ## GPU buffers (linux-dmabuf)
 
@@ -3866,6 +3883,38 @@ letter typed does not, and nothing with `never`. The X server's record of the ke
 (`QueryKeymap`) stands for Discord's raw events. **Not verified on a machine**: Discord's own
 push to talk over a game (Wayland or Proton), a side button bound in Discord, and Discord's
 « keybinds » page recording a key while it is not in front.
+
+### Input from a paired phone (lot AN-11, ADR 0079)
+
+`sherlock_remote_input_v1` (`desktop/compositor/src/shell/remote_input.rs`), on the shell
+socket only (`can_view`, as `sherlock_shell_v1`): `sherlockos-android` drives the pointer and
+the keyboard with it when the phone's KDE Connect is used as touchpad and keyboard. Never
+uinput: a device made by a session service would be a keyboard for every program, the lock
+screen's too, and nothing could tell it from the machine's. Here each request enters through
+the entry points of the machine's own devices (`pointer_relative_motion`, `pointer_button`,
+`keyboard_key`, an axis frame of source `finger`), so focus, shortcuts, pointer constraints and
+Mission Control apply as they do to them, and the checks sit in the compositor:
+
+| Request | What passes |
+| --- | --- |
+| `motion(dx, dy)` | A step of 2000 logical pixels at most on each axis; not a number: nothing |
+| `button(button, pressed)` | `BTN_LEFT`, `BTN_RIGHT`, `BTN_MIDDLE` only; the buttons a client holds are released when it goes (`destroy` or its connection lost) |
+| `scroll(dx, dy)` | The same bound, as two fingers on a touchpad; not while an area is picked |
+| `key(code, modifiers)` | A Linux code of KDE Connect's special keys (Backspace, Tab, Return, Escape, the arrows, Home, End, Page Up and Down, Insert, Delete, Print, Scroll Lock, Control, Alt, Shift, Super, F1 to F12), pressed and released at once with the modifiers (`shift`, `ctrl`, `alt`, `super`) around it |
+| `text(text, modifiers)` | 256 characters at most: each typed with the key and level of the layout in use that give it (Shift for level 2, AltGr for 3), the modifiers around; a character no key gives is left out; a new line is Return |
+
+Refused always: everything while the session is locked, on the login screen, and while
+Sherlock's consent window is shown, so a phone never unlocks the session nor answers for the
+user (a release passes, so no button stays held); Control + Alt with F1 to F12 (the console),
+Backspace or Delete. A key is never held: a key the compositor took as a shortcut is released
+with it. The time of each event is the monotonic clock's, as libinput's.
+
+**Tests** (`tests/remote_input.rs`): the global hidden from an application's client and refused
+to it; a step moving the pointer, a step too long cut; left and right clicks and a scroll reaching
+the application's window, a fourth button not; Return with Shift, a letter outside the list and
+the session's keys refused; « aA1@é🦊 » typed on AZERTY as Q, Shift + Q, Shift + &, AltGr + « à », « é »,
+the fox left out; a button held released when the client goes; nothing moved nor typed once the
+session is locked.
 
 ## Touchpad
 

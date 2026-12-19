@@ -99,12 +99,31 @@ box() {
     done
 }
 
-# The countdown's bar, a pill of 10 px (at scale 1) whose track (bar_*.png) and fill (hl_*.png)
-# have the same shape: the fill overlays the track (highlight_overlay), so that it ends rounded
-# at any length. GRUB draws the fill from 8 px wide on, and nothing under.
+# The countdown's bar (lot S-42): the board's pill of 6 px (12 at scale 2), alone in a band of
+# its own under the entries: the board's gap of 22 px, then the pill. GRUB gives a progress_bar
+# 28 px at least whatever height the theme asks (its get_minimal_size), and stretches the bar's
+# pictures over that height: the pill of S-19, nine pieces of 10 px, came out 28 px high over the
+# countdown's text. So the bar has only its top pieces (<name>_nw, _n, _ne), each the band's height,
+# transparent then the pill: GRUB stretches them along the band's width, and draws nothing under
+# them however high it makes the band. Its track (bar_*) and its fill (hl_*) have the same pieces,
+# the fill laid over the track (highlight_overlay), so that the fill's end stays round; GRUB draws
+# the fill from the pill's height on. tests/check-layout.py checks the pieces and the band.
+pill() {
+    local name="$1" fill="$2" gap=$((22 * s)) height=$((6 * s)) r=$((3 * s)) part x pw
+    local shape="<rect y=\"$gap\" width=\"$((2 * r + 1))\" height=\"$height\" rx=\"$r\" fill=\"$fill\"/>"
+    # check-language: allow-next-line
+    for part in nw:0 n:1 ne:2; do
+        IFS=: read -r part x <<<"$part"
+        pw=$([[ $x == 1 ]] && echo 1 || echo "$r")
+        x=$((x == 0 ? 0 : x == 1 ? r : r + 1))
+        printf '<svg xmlns="http://www.w3.org/2000/svg" width="%s" height="%s" viewBox="%s 0 %s %s">%s</svg>' \
+            "$pw" "$((gap + height))" "$x" "$pw" "$((gap + height))" "$shape" | png "$dir/${name}_$part.png"
+    done
+}
+
 progress_bar() {
-    box bar $((4 * s)) $((4 * s)) $((4 * s)) "rgba(255,255,255,0.14)" none
-    box hl $((4 * s)) $((4 * s)) $((4 * s)) "#85C595" none
+    pill bar "rgba(255,255,255,0.12)"
+    pill hl "#85C595"
 }
 
 for s in 1 2; do
@@ -190,12 +209,15 @@ terminal-font: "$mono"
     scrollbar = false
 }
 
+# The countdown: its bar in a band of its own, from the entries' end (50%+190) to the pill's
+# (pill() above), and its text below, the one place of it. No text on the bar: GRUB would make
+# the bar taller by that text's font, and say the time twice.
 + progress_bar {
     id = "__timeout__"
     left = $left
-    top = 50%+$((198 * s))
+    top = 50%+$((190 * s))
     width = $width
-    height = $((10 * s))
+    height = $((28 * s))
     bar_style = "bar_*.png"
     highlight_style = "hl_*.png"
     highlight_overlay = true
@@ -204,7 +226,7 @@ terminal-font: "$mono"
 + label {
     id = "__timeout__"
     left = $left
-    top = 50%+$((212 * s))
+    top = 50%+$((226 * s))
     width = $width
     height = $((20 * s))
     text = "${texts_en[1]}"
@@ -215,7 +237,7 @@ terminal-font: "$mono"
 
 + label {
     left = $left
-    top = 50%+$((212 * s))
+    top = 50%+$((226 * s))
     width = $width
     height = $((20 * s))
     text = "${texts_en[2]}"
@@ -226,7 +248,7 @@ terminal-font: "$mono"
 
 + label {
     left = $left
-    top = 50%+$((234 * s))
+    top = 50%+$((248 * s))
     width = $width
     height = $((18 * s))
     # Editing and the console are locked (docs/boot-theme.md, "Security").
@@ -239,8 +261,10 @@ EOF
     translate "$dir"
 done
 
-# The compact theme, for a screen too small for the others (800 by 600, 1024 by 768): one column
-# in proportions of the screen, smaller fonts, no wordmark.
+# The compact theme, for a screen too small for the others (800 by 600, 1024 by 768, 1280 by 720):
+# one column in proportions of the screen, smaller fonts, no wordmark. The countdown and the keys
+# are counted from the screen's bottom, the entries take what is left. GRUB reads whole numbers
+# only: « 83.5% » made it refuse the whole theme (lot S-42).
 dir="$out/compact"
 fonts="$dir/fonts"
 install -d "$dir/icons" "$fonts"
@@ -275,7 +299,7 @@ terminal-font: "$mono"
     left = 8%
     top = 15%
     width = 84%
-    height = 68%
+    height = 85%-128
     item_font = "$item"
     item_color = "#EEF2F7"
     selected_item_font = "$selected"
@@ -294,9 +318,9 @@ terminal-font: "$mono"
 + progress_bar {
     id = "__timeout__"
     left = 8%
-    top = 83.5%
+    top = 100%-128
     width = 84%
-    height = 10
+    height = 28
     bar_style = "bar_*.png"
     highlight_style = "hl_*.png"
     highlight_overlay = true
@@ -305,7 +329,7 @@ terminal-font: "$mono"
 + label {
     id = "__timeout__"
     left = 8%
-    top = 86%
+    top = 100%-92
     width = 84%
     height = 18
     text = "${texts_en[1]}"
@@ -316,7 +340,7 @@ terminal-font: "$mono"
 
 + label {
     left = 8%
-    top = 90%
+    top = 100%-72
     width = 84%
     height = 18
     text = "${texts_en[2]}"
@@ -327,7 +351,7 @@ terminal-font: "$mono"
 
 + label {
     left = 8%
-    top = 94%
+    top = 100%-52
     width = 84%
     height = 16
     text = "${texts_en[3]}"

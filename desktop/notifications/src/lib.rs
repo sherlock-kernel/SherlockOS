@@ -88,8 +88,16 @@ pub fn run() -> Result<Outcome, Error> {
         return Ok(Outcome::Taken);
     };
     tracing::info!(name = server::NAME, "serving");
-    // No text field: no need to start the clipboard thread.
-    iced_exwlshell::disable_clipboard();
+    // The reply field takes Ctrl+V and the middle button (lot AN-04b): the text clipboard is
+    // served on the daemon's own connection to the shell socket, as the bar's, by a thread
+    // that sleeps while no one types.
+    let connection = shell_protocol::connect().ok();
+    if let Some(connection) = &connection {
+        sherlock_ui::text_clipboard::share(connection.clone());
+        iced_exwlshell::set_text_clipboard(sherlock_ui::text_clipboard::session);
+    } else {
+        iced_exwlshell::disable_clipboard();
+    }
     // iced_exwlshell reports there the screen the stack is on.
     let (broadcast, shell_events) = iced_exwlshell::shell::channel();
     let fresh = move || {
@@ -111,7 +119,10 @@ pub fn run() -> Result<Outcome, Error> {
         .settings(settings())
         .wl_settings(ExWlSettings {
             // On the shell socket, the only one that offers anchored surfaces (lot D-46).
-            with_connection: Some(shell_protocol::connect.into()),
+            with_connection: Some(match connection {
+                Some(connection) => connection.into(),
+                None => shell_protocol::connect.into(),
+            }),
             layer_settings: LayerShellSettings {
                 start_mode: StartMode::Background,
                 ..LayerShellSettings::default()

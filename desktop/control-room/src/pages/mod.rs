@@ -22,6 +22,7 @@ mod language;
 mod lock;
 mod modules;
 pub(crate) mod network;
+pub(crate) mod phone;
 mod recommendations;
 mod security;
 mod sherlock;

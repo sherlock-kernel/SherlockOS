@@ -15,6 +15,11 @@ use crate::picture;
 
 /// The key of the action a click on the bubble itself triggers.
 pub const DEFAULT_ACTION: &str = "default";
+/// The key of the action that opens a text field in the bubble (KDE's `inline-reply`, lot
+/// AN-04b): what is typed goes back to the application in `NotificationReplied`.
+pub const INLINE_REPLY: &str = "inline-reply";
+/// Longest reply sent back, in bytes: a long message, never a file.
+pub const MAX_REPLY_BYTES: usize = 4 * 1024;
 /// Actions kept at most, and the longest key: a longer key is dropped with its action, since a
 /// cut key would no longer be the application's.
 pub const MAX_ACTIONS: usize = 32;
@@ -108,7 +113,19 @@ pub struct Notification {
     /// and Dunst's servers read it so; an application updates it by replacing its
     /// notification.
     pub progress: Option<u8>,
+    /// The `inline-reply` action (lot AN-04b): its field's texts.
+    pub reply: Option<Reply>,
     pub received: SystemTime,
+}
+
+/// The texts of a notification's reply field: the button that opens it (the action's label),
+/// the hint in the empty field, the button that sends (KDE's `x-kde-reply-placeholder-text` and
+/// `x-kde-reply-submit-button-text`). Empty: the desktop's own words.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Reply {
+    pub label: String,
+    pub placeholder: String,
+    pub submit: String,
 }
 
 impl Notification {
@@ -126,7 +143,7 @@ impl Notification {
             t if t < 0 => Some(ui::DEFAULT_TIMEOUT),
             t => Some(Duration::from_millis(t.unsigned_abs().into())),
         };
-        let actions = request
+        let actions: Vec<(String, String)> = request
             .actions
             .as_chunks::<2>()
             .0
@@ -138,6 +155,7 @@ impl Notification {
         let origin = request
             .origin
             .unwrap_or_else(|| Arc::new(Origin::plain(&request.app_name)));
+        let reply = reply_of(&actions, hints);
         Self {
             id,
             sender: request.sender,
@@ -153,6 +171,7 @@ impl Notification {
             silent: hint::<bool>(hints, "suppress-sound").unwrap_or(false),
             desktop_entry: desktop_entry_hint(hints),
             progress: progress_hint(hints),
+            reply,
             received: SystemTime::now(),
         }
     }
@@ -187,6 +206,37 @@ impl Notification {
             .filter(|(key, _)| key != DEFAULT_ACTION)
             .take(ui::MAX_BUTTONS - 1 + ui::MAX_OPTIONS)
     }
+}
+
+/// The reply field of a notification whose actions have `inline-reply`, with KDE's hints.
+fn reply_of(actions: &[(String, String)], hints: &HashMap<String, OwnedValue>) -> Option<Reply> {
+    let (_, label) = actions.iter().find(|(key, _)| key == INLINE_REPLY)?;
+    let text = |key: &str| {
+        hint::<String>(hints, key)
+            .map(|t| markup::clean(&t, ui::MAX_PLACEHOLDER_CHARS))
+            .unwrap_or_default()
+    };
+    Some(Reply {
+        label: label.clone(),
+        placeholder: text("x-kde-reply-placeholder-text"),
+        submit: text("x-kde-reply-submit-button-text"),
+    })
+}
+
+/// A reply as it goes back: trimmed, without control characters but line breaks, cut to
+/// `MAX_REPLY_BYTES` on a character. Empty: nothing to send.
+pub fn reply_text(typed: &str) -> String {
+    let mut out = String::new();
+    for c in typed.trim().chars() {
+        if c.is_control() && c != '\n' {
+            continue;
+        }
+        if out.len() + c.len_utf8() > MAX_REPLY_BYTES {
+            break;
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// The `value` hint of `hints`, a share from 0 to 100; any integer type a client sends, a

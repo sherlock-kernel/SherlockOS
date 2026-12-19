@@ -216,6 +216,7 @@ impl App {
                     _ => {}
                 }
                 lines.push(buttons(row_buttons));
+                lines.extend(self.calendars(width));
             }
             // Signed out, or signing in.
             _ => {
@@ -245,6 +246,87 @@ impl App {
         lines
     }
 
+    /// « Calendriers et contacts » (lot IC-11): why an app-specific password, Apple's page to
+    /// make one, the field to paste it and « Connecter »; once connected, the calendars and
+    /// « Déconnecter ».
+    fn calendars(&self, width: f32) -> Vec<Element<'_, Message>> {
+        let icloud = &self.icloud;
+        let Some(calendars) = icloud.calendars.as_ref() else {
+            return Vec::new();
+        };
+        let mut lines: Vec<Element<'_, Message>> = Vec::new();
+        let error = ic::calendars_error(&calendars.error);
+        match calendars.state.as_str() {
+            "ready" | "offline" => {
+                lines.push(
+                    self.row(
+                        Setting::AppleCalendars,
+                        width,
+                        ic::calendars_and_contacts(calendars.calendars.len(), calendars.contacts),
+                        ui::secondary_button(
+                            ic::CALENDARS_DISCONNECT.get(),
+                            Some(ac(Account::DisconnectCalendars)),
+                        )
+                        .into(),
+                        false,
+                    ),
+                );
+                if !calendars.calendars.is_empty() {
+                    lines.push(calendar_names(&calendars.calendars));
+                }
+                lines.push(
+                    ui::description(match calendars.state.as_str() {
+                        "offline" => ic::CALENDARS_OFFLINE.get(),
+                        _ => ic::CALENDARS_READY.get(),
+                    })
+                    .into(),
+                );
+                lines.extend(
+                    error
+                        .filter(|_| calendars.error != "offline")
+                        .map(error_line),
+                );
+            }
+            state => {
+                lines.push(
+                    self.row(
+                        Setting::AppleCalendars,
+                        width,
+                        ic::CALENDARS_ABOUT.get(),
+                        ui::secondary_button(
+                            ic::CALENDARS_CREATE.get(),
+                            Some(ac(Account::CreateAppPassword)),
+                        )
+                        .into(),
+                        false,
+                    ),
+                );
+                let field = ui::text_field(
+                    ic::CALENDARS_FIELD.get(),
+                    &icloud.app_password,
+                    Some(|typed| ac(Account::AppPassword(typed))),
+                )
+                .secure(true)
+                .on_submit(ac(Account::ConnectCalendars));
+                lines.push(field.into());
+                if state == "connecting" {
+                    lines.push(busy_line(ic::CALENDARS_CONNECTING.get()));
+                }
+                lines.extend(error.map(error_line));
+                lines.push(buttons(vec![
+                    ui::primary_button(
+                        ic::CALENDARS_CONNECT.get(),
+                        icloud
+                            .calendars_ready()
+                            .then(|| ac(Account::ConnectCalendars)),
+                    )
+                    .into(),
+                ]));
+            }
+        }
+        lines
+    }
+
     fn password_field(&self) -> Element<'_, Message> {
         ui::text_field(
             ic::PASSWORD.get(),
@@ -255,6 +337,30 @@ impl App {
         .on_submit(ac(Account::SignIn))
         .into()
     }
+}
+
+/// The calendars, each after a dot of its colour, side by side.
+fn calendar_names(calendars: &[(String, String)]) -> Element<'_, Message> {
+    let mut line = iced::widget::Row::new()
+        .spacing(metrics::GAP_SECTION)
+        .align_y(Alignment::Center);
+    for (name, color) in calendars.iter().take(12) {
+        let tint = sherlock_ui::icloud::calendar_color(color)
+            .unwrap_or_else(|| sherlock_ui::color::palette().text_secondary.into());
+        let dot = iced::widget::container(space().width(10.0).height(10.0)).style(move |_| {
+            iced::widget::container::Style {
+                background: Some(tint.into()),
+                border: iced::Border::default().rounded(5.0),
+                ..Default::default()
+            }
+        });
+        line = line.push(
+            row![dot, ui::description(name.as_str())]
+                .spacing(metrics::GAP_TIGHT * 2.0)
+                .align_y(Alignment::Center),
+        );
+    }
+    iced::widget::container(line.wrap()).into()
 }
 
 /// The account's name and Apple ID, or the Apple ID alone.

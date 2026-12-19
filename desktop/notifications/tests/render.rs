@@ -371,4 +371,71 @@ mod tests {
         );
         assert!(messages.iter().any(|m| m == "Click(2)"), "{messages:?}");
     }
+
+    /// Lot AN-04b: a message of the phone with `inline-reply`. « Répondre » opens the field in
+    /// place of the buttons, the surface takes the keyboard; Enter sends the text and the
+    /// bubble closes; Escape closes the field and gives the keyboard back.
+    /// `notifications-reply`.
+    #[test]
+    fn a_message_is_answered_from_its_bubble() {
+        let (sink, inbox) = Inbox::new();
+        let core = Core::new(sink, None);
+        let mut app = Notifications::new(core.clone(), inbox);
+        let message = |summary: &str| Request {
+            app_name: String::from("WhatsApp"),
+            summary: summary.to_owned(),
+            body: String::from("Tu viens dîner ce soir ?"),
+            actions: ["action-0", "Marquer comme lu", "inline-reply", "Répondre"]
+                .map(String::from)
+                .to_vec(),
+            ..Request::default()
+        };
+        let id = core.notify(message("Maman"));
+        let _ = app.update(Message::Core(CoreEvent::Show(core.open(id).unwrap())));
+        settle(&mut app);
+        let messages = messages_of(&app, |ui| {
+            let _ = ui.click("Répondre");
+        });
+        assert!(
+            messages.iter().any(|m| matches!(m, Message::Reply(1))),
+            "{messages:?}"
+        );
+        for message in messages {
+            let _ = app.update(message);
+        }
+        let _ = app.update(Message::ReplyInput(1, String::from("J'arrive à 20 h")));
+        settle(&mut app);
+        capture(&app, "notifications-reply");
+        let messages = messages_of(&app, |ui| {
+            assert!(
+                ui.find("Marquer comme lu").is_err(),
+                "the field in their place"
+            );
+            let _ = ui.click(ui::text::SEND.get());
+        });
+        assert!(
+            messages.iter().any(|m| matches!(m, Message::ReplySend(1))),
+            "{messages:?}"
+        );
+        // Held while typing: the time it shows does not run out.
+        assert_eq!(core.expire(Instant::now() + Duration::from_secs(60)), None);
+        assert!(core.open(id).is_some());
+        for message in messages {
+            let _ = app.update(message);
+        }
+        assert!(core.open(id).is_none(), "sent, then closed");
+        // Escape closes another one's field, nothing sent.
+        let id = core.notify(message("Camille"));
+        let _ = app.update(Message::Core(CoreEvent::Show(core.open(id).unwrap())));
+        settle(&mut app);
+        let serial = 2;
+        let _ = app.update(Message::Reply(serial));
+        let _ = app.update(Message::ReplyInput(serial, String::from("non")));
+        let _ = app.update(Message::ReplyCancel);
+        assert!(core.open(id).is_some());
+        let messages = messages_of(&app, |ui| {
+            assert!(ui.find("Répondre").is_ok(), "the buttons back");
+        });
+        drop(messages);
+    }
 }

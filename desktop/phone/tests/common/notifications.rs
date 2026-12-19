@@ -24,6 +24,8 @@ pub struct Asked {
 
 #[derive(Debug, Default)]
 pub struct Got {
+    /// Says `inline-reply` among its capabilities, as the desktop's daemon (lot AN-04b).
+    pub inline_reply: bool,
     pub shown: Vec<Asked>,
     pub closed: Vec<u32>,
     next: u32,
@@ -72,6 +74,15 @@ impl Daemon {
         id
     }
 
+    fn get_capabilities(&self) -> Vec<String> {
+        let got = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut all = vec!["actions".to_owned(), "body".to_owned()];
+        if got.inline_reply {
+            all.push("inline-reply".to_owned());
+        }
+        all
+    }
+
     fn close_notification(&self, id: u32) {
         self.0
             .lock()
@@ -79,6 +90,13 @@ impl Daemon {
             .closed
             .push(id);
     }
+
+    #[zbus(signal)]
+    pub async fn notification_replied(
+        emitter: &SignalEmitter<'_>,
+        id: u32,
+        text: &str,
+    ) -> zbus::Result<()>;
 
     #[zbus(signal)]
     pub async fn action_invoked(
@@ -107,4 +125,15 @@ pub fn start(bus: &mut super::Bus) -> (zbus::blocking::Connection, Arc<Mutex<Got
 pub fn click(daemon: &zbus::blocking::Connection, id: u32, key: &str) {
     let served = daemon.object_server().interface::<_, Daemon>(PATH).unwrap();
     zbus::block_on(Daemon::action_invoked(served.signal_emitter(), id, key)).unwrap();
+}
+
+/// Types `text` in the reply field of the notification `id`.
+pub fn reply(daemon: &zbus::blocking::Connection, id: u32, text: &str) {
+    let served = daemon.object_server().interface::<_, Daemon>(PATH).unwrap();
+    zbus::block_on(Daemon::notification_replied(
+        served.signal_emitter(),
+        id,
+        text,
+    ))
+    .unwrap();
 }

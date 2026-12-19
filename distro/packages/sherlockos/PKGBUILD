@@ -49,8 +49,8 @@ license=('GPL-3.0-or-later')
 groups=('sherlockos')
 makedepends=(rust libxkbcommon wayland systemd-libs libinput seatd mesa libdrm
   # The pictures and fonts of the GRUB theme and of the splash (sherlockos-boot-theme,
-  # sherlockos-plymouth).
-  librsvg grub freetype2 fontconfig inter-font ttf-jetbrains-mono)
+  # sherlockos-plymouth); python checks the GRUB theme's layout (lot S-42).
+  librsvg grub freetype2 fontconfig inter-font ttf-jetbrains-mono python)
 # No debug package, no LTO flags given to the C parts: the Rust profile decides.
 options=(!debug !lto)
 # The mascot's model, from the author's repository at the revision and checksum of the justfile
@@ -99,6 +99,8 @@ build() {
   find "$_target/release" -maxdepth 1 -type f -delete 2>/dev/null || true
   # The boot theme and the splash first, as they take seconds where the workspace takes minutes.
   distro/packages/sherlockos/boot-theme/render.sh target/boot-theme
+  # No component of the boot menu over another, on any screen, in English and in French (lot S-42).
+  python3 -I distro/packages/sherlockos/boot-theme/tests/check-layout.py target/boot-theme
   distro/packages/sherlockos/plymouth/render.sh target/plymouth
   local package packages=()
   for package in "${_programs[@]}"; do
@@ -267,9 +269,11 @@ package_sherlockos-control-room() {
   # hwdata: the names of the graphics cards on the About page of Control Room (pci.ids, lot D-26e).
   # openssl hashes the password of an account the Users page gives, shadow's passwd changes the
   # user's own (lot D-26r); AccountsService itself comes with sherlockos-desktop.
-  # mpv makes the still and the preview of a video wallpaper, in bubblewrap's sandbox (PZ-15).
+  # mpv makes the still and the preview of a video wallpaper, in bubblewrap's sandbox (PZ-15);
+  # yt-dlp downloads one from a link, and YouTube's pages need its JavaScript runtime, deno
+  # (PZ-16).
   depends=(libgcc glibc wayland libxkbcommon vulkan-icd-loader mesa hwdata openssl shadow mpv
-    bubblewrap)
+    bubblewrap yt-dlp deno)
   cd "sherlockos-$pkgver"
   _install_programs control-room
   # In the PATH, as Evidence: its desktop entry runs `control-room` (Q-105).

@@ -693,6 +693,7 @@ The AUR packages the user installed himself, updated after he read what changed 
 | - | Dual-boot install, updates, hardware tests | In progress (beta 1) |
 | S-19 | Boot menu theme: SherlockOS's GRUB theme at two scales, the other systems, the firmware's settings, the menu hidden after a good boot | Done (#561) |
 | S-31b | GRUB's theme on machines without a serial port | Done (#714) |
+| S-42 | The boot menu's countdown bar: thin, in a band of its own under the entries, never over the countdown's text; the compact theme read again by GRUB; the layout checked at the build on 18 screens in both languages | In review |
 | S-20 | Boot splash: SherlockOS's on two-step, the maker's logo kept, from the boot to the login screen and at shutdown | Done (#563) |
 | S-21 | Installer: the engine and its automated install, tested in the CI (S-21a, S-21b); the window, beside Windows, LUKS2, Wi-Fi, keyboard, English first (S-21c to S-21m, S-21s, S-21x) | Done |
 | S-28, S-29 | The install key opens the installer without a login; the encrypted volume closed whatever held it | Done (#679, #684) |
@@ -703,8 +704,8 @@ The AUR packages the user installed himself, updated after he read what changed 
 | S-21n to S-21v | One install key per release, from the network, in one file: the installer alone in kiosk mode, GRUB in SherlockOS's theme, a key under 2 GiB (ADR 0055) | Done (#744) |
 | - | Secure Boot with the machine's own keys (`sbctl`), the encrypted disk unlocked by the TPM2 | Done (#715, #765, #769) |
 | S-30 | A base and modules (Office, Gaming, Development, Creation), chosen at the installation and changed in Control Room (ADR 0060) | Done (#712, #683, #768) |
-| S-41a | Beside another Linux system, the probe: Pop!_OS, Ubuntu, Fedora, Mint… found by their `os-release` (each file system mounted read-only, nothing replayed), their layout (ext4, btrfs and its subvolumes, LUKS, LVM, XFS, swap, Pop!_OS's recovery), their least size, what starts them (systemd-boot, shim and GRUB), a hibernated or unclean system, the disk's free space, Secure Boot; tested on disk images | In review |
-| S-41b | Beside another Linux system, the engine: ext4 shrunk (`e2fsck -f`, `resize2fs`, then the partition), btrfs shrunk mounted (`btrfs filesystem resize`), LUKS, LVM and XFS refused; SherlockOS in the free space; the CI's installation beside a Pop!_OS disk | Planned |
+| S-41a | Beside another Linux system, the probe: Pop!_OS, Ubuntu, Fedora, Mint… found by their `os-release` (each file system mounted read-only, nothing replayed), their layout (ext4, btrfs and its subvolumes, LUKS, LVM, XFS, swap, Pop!_OS's recovery), their least size, what starts them (systemd-boot, shim and GRUB), a hibernated or unclean system, the disk's free space, Secure Boot; tested on disk images | Done (#1394) |
+| S-41b | Beside another Linux system, the engine: ext4 shrunk (`e2fsck -f`, `resize2fs`, then the partition), btrfs shrunk mounted (`btrfs filesystem resize`), LUKS, LVM and XFS refused; SherlockOS in the free space; the CI's installation beside a Pop!_OS disk | In review |
 | S-41c | Beside another Linux system, the window: « À côté de Pop!_OS » (its real name) with the slider, « Dans l'espace libre », the refusals in plain words, the Secure Boot warning on the summary | Planned |
 | S-41d | Beside another Linux system, the boot: the EFI partition shared or SherlockOS's own, an entry of GRUB's menu for each system found (its loader chainloaded, systemd-boot included), the fallback path and the firmware's entries kept | Planned |
 
@@ -795,8 +796,8 @@ FUSE, the state of each file, a fake iCloud server for every test.
 | IC-08 | iCloud Photos' calls: the library by pages, the smart albums, the user's albums, the originals, the Live Photos' videos, the renderings; against the fake server | Done (#1391) |
 | IC-09 | « Photos iCloud » in the file system and Evidence: « Photothèque » by month, « Favoris », « Vidéos », the albums, thumbnails from Apple's renderings, HEIC and Live Photos | Planned |
 | IC-10 | Advanced Data Protection: the approval on a trusted device (`enableDeviceConsentForPCS`, `requestPCS`), asked again when it expires | Planned |
-| IC-11 | Calendars: CalDAV with an app-specific password, the events in the bar's calendar panel | Planned |
-| IC-12 | Contacts: CardDAV with the same password, in the launcher's search | Planned |
+| IC-11 | Calendars: CalDAV with an app-specific password, the events in the bar's calendar panel | Done (#1418) |
+| IC-12 | Contacts: CardDAV with the same password, in the launcher's search | Done (#1419) |
 | IC-13 | The owner's test plan on his account (`docs/icloud-test-plan.md`) | Planned |
 
 ## Phone Link
@@ -817,7 +818,7 @@ group conversation, no media.
 | PL-05 | Contacts: PBAP through obexd, in memory, the names on messages and calls; tested against a fake obexd | Done |
 | PL-06 | Calls: HFP's hands-free role through PipeWire's `org.pipewire.Telephony`, the incoming call's notification with « Répondre » and « Refuser », dialling, hanging up, « Muet », the keypad; tested against a fake telephony service | Done |
 | PL-07 | « Téléphone », the application: conversations and replies with iOS' limits said, calls and the dial pad, the call window; captures | Done |
-| PL-08 | Control Room › « Téléphone »: the guided set-up (pairing, the iPhone's « Afficher les notifications » and « Synchroniser les contacts »), the state and switch of each part, the iPhone's applications each with « Muet », « Tout effacer »; the owner's test plan | Planned |
+| PL-08 | Control Room › « Téléphone »: the guided set-up (pairing, the iPhone's « Afficher les notifications » and « Synchroniser les contacts »), the state and switch of each part, the iPhone's applications each with « Muet », « Tout effacer »; the owner's test plan | Done |
 | PL-09 | The iPhone's battery (BlueZ's `Battery1`: HFP's `battchg`, or the BLE Battery Service; charging unknown) fed into the desktop's shared « Batteries » surface once it lands | Done |
 
 ## Android phones
@@ -834,18 +835,18 @@ Room page as the iPhone's (ADR 0078). Quick Share for files with Android phones,
 | AN-02 | The `kdeconnect` library: packets, the hello and the identity of protocol 8, the computer's certificate, TLS pinned, links both ways, pairing and its verification key (Android's vectors), payloads, UDP hellos; tested against a fake phone (TLS 1.2, P-384) on the loopback | Done |
 | AN-03 | `sherlockos-android`: the computer's key and the phones' pins in the keyring, listening and announcing on private networks only, links kept and tried again, pairing asked in a notification with the eight characters, `org.sherlockos.Android1`, started by the session; tested on the loopback against a fake phone, with a keyring in memory, and on a private bus | Done |
 | AN-04 | Notifications: every one of the phone's, no application filtered, with its picture; the phone's buttons, dismissed both ways, those already there at the link quiet; muted per application by `phone.conf`'s `muted` (the iPhone's list, by Android package); the plugins of `sherlockos-android` | Done |
-| AN-04b | « Répondre » from the notification: an inline reply in the desktop's notifications (Plasma's `inline-reply` action and `NotificationReplied` signal), sent to the phone with `kdeconnect.notification.reply`; the per-application « Muet » switches in AN-05's page | Planned |
+| AN-04b | « Répondre » from the notification: an inline reply in the desktop's notifications (Plasma's `inline-reply` action and `NotificationReplied` signal, the field in the bubble with the keyboard), sent to the phone with `kdeconnect.notification.reply`; the iPhone's messages answered the same way (MAP's `Send`) | Done |
 | AN-05 | Control Room › « Téléphone », Android: the set-up in French (the QR code to KDE Connect, the same Wi-Fi, the eight characters), the phones nearby, « Ajouter par adresse IP », the paired phone's state and parts, « Faire sonner », the applications muted, « Oublier ce téléphone »; the phone's signal (`kdeconnect.connectivity_report`) | Planned |
 | AN-06 | The battery with its charging fed into the shared « Batteries » surface (`org.sherlockos.BatterySource.KdeConnect`, PH-01), listed while the phone is linked; « Faire sonner » (`Ring` on `org.sherlockos.Android1`, the button in AN-05's page) | Done |
 | AN-07 | The phone's music on the desktop: the phone's player that plays as an MPRIS player of the session (`org.mpris.MediaPlayer2.kdeconnect_<device>`), shown by the bar's card and driven by its buttons, the media keys and the earbuds' | Done |
-| AN-07b | The clipboard both ways (a switch, on), which needs the compositor to give the shell socket the copied text and take one (`sherlock_clipboard_history_v1` version 2); the desktop's players on the phone | Planned |
-| AN-08 | Messages: the SMS and MMS history and sending, in « Téléphone » as a backend beside MAP (after PL-04, PL-07) | Planned |
-| AN-09 | Calls: ringing, missed, the caller's name, « Couper la sonnerie »; answering stays HFP's (after PL-06) | Planned |
+| AN-07b | The clipboard both ways (a switch, on), which needs the compositor to give the shell socket the copied text and take one (`sherlock_clipboard_history_v1` version 2); the desktop's players on the phone | Done |
+| AN-08 | Messages: the SMS and MMS history and sending, in « Téléphone » as a backend beside MAP (after PL-04, PL-07) | Done |
+| AN-09 | Calls: ringing, missed, the caller's name, « Couper la sonnerie »; answering stays HFP's (after PL-06) | Done |
 | AN-10 | Files over KDE Connect: received into « Téléchargements » (a bar, « Afficher dans Evidence »), texts and links shown; sent from the sharing agent's picker, where the linked phones come first beside the Apple devices, reached by « Envoyer à un appareil… » in Evidence, the desktop and the launcher | Done |
-| AN-11 | The phone as touchpad and keyboard through the compositor; the commands the phone may run, listed by the user | Planned |
-| AN-12 | The `quick-share` library: the mDNS service and endpoint, UKEY2, the secure channel, the frames, the four-digit code; tested against a fake peer | Planned |
-| AN-13 | Quick Share receiving in `sherlockos-share`: the same « Recevoir » window as AirDrop's, the BLE advertisement for its length only, the request's sheet with the code | Planned |
-| AN-14 | Quick Share sending: Android devices beside Apple ones in the same picker, from Evidence, the launcher and the Dock | Planned |
+| AN-11 | The phone as touchpad and keyboard through the compositor; the commands the phone may run, listed by the user | Done |
+| AN-12 | The `quick-share` library: the mDNS service and endpoint, UKEY2, the secure channel, the frames, the four-digit code; receiving and sending; tested against itself and a fake phone on the loopback | Done |
+| AN-13 | Quick Share receiving in `sherlockos-share`: the same « Recevoir » window and tile as AirDrop's, on every computer (no card needed); mDNS (`mdns-sd`) and the BLE `FE2C` advertisement for its length only; the request's sheet with the four digits; « Recevoir de quel appareil ? » when one card would cut the Wi-Fi Quick Share needs; tested on the loopback, BLE against a fake BlueZ | Done |
+| AN-14 | Quick Share sending: Android devices found by mDNS (the BLE advertisement waking the phones) beside the linked phones and the Apple devices in the same picker, the four digits while the device answers; « Envoyer à un appareil… » offered on every computer (Evidence, the desktop, the launcher) | Done |
 | AN-15 | Quick Share with Galaxy phones: the QR code | Planned |
 | AN-16 | Samsung's extras (`scrcpy`, the set-up's advice for One UI), what is not possible said, the owner's test plan with an Android phone and a Galaxy | Planned |
 
@@ -984,8 +985,8 @@ Room's search, kept in its program's settings file, and keeps today's look by de
 | PZ-13 | Video wallpapers: `video` of `wallpaper.conf` played in a loop without sound over its still (`path`), with the fit modes; mpv out of the compositor, in bubblewrap's sandbox, decoding on the GPU (VA-API, NVDEC), its window's dmabuf drawn as the wallpaper without a copy; paused while locked or dark; the benchmark and the plan in `docs/appearance.md`, ADR 0080 | Done (#1384) |
 | PZ-14 | The video's power: paused under a fullscreen or maximized window on every screen, while a game shows, in the game mode, on battery (`video-on-battery`: always, below a percentage, never); a lower frame rate (`video-fps`); its cost measured (`measure_the_cost_of_a_video_wallpaper`) | Done (#1393) |
 | PZ-15 | « Apparence »: « Ajouter une vidéo… » (file chooser), the still and a short preview made by mpv in its sandbox, video tiles animated on hover, « Retirer de la liste », « Vidéo sur batterie », « Fluidité de la vidéo », found by search | Done (#1398) |
-| PZ-16 | « Ajouter depuis un lien… »: yt-dlp downloads the video alone, at the screen's height at most, without cookies, into a cache of its own, with its progress and its errors in French; the cache's size, « Supprimer » | Planned |
-| PZ-17 | A collection of free animated wallpapers, if their licences are clean and their size reasonable; otherwise none | Planned |
+| PZ-16 | « Ajouter depuis un lien… »: yt-dlp downloads the video alone, at the screen's height at most, without cookies, into a cache of its own, in bubblewrap's sandbox with the home folder hidden, with its progress and its errors in French; the cache's size, « Supprimer » | Done (#1405) |
+| PZ-17 | A collection of free animated wallpapers, if their licences are clean and their size reasonable; otherwise none: none, the licences found forbid redistribution or are not loops, and the size would weigh on every image (`docs/appearance.md`) | Done (#1417) |
 
 ## Beyond the first beta
 

@@ -134,6 +134,8 @@ pub struct Bar {
     widths: HashMap<Id, f32>,
     /// The logical width of the screen each surface is on, when the compositor gives it.
     screens: HashMap<Id, f32>,
+    /// The agenda under the calendar, as read last (lot IC-11).
+    pub agenda: crate::agenda::Agenda,
     /// The month the calendar shows.
     pub month: Option<Month>,
     /// What the notification centre shows.
@@ -283,6 +285,8 @@ pub enum Message {
     Page(bool),
     /// The history of the notification daemon, or why it could not be read.
     History(Result<Vec<Entry>, String>),
+    /// The calendars' events read (lot IC-11).
+    Agenda(Option<crate::agenda::Raw>),
     /// The daemon says the history changed.
     HistoryChanged,
     /// « Tout effacer ».
@@ -384,7 +388,15 @@ impl Bar {
         };
         // « Verr. Maj activé » under the Wi-Fi password (lot D-80d).
         bar.quick.caps_lock = sherlock_ui::caps_lock::CapsLock::session();
-        (bar, pins::load())
+        // The sharing agent from the start of the session (lot AN-14): it writes the marker
+        // that offers « Envoyer à un appareil… » in Evidence, the desktop and the launcher.
+        let share = Task::perform(crate::apple::wake(), |done| {
+            if let Err(error) = done {
+                tracing::info!(%error, "the sharing agent did not start");
+            }
+            Message::Pointer
+        });
+        (bar, Task::batch([pins::load().chain(load_agenda()), share]))
     }
 
     /// What the connectivity check says: a captive portal behind a connection opens its page
@@ -642,6 +654,10 @@ impl Bar {
                     note.log();
                 }
             }
+            Message::Agenda(raw) => {
+                self.agenda =
+                    crate::agenda::build(raw.as_ref(), now_seconds(), &crate::agenda::local);
+            }
             Message::Clock(time) => {
                 let minute = |t: &LocalTime| (t.day, t.hour, t.minute);
                 let new_minute = self.clock.as_ref().map(minute) != Some(minute(&time));
@@ -651,7 +667,13 @@ impl Bar {
                 // moon and the tile agree, and a read never overtakes a click (Q-83). Not at
                 // each second the clock may show.
                 if new_minute {
-                    return self.quick.read_do_not_disturb().map(Message::Quick);
+                    let dnd = self.quick.read_do_not_disturb().map(Message::Quick);
+                    // The agenda every five minutes (lot IC-11).
+                    let every = crate::agenda::EVERY.as_secs() / 60;
+                    if u64::from(time.minute) % every == 0 {
+                        return dnd.chain(load_agenda());
+                    }
+                    return dnd;
                 }
             }
             Message::Settings(settings) => {
@@ -1126,6 +1148,8 @@ impl Bar {
         panel::reserve_screen(self.screen_height());
         // Room for « En cours de lecture » when a player is there as the popup opens (D-79).
         panel::reserve_media(self.media.players.any());
+        // Room for the agenda as it was read last (lot IC-11).
+        panel::reserve_agenda(self.agenda.lines());
         self.panel_shared = self.animates();
         self.swap = None;
         let shared = self.panel_shared;
@@ -1234,7 +1258,7 @@ impl Bar {
                 // The list read next is there whole: only what changes while it shows moves.
                 self.shown = history::Shown::default();
                 let media = self.media.set_open(true).map(Message::Media);
-                load_history().chain(media)
+                load_history().chain(media).chain(load_agenda())
             }
         }
     }
@@ -1581,7 +1605,7 @@ impl Bar {
                 let today = panel::today(self.clock.as_ref());
                 let month = self.month.or_else(|| today.map(Month::of));
                 let calendar = match month {
-                    Some(month) => panel::calendar(month, today),
+                    Some(month) => panel::calendar(month, today, &self.agenda),
                     None => iced::widget::space().into(),
                 };
                 let width = panels::CENTER_WIDTH;
@@ -1590,7 +1614,7 @@ impl Bar {
                 let card = self.media.there();
                 let (center, all) = panel::calendar_heights(card);
                 let mut glasses =
-                    iced::widget::column![panel::glass(calendar, width, panels::CALENDAR_HEIGHT)]
+                    iced::widget::column![panel::glass(calendar, width, panel::calendar_height())]
                         .spacing(panels::PANEL_GAP);
                 if card {
                     let pose = self.media.pose(animated::clock());
@@ -2164,6 +2188,17 @@ fn default_browser() -> Option<String> {
     let list = mime_apps::MimeApps::load(&dirs, &desktops);
     let id = list.defaults("x-scheme-handler/https").into_iter().next()?;
     Some(id.strip_suffix(".desktop").unwrap_or(&id).to_owned())
+}
+
+/// The calendars' events, from the iCloud service (lot IC-11).
+fn load_agenda() -> Task<Message> {
+    Task::perform(crate::agenda::read(now_seconds()), Message::Agenda)
+}
+
+fn now_seconds() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0))
 }
 
 fn load_history() -> Task<Message> {

@@ -92,6 +92,10 @@ pub const MONTH_ROW: f32 = 32.0;
 pub const WEEKDAY_ROW: f32 = 22.0;
 pub const CALENDAR_GAP: f32 = 8.0;
 pub const AGENDA_HEIGHT: f32 = 56.0;
+/// Each line of the agenda past its first (lot IC-11): a day's name or an event.
+pub const AGENDA_LINE: f32 = 22.0;
+/// The most lines the agenda shows.
+pub const AGENDA_LINES: usize = 8;
 /// Weeks shown: always six, so that the panel keeps its height from one month to the next.
 pub const WEEKS: usize = 6;
 pub const CALENDAR_WIDTH: f32 = 2.0 * (PADDING + metrics::BORDER_WIDTH) + 7.0 * DAY_CELL;
@@ -417,7 +421,16 @@ pub mod text {
     pub const PREVIOUS_MONTH: Tr = Tr("panel-previous-month");
     pub const NEXT_MONTH: Tr = Tr("panel-next-month");
     pub const AGENDA: Tr = Tr("panel-agenda");
-    pub const AGENDA_SOON: Tr = Tr("panel-agenda-soon");
+    /// The agenda under the calendar (lot IC-11): no calendar connected, and the link to
+    /// Control Room's « Calendriers et contacts ».
+    pub const AGENDA_SETUP: Tr = Tr("panel-agenda-setup");
+    pub const AGENDA_CALENDARS: Tr = Tr("panel-agenda-calendars");
+    pub const AGENDA_TODAY: Tr = Tr("panel-agenda-today");
+    pub const AGENDA_TOMORROW: Tr = Tr("panel-agenda-tomorrow");
+    /// The time of a day's event.
+    pub const AGENDA_ALL_DAY: Tr = Tr("panel-agenda-all-day");
+    pub const AGENDA_NOTHING_TODAY: Tr = Tr("panel-agenda-nothing-today");
+    pub const AGENDA_NOTHING: Tr = Tr("panel-agenda-nothing");
 
     /// Quick settings.
     pub const WIFI: Tr = Tr("panel-wifi");
