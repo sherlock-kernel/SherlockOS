@@ -537,6 +537,9 @@ package_sherlockos-base() {
     # sound crackled under load, in games first.
     rtkit
     xdg-desktop-portal xdg-desktop-portal-gtk gnome-keyring
+    # wl-copy and wl-paste: the clipboard of command-line programs under Wayland (an image pasted
+    # into a terminal program such as Claude Code is read through wl-paste).
+    wl-clipboard
     # The accounts of Control Room's Users page, started by D-Bus when asked (lot D-26r).
     accountsservice
     noto-fonts noto-fonts-emoji inter-font ttf-jetbrains-mono

@@ -220,7 +220,7 @@ impl App {
                 self.home.open = false;
                 self.home.shown = false;
                 if self.tabs.is_empty() {
-                    return iced::exit();
+                    return self.close_window();
                 }
                 self.after_focus_change();
             }

@@ -48,6 +48,8 @@ phone-settings-state-unavailable = Unavailable. This computer has no Bluetooth a
 phone-settings-state-calls-unavailable = Unavailable. PipeWire does not handle Bluetooth calls on this computer.
 phone-settings-state-contacts-refused = Refused by the iPhone. Turn on "Sync Contacts" in its Bluetooth settings.
 phone-settings-state-refused = Refused by the iPhone.
+phone-settings-state-classic = Not received yet: the iPhone is paired over classic Bluetooth only, and it sends its notifications over Bluetooth Low Energy only. On the iPhone, in Settings › Bluetooth, tap ⓘ next to this computer, then "Forget This Device". Then tap this computer under "Other Devices", confirm the code on both sides and turn on "Share System Notifications".
+phone-settings-state-allow = Linked to the iPhone, which does not send its notifications yet. On the iPhone, in Settings › Bluetooth, tap ⓘ next to this computer and turn on "Share System Notifications".
 phone-settings-service-stopped = The Phone service does not answer. Log out, then log in again.
 
 # The iPhone's applications.

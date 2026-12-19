@@ -218,6 +218,9 @@ impl App {
         if let Some(x) = self.home.menu {
             layers.push(self.new_tab_menu(x));
         }
+        if let Some(menu) = self.tab_menu {
+            layers.push(self.tab_menu_layer(menu));
+        }
         // What a shortcut or a menu entry just did (lot UX-33): « Copié », for a moment.
         layers.push(sherlock_ui::confirm::layer(&self.said));
         stack(layers).into()
@@ -400,8 +403,16 @@ impl App {
             let name = row![name, cross]
                 .spacing(look::TAB_CLOSE_GAP)
                 .align_y(Alignment::Center);
-            let tab_button = button(container(name).center_y(Length::Fill))
-                .padding([0.0, look::TAB_PADDING])
+            // Shown at the press, as in a browser, and held: dragged along the bar or out of
+            // it (`tabs`). The cross keeps its own press.
+            let held = mouse_area(
+                container(name)
+                    .center_y(Length::Fill)
+                    .padding([0.0, look::TAB_PADDING]),
+            )
+            .on_press(Message::TabPress(index));
+            let tab_button = button(held)
+                .padding(0)
                 .height(Length::Fill)
                 .on_press(Message::SelectTab(index))
                 .style(look::tab(active));
@@ -409,6 +420,7 @@ impl App {
             // pointer, which then never enters it.
             let tab_button = mouse_area(tab_button)
                 .on_middle_press(Message::CloseTab(index))
+                .on_right_press(Message::TabMenu(index))
                 .on_enter(Message::HoverTab(index, true))
                 .on_move(move |_| Message::HoverTab(index, true))
                 .on_exit(Message::HoverTab(index, false));
@@ -420,11 +432,20 @@ impl App {
                 None if active => line.style(look::tab_line),
                 None => line,
             };
-            tabs = tabs.push(
+            // Where a tab carried over the bar would go: a line before this one.
+            if self.tab_slot == Some(index) {
+                tabs = tabs.push(slot_mark());
+            }
+            tabs = tabs.push(crate::place::Placed::tab(
+                index,
+                &self.tab_places,
                 column![tab_button, line]
                     .width(Length::Shrink)
                     .max_width(look::TAB_MAX_WIDTH),
-            );
+            ));
+        }
+        if self.tab_slot.is_some_and(|slot| slot >= self.tabs.len()) {
+            tabs = tabs.push(slot_mark());
         }
         let (width, height) = look::NEW_TAB_BUTTON;
         let plus =
@@ -1510,6 +1531,36 @@ impl App {
     }
 
     /// The right-click menu where it was asked, over a veil that closes it.
+    /// A tab's right-click menu (`tabs`): the tab into a window of its own, as in Chrome,
+    /// Firefox and Safari, and its closing.
+    fn tab_menu_layer(&self, menu: crate::tabs::TabMenu) -> Element<'_, Message> {
+        let several = self.tabs.len() > 1;
+        let entries: Vec<Element<'_, Message>> = vec![
+            ui::menu_item(
+                t::MOVE_TAB_TO_WINDOW.get(),
+                Trailing::None,
+                several.then_some(Message::MoveTabToWindow(menu.index)),
+            )
+            .into(),
+            ui::menu_separator(),
+            ui::menu_item(
+                t::CLOSE_TAB.get(),
+                Trailing::None,
+                Some(Message::CloseTab(menu.index)),
+            )
+            .into(),
+        ];
+        let panel = ui::floating_menu(entries, look::MENU_WIDTH);
+        let veil = mouse_area(container(space()).width(Length::Fill).height(Length::Fill))
+            .on_press(Message::CloseTabMenu)
+            .on_right_press(Message::CloseTabMenu);
+        let x = menu
+            .x
+            .clamp(0.0, (self.size.width - look::MENU_WIDTH).max(0.0));
+        let y = metrics::TITLE_BAR_HEIGHT + look::TAB_BAR_HEIGHT;
+        self.arriving(Overlay::TabMenu, veil, panel, (x, y))
+    }
+
     fn menu_layer(&self, menu: &Menu) -> Element<'_, Message> {
         let item =
             |label: &'static str, keys: Option<Tr>, action: MenuAction| -> Element<'_, Message> {
@@ -1630,4 +1681,13 @@ fn entries_count(menu: &Menu) -> (usize, usize) {
 /// The id of the list of blocks of pane `pane`, that the keyboard scrolls (lot T-09).
 pub fn blocks_id(pane: PaneId) -> iced::widget::Id {
     iced::widget::Id::from(format!("blocks-{pane}"))
+}
+
+/// Where a tab carried over the bar would go: a line of the accent between two tabs.
+fn slot_mark<'a>() -> Element<'a, Message> {
+    let line = container(space())
+        .width(look::TAB_LINE * 2.0)
+        .height(look::TAB_BAR_HEIGHT / 2.0)
+        .style(look::dot(color::palette().accent));
+    container(line).center_y(Length::Fill).into()
 }

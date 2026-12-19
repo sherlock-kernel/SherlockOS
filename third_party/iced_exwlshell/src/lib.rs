@@ -14,6 +14,7 @@ mod window;
 
 pub mod settings;
 mod surface_regions;
+pub mod toplevels;
 
 pub use surface_regions::{
     BlurOpacity, BlurOpacitySink, BlurRegions, InputRegionActions, IntoRegionAction,

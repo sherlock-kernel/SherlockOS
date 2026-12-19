@@ -6,6 +6,7 @@ terminal-maximize = Maximize
 terminal-close = Close
 terminal-new-tab = New tab
 terminal-close-tab = Close tab
+terminal-move-tab-to-window = Move to new window
 terminal-tab-number = Tab { $number }
 terminal-copy = Copy
 terminal-paste = Paste

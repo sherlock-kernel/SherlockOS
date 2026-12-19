@@ -30,26 +30,30 @@ pub enum Overlay {
     Menu,
     /// The menu of the tab bar's « + ».
     NewTabMenu,
+    /// A tab's menu.
+    TabMenu,
 }
 
 impl Overlay {
     /// How it arrives: a menu faster than a sheet.
     pub fn appear(self) -> Appear {
         match self {
-            Self::Menu | Self::NewTabMenu => Appear::MENU,
+            Self::Menu | Self::NewTabMenu | Self::TabMenu => Appear::MENU,
             _ => Appear::SHEET,
         }
     }
 
     fn is_menu(self) -> bool {
-        matches!(self, Self::Menu | Self::NewTabMenu)
+        matches!(self, Self::Menu | Self::NewTabMenu | Self::TabMenu)
     }
 }
 
 impl App {
     /// The overlay on top of the others, as `view` stacks them.
     pub fn overlay_open(&self) -> Option<Overlay> {
-        if self.home.menu.is_some() {
+        if self.tab_menu.is_some() {
+            Some(Overlay::TabMenu)
+        } else if self.home.menu.is_some() {
             Some(Overlay::NewTabMenu)
         } else if self.menu.is_some() {
             Some(Overlay::Menu)

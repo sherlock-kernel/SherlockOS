@@ -477,6 +477,8 @@ pub mod text {
     pub const CLOSE: Tr = Tr("terminal-close");
     pub const NEW_TAB: Tr = Tr("terminal-new-tab");
     pub const CLOSE_TAB: Tr = Tr("terminal-close-tab");
+    /// A tab's menu: the tab torn off into a window of its own.
+    pub const MOVE_TAB_TO_WINDOW: Tr = Tr("terminal-move-tab-to-window");
     pub const COPY: Tr = Tr("terminal-copy");
     pub const PASTE: Tr = Tr("terminal-paste");
     pub const SELECT_ALL: Tr = Tr("terminal-select-all");

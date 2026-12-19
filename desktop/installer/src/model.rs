@@ -111,8 +111,8 @@ pub enum Problem {
     PasswordsDiffer,
     /// The computer's name is not a host name (`valid_hostname`).
     BadHostname,
-    /// Beside Windows, but no size chosen yet (Windows not read, or refused).
-    NoWindowsSize,
+    /// Beside another system, but no size chosen yet (the system not read, or refused).
+    NoSize,
 }
 
 /// How SherlockOS goes on the disk.
@@ -120,8 +120,11 @@ pub enum Problem {
 pub enum DiskMode {
     #[default]
     Erase,
-    /// Beside Windows, shrunk to make room (ADR 0049).
+    /// Beside another system, shrunk to make room: Windows (ADR 0049), or another Linux
+    /// system (lot S-41c).
     Beside,
+    /// In the disk's free space, nothing shrunk (lot S-41c).
+    Free,
 }
 
 /// The keyboard proposed for a language: SherlockOS is in English by default, with the US layout;
@@ -149,8 +152,8 @@ pub struct Choices {
     pub mode: DiskMode,
     /// SherlockOS's partition encrypted, its passphrase the account's password (ADR 0050).
     pub encrypt: bool,
-    /// Beside Windows: its partition and the size it keeps.
-    pub windows: Option<(std::path::PathBuf, u64)>,
+    /// Beside another system: its partition and the size it keeps.
+    pub shrink: Option<(std::path::PathBuf, u64)>,
     pub full_name: String,
     pub user: String,
     /// The user typed a user name of their own: it no longer follows the full name.
@@ -175,7 +178,7 @@ impl Default for Choices {
             disk: None,
             mode: DiskMode::Erase,
             encrypt: false,
-            windows: None,
+            shrink: None,
             full_name: String::new(),
             user: String::new(),
             user_edited: false,
@@ -195,8 +198,8 @@ impl Choices {
             Page::Disk => match &self.disk {
                 None => Err(Problem::NoDisk),
                 Some(disk) if disk.bytes < minimum => Err(Problem::DiskTooSmall),
-                Some(_) if self.mode == DiskMode::Beside && self.windows.is_none() => {
-                    Err(Problem::NoWindowsSize)
+                Some(_) if self.mode == DiskMode::Beside && self.shrink.is_none() => {
+                    Err(Problem::NoSize)
                 }
                 Some(_) => Ok(()),
             },
@@ -265,10 +268,11 @@ impl Choices {
                     DiskMode::Erase => Layout::Erase,
                     DiskMode::Beside => Layout::Beside {
                         shrink: self
-                            .windows
+                            .shrink
                             .clone()
                             .map(|(partition, bytes)| Shrink { partition, bytes }),
                     },
+                    DiskMode::Free => Layout::Beside { shrink: None },
                 },
             },
             system: System {
@@ -508,17 +512,14 @@ mod tests {
     }
 
     #[test]
-    fn beside_windows_needs_a_size() {
+    fn beside_another_system_needs_a_size() {
         let mut choices = Choices {
             disk: Some(disk(500 << 30)),
             mode: DiskMode::Beside,
             ..Choices::default()
         };
-        assert_eq!(
-            choices.check(Page::Disk, 10 << 30),
-            Err(Problem::NoWindowsSize)
-        );
-        choices.windows = Some((PathBuf::from("/dev/nvme0n1p3"), 300 << 30));
+        assert_eq!(choices.check(Page::Disk, 10 << 30), Err(Problem::NoSize));
+        choices.shrink = Some((PathBuf::from("/dev/nvme0n1p3"), 300 << 30));
         assert_eq!(choices.check(Page::Disk, 10 << 30), Ok(()));
         choices.set_full_name("Alex".into());
         let hash = "$6$saltsalt$0123456789abcdefghijklmnopqrstuvwxyz".to_owned();
@@ -528,6 +529,25 @@ mod tests {
             Plan::parse(&json).unwrap().target.layout,
             Layout::Beside { shrink: Some(Shrink { bytes, .. }) } if bytes == 300 << 30
         ));
+    }
+
+    /// In the free space: nothing shrunk, SherlockOS in the largest free space.
+    #[test]
+    fn the_free_space_shrinks_nothing() {
+        let mut choices = Choices {
+            disk: Some(disk(500 << 30)),
+            mode: DiskMode::Free,
+            ..Choices::default()
+        };
+        assert_eq!(choices.check(Page::Disk, 10 << 30), Ok(()));
+        choices.set_full_name("Alex".into());
+        let hash = "$6$saltsalt$0123456789abcdefghijklmnopqrstuvwxyz".to_owned();
+        let plan = choices.plan(hash, None).unwrap();
+        let json = serde_json::to_string(&plan).unwrap();
+        assert_eq!(
+            Plan::parse(&json).unwrap().target.layout,
+            Layout::Beside { shrink: None }
+        );
     }
 
     #[test]

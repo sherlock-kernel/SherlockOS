@@ -7,6 +7,7 @@ terminal-maximize = Agrandir
 terminal-close = Fermer
 terminal-new-tab = Nouvel onglet
 terminal-close-tab = Fermer l'onglet
+terminal-move-tab-to-window = Déplacer vers une nouvelle fenêtre
 terminal-tab-number = Onglet { $number }
 terminal-copy = Copier
 terminal-paste = Coller

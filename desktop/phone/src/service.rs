@@ -70,12 +70,34 @@ pub struct Paths {
     pub wpctl: Option<PathBuf>,
 }
 
-/// The ANCS link in use.
+/// The ANCS link in use. It is up only while BlueZ notifies its characteristics
+/// (`ancs.notifying`): BlueZ accepts a `StartNotify` without an LE link, and only queues it.
 #[derive(Debug, Clone)]
 struct Link {
     ancs: Ancs,
-    subscribed: bool,
+    asked: Asked,
 }
+
+impl Link {
+    fn up(&self) -> bool {
+        self.ancs.notifying
+    }
+}
+
+/// Where the `StartNotify`s of a link are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    /// To be asked.
+    No,
+    /// A thread asks.
+    Running,
+    /// BlueZ took them: it notifies now, or as soon as the iPhone's LE link is up.
+    Accepted,
+}
+
+/// BlueZ's answer to a `StartNotify` it holds already for this client, waiting for the LE
+/// link: the subscription is pending, not failed.
+pub const IN_PROGRESS: &str = "org.bluez.Error.InProgress";
 
 /// Why the service stopped.
 #[derive(Debug)]
@@ -407,19 +429,30 @@ impl Service {
                 self.publish().await;
             }
             Input::Subscribed(device, result) => {
-                match (&mut self.link, result) {
-                    (Some(link), Ok(())) if link.ancs.device == device => {
-                        tracing::info!(device, "ANCS subscribed: the iPhone's notifications come");
-                        link.subscribed = true;
+                let link = self.link.as_mut().filter(|l| l.ancs.device == device);
+                match (link, result) {
+                    (Some(link), Ok(())) => {
+                        link.asked = Asked::Accepted;
+                        if link.up() {
+                            tracing::info!(
+                                device,
+                                "ANCS notifying: the iPhone's notifications come"
+                            );
+                        } else {
+                            tracing::info!(
+                                device,
+                                "ANCS asked: BlueZ notifies once the iPhone's LE link is up"
+                            );
+                        }
                     }
-                    (_, Err(error)) => {
+                    (link, Err(error)) => {
                         tracing::warn!(device, %error, "ANCS not subscribed");
-                        if self.link.as_ref().is_some_and(|l| l.ancs.device == device) {
-                            self.link = None;
+                        if let Some(link) = link {
+                            link.asked = Asked::No;
                         }
                         self.failed = Some((device, Instant::now()));
                     }
-                    _ => {}
+                    (None, Ok(())) => {}
                 }
                 self.dirty = true;
                 self.publish().await;
@@ -460,11 +493,9 @@ impl Service {
             .member()
             .is_some_and(|m| m.as_str() == "PropertiesChanged");
         let path = header.path().map(|p| p.to_string()).unwrap_or_default();
-        let link = self
-            .link
-            .as_ref()
-            .filter(|l| l.subscribed)
-            .map(|l| l.ancs.clone());
+        // The values of the link's characteristics, notified; their `Notifying`, or anything
+        // else of BlueZ, read again at the next tick.
+        let link = self.link.as_ref().map(|l| l.ancs.clone());
         if is_value && let Some(ancs) = link {
             let source = if path == ancs.notification_source {
                 Some(true)
@@ -479,17 +510,14 @@ impl Service {
                     std::collections::HashMap<String, OwnedValue>,
                     Vec<String>,
                 );
-                let Ok((interface, changed, _)) = message.body().deserialize::<Changed>() else {
-                    return;
-                };
+                let body = message.body();
+                let changed = body.deserialize::<Changed>().ok();
                 let value: Option<Vec<u8>> = changed
-                    .get("Value")
-                    .and_then(|v| v.try_clone().ok())
+                    .filter(|(interface, ..)| interface == bluez::CHARACTERISTIC)
+                    .and_then(|(_, changed, _)| changed.get("Value")?.try_clone().ok())
                     .and_then(|v| Vec::<u8>::try_from(v).ok());
-                if interface != bluez::CHARACTERISTIC {
-                    return;
-                }
                 let Some(value) = value else {
+                    self.dirty = true;
                     return;
                 };
                 let now = Instant::now();
@@ -525,45 +553,53 @@ impl Service {
         let on = self.config.notifications;
         let wanted = self.view.ancs.clone().filter(|_| on);
         let now = Instant::now();
-        // The link: kept, changed or dropped.
-        let same = match (&self.link, &wanted) {
-            (Some(link), Some(ancs)) => {
-                link.ancs == *ancs || {
-                    // A change of battery or name keeps the subscription.
-                    link.ancs.device == ancs.device
-                        && link.ancs.notification_source == ancs.notification_source
-                        && link.ancs.data_source == ancs.data_source
-                        && link.ancs.control_point == ancs.control_point
-                        && ancs.paired
+        // The link: kept (a change of battery, name or links keeps it), changed or dropped.
+        let wanted = wanted.filter(|a| a.paired);
+        match (&mut self.link, wanted) {
+            (Some(link), Some(ancs)) if link.ancs.same_as(&ancs) => {
+                let was = std::mem::replace(&mut link.ancs, ancs);
+                let device = link.ancs.device.clone();
+                if !was.notifying && link.up() {
+                    tracing::info!(device, "ANCS notifying: the iPhone's notifications come");
+                }
+                let dropped = was.notifying && !link.ancs.notifying;
+                if dropped {
+                    tracing::info!(device, "ANCS no longer notified: asked again");
+                    self.center.unlinked();
+                }
+                // The notifications dropped, or the LE link came back: asked again, BlueZ
+                // answering `InProgress` while it still holds the first ask.
+                let returned = !was.le.connected && link.ancs.le.connected;
+                if (dropped || returned) && link.asked == Asked::Accepted {
+                    link.asked = Asked::No;
                 }
             }
-            (None, None) => true,
-            _ => false,
-        };
-        if !same {
-            if self.link.take().is_some() {
-                tracing::info!("the ANCS link went");
-                self.center.unlinked();
-            }
-            if let Some(ancs) = wanted.filter(|a| a.paired) {
-                let failed_lately = self
-                    .failed
-                    .as_ref()
-                    .is_some_and(|(d, at)| *d == ancs.device && now.duration_since(*at) < RETRY);
-                if !failed_lately {
-                    self.subscribe(&ancs);
-                    self.link = Some(Link {
-                        ancs,
-                        subscribed: false,
-                    });
+            (link, wanted) => {
+                if link.take().is_some() {
+                    tracing::info!("the ANCS link went");
+                    self.center.unlinked();
                 }
+                self.link = wanted.map(|ancs| Link {
+                    ancs,
+                    asked: Asked::No,
+                });
             }
-        } else if let (Some(link), Some(ancs)) = (&mut self.link, wanted.clone()) {
-            link.ancs = ancs;
         }
-        // An iPhone that offers ANCS without being paired: a pairing asked once, which the
-        // session's agent shows to the user (nothing pairs without his « Confirmer »).
-        if let Some(ancs) = self.view.ancs.as_ref().filter(|a| on && !a.paired)
+        if let Some(link) = self.link.as_mut().filter(|l| l.asked == Asked::No) {
+            let failed_lately = self
+                .failed
+                .as_ref()
+                .is_some_and(|(d, at)| *d == link.ancs.device && now.duration_since(*at) < RETRY);
+            if !failed_lately {
+                link.asked = Asked::Running;
+                let ancs = link.ancs.clone();
+                self.subscribe(&ancs);
+            }
+        }
+        // An iPhone that offers ANCS without being bonded over LE, on an LE link: a pairing asked
+        // once, which the session's agent shows to the user (nothing pairs without his
+        // « Confirmer »). On a device bonded over BR/EDR only, BlueZ pairs the other bearer, LE.
+        if let Some(ancs) = self.view.ancs.as_ref().filter(|a| on && needs_pairing(a))
             && self.pair_asked.insert(ancs.device.clone())
         {
             self.pair(&ancs.device);
@@ -586,15 +622,21 @@ impl Service {
                 let result = [&ancs.data_source, &ancs.notification_source]
                     .into_iter()
                     .try_for_each(|path| {
-                        system
-                            .call_method(
-                                Some(bluez::SERVICE),
-                                path.as_str(),
-                                Some(bluez::CHARACTERISTIC),
-                                "StartNotify",
-                                &(),
-                            )
-                            .map(|_| ())
+                        let started = system.call_method(
+                            Some(bluez::SERVICE),
+                            path.as_str(),
+                            Some(bluez::CHARACTERISTIC),
+                            "StartNotify",
+                            &(),
+                        );
+                        match started {
+                            Ok(_) => Ok(()),
+                            Err(zbus::Error::MethodError(name, ..)) if name == IN_PROGRESS => {
+                                tracing::debug!(path, "ANCS: BlueZ holds the ask already");
+                                Ok(())
+                            }
+                            Err(error) => Err(error),
+                        }
                     })
                     .map_err(|e| e.to_string());
                 let _ = inputs.unbounded_send(Input::Subscribed(ancs.device, result));
@@ -634,7 +676,8 @@ impl Service {
             .adapter
             .clone()
             .filter(|_| self.view.advertises && self.view.powered);
-        let up = self.link.as_ref().is_some_and(|l| l.subscribed);
+        // Until BlueZ notifies: the iPhone opens its LE link to a computer that solicits ANCS.
+        let up = self.link.as_ref().is_some_and(Link::up);
         let wanted = adapter.filter(|_| self.config.notifications && !up);
         if wanted == self.advertised {
             return;
@@ -755,26 +798,18 @@ impl Service {
     }
 
     async fn publish(&self) {
-        let notifications = if !self.config.notifications {
-            Part::Off
-        } else if self.view.adapter.is_none() {
-            Part::Unavailable
-        } else if self.link.as_ref().is_some_and(|l| l.subscribed) {
-            Part::On
-        } else if self.view.ancs.as_ref().is_some_and(|a| !a.paired)
-            || self.link.as_ref().is_some_and(|l| !l.subscribed)
-        {
-            Part::Pairing
-        } else {
-            Part::Waiting
-        };
+        let notifications = notifications_part(
+            self.config.notifications,
+            &self.view,
+            self.link.as_ref().is_some_and(Link::up),
+        );
         self.give_battery().await;
         let phone = self.view.phone.as_ref();
         let new = State {
             phone: phone.map(|p| p.name.clone()).unwrap_or_default(),
             address: phone.map(|p| p.address.clone()).unwrap_or_default(),
             connected: phone.is_some_and(|p| p.connected)
-                || self.link.as_ref().is_some_and(|l| l.subscribed),
+                || self.link.as_ref().is_some_and(Link::up),
             notifications,
             messages: self.messages_part(),
             contacts: self.contacts_part(),
@@ -860,5 +895,36 @@ impl Service {
         if let Some(adapter) = self.advertised.take() {
             let _ = advertising::unregister(&self.system, &adapter).await;
         }
+    }
+}
+
+/// An ANCS whose device must be paired first: not paired at all, or on an LE link without an
+/// LE bond (an iPhone bonded over BR/EDR only).
+fn needs_pairing(ancs: &Ancs) -> bool {
+    !ancs.paired || (ancs.le.connected && !ancs.le.bonded)
+}
+
+/// The notifications' state, honestly: on only while BlueZ notifies the iPhone's ANCS.
+pub fn notifications_part(on: bool, view: &View, up: bool) -> Part {
+    let ancs = view.ancs.as_ref();
+    if !on {
+        Part::Off
+    } else if view.adapter.is_none() {
+        Part::Unavailable
+    } else if up {
+        Part::On
+    } else if ancs.is_some_and(needs_pairing) {
+        Part::Pairing
+    } else if ancs.is_some_and(|a| a.le.connected) {
+        Part::Allow
+    } else if view
+        .phone
+        .as_ref()
+        .is_some_and(|p| p.paired && p.connected && p.le.known && !p.le.bonded)
+    {
+        // Bonded and connected over BR/EDR only: this iPhone opens no LE link by itself.
+        Part::Classic
+    } else {
+        Part::Waiting
     }
 }
