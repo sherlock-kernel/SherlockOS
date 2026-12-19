@@ -355,6 +355,12 @@ pub enum Setting {
     PhoneContacts,
     PhoneApps,
     PhoneClear,
+    // The Android branch (lot AN-05).
+    PhoneAndroid,
+    PhoneAndroidAddress,
+    PhoneClipboard,
+    PhoneRing,
+    PhoneForget,
     ScreenOff,
     PowerProfile,
     Theme,
@@ -553,7 +559,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 222] = [
+    pub const ALL: [Self; 227] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -589,6 +595,11 @@ impl Setting {
         Self::PhoneContacts,
         Self::PhoneApps,
         Self::PhoneClear,
+        Self::PhoneAndroid,
+        Self::PhoneAndroidAddress,
+        Self::PhoneClipboard,
+        Self::PhoneRing,
+        Self::PhoneForget,
         Self::ScreenOff,
         Self::PowerProfile,
         Self::Theme,
@@ -833,6 +844,11 @@ impl Setting {
             Self::PhoneContacts => (Phone, ps::CONTACTS_SEARCH.get(), ps::WORDS.get()),
             Self::PhoneApps => (Phone, ps::APPS.get(), ps::WORDS.get()),
             Self::PhoneClear => (Phone, ps::DATA.get(), ps::WORDS.get()),
+            Self::PhoneAndroid => (Phone, ps::ANDROID.get(), ps::WORDS.get()),
+            Self::PhoneAndroidAddress => (Phone, ps::ANDROID_ADD_ADDRESS.get(), ps::WORDS.get()),
+            Self::PhoneClipboard => (Phone, ps::CLIPBOARD_SEARCH.get(), ps::WORDS.get()),
+            Self::PhoneRing => (Phone, ps::ANDROID_RING_SEARCH.get(), ps::WORDS.get()),
+            Self::PhoneForget => (Phone, ps::ANDROID_FORGET_SEARCH.get(), ps::WORDS.get()),
             Self::ScreenOff => (Energy, t::SCREEN_OFF.get(), t::SCREEN_OFF_WORDS.get()),
             Self::PowerProfile => (Energy, t::POWER_PROFILE.get(), t::PROFILE_WORDS.get()),
             Self::Theme => (Appearance, t::THEME.get(), t::THEME_WORDS.get()),
@@ -1281,9 +1297,14 @@ impl Setting {
                 Self::GamesOnDesktop => File::Games,
                 _ => return None,
             },
-            // `phone.conf` (lot PL-08); « Tout effacer » asks the service.
+            // `phone.conf` (lot PL-08); « Tout effacer » asks the service, and so do the
+            // Android phone's pairing, ringing and forgetting (lot AN-05).
             Page::Phone => match self {
-                Self::PhoneClear => return None,
+                Self::PhoneClear
+                | Self::PhoneAndroid
+                | Self::PhoneAndroidAddress
+                | Self::PhoneRing
+                | Self::PhoneForget => return None,
                 _ => File::Phone,
             },
             Page::Bluetooth => match self {

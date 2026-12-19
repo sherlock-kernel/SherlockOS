@@ -9,6 +9,7 @@
 //! - `secure`: the secure channel after it.
 //! - `wire`: one connection, its frames and payloads.
 //! - `receive` and `send`: both directions.
+//! - `qr`: sending to a phone that scanned the computer's QR code (Galaxy phones).
 //!
 //! Everything a device sends is untrusted: frames bounded to 5 MiB, bytes payloads to 1 MiB,
 //! names made safe, sizes checked against what was offered, nothing written before the user
@@ -17,6 +18,7 @@
 pub mod endpoint;
 pub mod names;
 pub mod proto;
+pub mod qr;
 pub mod receive;
 pub mod secure;
 pub mod send;
@@ -24,8 +26,9 @@ pub mod ukey2;
 pub mod wire;
 
 pub use endpoint::{Endpoint, Kind, Peer};
+pub use qr::QrKey;
 pub use receive::{Answer, Offer, Received, Receiving, receive};
-pub use send::send;
+pub use send::{send, send_signed};
 
 /// Why a transfer did not go through.
 #[derive(Debug)]

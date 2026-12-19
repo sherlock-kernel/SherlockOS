@@ -52,6 +52,7 @@ pub mod undo;
 mod view;
 pub mod views;
 pub mod watch;
+pub mod widths;
 
 #[cfg(test)]
 mod icon_bench;

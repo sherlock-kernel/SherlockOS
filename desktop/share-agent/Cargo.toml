@@ -23,6 +23,8 @@ iced = { version = "=0.14.0", default-features = false, features = [
     "crisp",
     "thread-pool",
     "wayland",
+    # The QR code a phone scans to receive by Quick Share (lot AN-15).
+    "qr_code",
 ] }
 iced_exwlshell = { version = "=0.21.4", default-features = false, features = ["macros"] }
 # Its theme following, its settings (workspace crate).

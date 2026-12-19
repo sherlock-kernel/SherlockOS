@@ -1151,6 +1151,10 @@ pub mod texts {
     pub const APPLE: Tr = Tr("cr-apple");
     pub const APPLE_ABOUT: Tr = Tr("cr-apple-about");
     pub const APPLE_NONE: Tr = Tr("cr-apple-none");
+    pub const APPLE_FROM_ANDROID: Tr = Tr("cr-apple-from-android");
+    pub const APPLE_FROM_ANDROID_HELP: Tr = Tr("cr-apple-from-android-help");
+    pub const APPLE_FROM_IPHONE: Tr = Tr("cr-apple-from-iphone");
+    pub const APPLE_FROM_IPHONE_HELP: Tr = Tr("cr-apple-from-iphone-help");
     pub const APPLE_RECEIVE_CARD: Tr = Tr("cr-apple-receive-card");
     pub const APPLE_THIS_CARD: Tr = Tr("cr-apple-this-card");
     pub const APPLE_RECEIVE: Tr = Tr("cr-apple-receive");

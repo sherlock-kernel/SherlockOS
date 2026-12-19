@@ -73,6 +73,8 @@ pub enum Shown {
         nearby: Vec<Device>,
         quick: bool,
     },
+    /// The QR code a phone scans to receive (lot AN-15), while it looks for the phone.
+    Code { count: usize, url: String },
     /// Sending to `name`: whether it accepted, the bytes sent; the four digits a Quick Share
     /// device shows too.
     Progress {
@@ -131,6 +133,8 @@ pub struct Outgoing {
     found: Vec<Found>,
     quick_sending: Option<(nearby_send::Sending, Device)>,
     pin: Option<String>,
+    /// The QR code shown (lot AN-15), and what it says.
+    code: Option<(quick_share::QrKey, String)>,
 }
 
 impl Outgoing {
@@ -169,7 +173,32 @@ impl Outgoing {
             found: Vec::new(),
             quick_sending: None,
             pin: None,
+            code: None,
         })
+    }
+
+    /// Shows a QR code for a phone to scan: a new key each time. True when the Quick Share
+    /// looking must start again for it.
+    pub fn show_code(&mut self) -> bool {
+        if self.quick_sending.is_some() || self.sending.is_some() {
+            return false;
+        }
+        match quick_share::QrKey::new() {
+            Ok(key) => {
+                let url = key.url();
+                self.code = Some((key, url));
+            }
+            Err(_) => {
+                tracing::warn!("Quick Share: no key for a QR code");
+                return false;
+            }
+        }
+        self.quick_since.is_none()
+    }
+
+    /// Back to the list.
+    pub fn hide_code(&mut self) {
+        self.code = None;
     }
 
     /// Looks for Quick Share devices for `BROWSE`: the beacons that look and announce go in
@@ -192,16 +221,38 @@ impl Outgoing {
         self.quick_since.is_some()
     }
 
-    /// A Quick Share device found, or found again with a new address.
-    pub fn found(&mut self, found: Found) {
-        if self.quick_sending.is_some() {
-            return;
+    /// A Quick Share device found, or found again with a new address. `Some` when it is the
+    /// phone that scanned the QR code shown: the files go to it at once, its name read.
+    pub fn found(&mut self, mut found: Found) -> Option<Found> {
+        if self.quick_sending.is_some() || self.sending.is_some() {
+            return None;
+        }
+        if let Some((key, _)) = &self.code {
+            match key.scanned(&found.info) {
+                Some(quick_share::qr::Scanned::Visible) if !found.name.is_empty() => {
+                    return Some(found);
+                }
+                Some(quick_share::qr::Scanned::Hidden(name)) => {
+                    found.name = owly_session::clean::name(&name);
+                    return Some(found).filter(|found| !found.name.is_empty());
+                }
+                _ => {}
+            }
+        }
+        if found.name.is_empty() {
+            return None;
         }
         if let Some(kept) = self.found.iter_mut().find(|f| f.id == found.id) {
             *kept = found;
         } else if self.found.len() < DEVICES_MAX {
             self.found.push(found);
         }
+        None
+    }
+
+    /// The QR code's key, for the sending to the phone that scanned it.
+    pub fn take_code(&mut self) -> Option<quick_share::QrKey> {
+        self.code.take().map(|(key, _)| key)
     }
 
     /// A Quick Share device gone from the network.
@@ -295,6 +346,12 @@ impl Outgoing {
             .as_ref()
             .map(|(_, device)| device)
             .or(self.quick_sending.as_ref().map(|(_, device)| device));
+        if let (None, Some((_, url))) = (sending, &self.code) {
+            return Shown::Code {
+                count: self.files.len(),
+                url: url.clone(),
+            };
+        }
         match sending {
             Some(device) => Shown::Progress {
                 name: device.name.clone(),
@@ -364,9 +421,11 @@ impl Outgoing {
 
     /// Reads the processes; `Some` once it is over.
     pub fn step(&mut self, owly: &Owly, now: Instant) -> Option<Ended> {
-        if self
-            .quick_since
-            .is_some_and(|since| now.saturating_duration_since(since) >= BROWSE)
+        // The phone that scans the code is looked for as long as it is shown.
+        if self.code.is_none()
+            && self
+                .quick_since
+                .is_some_and(|since| now.saturating_duration_since(since) >= BROWSE)
         {
             self.beacons.stop();
             self.quick_since = None;

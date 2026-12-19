@@ -9,7 +9,6 @@ use iced::{Alignment, Element, Length};
 use sherlock_ui::animated::hoverable;
 use sherlock_ui::component as ui;
 use sherlock_ui::ellipsis::ellipsis;
-use sherlock_ui::evidence as more;
 use sherlock_ui::icon::Icon;
 use sherlock_ui::scroll::scroll;
 use sherlock_ui::texts::evidence as t;
@@ -17,9 +16,10 @@ use sherlock_ui::{color, metrics, theme, typography};
 
 use crate::app::{App, DirColumn, LIST, Location, Message};
 use crate::listing::{Entry, Kind};
+use crate::widths::{self, Edge};
 
 /// The name of a folder, for the header of its column.
-fn folder_name(dir: &std::path::Path) -> String {
+pub(crate) fn folder_name(dir: &std::path::Path) -> String {
     dir.file_name().map_or_else(
         || t::ROOT.get().to_owned(),
         |name| crate::pathbar::visible(&name.to_string_lossy()).into_owned(),
@@ -87,11 +87,12 @@ impl App {
             Location::Folder(dir) => Some(dir.as_path()),
             Location::Trash => None,
         };
-        for dir in self
+        for (position, dir) in self
             .column_dirs
             .iter()
             .map(|c| c.dir.as_path())
             .chain(shown)
+            .enumerate()
         {
             names = names.push(
                 container(
@@ -99,7 +100,7 @@ impl App {
                         .font(typography::ui_semibold())
                         .color(color::palette().text_secondary),
                 )
-                .width(more::COLUMN_WIDTH)
+                .width(self.view_memory.widths.miller_at(position))
                 .padding([0.0, metrics::LIST_ROW_PADDING]),
             );
         }
@@ -111,10 +112,12 @@ impl App {
 
     /// The columns, side by side.
     pub(super) fn columns_view(&self, now: Duration, slide: f32) -> Element<'_, Message> {
-        let rule = || {
-            container(space().width(metrics::BORDER_WIDTH).height(Length::Fill))
-                .style(theme::separator)
+        // Each column's own edge, on its right (lot E-46).
+        let rule = |position: usize| {
+            super::column_edge(Edge::Miller(position), widths::MILLER_HANDLE, Length::Fill)
         };
+        let room =
+            |position: usize| self.view_memory.widths.miller_at(position) - widths::MILLER_HANDLE;
         let mut columns = Row::new().height(Length::Fill);
         let way: Vec<&std::path::Path> = match &self.location {
             Location::Folder(dir) => dir.ancestors().collect(),
@@ -129,8 +132,8 @@ impl App {
                 move |i| Message::ColumnClick(depth, i),
             );
             columns = columns
-                .push(container(side).width(more::COLUMN_WIDTH - metrics::BORDER_WIDTH))
-                .push(rule());
+                .push(container(side).width(room(depth)))
+                .push(rule(depth));
         }
         let shown: Element<'_, Message> = if self.entries.is_empty() {
             container(ui::description(t::EMPTY_FOLDER))
@@ -143,9 +146,10 @@ impl App {
                 .height(Length::Fill)
                 .into()
         };
+        let here = self.column_dirs.len();
         columns = columns
-            .push(container(shown).width(more::COLUMN_WIDTH - metrics::BORDER_WIDTH))
-            .push(rule());
+            .push(container(shown).width(room(here)))
+            .push(rule(here));
         // On the right: what the folder selected holds, or the file's preview.
         let right: Element<'_, Message> = match (&self.peek, self.single()) {
             (Some(peek), _) => side_column(
