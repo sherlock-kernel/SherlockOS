@@ -1760,9 +1760,17 @@ fn the_background_menu_sorts_and_shows_the_views() {
     // The views (lot E-13), as the toolbar's buttons.
     bench.send(Message::RightClick(None));
     bench.send(Message::Submenu(Some(Sub::View)));
+    // Then the widths of the columns (lot E-46).
     assert_eq!(
         open_menu(&bench),
-        ["Icônes", "Liste", "Colonnes", "Galerie"]
+        [
+            "Icônes",
+            "Liste",
+            "Colonnes",
+            "Galerie",
+            "Ajuster la largeur des colonnes",
+            "Largeur des colonnes par défaut"
+        ]
     );
 }
 
@@ -6252,4 +6260,262 @@ fn captures_at_the_largest_text() {
     bench.send(Message::RightClick(Some(1)));
     bench.app.settle();
     capture(&bench.app, "evidence-large-text-menu");
+}
+
+/// Lot E-46: an edge between two headers of the list follows the pointer, the name giving or
+/// taking the room and never narrower than its least; a double click fits a column to its
+/// content; the widths are kept in the views file and read again at the next start.
+#[test]
+fn the_list_columns_are_sized_by_hand_and_remembered() {
+    use crate::widths::{Edge, LIST_MIN};
+    let mut bench = views_bench("widths-list", 4);
+    bench.send(Message::Resized(iced::Size::new(1366.0, 768.0)));
+    bench.app.settle();
+    let size = metrics::LIST_COLUMNS[crate::layout::SIZE];
+    // The edge left of « Taille » taken at x = 900, dragged 60 pixels to the left.
+    bench.send(Message::Cursor(iced::Point::new(900.0, 100.0)));
+    bench.send(Message::ColumnEdge(Edge::List(crate::layout::SIZE)));
+    assert!(bench.app.resizing.is_some());
+    bench.send(Message::Cursor(iced::Point::new(840.0, 100.0)));
+    assert_eq!(
+        bench.app.view_memory.widths.list[crate::layout::SIZE],
+        size + 60.0
+    );
+    let _ = bench.app.view();
+    // Too far to the left: the name keeps its least; too far right, the column its own.
+    bench.send(Message::Cursor(iced::Point::new(-2000.0, 100.0)));
+    let width = bench.app.panes_width();
+    let panes = bench.app.panes();
+    assert_eq!(
+        panes.columns, [true; 4],
+        "nothing folds while an edge is dragged"
+    );
+    assert!(panes.name_width(width) >= sherlock_ui::evidence::NAME_MIN_WIDTH - 1.0);
+    bench.send(Message::Cursor(iced::Point::new(3000.0, 100.0)));
+    assert_eq!(
+        bench.app.view_memory.widths.list[crate::layout::SIZE],
+        LIST_MIN[crate::layout::SIZE]
+    );
+    bench.send(Message::Cursor(iced::Point::new(840.0, 100.0)));
+    bench.send(Message::Released);
+    assert!(bench.app.resizing.is_none());
+    capture_at(&bench.app, "evidence-columns-sized-list", (1366.0, 768.0));
+    // A double click on the edge of « Modifié » fits its dates and its header.
+    bench.send(Message::ColumnFit(Edge::List(crate::layout::MODIFIED)));
+    let fitted = bench.app.view_memory.widths.list[crate::layout::MODIFIED];
+    let date = &bench.app.entries[0].labels.date;
+    let needed = sherlock_ui::ellipsis::width(date, typography::ui(), typography::ui_size());
+    assert!(
+        fitted >= needed && fitted >= LIST_MIN[0],
+        "{fitted} < {needed}"
+    );
+    // Kept: the views file says it, and the next start reads it.
+    let file = bench.path("xdg/config/evidence/views");
+    let kept = crate::views::read(&file);
+    assert_eq!(kept.widths, bench.app.view_memory.widths);
+    assert_eq!(kept.widths.list[crate::layout::SIZE], size + 60.0);
+    // The menu's « Largeur des colonnes par défaut » brings them back.
+    bench.send(Message::Run(crate::app::Command::ResetColumns));
+    assert_eq!(bench.app.view_memory.widths.list, metrics::LIST_COLUMNS);
+    assert!(bench.app.menubar_state().sizable_columns);
+    let items = bench.app.submenu_items(crate::app::Sub::View);
+    assert!(items.iter().any(|i| matches!(
+        i,
+        crate::app::MenuItem::Action {
+            command: crate::app::Command::FitColumns,
+            ..
+        }
+    )));
+}
+
+/// Lot E-46: in the columns view each column has its own edge, on its right; Alt gives every
+/// column the width; a double click fits a column to its names; the columns that fit follow.
+#[test]
+fn each_column_of_the_columns_view_has_its_width() {
+    use crate::app::ViewMode;
+    use crate::widths::{Edge, MILLER_MAX};
+    use sherlock_ui::evidence as more;
+    let mut bench = views_bench("widths-columns", 3);
+    fs::create_dir_all(bench.path("projet/dossier/un-sous-dossier-au-nom-vraiment-tres-long"))
+        .expect("folders");
+    crate::testing::still(&bench.path(""));
+    bench.send(Message::Resized(iced::Size::new(1920.0, 1080.0)));
+    bench.send(Message::Go(Location::Folder(bench.path("projet/dossier"))));
+    bench.ctrl("3");
+    assert_eq!(bench.app.view_mode, ViewMode::Columns);
+    let before = bench.app.ancestor_room();
+    let here = bench.app.column_dirs.len();
+    let left = bench.app.shown_column_left();
+    // The edge right of the folder shown, dragged 100 pixels to the right.
+    let edge = left + more::COLUMN_WIDTH;
+    bench.send(Message::Cursor(iced::Point::new(edge, 200.0)));
+    bench.send(Message::ColumnEdge(Edge::Miller(here)));
+    bench.send(Message::Cursor(iced::Point::new(edge + 100.0, 200.0)));
+    bench.send(Message::Released);
+    assert_eq!(
+        bench.app.view_memory.widths.miller_at(here),
+        more::COLUMN_WIDTH + 100.0
+    );
+    // Only the column of the folder shown holds its items, at its new width.
+    let y = metrics::LIST_TOP_GAP + 1.0;
+    assert_eq!(bench.app.item_at(edge + 50.0, y), Some(0));
+    // No capture: the columns above list the system temporary folder, never twice the same.
+    // A double click fits the column to its longest name.
+    bench.send(Message::ColumnFit(Edge::Miller(here)));
+    let fitted = bench.app.view_memory.widths.miller_at(here);
+    let name = sherlock_ui::ellipsis::width(
+        "un-sous-dossier-au-nom-vraiment-tres-long",
+        typography::ui_medium(),
+        typography::ui_size(),
+    );
+    assert!(fitted > name, "{fitted} <= {name}");
+    // Alt held: every column takes the width; fewer folders above then fit.
+    bench.send(Message::Modifiers(iced::keyboard::Modifiers::ALT));
+    bench.send(Message::Cursor(iced::Point::new(0.0, 200.0)));
+    bench.send(Message::ColumnEdge(Edge::Miller(0)));
+    bench.send(Message::Cursor(iced::Point::new(5000.0, 200.0)));
+    bench.send(Message::Released);
+    bench.send(Message::Modifiers(iced::keyboard::Modifiers::empty()));
+    assert!((0..4).all(|p| bench.app.view_memory.widths.miller_at(p) == MILLER_MAX));
+    assert!(bench.app.ancestor_room() <= before);
+    let kept = crate::views::read(&bench.path("xdg/config/evidence/views"));
+    assert_eq!(kept.widths.miller_at(0), MILLER_MAX);
+    bench.send(Message::Run(crate::app::Command::ResetColumns));
+    assert_eq!(
+        bench.app.view_memory.widths.miller_at(0),
+        more::COLUMN_WIDTH
+    );
+}
+
+/// iCloud Drive (lot IC-07), a folder named as the service mounts it: « iCloud » in the
+/// sidebar, the path bar from « iCloud Drive », a cloud beside a file in iCloud only, the
+/// menu's « Télécharger maintenant », « Conserver le téléchargement » and « Libérer de
+/// l'espace » as the states allow, the question before deleting, the banner offline, the card
+/// without an account. Captures: `evidence-icloud-{drive,menu,offline,card}-{dark,light}`.
+#[test]
+fn icloud_drive_shows_its_states_its_menu_its_banner_and_its_card() {
+    use crate::icloud::{Account, Ask, FileState, Standing};
+    let mut bench = Bench::new("icloud");
+    let root = bench.path("run/icloud/iCloud Drive");
+    crate::icloud::set_test_root(&root);
+    fs::create_dir_all(root.join("Documents")).expect("folders");
+    for (name, state) in [
+        ("Budget.numbers", FileState::Cloud),
+        ("Notes.txt", FileState::Local),
+        ("Plan.pdf", FileState::Kept),
+        ("Photo.jpg", FileState::Downloading),
+        ("Rapport.txt", FileState::Uploading),
+    ] {
+        fs::write(root.join(name), "iCloud").expect("write");
+        crate::icloud::set_test_state(&root.join(name), state);
+    }
+    bench.app.icloud_section = true;
+    bench.send(Message::ICloud(Account {
+        standing: Standing::Ready,
+        pending: 0,
+    }));
+    bench.send(Message::Go(Location::Folder(root.clone())));
+    bench.still();
+    let crumbs: Vec<String> = bench.app.breadcrumb().into_iter().map(|(n, _)| n).collect();
+    assert_eq!(crumbs, ["iCloud Drive"]);
+    bench.send(Message::Go(Location::Folder(root.join("Documents"))));
+    let crumbs: Vec<String> = bench.app.breadcrumb().into_iter().map(|(n, _)| n).collect();
+    assert_eq!(crumbs, ["iCloud Drive", "Documents"]);
+    bench.send(Message::Go(Location::Folder(root.clone())));
+    bench.still();
+    let state = |bench: &Bench, name: &str| {
+        let entry = bench.app.entries.iter().find(|e| e.name == name);
+        entry.and_then(|e| e.cloud)
+    };
+    assert_eq!(state(&bench, "Budget.numbers"), Some(FileState::Cloud));
+    assert_eq!(state(&bench, "Plan.pdf"), Some(FileState::Kept));
+    // A folder of iCloud Drive is not opened to count its items.
+    let documents = bench.app.entries.iter().find(|e| e.name == "Documents");
+    assert_eq!(documents.and_then(|e| e.children), None);
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        bench.app.settle();
+        capture(&bench.app, &format!("evidence-icloud-drive-{theme}"));
+    }
+
+    // In iCloud only: download it, keep it; nothing to free up.
+    bench.select("Budget.numbers");
+    bench.key(Key::Named(Named::ContextMenu), Modifiers::empty());
+    let labels = open_menu(&bench);
+    for wanted in [
+        "Télécharger maintenant",
+        "Conserver le téléchargement",
+        "-Libérer de l'espace",
+        "Supprimer…",
+    ] {
+        assert!(labels.iter().any(|l| l == wanted), "{wanted} in {labels:?}");
+    }
+    bench.press(Named::Escape);
+    // Kept: ticked, and its click takes it back.
+    bench.select("Plan.pdf");
+    let items = bench.app.menu_items(true);
+    let keep = items.iter().find_map(|item| match item {
+        crate::app::MenuItem::Action {
+            command: crate::app::Command::ICloud(Ask::Keep(on)),
+            checked,
+            ..
+        } => Some((*on, *checked)),
+        _ => None,
+    });
+    assert_eq!(keep, Some((false, true)));
+    let labels = menu_labels(&items);
+    assert!(labels.contains(&"-Télécharger maintenant".to_owned()));
+    assert!(labels.contains(&"Libérer de l'espace".to_owned()));
+    // The preview would show the folder of the run.
+    bench.app.show_preview = false;
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        bench.send(Message::Cursor(iced::Point::new(420.0, 190.0)));
+        bench.send(Message::RightClick(Some(1)));
+        bench.app.settle();
+        capture(&bench.app, &format!("evidence-icloud-menu-{theme}"));
+        bench.send(Message::CloseMenu);
+    }
+
+    // Deleting asks first: iCloud keeps the items 30 days in « Suppressions récentes ».
+    bench.select("Notes.txt");
+    bench.press(Named::Delete);
+    assert!(bench.app.remote.confirm_delete.is_some());
+    bench.press(Named::Escape);
+    assert!(root.join("Notes.txt").exists());
+    assert!(!bench.path("donnees/Trash/files/Notes.txt").exists());
+
+    // Offline: the banner, with the files waiting; nothing can be downloaded.
+    bench.send(Message::ICloud(Account {
+        standing: Standing::Offline,
+        pending: 2,
+    }));
+    assert!(bench.app.icloud_banner_shown());
+    bench.select("Budget.numbers");
+    let labels = menu_labels(&bench.app.menu_items(true));
+    assert!(labels.contains(&"-Télécharger maintenant".to_owned()));
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        bench.app.selection.clear();
+        bench.app.settle();
+        capture(&bench.app, &format!("evidence-icloud-offline-{theme}"));
+    }
+
+    // No account: the card in the listing's place, its button to Control Room.
+    bench.send(Message::ICloud(Account {
+        standing: Standing::SignedOut,
+        pending: 0,
+    }));
+    assert!(bench.app.icloud_card_shown());
+    assert!(!bench.app.icloud_banner_shown());
+    for (which, theme) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        let _theme = crate::testing::in_theme(which);
+        bench.app.settle();
+        capture(&bench.app, &format!("evidence-icloud-card-{theme}"));
+    }
+    // Elsewhere, nothing of it.
+    bench.send(Message::Go(Location::Folder(bench.path("projet"))));
+    assert!(!bench.app.icloud_card_shown());
+    let labels = menu_labels(&bench.app.menu_items(true));
+    assert!(!labels.iter().any(|l| l.contains("Télécharger maintenant")));
 }

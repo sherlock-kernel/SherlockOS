@@ -162,7 +162,7 @@ The service's parts are plugins (`service::Plugin`): each says the packets it re
 `notifications` shows **every** notification the phone sends; no application is filtered. The
 user mutes one in `phone.conf`'s `muted`, the list the iPhone's uses (ADR 0078), by its Android
 package (`com.whatsapp`), read again at each notification; the switches are in Control Room's
-page (AN-05).
+page (AN-05). `notifications = false` there stops them all.
 
 | From the phone | On the desktop |
 | --- | --- |
@@ -199,6 +199,48 @@ closing, a dismissal sent back, a quiet one, an application muted in `phone.conf
 still show, a picture fetched over TLS and kept by its hash, a reply typed on the desktop sent
 with the phone's reply id and the phone's notification left alone, everything closed at the
 unpairing.
+
+## Control Room › « Téléphone », Android (lot AN-05)
+
+The page of ADR 0078 (PL-08) with an Android branch, not a page of its own: at its top,
+« iPhone » and « Android ». Without a choice, the page shows Android once an Android phone is
+paired and no iPhone is; the search's Android settings (« Téléphone Android », « Ajouter par
+adresse IP », « Presse-papiers du téléphone », « Faire sonner le téléphone », « Oublier le
+téléphone Android ») open that branch. Everything comes from `org.sherlockos.Android1`
+(`control-room/src/android.rs`), read when the page opens and every 2 seconds while it is open;
+the service is never started from the page.
+
+- **The set-up**, while no phone is paired, in three steps with their states: install KDE
+  Connect (two QR codes, F-Droid and Google Play, dark on white in both themes); open it on the
+  same Wi-Fi (the phones heard, each with « Associer »; a phone that asks, with its eight
+  characters, « Refuser » and « Accepter »; « Ajouter par adresse IP », a field that refuses
+  what is not an address and calls `Hello`); check the eight characters on both screens. What
+  stands in the way is said: an open Wi-Fi (the computer does not show itself there), the
+  port held by another KDE Connect, a locked or missing keyring, the service not answering.
+- **The paired phone**: its name, « Connecté par le Wi-Fi » or what to do, its mobile signal
+  (« LTE · 3 barres sur 4 »), « Ouvrir Téléphone », « Faire sonner » (while linked),
+  « Oublier ce téléphone » (asked first, then `Unpair`). A phone asking to pair while another
+  is paired still shows, above.
+- **The parts**, with their switches in `phone.conf`, shared with the iPhone's: notifications,
+  messages, calls, and the clipboard (`clipboard`, AN-07b). The service reads them at each
+  packet: a part off drops what the phone sends for it.
+- **The applications**: those whose notifications came since the session started, by package,
+  each with « Muet » (`muted`, as the iPhone's), and those muted not seen yet.
+
+**The signal.** The `signal` plugin asks `kdeconnect.connectivity_report.request` at the link and
+keeps the phone's `kdeconnect.connectivity_report`: of its SIMs (`signalStrengths`), the
+strongest, its network's kind cleaned (16 characters) and its bars bounded to 0 to 4; nothing
+without a SIM; forgotten when the link ends. On the bus, `Signals() → a(ssy)` (id, network,
+bars) and `Apps() → a(ss)` (package, name, 256 at most), with `Changed()` at each change.
+
+**Tests.** `tests/signal.rs`: the request at the link, a report kept, a stronger one, no SIM,
+the phone gone; `tests/service.rs`: `Signals` and `Apps` on the private bus. Control Room's
+scenarios: the branch chosen, the three steps with a phone heard and one asking, an open
+Wi-Fi, a wrong address, the paired phone with its signal, parts and applications, the clipboard
+and an application written to `phone.conf`, « Oublier » asked first, the branch taken by
+itself and by the search; against a fake `Android1` on a private bus, its phones read and
+cleaned, a state not known left out, the signal bounded, each button reaching the service.
+Captures `phone-android-setup-tall-dark`, `phone-android-tall-<theme>`.
 
 ## The battery and « Faire sonner » (lot AN-06)
 
@@ -657,3 +699,40 @@ waits and Quick Share is looked for, again after its time on « Chercher de nouv
 
 **Galaxy phones.** Sending to a Galaxy fails often in every open implementation (Packet issue
 103); Samsung's own way for a computer is the QR code (AN-15).
+
+## Quick Share: the QR code for Galaxy phones (lot AN-15)
+
+Samsung's phones often do not show a computer in their Quick Share, and sending to them by the
+list fails in every open implementation (Packet issue 103). Samsung's own way, and Google's for a
+phone visible to its contacts only, is a QR code the computer shows: the picker has it as its last
+row, « Afficher un code QR · Pour un Galaxy, ou un téléphone qui n'apparaît pas ».
+
+- **The code** (`quick_share::qr`, from NearDrop's `PROTOCOL.md`): a new P-256 key pair each
+  time, `https://quickshare.google/qrcode#key=` then, in URL-safe base64, two bytes of version
+  zero and the public key compressed (its parity byte right, where NearDrop always writes 2:
+  the cause of its « sometimes the prompt still appears »). Dark cells on white in both themes,
+  error correction medium, 208 px.
+- **The phone that scans it** opens Quick Share and announces its mDNS service with a record of
+  type 1 after its endpoint info: the advertising token (HKDF-SHA256 of the key,
+  « advertisingContext », 16 bytes) when it is visible, its name sealed with AES-128-GCM (key:
+  HKDF « encryptionKey »; the token as associated data; 12 bytes of nonce, then the tag) when it
+  is hidden. The agent keeps looking as long as the code is shown, recognizes it, reads the hidden
+  one's name, and sends at once: the sheet goes to « Envoi à Galaxy S24 ».
+- **Without a question on the phone**: the paired-key frame carries UKEY2's authentication
+  string signed with the code's private key (ECDSA P-256 SHA-256, R and S, 64 bytes), which tells
+  the phone it scanned this computer's code.
+- « Retour » goes back to the list; « Annuler » ends the sending. A device that scanned another
+  computer's code is not taken.
+
+**Tests.** `quick_share::qr`: the code's form, a key per code; a visible phone recognized by its
+token, a hidden one by its sealed name, another code's not, a broken record not; the signature
+verified with the compressed key, not over another string nor with another key.
+`tests/loopback.rs`: a sending signed with the code is recognized by the phone that scanned it and
+not by one that scanned another. `controller.rs`: the code shown and looked for past the usual
+45 s; a device of another code ignored; a hidden Galaxy that scanned it sent the file at once,
+accepting only because the signature is the code's; « Retour » back to the list. Capture:
+`share-sheet-code-*`, and the row in `share-sheet-picker-android-*`.
+
+**On a real Galaxy** (the owner's test, AN-16): same Wi-Fi, « Envoyer à un appareil… » on a file,
+« Afficher un code QR », the Galaxy's camera (or Quick Share › « Scanner le code QR ») on it: the
+file arrives without a question.

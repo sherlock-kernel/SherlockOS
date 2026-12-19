@@ -35,7 +35,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    fn bits(self) -> u8 {
+    pub(crate) fn bits(self) -> u8 {
         match self {
             Kind::Unknown => 0,
             Kind::Phone => 1,
@@ -142,16 +142,20 @@ impl Peer {
 
     /// Reads the TXT record's `n` (base64, padded or not).
     pub fn from_txt(n: &str) -> Option<Self> {
-        let n = n.trim();
-        if n.len() > 1024 {
-            return None;
-        }
-        let bytes = URL_SAFE_NO_PAD
-            .decode(n.trim_end_matches('='))
-            .or_else(|_| URL_SAFE.decode(n))
-            .ok()?;
-        Self::from_info(&bytes)
+        Self::from_info(&info_of_txt(n)?)
     }
+}
+
+/// The endpoint info a TXT record's `n` carries (base64, padded or not).
+pub fn info_of_txt(n: &str) -> Option<Vec<u8>> {
+    let n = n.trim();
+    if n.len() > 1024 {
+        return None;
+    }
+    URL_SAFE_NO_PAD
+        .decode(n.trim_end_matches('='))
+        .or_else(|_| URL_SAFE.decode(n))
+        .ok()
 }
 
 /// Whether an mDNS instance name is a Quick Share endpoint's, and its id.

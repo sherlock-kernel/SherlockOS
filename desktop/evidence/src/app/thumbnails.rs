@@ -93,9 +93,11 @@ impl App {
                 continue;
             };
             let key = (entry.path.clone(), entry.modified);
-            // A server's file would be read whole over the network for its picture (lot E-34).
+            // A server's file would be read whole over the network for its picture (lot E-34),
+            // a file in iCloud only downloaded (lot IC-07).
             if crate::thumbs::source(&entry.path).is_none()
                 || crate::remote::is_remote(&entry.path)
+                || !entry.cloud.is_none_or(crate::icloud::FileState::present)
                 || self.thumbnails.known(&key)
             {
                 continue;

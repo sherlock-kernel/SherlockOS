@@ -39,6 +39,7 @@ pub const SIGN_OUT: Tr = Tr("icloud-sign-out");
 pub const SIGN_OUT_ASK: Tr = Tr("icloud-sign-out-ask");
 pub const RETRY: Tr = Tr("icloud-retry");
 pub const NOT_RUNNING: Tr = Tr("icloud-not-running");
+pub const STARTING: Tr = Tr("icloud-starting");
 pub const NOT_KEPT: Tr = Tr("icloud-not-kept");
 
 // « Calendriers et contacts » (lot IC-11).

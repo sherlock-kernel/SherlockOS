@@ -94,6 +94,7 @@ The main ones:
 | `rcgen`, `yasna`, `time` | The computer's self-signed certificate for KDE Connect (ADR 0079) | MIT OR Apache-2.0 |
 | `prost`, `prost-derive` (and `itertools`, `either`) | The messages of Quick Share, encoded and read (ADR 0079); with `aws-lc-rs` (UKEY2's P-256) and `hkdf`, `aes`, `cbc`, `hmac` (its secure channel) | Apache-2.0; MIT OR Apache-2.0 |
 | `mdns-sd` (and `flume`, `spin`, `if-addrs`, `socket-pktinfo`) | The receiving window announced on the network as Quick Share's service, mDNS without a runtime (ADR 0079, lot AN-13) | Apache-2.0 OR MIT; MIT; MIT OR BSD-3-Clause |
+| `qrcode` (through iced's `qr_code`, with `lyon` and `float_next_after` for its canvas) | The QR code a Galaxy phone scans to receive by Quick Share (ADR 0079, lot AN-15) | MIT OR Apache-2.0; MIT |
 
 Apache-2.0 is compatible with version 3 of the GPL (not with version 2), which is one more
 reason the project is under GPL-3.0-or-later. To list every crate with its license:
