@@ -84,6 +84,7 @@ pub mod steam_click;
 pub mod steam_install;
 pub mod syncobj;
 pub mod theme;
+mod toplevel_drag;
 pub mod touchpad;
 pub mod trace;
 pub mod triggers;
@@ -283,6 +284,8 @@ pub struct State {
     show_desktop: show_desktop::ShowDesktop,
     /// Drag and drop: the icon, Escape, the bridge to X11 (lot D-29c).
     dnd: dnd::Dnd,
+    /// Windows carried by a drag: a tab torn off into a window (`xdg_toplevel_drag_v1`).
+    toplevel_drags: toplevel_drag::ToplevelDrags,
     /// Cursor requested by the client that has the pointer.
     cursor_status: CursorImageStatus,
     /// Keys of a shortcut: their release does not go to the client, which did not see the press.
@@ -513,6 +516,8 @@ impl State {
         background_effect::create_global(&dh);
         // Which dialogs are modal, said by GTK 4 (lot Q-316).
         foreign::create_dialog_global(&dh);
+        // A window carried by a drag, for tabs torn off into windows.
+        toplevel_drag::create_global(&dh);
 
         let layer_shell_shared = Arc::new(AtomicBool::new(false));
         Ok(Self {
@@ -572,6 +577,7 @@ impl State {
             clicks: clicks::Clicks::default(),
             show_desktop: show_desktop::ShowDesktop::default(),
             dnd: dnd::Dnd::default(),
+            toplevel_drags: toplevel_drag::ToplevelDrags::default(),
             cursor_status: CursorImageStatus::default_named(),
             intercepted_keys: Vec::new(),
             nested: false,
