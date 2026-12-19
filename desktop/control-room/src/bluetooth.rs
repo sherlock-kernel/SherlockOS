@@ -116,6 +116,9 @@ pub enum Msg {
     Pairing(Pairing),
     /// An action ended.
     Done(Result<(), Problem>),
+    /// The scan the page starts and stops alone ended: the user did not ask for it, so a
+    /// failure is logged, never shown.
+    Scanned(Result<(), Problem>),
     /// « Confirmer » or « Annuler » under the agent's question.
     Answer(bool),
     Forget(String),
@@ -158,6 +161,17 @@ where
             call(bus).await
         },
         Msg::Done,
+    )
+}
+
+/// Starts (`on`) or stops the page's scan on `adapter`; its end is `Msg::Scanned`.
+fn scan_task(adapter: String, on: bool) -> Task<Msg> {
+    Task::perform(
+        async move {
+            let bus = action_bus().await?;
+            bluetooth::discover(&bus, &adapter, on).await
+        },
+        Msg::Scanned,
     )
 }
 
@@ -491,9 +505,7 @@ impl State {
         }
         self.busy = None;
         match self.scanning.take() {
-            Some(adapter) => {
-                act(move |bus| async move { bluetooth::discover(&bus, &adapter, false).await })
-            }
+            Some(adapter) => scan_task(adapter, false),
             None => Task::none(),
         }
     }
@@ -508,7 +520,7 @@ impl State {
         }
         let adapter = read.adapter.clone();
         self.scanning = Some(adapter.clone());
-        act(move |bus| async move { bluetooth::discover(&bus, &adapter, true).await })
+        scan_task(adapter, true)
     }
 
     pub fn update(&mut self, message: Msg) -> Task<Msg> {
@@ -548,6 +560,10 @@ impl State {
                     }
                 }
                 return read();
+            }
+            Msg::Scanned(Ok(())) => {}
+            Msg::Scanned(Err(problem)) => {
+                tracing::warn!(%problem, "the Bluetooth scan did not start or stop");
             }
             Msg::Answer(yes) => {
                 if let Some((_, reply)) = self.asked.take() {
@@ -690,6 +706,17 @@ mod tests {
             }),
             ..State::default()
         }
+    }
+
+    /// The page's own scan failing (BlueZ busy with another client's discovery) is never shown:
+    /// the user did not ask for it.
+    #[test]
+    fn a_scan_that_fails_says_nothing_under_the_switch() {
+        let mut state = ready();
+        let busy =
+            Problem::Failed("org.bluez.Error.InProgress: Operation already in progress".into());
+        let _ = state.update(Msg::Scanned(Err(busy)));
+        assert_eq!(state.failure, None);
     }
 
     /// Lot Q-284: a failure says why, with the device's name; AirPods are named only for a

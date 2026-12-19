@@ -27,6 +27,8 @@ pub struct Seen {
     /// The commands written to the Control Point.
     pub written: Vec<Vec<u8>>,
     pub paired: Vec<String>,
+    /// The adapter's `Pairable`: false, as BlueZ leaves it without `AlwaysPairable`.
+    pub pairable: bool,
 }
 
 /// The fake iPhone's notifications and applications.
@@ -43,7 +45,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub struct Adapter;
+pub struct Adapter(pub Arc<Mutex<Seen>>);
 
 #[zbus::interface(name = "org.bluez.Adapter1")]
 impl Adapter {
@@ -54,6 +56,14 @@ impl Adapter {
     #[zbus(property)]
     fn address(&self) -> String {
         "00:11:22:33:44:55".into()
+    }
+    #[zbus(property)]
+    fn pairable(&self) -> bool {
+        lock(&self.0).pairable
+    }
+    #[zbus(property)]
+    fn set_pairable(&mut self, pairable: bool) {
+        lock(&self.0).pairable = pairable;
     }
 }
 
@@ -249,7 +259,7 @@ impl Fake {
             .unwrap()
             .serve_at("/", zbus::fdo::ObjectManager)
             .unwrap()
-            .serve_at(ADAPTER, Adapter)
+            .serve_at(ADAPTER, Adapter(seen.clone()))
             .unwrap()
             .serve_at(ADAPTER, Advertising(seen.clone()))
             .unwrap()

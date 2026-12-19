@@ -82,6 +82,22 @@ mod tests {
         }
     }
 
+    /// The fake's adapter: not pairable, as BlueZ leaves it without `AlwaysPairable`.
+    struct Adapter(Arc<Mutex<bool>>);
+
+    #[zbus::interface(name = "org.bluez.Adapter1")]
+    impl Adapter {
+        #[zbus(property)]
+        fn pairable(&self) -> bool {
+            *self.0.lock().unwrap()
+        }
+
+        #[zbus(property)]
+        fn set_pairable(&mut self, pairable: bool) {
+            *self.0.lock().unwrap() = pairable;
+        }
+    }
+
     /// A device of the fake: what it says of itself, and whether it is paired and trusted.
     struct Gadget {
         alias: &'static str,
@@ -131,6 +147,8 @@ mod tests {
         calls: Calls,
         keyboard: (Arc<Mutex<bool>>, Arc<Mutex<bool>>),
         phone: (Arc<Mutex<bool>>, Arc<Mutex<bool>>),
+        /// The adapter's `Pairable`.
+        pairable: Arc<Mutex<bool>>,
     }
 
     impl Bus {
@@ -191,9 +209,14 @@ mod tests {
                 paired: state.0.clone(),
                 trusted: state.1.clone(),
             };
+            let pairable = Arc::new(Mutex::new(false));
             let connection = zbus::blocking::connection::Builder::address(self.address.as_str())
                 .unwrap()
+                .serve_at("/", zbus::fdo::ObjectManager)
+                .unwrap()
                 .serve_at(agent::AGENT_MANAGER_PATH, manager)
+                .unwrap()
+                .serve_at("/org/bluez/hci0", Adapter(pairable.clone()))
                 .unwrap()
                 .serve_at(
                     KEYBOARD,
@@ -214,6 +237,7 @@ mod tests {
                 calls,
                 keyboard,
                 phone,
+                pairable,
             }
         }
 
@@ -331,6 +355,9 @@ mod tests {
             ]
         );
         assert!(bus.served(&session));
+        // With the agent there to ask, the adapter takes pairings (an iPhone's LE bonding for
+        // ANCS among them): BlueZ left it not pairable.
+        assert!(*bluez.pairable.lock().unwrap(), "the adapter made pairable");
 
         // The keyboard asks to pair and both sides show a code.
         let asking = call(
@@ -624,6 +651,10 @@ mod tests {
             let (session, _events) = bus.agent();
             let own = session.unique_name().unwrap().to_string();
             assert!(!bus.served(&session), "{refuses}");
+            assert!(
+                !*bluez.pairable.lock().unwrap(),
+                "not pairable without an agent"
+            );
             let calls = bluez.calls.lock().unwrap().clone();
             match refuses {
                 "register" => assert!(calls.is_empty(), "{calls:?}"),
