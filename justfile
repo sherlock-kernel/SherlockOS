@@ -265,10 +265,10 @@ test-install-beside image:
     distro/arch/container.sh distro/tests/install/windows-disk.sh
     export INSTALL_DISK=distro/tests/output/install-beside/windows.img INSTALL_OUTPUT=distro/tests/output/install-beside; {{ install_test }} {{ quote(image) }} distro/tests/install/beside.json
 
-# Installs beside a fake Pop!_OS (lot S-41): its disk made in the Arch container, its ext4 root shrunk; then SherlockOS from its firmware entry, and Pop!_OS from the disk's fallback path, its files checked (docs/installer.md)
+# Installs beside a fake Pop!_OS (lot S-41): its disk made in the Arch container, its ext4 root shrunk; then SherlockOS from its firmware entry, Pop!_OS from the disk's fallback path and from GRUB's menu, its files checked (docs/installer.md)
 test-install-beside-linux image:
     distro/arch/container.sh distro/tests/install/linux-disk.sh
-    export INSTALL_DISK=distro/tests/output/install-beside-linux/pop.img INSTALL_OUTPUT=distro/tests/output/install-beside-linux INSTALL_OTHER_MARKER=POPOS-OK INSTALL_OTHER_FAIL=POPOS-BROKEN INSTALL_OTHER_FALLBACK=1 INSTALL_OTHER_MENU=0; {{ install_test }} {{ quote(image) }} distro/tests/install/beside-linux.json
+    export INSTALL_DISK=distro/tests/output/install-beside-linux/pop.img INSTALL_OUTPUT=distro/tests/output/install-beside-linux INSTALL_OTHER_MARKER=POPOS-OK INSTALL_OTHER_FAIL=POPOS-BROKEN INSTALL_OTHER_FALLBACK=1; {{ install_test }} {{ quote(image) }} distro/tests/install/beside-linux.json
 
 # Installs on a disk plugged as a real machine's (nvme, ahci, usb) with a graphics card (std, virtio), then boots it alone the same way (lot S-36, docs/installer.md)
 test-install-hardware image bus vga="std":
