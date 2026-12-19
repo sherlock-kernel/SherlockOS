@@ -267,6 +267,9 @@ impl SoundQueue {
 pub struct Quick {
     pub wifi: Load<Wifi>,
     pub bluetooth: Load<Bluetooth>,
+    /// How sound goes to each headset (lot PH-04c): read when the panel opens and at each change
+    /// of the sound devices, shown on the devices' lines.
+    pub links: Vec<crate::system::audio::Link>,
     pub sound: Load<Output>,
     /// The outputs, the inputs and the microphone, read while their page is open (D-20g).
     pub audio: Load<Devices>,
@@ -417,6 +420,8 @@ pub enum Message {
     Changed(Service),
     /// The earbuds' service (lot EB-04a).
     Earbuds(earbuds::Event),
+    /// The headsets' links read (lot PH-04c).
+    Links(Vec<crate::system::audio::Link>),
     /// The « Appareils Apple » tile: opens a window, or stops it.
     ToggleApple,
     /// A call to the sharing agent ended, with its problem.
@@ -504,8 +509,8 @@ impl Quick {
         self.held = None;
         Task::batch([
             stopped,
-            // The sharing agent asks the card again, started by the bus the first time, on a
-            // computer with a Wi-Fi interface only.
+            // The sharing agent asks the card again, started by the bus the first time: on
+            // every computer, Quick Share needing no card (lot AN-13).
             Task::perform(apple::wake(), |r| Message::AppleCalled(r.err())),
             self.read_do_not_disturb(),
             self.read(Service::Wifi),
@@ -514,7 +519,17 @@ impl Quick {
             self.read(Service::Brightness),
             self.read(Service::Energy),
             self.read_earbuds(),
+            self.read_links(),
         ])
+    }
+
+    /// Reads how sound goes to each headset; nothing when `pactl` does not answer.
+    fn read_links(&self) -> Task<Message> {
+        let pactl = self.pactl.clone();
+        blocking(
+            move || pactl.bluetooth_links(),
+            |r| Message::Links(r.unwrap_or_default()),
+        )
     }
 
     fn read(&mut self, service: Service) -> Task<Message> {
@@ -828,8 +843,15 @@ impl Quick {
             Message::Changed(Service::Sound) if self.page == Page::Sound => {
                 // Another output chosen elsewhere, a headset plugged in: the page follows.
                 let sound = self.read(Service::Sound);
-                return Task::batch([sound, self.read(Service::Microphone)]);
+                let links = self.read_links();
+                return Task::batch([sound, self.read(Service::Microphone), links]);
             }
+            Message::Changed(Service::Sound) => {
+                // A headset switched to its call profile, or back (lot PH-04c).
+                let links = self.read_links();
+                return Task::batch([self.read(Service::Sound), links]);
+            }
+            Message::Links(links) => self.links = links,
             Message::Changed(service) => return self.read(service),
             Message::ToggleApple => {
                 let call = if self.apple.on() {
@@ -1280,7 +1302,7 @@ impl Quick {
             row![self.wifi_tile(), self.bluetooth_tile()].spacing(panels::TILE_GAP),
             // « Mode jeu » and « Carte graphique » are not there: nothing behind them yet
             // (D-20f). The tile keeps its width, half the row.
-            // « Appareils Apple » in the other half once the card can (ADR 0072).
+            // « Recevoir » in the other half once the sharing agent runs (ADR 0072, AN-13).
             row![self.do_not_disturb_tile(), self.apple_slot()].spacing(panels::TILE_GAP),
         ]
         .spacing(panels::TILE_GAP);
@@ -1331,8 +1353,8 @@ impl Quick {
         )
     }
 
-    /// The « Appareils Apple » tile, or the room it would take: absent, never greyed out,
-    /// while the card cannot.
+    /// The « Recevoir » tile (Apple devices through the card, Android ones through Quick Share),
+    /// or the room it would take: absent, never greyed out, while the agent offers nothing.
     fn apple_slot(&self) -> Element<'_, Message> {
         if !self.apple.shown() {
             return space::horizontal().into();

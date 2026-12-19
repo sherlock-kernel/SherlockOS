@@ -1,7 +1,8 @@
-# The texts of the sharing agent, files with Apple devices (ADR 0072, lot AD-04). AirDrop is
-# Apple's trademark: it is named only to say what the feature is compatible with.
+# The texts of the sharing agent, files with Apple devices (ADR 0072, lot AD-04) and Android devices
+# (ADR 0079, lot AN-13). AirDrop and Quick Share are their owners' trademarks: they are named only to
+# say what the feature is compatible with.
 
-share-app = Appareils Apple
+share-app = Partage à proximité
 share-received = { $count ->
     [one] Fichier reçu
    *[other] { $count } fichiers reçus
@@ -53,7 +54,7 @@ share-continue = Continuer
 share-stop = Arrêter
 
 # The bar (lot AD-05): the tile of the control centre, its line, the indicator, the Wi-Fi.
-share-tile = Appareils Apple
+share-tile = Recevoir
 share-tile-off = Désactivé
 share-tile-asking = Confirmation…
 share-tile-starting = Activation…
@@ -61,22 +62,25 @@ share-tile-starting = Activation…
 share-tile-open = Visible · { $time }
 share-tile-receiving = Réception…
 share-tile-restoring = Reconnexion du Wi-Fi…
-share-indicator = Appareils Apple · { $time }
-share-indicator-starting = Appareils Apple
+share-indicator = Réception · { $time }
+share-indicator-starting = Réception
 share-indicator-stop = Arrêter la réception
 share-wifi-cut = Wi-Fi coupé pendant la réception
 share-wifi-cut-short = Coupé pendant la réception
 
 # Sending (lot AD-06): the menus, the picker, the progress, the notifications.
-share-send-to = Envoyer à un appareil Apple…
+share-send-to = Envoyer à un appareil…
 share-send-title = { $count ->
-    [one] Envoyer un fichier à un appareil Apple
-   *[other] Envoyer { $count } fichiers à un appareil Apple
+    [one] Envoyer un fichier à un appareil
+   *[other] Envoyer { $count } fichiers à un appareil
 }
 share-send-searching = Recherche des appareils à proximité…
-share-send-none = Aucun appareil trouvé. Déverrouille l'appareil et ouvre son partage AirDrop, puis cherche de nouveau.
+share-send-none = Aucun appareil trouvé. Déverrouille l'appareil : sur un téléphone Android, rends Quick Share visible par tout le monde ; sur un iPhone, ouvre son partage AirDrop. Puis cherche de nouveau.
 share-send-wifi = Le Wi-Fi est coupé pendant l'envoi, puis se reconnecte tout seul.
 share-search-again = Chercher de nouveau
+# With an Android phone linked, when looking for Apple devices cuts the Wi-Fi (lot AN-10).
+share-search-apple = Chercher les appareils Apple
+share-search-apple-cuts = Chercher les appareils Apple coupe le Wi-Fi, et donc le téléphone, le temps de l'envoi.
 share-progress-title = Envoi à { $name }
 share-progress-waiting = En attente de l'accord de { $name }…
 share-progress-sending = Envoi en cours…
@@ -87,3 +91,20 @@ share-declined-body = Les fichiers n'ont pas été envoyés.
 share-send-failed = Envoi impossible
 share-send-failed-body = L'appareil n'a pas répondu. Vérifie qu'il est déverrouillé et près de l'ordinateur, puis réessaie.
 share-indicator-sending = Envoi…
+
+# Receiving from Android devices (lot AN-13): the sheet that asks which devices when one card cannot
+# do both, a request with its four digits, the notifications.
+share-choose-title = Recevoir de quel appareil ?
+share-choose-body = Ta carte Wi-Fi ne peut pas recevoir des deux à la fois.
+share-choose-android = Téléphone ou tablette Android
+share-choose-android-line = Le Wi-Fi reste connecté, pendant 10 minutes
+share-choose-apple = iPhone, iPad ou Mac
+share-choose-apple-line = { $minutes ->
+    [one] Le Wi-Fi est coupé pendant une minute
+   *[other] Le Wi-Fi est coupé pendant { $minutes } minutes
+}
+share-nearby-someone = Un appareil Android
+share-code-check = Vérifie que l'appareil affiche le même code.
+share-text-received = Texte reçu
+share-no-room = Pas assez d'espace
+share-no-room-body = Les fichiers n'ont pas été reçus : le disque n'a pas assez de place libre.

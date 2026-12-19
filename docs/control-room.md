@@ -100,7 +100,7 @@ follows the rules of the board.
 
 | Section | Pages |
 | --- | --- |
-| « Connexions » ("Connections") | « Réseau », « Bluetooth » |
+| « Connexions » ("Connections") | « Réseau », « Bluetooth », « Téléphone » (lot PL-08), « Appareils Apple » (only while the sharing agent says the card can) |
 | « Écrans et son » ("Displays and sound") | « Écrans », « Son » |
 | « Personnalisation » ("Personalization") | « Apparence », « Bureau », « Dock », « Barre » |
 | « Saisie » ("Input") | « Clavier », « Éclairage du clavier » (only with a lit device, below), « Pavé tactile et souris », « Langue et région », « Accessibilité » |
@@ -135,10 +135,11 @@ parcel for « SherlockOS », « Arch Linux » and « Applications », the chip f
 
 | Page | Setting | File | Read by |
 | --- | --- | --- | --- |
-| « Écrans » | Arrangement (dragged), resolution, refresh, scale (100 to 200 %), rotation, main screen, on or off | `$XDG_CONFIG_HOME/sherlockos/displays.conf`, per screen (EDID), written by the compositor | « Compositor », « through `wlr-output-management` (ADR 0025) » |
+| « Écrans » | Arrangement (dragged), resolution, refresh, scale (100 to 200 %), rotation, « Ajuster les bords » (0 to 10 %, lot Q-324), main screen, on or off | `$XDG_CONFIG_HOME/sherlockos/displays.conf`, per screen (EDID), written by the compositor; `screen-edges.conf`, written by the page | « Compositor », « through `wlr-output-management` (ADR 0025) » |
 | « Apparence » | Theme: Sombre, Clair, Auto, and the hours of Auto (half-hour steps) | `$XDG_CONFIG_HOME/appearance/appearance.conf` | « Every program (`appearance-config`) » |
 | « Apparence » | « Couleur d'accentuation »: eight colours or the wallpaper's (lot PZ-01, `docs/appearance.md`); « Personnaliser aussi » leads to « Bureau », « Dock », « Barre », « Accessibilité » and « Utilisateurs » | `$XDG_CONFIG_HOME/appearance/appearance.conf` (`Accent`, `AccentColor`) | « Every program (`appearance-config`) », « live » |
 | « Apparence » | The user's pictures (« Ajouter une image… », « Retirer de la liste »), « Remplissage » (lot PZ-03) | `$XDG_CONFIG_HOME/sherlockos/wallpaper.conf` (`path`, `own`, `mode`) | « Compositor » |
+| « Apparence » | The user's videos (« Ajouter une vidéo… », « Ajouter depuis un lien… » (PZ-16), « Retirer de la liste »), « Vidéo sur batterie », « Fluidité de la vidéo » (lot PZ-15) | `$XDG_CONFIG_HOME/sherlockos/wallpaper.conf` (`video`, `path`, `videos`, `video-on-battery`, `video-fps`) | « Compositor » |
 | « Apparence » | « Fenêtres »: « Coins des fenêtres », « Verre », « Flou derrière le verre », « Le focus suit le pointeur »; « Vitesse des animations » on « Accessibilité » (lot PZ-05, `docs/appearance.md`) | `$XDG_CONFIG_HOME/appearance/appearance.conf` (`WindowCorners`, `Glass`, `Blur`, `FocusFollowsPointer`, `AnimationSpeed`) | « Every program (`appearance-config`) », « the compositor », « live » |
 | « Apparence » | « Faire défiler » (no, the collection, a folder chosen through the file chooser), « Changer d'image » (5 minutes to a day, or at each session), « Ordre aléatoire »; « Pour le thème clair »: a picture of the user's for the day (lot PZ-04). A picture chosen in the picker stops the slideshow | `$XDG_CONFIG_HOME/sherlockos/wallpaper.conf` (`slideshow`, `interval`, `shuffle`, `path-light`) | « Compositor », « live » |
 | « Apparence » | « Écran de verrouillage »: SherlockOS's picture or one of the user's (lot PZ-03) | `$XDG_CONFIG_HOME/sherlockos/lock.conf` (`background`) | « The lock screen », « the compositor's curtain, live » |
@@ -212,6 +213,19 @@ screen on cannot be switched off. The compositor keeps the setting of each scree
 EDID names and gives it back when the screen comes back; it writes it only once a change has
 held for 20 seconds, so that a change never confirmed is not kept. Under `--nested`, a screen
 is a slice of the host window: its resolution cannot change and it cannot turn.
+
+**« Ajuster les bords »** (lot Q-324). On every screen but a laptop's own (`eDP`, `LVDS`,
+`DSI`), the last resort for a television or a projector that crops the picture, as Windows and
+AMD Software offer it: a slider from 0 to 10 % on each side, by halves, its value beside it,
+« Automatique » while none was chosen and a button « Automatique » back to it once one was. The
+page writes `$XDG_CONFIG_HOME/sherlockos/screen-edges.conf` (`desktop_config::screen_edges`)
+under the screen's EDID names (make, model and serial number, from `wlr-output-management`), off
+the interface thread, the last change first; the compositor follows it within half a second, the
+card's underscan where the connector has it, its own inset elsewhere ("The edges of televisions
+and projectors" in `docs/compositor.md`). Nothing goes black, so nothing waits for « Garder ».
+Without a choice, the compositor adjusts a television or a projector by itself. Test:
+`scenarios::the_edges_of_a_screen_are_chosen_by_hand`, capture
+`control-room-displays-edges-wide-dark`.
 
 | Captures | |
 | --- | --- |
@@ -289,7 +303,7 @@ under its network) and writes `network-saved-*`.
 ![The saved networks, one opened](../desktop/visual-check/references/control-room-network-saved-wide-dark.png)
 
 **One window (lot D-26n).** `control-room --page <id>` opens a page: `displays`, `network`,
-`bluetooth`, `energy`, `sound`, `appearance`, `desktop`, `dock`, `bar`, `keyboard`, `touchpad`, `lock`, `clipboard`, `accessibility`, `apps`, `containers`, `fans`, `graphics`, `modules`, `about`, `updates`, `users`. The first Control Room listens on
+`bluetooth`, `phone`, `energy`, `sound`, `appearance`, `desktop`, `dock`, `bar`, `keyboard`, `touchpad`, `lock`, `clipboard`, `accessibility`, `apps`, `containers`, `fans`, `graphics`, `modules`, `about`, `updates`, `users`. The first Control Room listens on
 `$XDG_RUNTIME_DIR/sherlockos-control-room.sock`; a second one hands it its page (one line of at
 most 64 bytes) and leaves, and the window shows that page and takes the focus. The bar's
 « Ouvrir les Réglages », under a network it cannot join, runs `control-room --page network`.
@@ -361,6 +375,44 @@ collection's coming back. « Remplissage » writes `mode` (« Remplir », « Aju
 « Centrer »). « Écran de verrouillage » writes `background` in `lock.conf`, or empties it with
 « Celle de SherlockOS ».
 
+The user's videos come before their pictures (lot PZ-15). « Ajouter une vidéo… » asks the
+file chooser for a video or an animated picture (mp4, webm, mkv, mov, avi, gif, webp, apng:
+`desktop_config::wallpaper_video::MIME_TYPES`). Before it shows, its stills are made off the
+interface thread (`wallpaper_video::make`): mpv, in bubblewrap's sandbox (no network, the
+system read only, only the stills' folder writable, 30 seconds at most), writes its first frame
+and a preview of 12 frames at 6 a second, 320 pixels wide, into
+`$XDG_CACHE_HOME/sherlockos/wallpaper-videos/stills/<key>/`, the key drawn from the video's
+path, size and date. The video is then shown (`video`) over its still (`path`, which the lock
+screen, the accent and the compositor's first frames use) and kept first in `videos` (twelve at
+most). A file mpv cannot read says « Cette vidéo ne peut pas être lue : choisis-en une autre. »,
+and a missing mpv says so; nothing changes. Its tile, marked « Vidéo », plays the preview while
+the pointer stays over it (the frames of the window, only then). « Retirer de la liste » takes
+the one shown out, the collection's coming back; a picture of the collection, an image of the
+user's or a slideshow chosen stops the video. « Vidéo sur batterie » writes `video-on-battery`
+(« Toujours en pause », the default, « En pause sous 50 % », « En pause sous 20 % »,
+« Jamais en pause ») and « Fluidité de la vidéo » `video-fps` (« D'origine », « 30 i/s »,
+« 15 i/s »); both wait for a video. The search finds them (« vidéo », « fond animé », « gif »,
+« batterie vidéo », « images par seconde »).
+
+« Ajouter depuis un lien… » (lot PZ-16) opens a field under the buttons: the link, « Télécharger »
+and « Annuler ». Only an `http` or `https` link with a host, without spaces, 2 048 bytes at most,
+is taken (`desktop_config::wallpaper_link::check`); another says « Ce n'est pas un lien web
+(http ou https). ». The video is downloaded once, never streamed, by yt-dlp on a thread of its
+own, while the subscription lives (`link_download`; « Annuler » ends it and the next step kills
+yt-dlp): « Téléchargement… 42 % ». yt-dlp runs with `--ignore-config --no-cookies
+--no-cookies-from-browser --no-playlist --no-exec --no-cache-dir`, the link last after `--`,
+the video alone (`bv`, AV1 last, as it decodes on fewer GPUs), at most as tall as the largest
+screen plugged in (its preferred mode in `/sys/class/drm`, else 1080 lines) and 2 GiB, in
+bubblewrap's sandbox: the network, but the home folder replaced by an empty one and only its
+own work folder writable, `HOME` and the XDG folders pointing there. What it wrote is kept only
+if it is a regular file of that folder (a link refused) with a video's extension and a plain
+name, moved into `$XDG_CACHE_HOME/sherlockos/wallpaper-videos/downloads/<id>.<ext>`; then its
+stills are made as for a file chosen, and a file mpv cannot read is removed. Its failures are
+said in French: no yt-dlp, no video at the link, no network, larger than 2 Go, not a video.
+« Vidéos téléchargées » shows what the downloads take (« 120 Mo dans le cache de cet
+ordinateur. ») with « Supprimer », which removes them, their stills, and takes them out of the
+list; it shows while there are some.
+
 ### Bluetooth (D-26o)
 
 « Bluetooth » goes through BlueZ on the system bus with the code of the bar's quick settings
@@ -419,6 +471,15 @@ connected, or heard by a classic inquiry (it has a `Class`), never is one. They 
 under « Appareils à proximité » (« 1 balise masquée… »), with, when one is Apple's, how to put
 AirPods in pairing mode: they then show as a classic device, named, with an audio class.
 BlueZ does not say whether an advertisement is connectable, so that is not a criterion.
+
+### Phone (PL-08, ADR 0078)
+
+« Téléphone » sets up Phone Link and holds its settings, `phone.conf`
+(`settings_files::File::Phone`): a guided set-up in numbered steps while no iPhone is chosen or
+the link is not up, then the iPhone, « Ouvrir Téléphone » and each part with its state in words
+and its switch; the iPhone's applications each with « Muet »; « Tout effacer », asked first,
+through `org.sherlockos.Phone1`; iOS' limits. Its own icon, `Icon::Phone`. The page, what it
+reads, its tests and captures, and the owner's test with his iPhone: `docs/phone.md`.
 
 ### Dock (D-26l)
 

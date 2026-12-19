@@ -264,5 +264,5 @@ impl fuser::Filesystem for PhotosFs {
 
 /// Mounts `library` at `path`, read only, made if missing (0700).
 pub fn mount(library: Arc<Library>, path: &Path) -> std::io::Result<Mounted> {
-    mount_fs(PhotosFs::new(library), path, true)
+    mount_fs(|| PhotosFs::new(library.clone()), path, true)
 }

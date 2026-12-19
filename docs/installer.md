@@ -9,8 +9,9 @@ has two parts:
   language, keyboard, network, disk, account, summary, installation, end; it builds the plan and
   starts the engine with `pkexec`.
 
-For now the disk is erased whole, without encryption. The disk beside Windows or in free space,
-and LUKS, come next.
+SherlockOS takes the whole disk, erased, or goes beside the systems already on it: Windows
+(ADR 0049), another Linux system such as Pop!_OS, Ubuntu or Fedora (lot S-41), or the disk's free
+space; its own partition may be encrypted with LUKS2 (ADR 0050).
 
 ## The window
 
@@ -307,6 +308,45 @@ only `--force` is the read after SherlockOS's own shrink.
 **For the user:** at the first start of Windows after the installation, Windows checks its disk
 (chkdsk) once. This is normal: the shrink marks the volume for that check.
 
+### Beside another Linux system (lot S-41)
+
+**The probe** (lot S-41a, `install_engine::others`). `sherlockos-install probe <disk>` also reads
+the disk's Linux systems, as root, writing nothing:
+
+| What | How |
+| --- | --- |
+| Which system | Each file system of the disk mounted read-only a moment, on `/run/sherlockos-install/probe`, without replaying anything (ext4 `noload`, XFS `norecovery`, btrfs from its top, `subvolid=5`, with `rescue=nologreplay`): its `etc/os-release` (or `usr/lib/os-release`), at its top or in one of its first folders, a subvolume such as `@` (Ubuntu, Pop!_OS on btrfs) or `root` (Fedora); snapshots left out. A link is followed inside the file system only, an absolute one from the system's root: never the key's own file. `NAME` gives « À côté de Pop!_OS », `PRETTY_NAME` the details |
+| Its layout | The file system's type: ext4 and btrfs on one device may be shrunk; XFS cannot shrink; LUKS (Pop!_OS and Ubuntu encrypt with LVM inside) and LVM are not shrunk by the installer; a file system without `os-release` (another system's `/home`, data) is no system |
+| Its least size | ext4: `resize2fs -P` in blocks of `dumpe2fs -h`; btrfs: `bytes_used` of `btrfs inspect-internal dump-super`, a quarter more and 1 GiB |
+| Its state | A swap of the disk that blkid names `swsuspend` holds a hibernated memory: every system of the disk is « hibernated ». An ext4 whose state is not `clean`, or whose journal waits (`needs_recovery`), was not shut down cleanly: « unclean ». Neither is shrunk |
+| What starts it | Each EFI partition mounted read-only: in each folder of `EFI/`, `shimx64.efi` (shim, then GRUB: Ubuntu, Fedora, Debian, Mint), `grubx64.efi`, `systemd-bootx64.efi` (Pop!_OS, named by the title of its first entry of `loader/entries`), Windows' `bootmgfw.efi`; `EFI/BOOT`, SherlockOS's folder, Pop!_OS's kernels (`Pop_OS-…`) and recovery (`Recovery-…`) left out. A loader goes to the system whose file system's UUID its configuration names (`root=UUID=` of systemd-boot's entries, `search.fs_uuid` of GRUB's `grub.cfg`), else to the system of its folder's `ID`, else of an `ID_LIKE`. An encrypted system takes the name of a loader left over: Pop!_OS encrypted shows as « Pop!_OS » |
+| Pop!_OS's recovery | Its FAT partition (« RECOVERY ») and its entry of systemd-boot are kept as they are: it is no system of its own, and nothing of it changes |
+| The free space | The largest space of the GPT table no partition holds, aligned on 1 MiB (`sfdisk --json`); none on an MBR table |
+| Secure Boot | On when the firmware's `SecureBoot` variable says 1; a system started through shim, or Windows, can start with it on |
+
+The probe's JSON keeps its older fields: `linux`, `loaders`, `free`, `gpt` and `secure_boot` are
+new, and read as empty from an older engine. Tests: `cargo test -p install-engine --test others`
+makes disk images as Pop!_OS (EFI 1 GiB with systemd-boot, its recovery, ext4, swap), Ubuntu
+(shim, ext4, 20 GiB free after it), Fedora (btrfs, subvolumes `root` and `home`), Pop!_OS
+encrypted (LUKS), a hibernated swap, an ext4 not shut down cleanly, and free space alone, with
+`sfdisk`, `mkfs.ext4 -d`, `mkfs.btrfs --rootdir`, `cryptsetup` and `mkswap`; the file systems are
+read by `debugfs` and `btrfs restore` where the machine mounts them.
+
+**The engine** (lot S-41b). The plan does not change: `target.layout.shrink` names the other
+system's partition and its new size, and the engine reads its file system (blkid) to know how to
+shrink it. The steps beside Windows (above) stay; for a Linux system:
+
+| Step | What it does | Destroys data |
+| --- | --- | --- |
+| `check` | Refused, before anything is written: a hibernated system (a `swsuspend` swap on the disk); XFS (it cannot shrink), LUKS and LVM (shrink them from the other system's own tools, then install in the free space), any other file system; ext4 not `clean` or with `needs_recovery`, or whose files (`resize2fs -P`) do not hold in the size asked; btrfs on several devices, with errors (`btrfs check --readonly`), or too full (its superblock's `bytes_used`, a quarter more and 1 GiB) | |
+| `shrink`, ext4 | `e2fsck -f -p` (what is safe to mend alone; anything worse stops here), `resize2fs` to the size rounded down to 1 MiB, then `sfdisk -N` to the size rounded up to 1 MiB (the start stays: nothing of the system moves), then `e2fsck -f -n`, which reads it whole and changes nothing | yes |
+| `shrink`, btrfs | Mounted on `/run/sherlockos-install/target.shrink`, `btrfs filesystem resize` (btrfs moves its data out of the end itself; a shrink it cannot do fails without a change), unmounted, then `sfdisk -N` as for ext4, then `btrfs check --readonly` | yes |
+| `partition` | As beside Windows: in the largest free space, after the shrunk partition (Pop!_OS's swap at the end of the disk stays where it is) | |
+
+The other system's files are never written but by its own tools' shrink; its UUIDs do not change,
+so its `/etc/fstab` and its loader's entries still name it. Beside an encrypted system, or with no
+shrink at all, `shrink` is `null`: SherlockOS goes into the free space as it is.
+
 ### Encrypted (ADR 0050, proposed)
 
 `partition` adds a clear `/boot` (ext4, 1 GiB) before SherlockOS's partition; the step `encrypt`
@@ -436,6 +476,17 @@ twice with the firmware's variables kept: SherlockOS from its firmware entry to 
 Windows' entry of GRUB's menu, which shows since there is another system (the keys End, Up and
 Enter, pressed through QMP: « Réglages du firmware » comes last) to WINDOWS-OK.
 
+`just test-install-beside-linux <iso>` (lot S-41) makes a fake Pop!_OS in the Arch container
+(`distro/tests/install/linux-disk.sh`: a 48 GiB disk as Pop!_OS's installer lays it out, EFI of
+1 GiB with systemd-boot's folder, entries and kernels, the recovery partition, the root in ext4
+with a user's files and their `SHA256SUMS`, the swap at the end; its « systemd-boot », on
+`EFI/systemd/systemd-bootx64.efi` and the fallback path, a small GRUB that checks every file of
+the root, then writes POPOS-OK, or POPOS-BROKEN), installs with `beside-linux.json` (the root
+shrunk to 16 GiB), then boots SherlockOS from its firmware entry to `BOOT-OK`, and the disk with
+new firmware variables: the fallback path, still Pop!_OS's, starts it to POPOS-OK, every file of
+its root the same after the shrink (`INSTALL_OTHER_FALLBACK`, `INSTALL_OTHER_MARKER`,
+`INSTALL_OTHER_FAIL` of `install.sh`).
+
 `just test-install-encrypted <iso>` installs `encrypted.json`, then boots the disk: GRUB reads
 the kernels on the clear `/boot`, and the splash asks the passphrase (it does not ask on the
 serial port). The bench types it on the keyboard through QMP, as an AZERTY keyboard types it,
@@ -451,7 +502,7 @@ the plan's target changed to match (`INSTALL_BUS`); with QEMU's standard VGA or 
 starts from it. The bench takes `BOOT_DRIVE_BUS`, `BOOT_IMAGE_BUS` and `BOOT_VGA`
 (`distro/tests/boot.sh`).
 
-The CI job `install` (`.github/workflows/ci-distro.yml`, after `image`) runs the three first ones;
+The CI job `install` (`.github/workflows/ci-distro.yml`, after `image`) runs the four first ones;
 the job `install-hardware`, beside it, three more on their own machines: NVMe with virtio-gpu,
 SATA, USB (one installation each, about the time of `test-install`), each from its own copy of the
 bench's mirror (`just test-mirror`, `INSTALL_MIRROR`). `publish` waits for both. The serial logs

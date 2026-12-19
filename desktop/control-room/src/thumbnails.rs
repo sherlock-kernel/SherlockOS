@@ -144,3 +144,37 @@ fn read_own(path: &Path) -> Result<Own, image::ImageError> {
         accent,
     })
 }
+
+/// A video of the user's in the picker (lot PZ-15): the thumbnail of its still, and the frames
+/// of its preview, played while the pointer stays over its tile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Video {
+    pub video: PathBuf,
+    pub still: Own,
+    pub preview: Vec<PathBuf>,
+}
+
+/// The tiles of the user's videos, off the interface thread: their stills made by mpv in its
+/// sandbox when they are not in `cache` yet (`desktop_config::wallpaper_video`). One that cannot
+/// be read is left out and goes to the log.
+pub fn videos(cache: &Path, paths: &[PathBuf]) -> Vec<Video> {
+    use desktop_config::wallpaper_video;
+    paths
+        .iter()
+        .filter_map(|video| {
+            let stills = wallpaper_video::make(cache, video)
+                .inspect_err(|error| {
+                    tracing::warn!(%error, video = %video.display(), "no still of a video");
+                })
+                .ok()?;
+            let still = read_own(&stills.still)
+                .inspect_err(|error| tracing::warn!(%error, "no thumbnail of a video's still"))
+                .ok()?;
+            Some(Video {
+                video: video.clone(),
+                still,
+                preview: stills.previews,
+            })
+        })
+        .collect()
+}

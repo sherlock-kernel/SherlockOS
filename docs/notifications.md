@@ -45,11 +45,12 @@ and write the same file without pulling iced or zbus.
 | --- | --- |
 | `Notify` | Returns the id. `replaces_id` naming a notification of the same sender (its unique bus name), open or in the history, keeps its id and updates the bubble in place, timer restarted unless the pointer holds it; any other value, another application's id included, gets a new id |
 | `CloseNotification` | Closes it and sends `NotificationClosed` with reason 3. An unknown or closed id, or one of another sender, gets the empty error the specification asks for (`org.freedesktop.DBus.Error.Failed`) |
-| `GetCapabilities` | `actions`, `body`, `body-markup`, `icon-static` |
+| `GetCapabilities` | `actions`, `body`, `body-markup`, `icon-static`, `inline-reply` |
 | `GetServerInformation` | `notifications`, `SherlockOS` (the OS has no name yet), the crate version, `1.2` |
 | Signals | Each signal of a notification is addressed to its sender, the unique bus name that called `Notify` (lot Q-286): that application tells its notifications apart by id, and no other program learns which button was pressed or receives an id it could mistake for its own. A monitor (`dbus-monitor`) still sees them. Without a sender (a direct connection), sent to all |
 | `NotificationClosed` | Reason 1 when it expires, 2 when the user closes it (click, action), 3 on `CloseNotification`, 4 when the daemon closes it itself (too many waiting, hidden by Do not disturb) |
 | `ActionInvoked` | A button, or `default` for a click on the bubble |
+| `NotificationReplied` | KDE's extension (lot AN-04b): the text typed in the bubble's reply field, then `NotificationClosed` with reason 2 unless the notification is resident |
 | `ActivationToken` | Just before `ActionInvoked` for a click on a bubble: the `xdg-activation-v1` token the compositor gave for that click (lot Q-52), with which the application brings its window forward. From the bar's notification centre too, through `InvokeActivated` (lot Q-52d), with the token of the click in the centre |
 
 **Timeout.** The application's (`expire_timeout` > 0, in ms); 0 means never; -1 takes
@@ -235,6 +236,29 @@ there.
 Checked for Firefox, Chromium, Google Chrome, Slack, Signal, Telegram, Spotify, Steam, Visual
 Studio Code, Thunderbird and Discord, native and as Flatpaks, with the names and hints they send
 (`origin.rs`, `the_usual_applications_are_found_native_or_flatpak`).
+
+## A reply typed in the bubble (lot AN-04b)
+
+KDE's extension of the specification, which Plasma's server and KDE Connect speak: an
+application that sees `inline-reply` among the capabilities gives its notification the action
+`inline-reply`, labelled as it likes (« Répondre »). The bubble shows it as a button; pressed,
+the buttons give their place to a text field and « Envoyer » (as Windows' toasts and macOS's
+banners do for a message). The surface takes the keyboard while the field is open
+(`OnDemand`, given back after), the field has it at once, the bubble's time stops running even
+when the pointer leaves it. Enter or « Envoyer » sends the text in `NotificationReplied(id,
+text)` to the application, trimmed, without control characters but line breaks, cut to 4 KiB;
+an empty text sends nothing. Escape closes the field, nothing sent. KDE's hints
+`x-kde-reply-placeholder-text` and `x-kde-reply-submit-button-text` change the field's hint
+(« Ta réponse… ») and the button (« Envoyer »), 48 characters at most. The text clipboard is
+served as the bar's (Ctrl+V, the middle button).
+
+The notification centre has no text field: `List` leaves `inline-reply` out of the actions, and
+a reply is typed in the bubble. Who uses it: the Android phone's notifications that can be
+answered (`docs/android.md`) and the iPhone's messages (`docs/phone.md`).
+
+Tests: `a_reply_typed_in_the_bubble_goes_back_to_the_application` (the signal, the cleaning, the
+closing, the centre), `a_message_is_answered_from_its_bubble` (the field, Enter, Escape, the
+held timer; `notifications-reply`).
 
 ## Bubbles
 
@@ -535,7 +559,7 @@ both themes (`notifications-i18n-*`).
 
 - Muting in game mode: there is no game mode yet; it will set Do not disturb, or a state of its
   own in the same file.
-- Sound, `x-` and `category` hints: read and ignored. (`ActivationToken` came with lot Q-52,
+- Sound, `x-` and `category` hints: read and ignored, but KDE's reply hints (lot AN-04b). (`ActivationToken` came with lot Q-52,
   `desktop-entry` with lot Q-286.)
 - Several outputs: the surface opens on the active output.
 

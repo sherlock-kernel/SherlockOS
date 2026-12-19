@@ -1,0 +1,53 @@
+[package]
+name = "phone-app"
+description = "The Phone application, Phone Link's application: the iPhone's conversations, calls and contacts through sherlockos-phone (ADR 0078, lot PL-07), the Android phone's messages and contacts through sherlockos-android (ADR 0079, lot AN-08)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "sherlockos-phone-app"
+path = "src/main.rs"
+
+[dependencies]
+# Shell toolkit (ADR 0014): `thread-pool` runs the service's calls off the interface thread. The
+# version Control Room pins.
+iced = { version = "=0.14.0", default-features = false, features = ["thread-pool"] }
+# Wayland runtime (ADR 0029): an `xdg_toplevel` window, as the Lab's. Same version.
+iced_exwlshell = { version = "=0.21.4", default-features = false, features = ["macros"] }
+# `layer-shell`: the text clipboard on the window's connection (`text_clipboard`).
+sherlock-ui = { path = "../sherlock-ui", features = ["layer-shell"] }
+# That connection, opened once and given to the runtime: the version Control Room pins.
+wayland-client = "=0.31.15"
+# The theme of the appearance file, followed live, and the local time of a message (workspace
+# crate).
+appearance-config = { path = "../appearance-config" }
+# The service's name, object and interface, the states of its parts and the numbers compared as
+# it compares them (workspace crate): the application keeps nothing of its own.
+phone = { path = "../phone" }
+# Control Room started in a scope of its own, as the bar starts it (workspace crate).
+mime-apps = { path = "../mime-apps" }
+# `org.sherlockos.Phone1` and the single instance on the session bus: the version and features
+# the service and Control Room pin.
+zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
+# The thumbnails of the Android phone's MMS (PNG, as KDE Connect sends them, or JPEG): the
+# version and decoders the store pins.
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png"] }
+tracing = "=0.1.44"
+tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
+    "env-filter",
+    "fmt",
+] }
+
+[dev-dependencies]
+# The captures and the window's tests: iced's headless simulator, the version the other
+# programs pin.
+iced_test = "=0.14.0"
+# The tasks of the window run as the runtime runs them, in the end-to-end test: the version
+# Control Room and the bar pin.
+iced_runtime = "=0.14.0"
+
+[lints]
+workspace = true

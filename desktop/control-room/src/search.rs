@@ -8,6 +8,7 @@ use sherlock_ui::control_room::texts as t;
 use sherlock_ui::dock::text as dock;
 use sherlock_ui::dynamic_lock as dl;
 use sherlock_ui::icon::Icon;
+use sherlock_ui::phone_settings as ps;
 
 use crate::apps::Kind;
 use crate::modules::Module;
@@ -61,6 +62,8 @@ pub enum Page {
     Bluetooth,
     Network,
     Apple,
+    /// « Téléphone », Phone Link (lot PL-08).
+    Phone,
     Energy,
     Fans,
     Appearance,
@@ -90,9 +93,10 @@ impl Page {
     /// Every page, in the sidebar's order: section by section (`Section::ALL`), and in each
     /// section the order its pages are shown in. A new page takes its place here and its
     /// section in `section`.
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 29] = [
         Self::Network,
         Self::Bluetooth,
+        Self::Phone,
         Self::Apple,
         Self::Displays,
         Self::Sound,
@@ -124,7 +128,7 @@ impl Page {
     /// The section of the sidebar it is shown in (lot D-26t).
     pub fn section(self) -> Section {
         match self {
-            Self::Network | Self::Bluetooth | Self::Apple => Section::Connections,
+            Self::Network | Self::Bluetooth | Self::Phone | Self::Apple => Section::Connections,
             Self::Displays | Self::Sound => Section::DisplaysAndSound,
             Self::Appearance | Self::Desktop | Self::Dock | Self::Bar => Section::Personalization,
             Self::Keyboard
@@ -167,6 +171,7 @@ impl Page {
             Self::Sound => t::SOUND.get(),
             Self::Bluetooth => t::BLUETOOTH.get(),
             Self::Apple => t::APPLE.get(),
+            Self::Phone => ps::PAGE.get(),
             Self::Network => t::NETWORK.get(),
             Self::Energy => t::ENERGY.get(),
             Self::Fans => t::FANS.get(),
@@ -201,6 +206,7 @@ impl Page {
             Self::Sound => t::SOUND_ABOUT.get(),
             Self::Bluetooth => t::BLUETOOTH_ABOUT.get(),
             Self::Apple => t::APPLE_ABOUT.get(),
+            Self::Phone => ps::PAGE_ABOUT.get(),
             Self::Network => t::NETWORK_ABOUT.get(),
             Self::Energy => t::ENERGY_ABOUT.get(),
             Self::Fans => t::FANS_ABOUT.get(),
@@ -235,6 +241,7 @@ impl Page {
             Self::Sound => "sound",
             Self::Bluetooth => "bluetooth",
             Self::Apple => "apple",
+            Self::Phone => "phone",
             Self::Network => "network",
             Self::Energy => "energy",
             Self::Fans => "fans",
@@ -272,6 +279,8 @@ impl Page {
             Self::Sound => Icon::Sound,
             Self::Bluetooth => Icon::Bluetooth,
             Self::Apple => Icon::Download,
+            // Drawn for the page (lot PL-08).
+            Self::Phone => Icon::Smartphone,
             Self::Network => Icon::Network,
             Self::Energy => Icon::Battery,
             Self::Fans => Icon::Fan,
@@ -312,6 +321,7 @@ pub enum Setting {
     Refresh,
     Scale,
     Rotation,
+    Edges,
     MainDisplay,
     MainCard,
     DisplayOn,
@@ -328,10 +338,23 @@ pub enum Setting {
     FanSpeed,
     FanProfile,
     FanCurve,
+    /// « Compte Apple » (lot IC-05).
+    AppleAccount,
+    /// « Calendriers et contacts », in the account's card (lot IC-11).
+    AppleCalendars,
     AppleReceive,
     AppleName,
     AppleWho,
     AppleFolder,
+    /// « Téléphone » (lot PL-08): the iPhone, each part's switch, the iPhone's applications,
+    /// « Tout effacer ».
+    PhoneChoice,
+    PhoneNotifications,
+    PhoneMessages,
+    PhoneCalls,
+    PhoneContacts,
+    PhoneApps,
+    PhoneClear,
     ScreenOff,
     PowerProfile,
     Theme,
@@ -342,6 +365,12 @@ pub enum Setting {
     Wallpaper,
     /// The user's images, the fit, the lock screen's picture (lot PZ-03).
     OwnWallpaper,
+    /// The user's videos, their power (lot PZ-15).
+    OwnVideos,
+    VideoOnBattery,
+    VideoFps,
+    /// The videos downloaded from links (lot PZ-16).
+    VideoDownloads,
     WallpaperFit,
     LockPicture,
     /// The text (lot PZ-06).
@@ -524,12 +553,13 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 208] = [
+    pub const ALL: [Self; 222] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
         Self::Scale,
         Self::Rotation,
+        Self::Edges,
         Self::MainDisplay,
         Self::MainCard,
         Self::DisplayOn,
@@ -546,10 +576,19 @@ impl Setting {
         Self::FanSpeed,
         Self::FanProfile,
         Self::FanCurve,
+        Self::AppleAccount,
+        Self::AppleCalendars,
         Self::AppleReceive,
         Self::AppleName,
         Self::AppleWho,
         Self::AppleFolder,
+        Self::PhoneChoice,
+        Self::PhoneNotifications,
+        Self::PhoneMessages,
+        Self::PhoneCalls,
+        Self::PhoneContacts,
+        Self::PhoneApps,
+        Self::PhoneClear,
         Self::ScreenOff,
         Self::PowerProfile,
         Self::Theme,
@@ -558,6 +597,10 @@ impl Setting {
         Self::Accent,
         Self::Wallpaper,
         Self::OwnWallpaper,
+        Self::OwnVideos,
+        Self::VideoOnBattery,
+        Self::VideoFps,
+        Self::VideoDownloads,
         Self::WallpaperFit,
         Self::LockPicture,
         Self::TextSize,
@@ -744,6 +787,7 @@ impl Setting {
             Self::Refresh => (Displays, t::REFRESH.get(), t::DISPLAY_WORDS.get()),
             Self::Scale => (Displays, t::SCALE.get(), t::DISPLAY_WORDS.get()),
             Self::Rotation => (Displays, t::ROTATION.get(), t::DISPLAY_WORDS.get()),
+            Self::Edges => (Displays, t::EDGES.get(), t::EDGES_WORDS.get()),
             Self::MainDisplay => (Displays, t::MAIN_DISPLAY.get(), t::DISPLAY_WORDS.get()),
             Self::MainCard => (Graphics, t::MAIN_CARD.get(), t::GRAPHICS_WORDS.get()),
             Self::DisplayOn => (Displays, t::DISPLAY_ON.get(), t::DISPLAY_WORDS.get()),
@@ -768,10 +812,27 @@ impl Setting {
             Self::FanSpeed => (Fans, t::FAN_SPEED.get(), t::FANS_WORDS.get()),
             Self::FanProfile => (Fans, t::FAN_PROFILE.get(), t::FANS_WORDS.get()),
             Self::FanCurve => (Fans, t::FAN_CURVE.get(), t::FANS_WORDS.get()),
+            Self::AppleAccount => (
+                Apple,
+                sherlock_ui::icloud::ACCOUNT.get(),
+                sherlock_ui::icloud::ACCOUNT_WORDS.get(),
+            ),
+            Self::AppleCalendars => (
+                Apple,
+                sherlock_ui::icloud::CALENDARS.get(),
+                sherlock_ui::icloud::CALENDARS_WORDS.get(),
+            ),
             Self::AppleReceive => (Apple, t::APPLE_RECEIVE.get(), t::APPLE_WORDS.get()),
             Self::AppleName => (Apple, t::APPLE_NAME.get(), t::APPLE_WORDS.get()),
             Self::AppleWho => (Apple, t::APPLE_WHO.get(), t::APPLE_WORDS.get()),
             Self::AppleFolder => (Apple, t::APPLE_FOLDER.get(), t::APPLE_WORDS.get()),
+            Self::PhoneChoice => (Phone, ps::PHONE.get(), ps::WORDS.get()),
+            Self::PhoneNotifications => (Phone, ps::NOTIFICATIONS_SEARCH.get(), ps::WORDS.get()),
+            Self::PhoneMessages => (Phone, ps::MESSAGES_SEARCH.get(), ps::WORDS.get()),
+            Self::PhoneCalls => (Phone, ps::CALLS_SEARCH.get(), ps::WORDS.get()),
+            Self::PhoneContacts => (Phone, ps::CONTACTS_SEARCH.get(), ps::WORDS.get()),
+            Self::PhoneApps => (Phone, ps::APPS.get(), ps::WORDS.get()),
+            Self::PhoneClear => (Phone, ps::DATA.get(), ps::WORDS.get()),
             Self::ScreenOff => (Energy, t::SCREEN_OFF.get(), t::SCREEN_OFF_WORDS.get()),
             Self::PowerProfile => (Energy, t::POWER_PROFILE.get(), t::PROFILE_WORDS.get()),
             Self::Theme => (Appearance, t::THEME.get(), t::THEME_WORDS.get()),
@@ -780,6 +841,14 @@ impl Setting {
             Self::Accent => (Appearance, t::ACCENT.get(), t::ACCENT_WORDS.get()),
             Self::Wallpaper => (Appearance, t::WALLPAPER.get(), t::WALLPAPER_WORDS.get()),
             Self::OwnWallpaper => (Appearance, t::OWN_IMAGES.get(), t::OWN_IMAGES_WORDS.get()),
+            Self::OwnVideos => (Appearance, t::OWN_VIDEOS.get(), t::OWN_VIDEOS_WORDS.get()),
+            Self::VideoOnBattery => (
+                Appearance,
+                t::VIDEO_BATTERY.get(),
+                t::VIDEO_BATTERY_WORDS.get(),
+            ),
+            Self::VideoFps => (Appearance, t::VIDEO_FPS.get(), t::VIDEO_FPS_WORDS.get()),
+            Self::VideoDownloads => (Appearance, t::DOWNLOADS.get(), t::DOWNLOADS_WORDS.get()),
             Self::WallpaperFit => (Appearance, t::FIT.get(), t::FIT_WORDS.get()),
             Self::WindowCorners => (Appearance, t::CORNERS.get(), t::CORNERS_WORDS.get()),
             Self::TextSize => (Appearance, t::TEXT_SIZE.get(), t::TEXT_SIZE_WORDS.get()),
@@ -1212,6 +1281,11 @@ impl Setting {
                 Self::GamesOnDesktop => File::Games,
                 _ => return None,
             },
+            // `phone.conf` (lot PL-08); « Tout effacer » asks the service.
+            Page::Phone => match self {
+                Self::PhoneClear => return None,
+                _ => File::Phone,
+            },
             Page::Bluetooth => match self {
                 Self::PauseOnRemoval => File::Earbuds,
                 Self::LowBattery => File::Bar,
@@ -1328,7 +1402,7 @@ mod tests {
         use Page::*;
         let sections = Page::sections();
         let expected = [
-            (Section::Connections, vec![Network, Bluetooth, Apple]),
+            (Section::Connections, vec![Network, Bluetooth, Phone, Apple]),
             (Section::DisplaysAndSound, vec![Displays, Sound]),
             (
                 Section::Personalization,

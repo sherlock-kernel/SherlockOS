@@ -67,6 +67,7 @@ Without it, the compositor still starts, and only Wayland applications show up.
 | `src/blur.rs` | The blur behind glass (lot D-37): its element, the dual Kawase passes and their cache, the veil without blur |
 | `src/decorations/` | Server-side decorations (lot D-08): who gets one (`protocol.rs`), the frame and its bar, the pointer on the bar and its buttons, the bar drawn into a texture (`raster.rs`) |
 | `src/wallpaper.rs` | Wallpaper: setting read again when it changes, images decoded on a thread, one texture per variant in use, placement on each screen |
+| `src/video.rs` | Video wallpaper (lot PZ-13): mpv started in its sandbox on connections of its own, its window taken as the wallpaper's image, paused while hidden |
 | `../desktop-config` | Settings shared with Control Room: `wallpaper.conf`, choice of the variant, cover / contain / center geometry; the variant generator `wallpaper-variants`; `touchpad.conf` (lot D-31) |
 | `src/shaders/` | The four GLSL programs of the renderer: `shape.frag`, `shadow.frag`, `clip.frag`, `genie.frag` |
 | `src/genie.rs` | Minimize effect (lot D-19): the genie into the dock icon, the scale effect without one, the setting |
@@ -936,7 +937,7 @@ screen's copy read and never written, the handing through a fake `pkexec`),
 | Backend | Modes | Rotation | Off |
 | --- | --- | --- | --- |
 | Real session | Every mode of the connector | Yes | Yes |
-| `--headless`, tests | Its size, 1280 × 800, 1440 × 900, 1920 × 1080, 2560 × 1440 | Yes | Yes |
+| `--headless`, tests | Its size, 1024 × 768 (a classroom's projector, 4:3), 1280 × 800, 1440 × 900, 1920 × 1080, 2560 × 1440 | Yes | Yes |
 | `--nested` | The slice of the window only | No | No |
 
 **Saved per screen.** In the real session, every screen is named by its EDID (`src/edid.rs`:
@@ -992,13 +993,24 @@ the windows it had come back to the laptop's screen on their spring.
   second is the first other one. A choice is a whole configuration of the screens, checked and
   applied as one (`apply_screens`, "Changing the screens" above): the laptop's at the origin;
   « Étendre » puts the second to its right; « Écran externe seulement » and « Écran du portable seulement »
-  switch the other off. **« Dupliquer »** puts both over the same place: when the sizes differ,
-  the second is scaled (in quarters, from 0.5) so that its size in points covers the whole of the
-  laptop's screen, and centred on it (a 1920 × 1080 projector beside a 1920 × 1200 screen: 0.75,
-  2560 × 1440 points, from (−320, −120)).
+  switch the other off. **« Dupliquer »** puts both over the same place, the second centred on
+  the laptop's, each at its own scale; the smaller of the two in points is the desktop both show,
+  the other mirrors it (see "« Dupliquer » is a mirror" below, lot Q-322).
+- **Each screen at its own scale** (lot Q-322). Every choice gives each screen its own scale,
+  never one made for another choice: the laptop's keeps its scale; a screen other than the
+  laptop's keeps its own, and **never goes under 1** (`projection::own_scale`). Without a scale of
+  its own (plugged in for the first time, or a scale under 1 saved before lot Q-322), it takes its
+  natural one (`projection::natural_scale`): about 110 dots per inch per point from its pixels
+  and its size in millimetres (its EDID), in quarters, from 1 to 3, never so large that it would
+  show less than 1280 × 720 points; an EDID without a size (a projector says so) gives 1. A
+  24-inch 1080p screen or a 1024 × 768 projector: 1; a 27-inch 4K screen: 1.5. `--scale` still
+  forces it.
 - **Remembered per screen.** The choice is saved with the second screen (its EDID names) in
   `displays.conf` (`projection = duplicate`), with its mode, scale and place; when it is plugged
-  in again, it is projected on the same way without a key.
+  in again, it is projected on the same way without a key. A « Dupliquer » saved otherwise than
+  it would be laid out now (the projector at 0.5 of before lot Q-322) is laid out again. No
+  scale under 1 is ever saved for a screen other than the laptop's, nor taken from the file, nor
+  accepted from a client (`Refused::ExternalScale`).
 - **Never black.** When the last screen lit is unplugged while the laptop's is off (« Second écran
   seul »), the laptop's lights again.
 - **Notifications on the laptop's screen** (lot D-39b). While a presentation runs (« Dupliquer »
@@ -1578,6 +1590,23 @@ the Super + V panel of the shell (ADR 0030 for pasting).
   panel opens its layer-shell surface on the shell socket (lot Q-287):
   `tests/shell_program_globals.rs` presses Super + V on a session's sockets and checks that the
   program started finds `zwlr_layer_shell_v1` and the history through `shell_protocol::connect`.
+- **The text copied, for a service of the session** (version 2, lot AN-07b): the clipboard
+  shared with a paired Android phone (`sherlockos-android`, `docs/android.md`). A client of the
+  shell socket asks `follow_text`; it gets `text` with the clipboard's text if it is one, then
+  each new text copied, whole (up to 1 MiB) in a sealed memfd with its time, outside the
+  history's batches. The same rules as the history's: nothing while locked, never a secret (the
+  marks above, a password manager), a text only (a picture or files are not followed). It is
+  followed whether the history is on or not: the history's switch is the panel's, the phone's
+  is `phone.conf`'s `clipboard`. `set_text(fd, size, app)` makes a text the clipboard, offered
+  as text to Wayland and X11 and kept in the history from `app` (the phone's name, shown by the
+  panel as the application); the fd must be a regular file in memory (tmpfs, as a memfd), never
+  a pipe or a file a FUSE or network file system could hold, so that the loop never waits;
+  refused while locked, above 1 MiB, empty or not UTF-8. The text given is not sent back to the
+  client that gave it; the others that follow get it. An item put back from the panel is
+  followed too. `shell_protocol::clipboard_text` is the client side; `tests/clipboard.rs`
+  checks it against the compositor: a long text whole, a secret never, the history off still
+  followed, a text given pasted by an application and kept, the last text to a late follower,
+  nothing while locked, and no application's client sees the global.
 
 ## GPU buffers (linux-dmabuf)
 
@@ -2449,6 +2478,14 @@ slideshow = /home/me/Images/Walls
 interval = 30
 # true: shuffled; false (default): by name.
 shuffle = false
+# A video played in a loop without sound over `path`, its still (lot PZ-13).
+video = /home/me/.cache/sherlockos/wallpaper-videos/waves.webm
+# On battery (lot PZ-14): pause (default), play, or the percentage below which it pauses.
+video-on-battery = pause
+# Frames per second at most (lot PZ-14): native (default) or a number, such as 30 or 15.
+video-fps = native
+# The user's videos offered by Control Room's picker (lot PZ-15), most recent first.
+videos = /home/me/Videos/waves.mp4
 ```
 
 - Without a file, or without `path` and `wallpaper`: the default pair, which follows the theme.
@@ -2578,6 +2615,94 @@ XDG_DATA_HOME=/tmp/wallpaper-test/share cargo run -p compositor -- --nested
 
 Then write `wallpaper = ring` and `mode = contain` in `~/.config/sherlockos/wallpaper.conf`: the
 wallpaper changes within 2 seconds.
+
+### Video wallpapers (lot PZ-13, ADR 0080)
+
+`video = <file>` in `wallpaper.conf` plays a video of the user's as the wallpaper, in a loop and
+without sound, over the still of `path`, its first frame (its poster). Every other reader of the
+setting (the lock screen's picture, the backdrops, the accent drawn from the wallpaper, Control
+Room's tile) takes the still: only the compositor knows there is a video. The video comes
+before a slideshow (`Config::shown`).
+
+- **The player.** The compositor never decodes a video: a file from the Web is untrusted, and a
+  demuxer is a large surface in the process whose crash ends the session. `video.rs` starts mpv
+  for it (`mpv_arguments`): no configuration, script, `yt-dlp`, reference nor playlist entry
+  followed, no sound (`--audio=no --ao=null`), no subtitles, no screensaver held, looped
+  (`--loop-file=inf`), decoded on the GPU when it can (`--hwdec=auto-safe`: VA-API on AMD and
+  Intel, NVDEC on NVIDIA, the processor otherwise), drawn by libplacebo on OpenGL, else into
+  shared memory (`--vo=gpu-next,gpu,wlshm`), on Wayland's EGL only (`--gpu-context=wayland`:
+  never the screens themselves through DRM, which mpv tries last by default; one context, as
+  mpv 0.37 takes no list there). The video is the last argument, after `--`. Its window is no larger than the
+  largest screen (`--autofit-larger`): a 4K video on a 1080p screen is scaled down once, by mpv. Its first
+  configure has no size but the largest screen as its bounds, and the first screen's scale; its
+  window enters the screens only once it shows its first frame, and is called back only from
+  then: entered sooner, mpv sizes a window it has not sized yet to nothing, which its viewport
+  refuses. `--gpu-sw` keeps `gpu-next` on a software renderer rather than a second output.
+- **Its sandbox.** With bubblewrap installed (a dependency of the package), mpv runs in it
+  (`sandbox_arguments`): the system read only, `/dev` for the GPU, a `/tmp` of its own, no
+  network, its own processes, gone with the compositor (`--die-with-parent`).
+- **Its connections.** A Wayland socket of its own, `$XDG_RUNTIME_DIR/sherlockos-video-<pid>/wayland`
+  (`WAYLAND_DISPLAY`), which accepts only the player's processes (`SO_PEERCRED`, the process or
+  one of its descendants, `descends_from`): mpv opens more than one connection (its clipboard,
+  its output), which one `WAYLAND_SOCKET` would not give it. Its control socket is a socket pair
+  (`--input-ipc-client=fd://N`); its events are turned off, and what it says is read and dropped.
+- **Its window is the wallpaper.** The player's `xdg_toplevel` is never a window: not in the
+  space, never focused, never in the dock nor Mission Control (`take_video_surface`). Configured
+  at its first commit without a size, it takes the video's. At each frame, its buffer is imported
+  (a dmabuf, without a copy) and becomes the wallpaper's texture (`Textures::update_video`),
+  placed by `wallpaper::placement` with the setting's `mode` (cover, contain, center), on each
+  screen, zoomed at the opening and in Mission Control's thumbnails as a picture is. A new
+  texture is made at each commit of the surface: a paused video damages nothing. Its first frame
+  fades in over the still in `motion::THEME_FADE`; then the still is no longer drawn.
+- **Its pace.** The frame callbacks of the player's window are sent after a frame of a screen,
+  only while it plays (`send_video_frames`), and with `video-fps` no more often than that rate
+  (`frame_due`, a quarter of a frame early at most, as the blanks of a 60 Hz screen do not fall
+  on 30 Hz exactly): mpv shows the frame due when its callback comes and drops the others, and
+  the compositor draws the screen that much less often. It waits (`set_property pause`, `Hidden`)
+  and plays again at the next turn (`video_tick`); paused, mpv decodes nothing and keeps its last
+  frame, which stays shown. It waits:
+  - while the session is locked, and while the screens are dark or coming back;
+  - while every screen has a fullscreen or maximized window of the active workspace over it
+    (`screens_covered`), unless Mission Control or « Afficher le bureau » shows the desktop;
+  - while a game's window is shown (`game_front::is_game`): the GPU is the game's;
+  - on battery, as `video-on-battery` asks: always (the default), below a percentage, or never;
+    the battery is read with the 2-second check (`system_services::battery`, discharging only);
+  - in the game mode it is not even started.
+- **Its cost (lot PZ-14).** `measure_the_cost_of_a_video_wallpaper` (ignored; `cargo test -p
+  compositor --test video_wallpaper -- --ignored --nocapture measure`) plays a 10-second H.264
+  video at 1080p then 2160p, 30 frames a second, made by ffmpeg, through the real mpv in its
+  sandbox, the screen of its size drawn at 60 Hz when something changed, and prints mpv's and the
+  compositor's processor time, the video's frames and the GPU's load when its driver says it
+  (`nvidia-smi`, AMD's `gpu_busy_percent`). On the test desktop (RTX 3060 Ti, Ryzen), on 18
+  December 2026, NVIDIA's driver had been updated without a restart: neither its EGL nor CUDA
+  answered, so mpv decoded and drew on the processor and the compositor drew with llvmpipe,
+  the worst case:
+
+  | Video | State | mpv, % of a core | Compositor, % of a core | Frames in 10 s |
+  | --- | --- | ---: | ---: | ---: |
+  | 1080p30 H.264 | playing | 705 | 169 | 300 |
+  | 1080p30 H.264 | paused | 0 | 4 (the test's loop) | 1 |
+  | 2160p30 H.264 | playing | 1433 | 337 | 140 |
+  | 2160p30 H.264 | paused | 0 | 4 (the test's loop) | 1 |
+
+  Paused, the video costs nothing. Without its GPU, a video wallpaper is not worth its cost:
+  the figures with the GPU (VA-API or NVDEC, and the compositor on the GPU) are to be taken on
+  the reference laptop and on the desktop once restarted, with the same command, and written
+  here; `vd=info` in mpv's log says which decoder it took (`Using hardware decoding (nvdec)`).
+- **When it fails.** The setting is followed with the 2-second check (`sync_video`): a new
+  video stops the player and starts another, no video stops it. A player that dies is started
+  again after 2, 10 then 60 seconds, three times at most; a missing file, mpv not installed, or
+  three deaths leave the still. Never in the login screen nor the game mode.
+- **Blur.** The video is an element of the scene as a picture is: the glass behind the bar and
+  the dock blurs it live, each new frame making it compute its blur again (`blur::track`).
+
+Tests: `video.rs` (unit: mpv's options, the sandbox, the player's processes, the retries, the
+pauses, the frame rate, the battery), `tests/video_wallpaper.rs`: a fullscreen window over the
+only screen pauses the video and it plays again once the window leaves fullscreen; the test's own client on the player's connections is never a
+window, gets its frame callbacks while it plays and none while the screens are dark, where it is
+told to pause, and is drawn as the wallpaper, red above and green below with `cover`, once faded
+in; then mpv itself plays a two-second VP9 video made by ffmpeg (`testsrc2`), five frames at
+least, and goes when the setting goes back to a picture. The CI installs mpv and ffmpeg.
 
 ## Theme (lot D-05c)
 
@@ -3347,7 +3472,30 @@ kernel's (`journalctl -k -b -1 | grep -i nvidia`).
 
 ### « Dupliquer » is a mirror (lot Q-82)
 
-With « Dupliquer », the second screen is a true mirror of the laptop's (`State::mirror_of`):
+With « Dupliquer », one screen is a true mirror of the other (`State::mirror_of`). **Which one**
+(lot Q-322, `projection::duplicate`), as Windows' « Dupliquer », macOS's mirroring, GNOME and
+KDE do it: the smaller of the two in points is the desktop both show, at its own scale; the
+other mirrors it, scaled up to fill its frame, black bars where the shapes differ
+(`projection::fitted`). Neither changes its scale.
+
+| Laptop | Second screen | Desktop shown | The mirror draws it |
+| --- | --- | --- | --- |
+| 1920 × 1080 at 1 | Projector 1024 × 768 at 1 | The projector's, 1024 × 768 points, at (448, 156) | The laptop's at 1.406, 1440 × 1080, bars of 240 on the sides |
+| 2560 × 1600 at 1.5 | Projector 1280 × 800 at 1 | The projector's, 1280 × 800 | The laptop's at 2, no bars |
+| 1366 × 768 at 1 | Television 1920 × 1080 at 1 | The laptop's, 1366 × 768 | The television at 1.406, 1920 × 1079 |
+
+Before lot Q-322 the laptop's was always the desktop: the classroom's NEC projector (1024 × 768,
+4:3) beside the author's 1920 × 1080 laptop got a scale of 0.5 (0.533 rounded down to the
+quarter) and showed the laptop's desktop shrunk into 960 × 540, its text 6 or 7 pixels high and
+blurred; « Étendre » afterwards kept the 0.5, and `displays.conf` brought it back at each
+plugging. Now the projector shows its desktop pixel for pixel. When the laptop's screen is the
+mirror, the screen it shows takes its place everywhere a screen is picked: the main screen
+(`main_screen`: the bar, the dock, the notifications, the pointer's start), the presentation's
+(`presentation_screen`), the chooser's (`projection_main`), and a window's (`window_output` never
+gives a mirror). As « Dupliquer » applies, the pointer and the windows the laptop's screen alone
+showed come onto the shared desktop, centred, on their spring; maximized and snapped ones are
+fitted to it (`gather_on_desktop`, `« Dupliquer »: the laptop's screen mirrors the smaller one`
+in the log).
 
 - **It draws the laptop's scene**, its anchored surfaces included (the bar, the dock, the
   notifications, which the shell anchors to the laptop's screen only), fitted into its own
@@ -3361,7 +3509,48 @@ With « Dupliquer », the second screen is a true mirror of the laptop's (`State
 - Surfaces a client anchors to the mirror still get their frame callbacks with its frames,
   though they do not show.
 
-Test: `tests/session_lock.rs`, `duplicated_the_second_screen_mirrors_the_first_and_the_bar_keeps_its_input`.
+Tests: `tests/session_lock.rs`, `duplicated_the_second_screen_mirrors_the_first_and_the_bar_keeps_its_input`;
+`tests/projection.rs` on a virtual projector of 1024 × 768 beside a 1920 × 1080 laptop
+(`duplicated_on_the_classrooms_projector_the_projector_is_the_sharp_desktop`,
+`extend_after_duplicate_does_not_inherit_the_scale`,
+`displays_conf_never_keeps_a_scale_under_1_for_another_screen`); the three pairs of the table and
+the natural scale in `projection::tests`.
+
+### The edges of televisions and projectors (lot Q-323)
+
+A television, and many projectors, crop the borders of what HDMI brings them (overscan): on the
+classroom's NEC projector the bar and the dock ran off the wall. The compositor deals with it by
+itself, as Windows does with an AMD card (`src/overscan.rs`):
+
+- **The card says the picture is a computer's.** Every connector that offers the `content type`
+  property (HDMI on amdgpu and i915) is set to `Graphics` when its screen is plugged in, before
+  it is lit: the HDMI « IT content » flag, for which most televisions and projectors stop cropping
+  (`content type: Graphics` in the log).
+- **A television or a projector is underscanned by the card.** `overscan::sink` reads the EDID:
+  a CEA-861 extension, and its video capability block saying computers' formats are always
+  cropped, or, without a word from that block nor the extension's « underscans by default » bit,
+  a size of 0 (how an EDID says « a projector ») or a diagonal of 32 inches or more. Where the
+  connector offers `underscan`, `underscan hborder` and `underscan vborder` (amdgpu, nouveau),
+  the card shrinks the picture by `AUTO_EDGES`, 2.5 % of the width and of the height on each side
+  (51 × 38 pixels in all on 1024 × 768), inside black borders (`underscan` in the log). It is
+  set again at each new mode, the borders being counted in pixels.
+- **Only when the connector offers neither** (NVIDIA's driver), the compositor draws that
+  screen inset by as much (`State::shown_as`: the frame shrunk around its centre, the scale with
+  it; the pointer follows). A connector that offers `content type` alone is not inset: the
+  television was told.
+- **« Ajuster les bords »**, on Control Room's « Écrans » page, is the last resort, as on Windows and in
+  AMD Software: `screen-edges.conf` in the configuration folder (`desktop_config::screen_edges`)
+  keeps, per screen (its EDID names), the edges chosen by hand, 0 to 10 % on each side by halves;
+  the compositor looks at it every half second and applies it at once, the card's underscan where
+  it can, the inset elsewhere; 0 leaves the picture whole, a screen not listed is left to the
+  compositor. The login screen reads its own (none) and adjusts by itself.
+
+Log: `screen edges` with the EDID's verdict and the connector's offers when a screen is plugged
+in, then the edges made. Tests: `overscan::tests` (EDIDs of a projector, a television, a monitor,
+a video capability block's three answers, none; the plan for amdgpu, `content type` alone and
+neither; the borders), `desktop_config::screen_edges::tests`, and
+`tests/projection.rs`, `the_projectors_edges_are_kept_on_the_wall` (the virtual projector of
+1024 × 768: inset, told, underscanned through a fake card, then chosen by hand in the file).
 
 ### Frames of each screen in the log (lot Q-68)
 
@@ -3694,6 +3883,38 @@ letter typed does not, and nothing with `never`. The X server's record of the ke
 (`QueryKeymap`) stands for Discord's raw events. **Not verified on a machine**: Discord's own
 push to talk over a game (Wayland or Proton), a side button bound in Discord, and Discord's
 « keybinds » page recording a key while it is not in front.
+
+### Input from a paired phone (lot AN-11, ADR 0079)
+
+`sherlock_remote_input_v1` (`desktop/compositor/src/shell/remote_input.rs`), on the shell
+socket only (`can_view`, as `sherlock_shell_v1`): `sherlockos-android` drives the pointer and
+the keyboard with it when the phone's KDE Connect is used as touchpad and keyboard. Never
+uinput: a device made by a session service would be a keyboard for every program, the lock
+screen's too, and nothing could tell it from the machine's. Here each request enters through
+the entry points of the machine's own devices (`pointer_relative_motion`, `pointer_button`,
+`keyboard_key`, an axis frame of source `finger`), so focus, shortcuts, pointer constraints and
+Mission Control apply as they do to them, and the checks sit in the compositor:
+
+| Request | What passes |
+| --- | --- |
+| `motion(dx, dy)` | A step of 2000 logical pixels at most on each axis; not a number: nothing |
+| `button(button, pressed)` | `BTN_LEFT`, `BTN_RIGHT`, `BTN_MIDDLE` only; the buttons a client holds are released when it goes (`destroy` or its connection lost) |
+| `scroll(dx, dy)` | The same bound, as two fingers on a touchpad; not while an area is picked |
+| `key(code, modifiers)` | A Linux code of KDE Connect's special keys (Backspace, Tab, Return, Escape, the arrows, Home, End, Page Up and Down, Insert, Delete, Print, Scroll Lock, Control, Alt, Shift, Super, F1 to F12), pressed and released at once with the modifiers (`shift`, `ctrl`, `alt`, `super`) around it |
+| `text(text, modifiers)` | 256 characters at most: each typed with the key and level of the layout in use that give it (Shift for level 2, AltGr for 3), the modifiers around; a character no key gives is left out; a new line is Return |
+
+Refused always: everything while the session is locked, on the login screen, and while
+Sherlock's consent window is shown, so a phone never unlocks the session nor answers for the
+user (a release passes, so no button stays held); Control + Alt with F1 to F12 (the console),
+Backspace or Delete. A key is never held: a key the compositor took as a shortcut is released
+with it. The time of each event is the monotonic clock's, as libinput's.
+
+**Tests** (`tests/remote_input.rs`): the global hidden from an application's client and refused
+to it; a step moving the pointer, a step too long cut; left and right clicks and a scroll reaching
+the application's window, a fourth button not; Return with Shift, a letter outside the list and
+the session's keys refused; « aA1@é🦊 » typed on AZERTY as Q, Shift + Q, Shift + &, AltGr + « à », « é »,
+the fox left out; a button held released when the client goes; nothing moved nor typed once the
+session is locked.
 
 ## Touchpad
 

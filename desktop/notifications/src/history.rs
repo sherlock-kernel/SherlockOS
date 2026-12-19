@@ -8,7 +8,7 @@ use std::sync::Arc;
 use zbus::object_server::SignalEmitter;
 
 use crate::core::Core;
-use crate::model::{Notification, Urgency};
+use crate::model::{INLINE_REPLY, Notification, Urgency};
 
 /// Object path and interface name. The daemon serves them on the same connection as
 /// `org.freedesktop.Notifications`, under the same well-known name.
@@ -44,7 +44,12 @@ pub fn entry(note: &Notification, open: bool) -> Entry {
         note.origin.name.clone(),
         note.summary.clone(),
         body,
-        note.actions.clone(),
+        // The centre has no text field: a reply is typed in the bubble (lot AN-04b).
+        note.actions
+            .iter()
+            .filter(|(key, _)| key != INLINE_REPLY)
+            .cloned()
+            .collect(),
         open,
         received,
         note.urgency == Urgency::Critical,

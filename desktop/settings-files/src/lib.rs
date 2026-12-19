@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use appearance_config::AppearanceConfig;
 use desktop_config::{
     alerts, clipboard, desktop, dynamic_lock, earbuds, games, graphics, keyboard, locale, lock,
-    pointer, power, sherlock, sounds, time, touchpad, wallpaper,
+    phone, pointer, power, screen_edges, sherlock, sounds, time, touchpad, wallpaper,
 };
 use dock_config::DockConfig;
 use dock_config::bar::BarConfig;
@@ -31,6 +31,8 @@ pub struct Paths {
     pub lock: PathBuf,
     /// The dynamic lock: the phone, the sensitivity (lot DL-04, ADR 0074).
     pub dynamic_lock: PathBuf,
+    /// Phone Link: the iPhone, its parts, its applications muted (lot PL-08, ADR 0078).
+    pub phone: PathBuf,
     /// After how long the screens go off (lot D-32).
     pub power: PathBuf,
     pub clipboard: PathBuf,
@@ -48,6 +50,9 @@ pub struct Paths {
     pub graphics: PathBuf,
     /// The desktop's icons (lot DK-04).
     pub desktop: PathBuf,
+    /// The edges of each screen, « Ajuster les bords » (lot Q-324): the compositor follows
+    /// it.
+    pub screen_edges: PathBuf,
     /// The session's language and region, `$XDG_CONFIG_HOME/locale.conf`, and whether the
     /// time zone follows the location (lot I-07).
     pub locale: PathBuf,
@@ -61,6 +66,8 @@ pub struct Paths {
     pub locales: Vec<String>,
     /// The `pactl` the sound page runs.
     pub pactl: OsString,
+    /// The cache of the video wallpapers (lot PZ-15): their stills, the videos downloaded.
+    pub video_cache: PathBuf,
 }
 
 impl Paths {
@@ -78,6 +85,7 @@ impl Paths {
             pointer: desktop.join(pointer::FILE),
             lock: desktop.join(lock::FILE),
             dynamic_lock: desktop.join(dynamic_lock::FILE),
+            phone: desktop.join(phone::FILE),
             power: desktop.join(power::FILE),
             clipboard: desktop.join(clipboard::FILE),
             alerts: desktop.join(alerts::FILE),
@@ -87,6 +95,7 @@ impl Paths {
             sounds: desktop.join(sounds::FILE),
             graphics: desktop.join(graphics::FILE),
             desktop: desktop.join(desktop::FILE),
+            screen_edges: desktop.join(screen_edges::FILE),
             locale: config_home.join(locale::FILE),
             time: desktop.join(time::FILE),
             bar: config_home.join("bar/bar.conf"),
@@ -98,6 +107,9 @@ impl Paths {
             desktops: Vec::new(),
             locales: Vec::new(),
             pactl: OsString::from("pactl"),
+            video_cache: config_home
+                .join("cache")
+                .join(desktop_config::wallpaper_video::CACHE_SUBDIR),
         }
     }
 
@@ -115,6 +127,7 @@ impl Paths {
         Some(Self {
             lock: lock::config_file(var)?,
             dynamic_lock: dynamic_lock::config_file(var)?,
+            phone: phone::config_file(var)?,
             power: power::config_file(var)?,
             clipboard: clipboard::config_file(var)?,
             alerts: alerts::config_file(var)?,
@@ -124,6 +137,7 @@ impl Paths {
             sounds: sounds::config_file(var)?,
             graphics: graphics::config_file(var)?,
             desktop: desktop::config_file(var)?,
+            screen_edges: screen_edges::config_file(var)?,
             locale: std::env::var_os("XDG_CONFIG_HOME")
                 .map(PathBuf::from)
                 .filter(|p| p.is_absolute())
@@ -135,6 +149,7 @@ impl Paths {
             desktops,
             locales: locales(),
             pactl: OsString::from("pactl"),
+            video_cache: desktop_config::wallpaper_video::cache_dir(var)?,
             appearance: appearance_config::path()?,
             dock: dock_config::path()?,
             wallpaper: wallpaper::config_file(var)?,
@@ -157,6 +172,7 @@ pub enum File {
     Pointer,
     Lock,
     DynamicLock,
+    Phone,
     Power,
     Clipboard,
     Graphics,
@@ -183,6 +199,7 @@ impl Paths {
             File::Pointer => &self.pointer,
             File::Lock => &self.lock,
             File::DynamicLock => &self.dynamic_lock,
+            File::Phone => &self.phone,
             File::Power => &self.power,
             File::Clipboard => &self.clipboard,
             File::Graphics => &self.graphics,
@@ -210,7 +227,7 @@ impl File {
         }
     }
 
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Appearance,
         Self::Dock,
         Self::Wallpaper,
@@ -219,6 +236,7 @@ impl File {
         Self::Pointer,
         Self::Lock,
         Self::DynamicLock,
+        Self::Phone,
         Self::Power,
         Self::Clipboard,
         Self::Graphics,
@@ -245,6 +263,7 @@ pub struct Settings {
     pub pointer: pointer::Config,
     pub lock: lock::Config,
     pub dynamic_lock: dynamic_lock::Config,
+    pub phone: phone::Config,
     pub power: power::Config,
     pub clipboard: clipboard::Config,
     pub graphics: graphics::Config,
@@ -326,6 +345,11 @@ impl Settings {
                 self.dynamic_lock = config;
                 problems.iter().map(ToString::to_string).collect()
             }
+            File::Phone => {
+                let (config, problems) = phone::Config::parse_lenient(text);
+                self.phone = config;
+                problems.iter().map(ToString::to_string).collect()
+            }
             File::Power => {
                 let (config, problems) = power::Config::parse_lenient(text);
                 self.power = config;
@@ -404,6 +428,7 @@ impl Settings {
             File::Pointer => self.pointer = other.pointer.clone(),
             File::Lock => self.lock = other.lock.clone(),
             File::DynamicLock => self.dynamic_lock = other.dynamic_lock.clone(),
+            File::Phone => self.phone = other.phone.clone(),
             File::Power => self.power = other.power.clone(),
             File::Clipboard => self.clipboard = other.clipboard,
             File::Graphics => self.graphics = other.graphics,
@@ -462,6 +487,7 @@ impl Settings {
             File::Pointer => self.pointer.write_into(text),
             File::Lock => self.lock.write_into(text),
             File::DynamicLock => self.dynamic_lock.write_into(text),
+            File::Phone => self.phone.write_into(text),
             File::Power => self.power.write_into(text),
             File::Clipboard => self.clipboard.write_into(text),
             File::Graphics => self.graphics.write_into(text),
@@ -632,6 +658,34 @@ mod tests {
                 .is_none()
         );
         assert_eq!(Settings::load(&paths).0.appearance.mode.key(), "light");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Lot PL-08: Control Room's « Téléphone » page writes `phone.conf` beside the others, the
+    /// lines it does not show kept, and reads it back.
+    #[test]
+    fn phone_link_is_written_to_its_own_file() {
+        let dir = std::env::temp_dir().join(format!("settings-files-phone-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sherlockos")).unwrap();
+        let paths = Paths::under(&dir, Vec::new());
+        assert_eq!(paths.of(File::Phone), dir.join("sherlockos/phone.conf"));
+        std::fs::write(paths.of(File::Phone), "# mine\ncalls = false\n").unwrap();
+        let (mut settings, locked) = Settings::load(&paths);
+        assert!(locked.is_empty());
+        assert!(!settings.phone.calls && settings.phone.notifications);
+        settings
+            .update(File::Phone, &paths, |s| {
+                s.phone.contacts = false;
+                s.phone.set_muted("com.burbn.instagram", true);
+            })
+            .unwrap();
+        let text = std::fs::read_to_string(paths.of(File::Phone)).unwrap();
+        assert!(text.starts_with("# mine\ncalls = false\n"), "{text}");
+        assert!(text.contains("contacts = false"), "{text}");
+        assert!(text.contains("muted = com.burbn.instagram"), "{text}");
+        let read = Settings::load(&paths).0.phone;
+        assert!(!read.contacts && read.is_muted("com.burbn.instagram"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

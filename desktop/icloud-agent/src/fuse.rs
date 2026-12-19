@@ -441,13 +441,13 @@ pub fn photos_mount_point() -> Option<PathBuf> {
 /// Mounts `drive` at `path`, made if missing (0700). A mount left by a service that stopped
 /// is unmounted first.
 pub fn mount(drive: Arc<Drive>, path: &Path) -> std::io::Result<Mounted> {
-    mount_fs(DriveFs::new(drive), path, false)
+    mount_fs(|| DriveFs::new(drive.clone()), path, false)
 }
 
-/// Mounts the file system `fs` at `path`, made if missing (0700), read only when `read_only`.
+/// Mounts the file system `make` builds at `path`, made if missing (0700), read only when `read_only`.
 /// A mount left by a service that stopped is unmounted first.
 pub fn mount_fs<F: fuser::Filesystem + Send + Sync + 'static>(
-    fs: F,
+    make: impl Fn() -> F,
     path: &Path,
     read_only: bool,
 ) -> std::io::Result<Mounted> {
@@ -477,7 +477,21 @@ pub fn mount_fs<F: fuser::Filesystem + Send + Sync + 'static>(
         config.mount_options.push(MountOption::RO);
     }
     config.n_threads = Some(THREADS);
-    let session = fuser::Session::new(fs, path, &config)?.spawn()?;
+    let session = match fuser::Session::new(make(), path, &config) {
+        Ok(session) => session,
+        // `auto_unmount` without `allow_other` needs fusermount3 3.15: an older one mounts
+        // without it, the mount then left to `Mounted`'s drop and to the next start's
+        // unmounting above.
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => {
+            tracing::info!("fusermount3 too old to unmount by itself: {error}");
+            config
+                .mount_options
+                .retain(|option| *option != MountOption::AutoUnmount);
+            fuser::Session::new(make(), path, &config)?
+        }
+        Err(error) => return Err(error),
+    }
+    .spawn()?;
     Ok(Mounted {
         session: Some(session),
         path: path.to_owned(),

@@ -12,6 +12,7 @@
 //! `docs/sherlock-ui.md`.
 
 pub mod access;
+pub mod android;
 pub mod app_icon;
 pub mod apps;
 pub mod ask;
@@ -59,6 +60,7 @@ pub mod optical;
 pub mod osd;
 pub mod panels;
 pub mod phone;
+pub mod phone_settings;
 pub mod pictograms;
 pub mod presence;
 pub mod projection;

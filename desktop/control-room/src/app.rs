@@ -34,6 +34,7 @@ use crate::search::{self, Hit, Page, Setting};
 use crate::settings::{File, Paths, Settings};
 use crate::sound::{self, Audio};
 use crate::thumbnails;
+use crate::users::Choosing;
 
 /// Identifier of the search field.
 pub const SEARCH: &str = "search";
@@ -401,6 +402,49 @@ pub enum PictureFor {
     /// The folder of a slideshow, the picture of the light theme (lot PZ-04).
     Folder,
     Light,
+    /// A video of the user's (lot PZ-15).
+    Video,
+}
+
+/// Where a video chosen stands (lot PZ-15): its stills being made, or why it cannot play.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum VideoStatus {
+    #[default]
+    Idle,
+    Preparing,
+    Unreadable,
+    NoPlayer,
+}
+
+/// « Ajouter depuis un lien… » open (lot PZ-16): the link typed, the download running and its
+/// progress, or why the last one gave no video.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Link {
+    pub text: String,
+    pub downloading: Option<(String, Option<u8>)>,
+    pub error: Option<desktop_config::wallpaper_link::LinkError>,
+}
+
+/// What happens to « Ajouter depuis un lien… » (lot PZ-16).
+#[derive(Debug, Clone)]
+pub enum LinkMsg {
+    Open,
+    Close,
+    Edit(String),
+    Start,
+    Progress(Option<u8>),
+    Done(Result<std::path::PathBuf, desktop_config::wallpaper_link::LinkError>),
+    /// What the downloads take, read off the interface thread; all removed.
+    Size(u64),
+    RemoveAll,
+}
+
+/// A video of the user's in the picker (lot PZ-15): its still's thumbnail, its preview.
+#[derive(Debug, Clone)]
+pub struct VideoTile {
+    pub still: image::Handle,
+    pub still_path: std::path::PathBuf,
+    pub preview: Vec<image::Handle>,
 }
 
 /// `path`, kept for the life of the program, so that a change can name it and stay `Copy`:
@@ -434,6 +478,11 @@ pub enum Change {
     /// wallpaper fills the screen; the lock screen's own picture (lot PZ-03).
     OwnImage(&'static std::path::Path),
     ForgetOwn(&'static std::path::Path),
+    /// A video of the user's over its still, taken out of the list, its power (lot PZ-15).
+    Video(&'static std::path::Path, &'static std::path::Path),
+    ForgetVideo(&'static std::path::Path),
+    VideoOnBattery(desktop_config::wallpaper::OnBattery),
+    VideoFps(Option<u32>),
     Fit(desktop_config::wallpaper::Mode),
     LockPicture(Option<&'static std::path::Path>),
     /// A slideshow (lot PZ-04): none, the collection, a folder; its interval, its order; the
@@ -526,6 +575,11 @@ pub enum Change {
     /// The phone of the dynamic lock.
     Phone(Address),
     Sensitivity(Sensitivity),
+    /// Phone Link (« Téléphone », lot PL-08, `phone.conf`): the iPhone, a part's switch, an
+    /// application of the iPhone muted or not (its bundle identifier, `intern_name`).
+    LinkPhone(Address),
+    LinkPart(crate::phone_link::Part, bool),
+    LinkMuted(&'static str, bool),
     /// After how long the screens go off (« Énergie », lot D-32).
     ScreenOff(Delay),
     ClipboardHistory(bool),
@@ -609,6 +663,16 @@ pub enum Message {
     /// Asks the file chooser for a picture, for the wallpaper or the lock screen; its answer.
     Choose(PictureFor),
     Chosen(PictureFor, Option<std::path::PathBuf>),
+    /// The stills of a video chosen, made off the interface thread, or why not (lot PZ-15).
+    VideoReady(
+        std::path::PathBuf,
+        Result<desktop_config::wallpaper_video::Stills, VideoStatus>,
+    ),
+    /// The tiles of the user's videos, and the one the pointer is over.
+    VideoTiles(Arc<Vec<thumbnails::Video>>),
+    VideoHover(Option<std::path::PathBuf>),
+    /// A video from a link (lot PZ-16).
+    Link(LinkMsg),
     /// The changes written, from off the interface thread.
     Written(Arc<Written>),
     Set(Change),
@@ -655,6 +719,11 @@ pub enum Message {
     Fans(crate::fans::Msg),
     /// The « Appareils Apple » page (lot AD-07).
     Apple(crate::apple::Msg),
+    /// The « Téléphone » page (lot PL-08): the phones and the service read, « Tout effacer »,
+    /// « Ouvrir Téléphone ».
+    PhoneLink(crate::phone_link::Msg),
+    /// « Compte Apple » on the same page (lot IC-05).
+    Icloud(crate::icloud::Msg),
     /// « À propos »: the system and the machine read (lot D-26e); its link to the release notes.
     About(Box<crate::about::About>),
     OpenReleaseNotes,
@@ -767,6 +836,14 @@ pub struct App {
     pub(crate) wallpaper_accents: HashMap<&'static str, appearance_config::Rgb>,
     /// The thumbnails of the user's images and their accents (lot PZ-03).
     pub(crate) own_thumbnails: HashMap<std::path::PathBuf, (image::Handle, appearance_config::Rgb)>,
+    /// The tiles of the user's videos, the one under the pointer since when, and where the one
+    /// chosen last stands (lot PZ-15).
+    pub(crate) video_tiles: HashMap<std::path::PathBuf, VideoTile>,
+    pub(crate) video_hover: Option<(std::path::PathBuf, Duration)>,
+    pub(crate) video_status: VideoStatus,
+    /// « Ajouter depuis un lien… » (lot PZ-16), and what the downloads take.
+    pub(crate) link: Option<Link>,
+    pub(crate) downloads_size: u64,
     /// The installed wallpapers, once found off the interface thread.
     pub(crate) installed: Option<Vec<&'static wallpapers::Wallpaper>>,
     pub(crate) sound: Sound,
@@ -782,6 +859,10 @@ pub struct App {
     /// The fans and the cooling modes found (lot Q-242): the page shows only when there are some.
     pub(crate) fans: crate::fans::Fans,
     pub(crate) apple: crate::apple::Apple,
+    /// The phones and Phone Link's service, while the « Téléphone » page is open (lot PL-08).
+    pub(crate) phone_link: crate::phone_link::PhoneLink,
+    /// The Apple account, from the iCloud service (lot IC-05).
+    pub(crate) icloud: crate::icloud::Icloud,
     /// The system and the machine, once read (« À propos », lot D-26e), and where from.
     pub(crate) about: Option<crate::about::About>,
     pub(crate) security: crate::security::View,
@@ -903,6 +984,11 @@ impl App {
             thumbnails: HashMap::new(),
             wallpaper_accents: HashMap::new(),
             own_thumbnails: HashMap::new(),
+            video_tiles: HashMap::new(),
+            video_hover: None,
+            video_status: VideoStatus::Idle,
+            link: None,
+            downloads_size: 0,
             installed: None,
             sound: Sound::Loading,
             bluetooth: crate::bluetooth::State::default(),
@@ -911,6 +997,8 @@ impl App {
             keylight: crate::keylight::KeyLight::default(),
             fans: crate::fans::Fans::default(),
             apple: crate::apple::Apple::default(),
+            phone_link: crate::phone_link::PhoneLink::default(),
+            icloud: crate::icloud::Icloud::default(),
             about: None,
             security: crate::security::View::default(),
             recommendations: crate::recommendations::Recommendations::default(),
@@ -956,14 +1044,21 @@ impl App {
         let load = Task::perform(async move { thumbnails::load(&dirs) }, |found| {
             Message::Thumbnails(Arc::new(found))
         });
-        let load = Task::batch([load, app.load_own()]);
+        let load = Task::batch([
+            load,
+            app.load_own(),
+            app.load_videos(),
+            app.load_downloads_size(),
+        ]);
         app.microphone_guard = guard::enabled(&app.guard_file());
         let pactl = app.pactl();
         let audio = Task::perform(async move { sound::read(&pactl) }, Message::Audio);
         let catalog = app.load_catalog();
+        app.bluetooth.pactl = app.pactl();
         let bluetooth = match app.page {
             Page::Bluetooth => app.bluetooth.open().map(Message::Bluetooth),
             Page::Lock => app.dynamic_lock.open().map(Message::DynamicLock),
+            Page::Phone => app.phone_link.open().map(Message::PhoneLink),
             _ => Task::none(),
         };
         let network = match app.page == Page::Network {
@@ -1015,11 +1110,11 @@ impl App {
     }
 
     /// Whether `page` is in the sidebar: all of them, but « Éclairage du clavier », which
-    /// waits for a lit device (lot H-10).
+    /// waits for a lit device (lot H-10), and the fans. « Appareils Apple » is always there:
+    /// it holds the Apple account (lot IC-05).
     pub(crate) fn page_shown(&self, page: Page) -> bool {
         (page != Page::KeyLight || self.keylight.found())
             && (page != Page::Fans || self.fans.found())
-            && (page != Page::Apple || self.apple.found())
     }
 
     /// The sidebar's sections with the pages shown.
@@ -1133,6 +1228,7 @@ impl App {
             || self.network.around.moving(now)
             || self.bluetooth.rows_moving(now)
             || self.users.others.moving(now)
+            || self.video_hover.is_some()
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
@@ -1174,6 +1270,14 @@ impl App {
                 .map(|e| Message::Displays(DisplayChange::Event(e))),
             false => Subscription::none(),
         };
+        // A video downloaded from a link (lot PZ-16): stopped with its subscription.
+        let download = match self.link.as_ref().and_then(|l| l.downloading.as_ref()) {
+            Some((url, _)) => {
+                let key = (url.clone(), self.paths.video_cache.clone());
+                Subscription::run_with(key, link_download).map(Message::Link)
+            }
+            None => Subscription::none(),
+        };
         // Changes made elsewhere: the files, and the sound while its page is open.
         let files = Subscription::run_with(self.followed_files(), crate::follow::files)
             .map(|()| Message::FilesChanged);
@@ -1183,9 +1287,17 @@ impl App {
             false => Subscription::none(),
         };
         let bluetooth = if self.page == Page::Bluetooth {
-            Subscription::run(crate::bluetooth::changes).map(Message::Bluetooth)
+            // The headsets' links follow the sound devices (lot PH-04c).
+            let links = Subscription::run_with(self.paths.pactl.clone(), crate::follow::sound)
+                .map(|()| Message::Bluetooth(crate::bluetooth::Msg::LinksChanged));
+            Subscription::batch([
+                Subscription::run(crate::bluetooth::changes).map(Message::Bluetooth),
+                links,
+            ])
         } else if self.page == Page::Lock {
             Subscription::run(crate::dynamic_lock::follow).map(Message::DynamicLock)
+        } else if self.page == Page::Phone {
+            Subscription::run(crate::phone_link::follow).map(Message::PhoneLink)
         } else {
             Subscription::none()
         };
@@ -1212,6 +1324,12 @@ impl App {
         let apple = match self.page == Page::Apple {
             true => Subscription::run_with((), crate::energy::ticks)
                 .map(|()| Message::Apple(crate::apple::Msg::Tick)),
+            false => Subscription::none(),
+        };
+        // The Apple account, read again while the page is open (lot IC-05).
+        let icloud = match self.page == Page::Apple {
+            true => Subscription::run_with((), crate::energy::ticks)
+                .map(|()| Message::Icloud(crate::icloud::Msg::Tick)),
             false => Subscription::none(),
         };
         // The settings and the state of the updates, read again while their page is open.
@@ -1243,7 +1361,7 @@ impl App {
         let closed = window::close_events().map(Message::WindowClosed);
         Subscription::batch([
             frames, tab, keys, appearance, screens, files, sound, bluetooth, network, energy, fans,
-            apple, updates, containers, graphics, modules, asked, closed,
+            apple, icloud, updates, containers, graphics, modules, asked, closed, download,
         ])
     }
 
@@ -1275,10 +1393,16 @@ impl App {
             true => self.dynamic_lock.open(),
             false => Task::none(),
         };
+        // The « Téléphone » page reads the phones and Phone Link's service (lot PL-08).
+        let phone = match before != Page::Phone && self.page == Page::Phone {
+            true => self.phone_link.open(),
+            false => Task::none(),
+        };
         Task::batch([
             task,
             follow.map(Message::Bluetooth),
             lock.map(Message::DynamicLock),
+            phone.map(Message::PhoneLink),
         ])
     }
 
@@ -1321,6 +1445,12 @@ impl App {
             }
             Message::Apple(message) => {
                 return self.apple.update(message).map(Message::Apple);
+            }
+            Message::PhoneLink(message) => {
+                return self.phone_link.update(message).map(Message::PhoneLink);
+            }
+            Message::Icloud(message) => {
+                return self.icloud.update(message).map(Message::Icloud);
             }
             Message::KeyLight(message) => {
                 return self.keylight.update(message).map(Message::KeyLight);
@@ -1540,12 +1670,17 @@ impl App {
                     PictureFor::Lock => texts::LOCK_PICTURE_TITLE.get(),
                     PictureFor::Folder => texts::SLIDESHOW_TITLE.get(),
                     PictureFor::Light => texts::LIGHT_PICTURE_TITLE.get(),
+                    PictureFor::Video => texts::ADD_VIDEO_TITLE.get(),
                 };
-                let folder = pick == PictureFor::Folder;
+                let (what, filter) = match pick {
+                    PictureFor::Folder => (Choosing::Folder, texts::IMAGES.get()),
+                    PictureFor::Video => (Choosing::Video, texts::VIDEOS.get()),
+                    _ => (Choosing::Image, texts::IMAGES.get()),
+                };
                 return Task::perform(
                     async move {
                         let bus = crate::users::portal_bus(None).await.ok()?;
-                        crate::users::choose(&bus, title, texts::IMAGES.get(), folder)
+                        crate::users::choose(&bus, title, filter, what)
                             .await
                             .inspect_err(|error| tracing::warn!(?error, "no file chooser"))
                             .ok()
@@ -1554,18 +1689,80 @@ impl App {
                     move |chosen| Message::Chosen(pick, chosen),
                 );
             }
+            Message::Chosen(PictureFor::Video, Some(video)) => {
+                self.video_status = VideoStatus::Preparing;
+                let cache = self.paths.video_cache.clone();
+                return Task::perform(
+                    async move {
+                        let stills = desktop_config::wallpaper_video::make(&cache, &video);
+                        let stills = stills.map_err(|error| match error {
+                            desktop_config::wallpaper_video::Error::NoPlayer => {
+                                VideoStatus::NoPlayer
+                            }
+                            _ => VideoStatus::Unreadable,
+                        });
+                        (video, stills)
+                    },
+                    |(video, stills)| Message::VideoReady(video, stills),
+                );
+            }
+            Message::VideoReady(video, Ok(stills)) => {
+                self.video_status = VideoStatus::Idle;
+                let change = Change::Video(intern(video), intern(stills.still));
+                let set = self.update(Message::Set(change));
+                return Task::batch([set, self.load_own(), self.load_videos()]);
+            }
+            Message::VideoReady(video, Err(status)) => {
+                tracing::warn!(video = %video.display(), ?status, "the video chosen cannot play");
+                self.video_status = status;
+                // A download that is not a video is not kept (lot PZ-16).
+                let downloads =
+                    desktop_config::wallpaper_link::downloads_dir(&self.paths.video_cache);
+                if video.starts_with(&downloads) {
+                    let _ = std::fs::remove_file(&video);
+                    return self.load_downloads_size();
+                }
+            }
+            Message::Link(msg) => return self.link_update(msg),
+            Message::VideoTiles(found) => {
+                self.video_tiles = found
+                    .iter()
+                    .map(|v| {
+                        let still = &v.still;
+                        let handle = image::Handle::from_rgba(
+                            still.width,
+                            still.height,
+                            still.pixels.clone(),
+                        );
+                        let preview = v.preview.iter().map(image::Handle::from_path).collect();
+                        let tile = VideoTile {
+                            still: handle,
+                            still_path: still.path.clone(),
+                            preview,
+                        };
+                        (v.video.clone(), tile)
+                    })
+                    .collect();
+            }
+            Message::VideoHover(video) => {
+                let now = self.now();
+                self.video_hover = video.map(|video| (video, now));
+            }
             Message::Chosen(pick, Some(path)) => {
                 let path = intern(path);
                 let change = match pick {
                     PictureFor::Wallpaper => Change::OwnImage(path),
                     PictureFor::Lock => Change::LockPicture(Some(path)),
                     PictureFor::Folder => Change::SlideshowFolder(path),
-                    PictureFor::Light => Change::LightPicture(Some(path)),
+                    PictureFor::Light | PictureFor::Video => Change::LightPicture(Some(path)),
                 };
                 let set = self.update(Message::Set(change));
                 return match pick {
                     PictureFor::Wallpaper => Task::batch([set, self.load_own()]),
-                    PictureFor::Lock | PictureFor::Folder | PictureFor::Light => set,
+                    PictureFor::Lock
+                    | PictureFor::Folder
+                    | PictureFor::Light
+                    | PictureFor::Video => set,
                 };
             }
             Message::Chosen(_, None) => {}
@@ -1676,7 +1873,29 @@ impl App {
                 }
             }
             Message::Catalog(catalog) => self.catalog = Some(catalog),
-            Message::Displays(change) => self.update_displays(change),
+            Message::Displays(change) => {
+                // The edges chosen by hand are read as the page connects (lot Q-324).
+                let ready = matches!(
+                    change,
+                    DisplayChange::Event(crate::displays::Event::Ready(_))
+                );
+                self.update_displays(change);
+                if ready {
+                    let path = self.paths.screen_edges.clone();
+                    return Task::perform(
+                        async move {
+                            match desktop_config::screen_edges::Config::read(&path) {
+                                Ok((config, _)) => config,
+                                Err(error) => {
+                                    tracing::warn!(%error, "screen edges not read");
+                                    desktop_config::screen_edges::Config::default()
+                                }
+                            }
+                        },
+                        |config| Message::Displays(DisplayChange::EdgesRead(config)),
+                    );
+                }
+            }
             Message::SetTimeZone(zone) => {
                 if !system_services::time::valid(&zone) {
                     return Task::none();
@@ -1798,10 +2017,14 @@ impl App {
             // The sharing agent, read as the page opens (lot AD-07).
             if page == Page::Apple {
                 self.sidebar.show(now, false);
-                return self
-                    .apple
-                    .update(crate::apple::Msg::Tick)
-                    .map(Message::Apple);
+                return Task::batch([
+                    self.apple
+                        .update(crate::apple::Msg::Tick)
+                        .map(Message::Apple),
+                    self.icloud
+                        .update(crate::icloud::Msg::Tick)
+                        .map(Message::Icloud),
+                ]);
             }
             // The fans, read as the page opens (lot Q-242).
             if page == Page::Fans {
@@ -2052,6 +2275,10 @@ pub(crate) fn file_of(change: Change) -> File {
         | Change::FollowTheme(_)
         | Change::OwnImage(_)
         | Change::ForgetOwn(_)
+        | Change::Video(..)
+        | Change::ForgetVideo(_)
+        | Change::VideoOnBattery(_)
+        | Change::VideoFps(_)
         | Change::Fit(_)
         | Change::SlideshowOff
         | Change::SlideshowCollection
@@ -2103,6 +2330,7 @@ pub(crate) fn file_of(change: Change) -> File {
         Change::DesktopSounds(_) | Change::SoundTheme(_) | Change::SoundEvent(..) => File::Sounds,
         Change::LockAfter(_) | Change::LockWarning(_) => File::Lock,
         Change::DynamicLock(..) | Change::Phone(_) | Change::Sensitivity(_) => File::DynamicLock,
+        Change::LinkPhone(_) | Change::LinkPart(..) | Change::LinkMuted(..) => File::Phone,
         Change::ScreenOff(_) => File::Power,
         Change::Layout(_)
         | Change::RepeatDelay(_)
@@ -2143,6 +2371,7 @@ fn apply(s: &mut Settings, change: Change) {
         Change::Wallpaper(id) => {
             s.wallpaper.wallpaper = Some(id.to_owned());
             s.wallpaper.path = None;
+            s.wallpaper.video = None;
             // One picture chosen: the slideshow stops (lot PZ-04).
             s.wallpaper.slideshow = Slideshow::Off;
         }
@@ -2152,11 +2381,21 @@ fn apply(s: &mut Settings, change: Change) {
             s.wallpaper.slideshow = Slideshow::Off;
         }
         Change::ForgetOwn(path) => s.wallpaper.forget_own(path),
+        Change::Video(video, still) => s.wallpaper.show_video(video, still),
+        Change::ForgetVideo(video) => s.wallpaper.forget_video(video),
+        Change::VideoOnBattery(rule) => s.wallpaper.on_battery = rule,
+        Change::VideoFps(fps) => s.wallpaper.video_fps = fps,
         Change::Fit(mode) => s.wallpaper.mode = mode,
         Change::LockPicture(path) => s.lock.background = path.map(std::path::Path::to_owned),
         Change::SlideshowOff => s.wallpaper.slideshow = Slideshow::Off,
-        Change::SlideshowCollection => s.wallpaper.slideshow = Slideshow::Collection,
-        Change::SlideshowFolder(dir) => s.wallpaper.slideshow = Slideshow::Folder(dir.to_owned()),
+        Change::SlideshowCollection => {
+            stop_video(&mut s.wallpaper);
+            s.wallpaper.slideshow = Slideshow::Collection;
+        }
+        Change::SlideshowFolder(dir) => {
+            stop_video(&mut s.wallpaper);
+            s.wallpaper.slideshow = Slideshow::Folder(dir.to_owned());
+        }
         Change::Interval(interval) => s.wallpaper.interval = interval,
         Change::Shuffle(on) => s.wallpaper.shuffle = on,
         Change::LightPicture(path) => {
@@ -2297,6 +2536,9 @@ fn apply(s: &mut Settings, change: Change) {
         }
         Change::Phone(phone) => s.dynamic_lock.phone = Some(phone),
         Change::Sensitivity(sensitivity) => s.dynamic_lock.sensitivity = sensitivity,
+        Change::LinkPhone(phone) => s.phone.phone = Some(phone),
+        Change::LinkPart(part, on) => part.set(&mut s.phone, on),
+        Change::LinkMuted(app, muted) => s.phone.set_muted(app, muted),
         Change::LockWarning(Warning(seconds)) => s.lock.warn_seconds = seconds,
         Change::ScreenOff(Delay(minutes)) => s.power.screen_off_minutes = minutes,
         Change::ClipboardHistory(on) => s.clipboard.history = on,
@@ -2351,6 +2593,86 @@ impl App {
             Some(path) => self.own_thumbnails.get(path).map(|(_, rgb)| *rgb),
             None => self.wallpaper_accents.get(self.wallpaper()?).copied(),
         }
+    }
+
+    /// « Ajouter depuis un lien… » (lot PZ-16): the link checked, downloaded by the
+    /// subscription (`link_download`), then made a video wallpaper as a file chosen.
+    fn link_update(&mut self, msg: LinkMsg) -> Task<Message> {
+        use desktop_config::wallpaper_link::{self as link, LinkError};
+        match msg {
+            LinkMsg::Open => self.link = Some(Link::default()),
+            LinkMsg::Close => self.link = None,
+            LinkMsg::Edit(text) => {
+                if let Some(open) = self.link.as_mut().filter(|l| l.downloading.is_none()) {
+                    open.text = text;
+                    open.error = None;
+                }
+            }
+            LinkMsg::Start => {
+                if let Some(open) = self.link.as_mut().filter(|l| l.downloading.is_none()) {
+                    match link::check(&open.text) {
+                        Ok(url) => open.downloading = Some((url, None)),
+                        Err(error) => open.error = Some(error),
+                    }
+                }
+            }
+            LinkMsg::Progress(percent) => {
+                if let Some((_, progress)) = self.link.as_mut().and_then(|l| l.downloading.as_mut())
+                {
+                    *progress = percent;
+                }
+            }
+            LinkMsg::Done(Ok(video)) => {
+                self.link = None;
+                let size = self.load_downloads_size();
+                let chosen = self.update(Message::Chosen(PictureFor::Video, Some(video)));
+                return Task::batch([size, chosen]);
+            }
+            LinkMsg::Done(Err(error)) => {
+                if let Some(open) = self.link.as_mut() {
+                    open.downloading = None;
+                    open.error = (error != LinkError::Cancelled).then_some(error);
+                }
+            }
+            LinkMsg::Size(bytes) => self.downloads_size = bytes,
+            LinkMsg::RemoveAll => {
+                let cache = self.paths.video_cache.clone();
+                let removed = link::remove_downloads(&cache);
+                for video in removed {
+                    let _ = self.update(Message::Set(Change::ForgetVideo(intern(video))));
+                }
+                return self.load_downloads_size();
+            }
+        }
+        Task::none()
+    }
+
+    /// What the videos downloaded take, read off the interface thread (lot PZ-16).
+    pub(crate) fn load_downloads_size(&self) -> Task<Message> {
+        let cache = self.paths.video_cache.clone();
+        Task::perform(
+            async move { desktop_config::wallpaper_link::downloads_size(&cache) },
+            |bytes| Message::Link(LinkMsg::Size(bytes)),
+        )
+    }
+
+    /// The tiles of the user's videos, their stills made when missing, off the interface
+    /// thread (lot PZ-15).
+    pub(crate) fn load_videos(&self) -> Task<Message> {
+        let mut videos = self.settings.wallpaper.videos.clone();
+        if let Some(video) = &self.settings.wallpaper.video
+            && !videos.contains(video)
+        {
+            videos.push(video.clone());
+        }
+        if videos.is_empty() {
+            return Task::none();
+        }
+        let cache = self.paths.video_cache.clone();
+        Task::perform(
+            async move { thumbnails::videos(&cache, &videos) },
+            |found| Message::VideoTiles(Arc::new(found)),
+        )
     }
 
     /// Reads the thumbnails of the user's images off the interface thread (lot PZ-03).
@@ -2479,6 +2801,37 @@ pub(crate) fn intern_name(name: &str) -> &'static str {
 }
 
 /// The value at `share` percent of `(low, high)`.
+/// A slideshow chosen stops the video, and its still with it (lot PZ-15).
+fn stop_video(wallpaper: &mut desktop_config::wallpaper::Config) {
+    if wallpaper.video.take().is_some() {
+        wallpaper.path = None;
+    }
+}
+
+/// Downloads `url` into the cache with yt-dlp, on a thread of its own: its progress, then the
+/// video or why not. The subscription gone (« Annuler »), the next step stops it.
+fn link_download(
+    (url, cache): &(String, std::path::PathBuf),
+) -> iced::futures::channel::mpsc::UnboundedReceiver<LinkMsg> {
+    use desktop_config::wallpaper_link::{self as link, LinkError};
+    let (url, cache) = (url.clone(), cache.clone());
+    let (sender, receiver) = iced::futures::channel::mpsc::unbounded();
+    std::thread::spawn(move || {
+        let result = match link::program() {
+            None => Err(LinkError::NoDownloader),
+            Some(program) => {
+                let height = link::largest_screen_height(std::path::Path::new("/sys/class/drm"));
+                let progress = sender.clone();
+                link::download(&program, &url, &cache, height, |percent| {
+                    progress.unbounded_send(LinkMsg::Progress(percent)).is_ok()
+                })
+            }
+        };
+        let _ = sender.unbounded_send(LinkMsg::Done(result));
+    });
+    receiver
+}
+
 fn from_share(share: u8, (low, high): (f32, f32)) -> f32 {
     low + (high - low) * f32::from(share.min(100)) / 100.0
 }

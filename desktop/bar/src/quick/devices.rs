@@ -264,7 +264,14 @@ impl Quick {
             (true, true, _) => words::CONNECTING.get().to_owned(),
             (true, false, _) => words::PAIRING.get().to_owned(),
             (false, _, Some(failed)) => failed.to_owned(),
-            (false, _, None) => words::device_line(device.connected, device.battery),
+            (false, _, None) => {
+                let line = words::device_line(device.connected, device.battery);
+                // How sound goes to a headset (lot PH-04c): « Haute qualité (AAC) ».
+                match device.connected {
+                    true => words::with_link(line, link(&self.links, &device.path)),
+                    false => line,
+                }
+            }
         };
         (line, busy)
     }
@@ -365,6 +372,21 @@ fn device_failure(problem: &Problem, paired: bool) -> &'static str {
     text.get()
 }
 
+/// The link of the device at `path`, as the panels' texts name it.
+fn link(
+    links: &[crate::system::audio::Link],
+    path: &str,
+) -> Option<(words::Link, Option<&'static str>)> {
+    use crate::system::audio::Profile;
+    let link = crate::system::audio::link_of(links, path)?;
+    let kind = match link.profile {
+        Profile::Listening => words::Link::Listening,
+        Profile::Call => words::Link::Call,
+        Profile::LeAudio => words::Link::LeAudio,
+    };
+    Some((kind, link.codec))
+}
+
 fn switch_bluetooth(_: bool) -> Message {
     Message::ToggleBluetooth
 }
@@ -401,5 +423,46 @@ mod tests {
         assert!(!busy);
         let (line, _) = quick.device_state(&phone(None));
         assert_eq!(line, "Connecté");
+    }
+
+    /// Lot PH-04c: a headset's line says how sound goes to it, and follows WirePlumber's
+    /// switch to the call profile.
+    #[test]
+    fn a_headsets_line_says_its_profile_and_codec() {
+        use crate::system::audio::{Link, Profile};
+        sherlock_ui::i18n::set_thread_language(Some(sherlock_ui::i18n::Language::French));
+        let headset = Device {
+            path: String::from("/org/bluez/hci0/dev_00_1B_66_00_00_01"),
+            name: String::from("Casque"),
+            kind: Kind::Headphones,
+            paired: true,
+            connected: true,
+            battery: Some(80),
+            apple: false,
+        };
+        let mut quick = crate::quick::tests::with_devices();
+        let link = |profile, codec| Link {
+            address: String::from("00:1B:66:00:00:01"),
+            profile,
+            codec,
+        };
+        quick.links = vec![link(Profile::Listening, Some("AAC"))];
+        let (line, _) = quick.device_state(&headset);
+        assert_eq!(line, "Connecté · 80\u{202F}% · Haute qualité (AAC)");
+        quick.links = vec![link(Profile::Call, Some("mSBC"))];
+        assert_eq!(
+            quick.device_state(&headset).0,
+            "Connecté · 80\u{202F}% · Appel (mSBC)"
+        );
+        quick.links = vec![link(Profile::LeAudio, None)];
+        assert_eq!(
+            quick.device_state(&headset).0,
+            "Connecté · 80\u{202F}% · LE Audio"
+        );
+        let gone = Device {
+            connected: false,
+            ..headset
+        };
+        assert_eq!(quick.device_state(&gone).0, "80\u{202F}%");
     }
 }

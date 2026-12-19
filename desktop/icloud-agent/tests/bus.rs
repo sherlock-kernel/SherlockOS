@@ -26,7 +26,11 @@ mod tests {
 
     impl Bus {
         fn start() -> Self {
-            let dir = std::env::temp_dir().join(format!("icloud-agent-bus-{}", std::process::id()));
+            // One folder per bus: the tests run side by side.
+            static BUSES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let n = BUSES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let dir =
+                std::env::temp_dir().join(format!("icloud-agent-bus-{}-{n}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             let config = dir.join("bus.conf");
@@ -171,5 +175,90 @@ mod tests {
         drop(bus);
         // The service ends with its bus; its thread is left to the process.
         drop(service);
+    }
+
+    #[test]
+    fn the_calendars_through_the_bus() {
+        use icloud_agent::dav::{self, Ask, Shared, Worker};
+        use icloud_agent::dav_bus::{self, INTERFACE};
+        use icloud_agent::status::{State, Status};
+        let bus = Bus::start();
+        let server = Server::start(Fake::new(vec![FakeAccount::ada()]));
+        let served = bus::serve(bus.builder(), mpsc::channel().0, Status::default())
+            .unwrap()
+            .unwrap();
+        let zones: Arc<dyn icloud::ical::Zones + Send + Sync> = Arc::new(icloud::ical::Utc);
+        let shared = Shared::new(zones.clone());
+        let (sender, asks) = mpsc::channel::<Ask>();
+        dav_bus::serve(&served.bus, sender.clone(), shared.clone()).unwrap();
+        let mut worker = Worker::new(
+            server.endpoints(),
+            Arc::new(Memory::default()),
+            String::new(),
+            None,
+            zones,
+        );
+        let connection = served.bus.clone();
+        std::thread::spawn(move || {
+            dav::run(&mut worker, &asks, &mut |data| {
+                dav_bus::publish(&connection, &shared, data);
+            });
+        });
+        sender
+            .send(Ask::Account(Status {
+                state: State::Ready,
+                apple_id: "ada@example.org".to_owned(),
+                ..Status::default()
+            }))
+            .unwrap();
+
+        let client: Connection = bus.builder().build().unwrap();
+        let proxy = Proxy::new(&client, NAME, PATH, INTERFACE).unwrap();
+        wait_for(&proxy, "State", "off");
+        // The account's password is not an app-specific one.
+        let _: () = proxy
+            .call("Connect", &("correct horse battery staple",))
+            .unwrap();
+        wait_for(&proxy, "Error", "wrong-password");
+        let _: () = proxy
+            .call("Connect", &(icloud::fake_dav::APP_PASSWORD,))
+            .unwrap();
+        wait_for(&proxy, "State", "ready");
+        assert!(proxy.get_property::<u64>("Updated").unwrap() > 0);
+        let calendars: Vec<(String, String, String)> = proxy.call("Calendars", &()).unwrap();
+        let names: Vec<&str> = calendars.iter().map(|c| c.1.as_str()).collect();
+        assert_eq!(names, ["Maison", "Travail"]);
+        assert_eq!(calendars[0].2, "#34AADC");
+        // The events of a week around 18 December 2026.
+        let from = icloud::rrule::days_from_civil(2026, 12, 18) * 86_400;
+        let events: Vec<(String, String, String, String, i64, i64, bool)> =
+            proxy.call("Events", &(from, from + 7 * 86_400)).unwrap();
+        let titles: Vec<&str> = events.iter().map(|e| e.2.as_str()).collect();
+        assert_eq!(
+            titles,
+            [
+                "Dîner chez Léa",
+                "Revue du budget",
+                "Point d'équipe",
+                "Congés",
+                "Point d'équipe"
+            ]
+        );
+        assert!(events[3].6, "Congés is a day's event");
+        assert_eq!(events[0].0, calendars[0].0);
+        // The contacts (lot IC-12), for the launcher, and their count, for Control Room.
+        #[allow(clippy::type_complexity)]
+        let contacts: Vec<(String, String, String, Vec<String>, Vec<String>)> =
+            proxy.call("Contacts", &()).unwrap();
+        let names: Vec<&str> = contacts.iter().map(|c| c.1.as_str()).collect();
+        assert_eq!(names, ["Grace Hopper", "Léa Martin", "Marc Dubois"]);
+        assert_eq!(contacts[1].3, ["lea.martin@example.org"]);
+        assert_eq!(proxy.get_property::<u32>("ContactCount").unwrap(), 3);
+
+        let _: () = proxy.call("Disconnect", &()).unwrap();
+        wait_for(&proxy, "State", "off");
+        let events: Vec<(String, String, String, String, i64, i64, bool)> =
+            proxy.call("Events", &(from, from + 7 * 86_400)).unwrap();
+        assert!(events.is_empty());
     }
 }

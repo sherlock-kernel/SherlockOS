@@ -4,7 +4,7 @@
 //! good and a wrong password, SRP's two protocols, an account with and without a second factor,
 //! trusted devices or a text message only, a good, a wrong and an expired code, too many tries,
 //! a locked account, a security key, new terms, ADP, the web access off, Apple refusing, a session
-//! that expires; a drive (`fake_drive`) and a photo library (`fake_photos`). Every request is
+//! that expires; a drive (`fake_drive`), a photo library (`fake_photos`) and calendars (`fake_dav`). Every request is
 //! recorded, so that tests can look for a secret in them.
 //!
 //! The accounts, passwords and codes are made up. Nothing here contacts Apple.
@@ -125,6 +125,8 @@ pub struct Fake {
     pub drive: crate::fake_drive::FakeDrive,
     /// iCloud Photos (lot IC-08).
     pub photos: crate::fake_photos::FakePhotos,
+    /// Calendars' CalDAV (lot IC-11).
+    pub dav: crate::fake_dav::FakeDav,
     base: String,
     counter: u64,
     pending: Option<Pending>,
@@ -156,6 +158,7 @@ impl Fake {
             logged_out: false,
             drive: crate::fake_drive::FakeDrive::sample(),
             photos: crate::fake_photos::FakePhotos::sample(),
+            dav: crate::fake_dav::FakeDav::sample(),
             base: String::new(),
             counter: 0,
             pending: None,
@@ -400,6 +403,9 @@ fn route(fake: &mut Fake, request: &Recorded) -> Reply {
         return reply;
     }
     if let Some(reply) = crate::fake_photos::route(fake, request) {
+        return reply;
+    }
+    if let Some(reply) = crate::fake_dav::route(fake, request) {
         return reply;
     }
     let path = request.path.as_str();

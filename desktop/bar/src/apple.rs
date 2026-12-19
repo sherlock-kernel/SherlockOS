@@ -1,11 +1,12 @@
-//! Files with Apple devices in the bar (ADR 0072, lot AD-05): the agent's state, read from
-//! `org.sherlockos.Share1` on the session bus (`sherlockos-share`, `docs/apple-devices.md`), for
-//! the « Appareils Apple » tile, the indicator while receiving is open and the Wi-Fi's line.
+//! Receiving files from devices nearby in the bar (ADR 0072, lot AD-05; ADR 0079, lot AN-13):
+//! the agent's state, read from `org.sherlockos.Share1` on the session bus (`sherlockos-share`,
+//! `docs/apple-devices.md`, `docs/android.md`), for the « Recevoir » tile, the indicator while
+//! receiving is open and the Wi-Fi's line.
 //!
-//! Watching never starts the agent. It is started by `wake`, when the control centre opens on a
-//! computer that has a Wi-Fi interface: without one, nothing of the feature runs at all.
+//! Watching never starts the agent. It is started by `wake`, when the control centre opens: on
+//! every computer since Quick Share needs no card of its own (lot AN-13); the agent asks the
+//! Wi-Fi card only where there is one.
 
-use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use iced::futures::StreamExt;
@@ -16,9 +17,6 @@ use zbus::zvariant::OwnedValue;
 pub const NAME: &str = "org.sherlockos.Share1";
 pub const PATH: &str = "/org/sherlockos/Share1";
 pub const INTERFACE: &str = "org.sherlockos.Share1";
-
-/// The interfaces of the computer.
-pub const NET: &str = "/sys/class/net";
 
 /// Where the agent's window is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -111,16 +109,6 @@ impl Apple {
 pub fn clock(left: Duration) -> String {
     let seconds = left.as_secs() + u64::from(left.subsec_nanos() > 0);
     format!("{}:{:02}", seconds / 60, seconds % 60)
-}
-
-/// Whether the computer has a Wi-Fi interface.
-pub fn has_wireless(net: &Path) -> bool {
-    let Ok(entries) = std::fs::read_dir(net) else {
-        return false;
-    };
-    entries.flatten().any(|entry| {
-        entry.path().join("wireless").exists() || entry.path().join("phy80211").exists()
-    })
 }
 
 /// Reads every property, without starting the agent: only when it is there.
@@ -249,12 +237,9 @@ async fn call(method: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// The control centre opens: the agent is started, or asks the card again, on a computer with a
-/// Wi-Fi interface only.
+/// The control centre opens: the agent is started, or asks the card again (only where there
+/// is a Wi-Fi interface).
 pub async fn wake() -> Result<(), String> {
-    if !has_wireless(Path::new(NET)) {
-        return Ok(());
-    }
     call("Refresh").await
 }
 

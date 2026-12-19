@@ -324,6 +324,7 @@ impl App {
                 Page::KeyLight => self.keylight_page(inner),
                 Page::Fans => self.fans_page(inner),
                 Page::Apple => self.apple_page(inner),
+                Page::Phone => self.phone_page(inner),
                 Page::Language => self.language(inner),
                 Page::Touchpad => self.touchpad(inner),
                 Page::Accessibility => self.accessibility(inner),
@@ -436,6 +437,13 @@ impl App {
             Setting::MagnificationFactor => t::MAGNIFICATION_FACTOR.get(),
             Setting::AutoHide => t::AUTO_HIDE.get(),
             Setting::Position => t::POSITION.get(),
+            // Phone Link's parts in their card (lot PL-08).
+            Setting::PhoneNotifications
+            | Setting::PhoneMessages
+            | Setting::PhoneCalls
+            | Setting::PhoneContacts => {
+                crate::pages::phone::short_name(setting).unwrap_or(setting.entry().1)
+            }
             _ => setting.entry().1,
         };
         // A setting whose file cannot be changed says so, under its disabled control.

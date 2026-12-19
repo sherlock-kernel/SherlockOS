@@ -19,6 +19,21 @@ use crate::obex;
 pub const SMS_APP: &str = "com.apple.MobileSMS";
 /// The button that opens a conversation.
 pub const REPLY: &str = "reply";
+/// The buttons of a message's notification: with the desktop's reply field (lot AN-04b), a
+/// click on the notification opens its conversation and « Répondre » answers in place;
+/// without, « Répondre » opens the conversation.
+pub fn reply_actions(inline: bool) -> Vec<(String, String)> {
+    let label = sherlock_ui::phone::REPLY.get().to_owned();
+    if inline {
+        vec![
+            ("default".to_owned(), String::new()),
+            (desktop::INLINE_REPLY.to_owned(), label),
+        ]
+    } else {
+        vec![(REPLY.to_owned(), label)]
+    }
+}
+
 /// The program of « Téléphone », beside the session's (lot PL-07).
 pub const APP_PROGRAM: &str = "sherlockos-phone-app";
 
@@ -149,24 +164,28 @@ impl Service {
             return;
         }
         self.messaging.creating = true;
-        let session = zbus::blocking::Connection::from(self.session.clone());
+        // On the connection's executor, not a thread of its own: the phone may take its time to
+        // answer, the loop goes on meanwhile.
+        let session = self.session.clone();
         let inputs = self.inputs.clone();
-        let spawned = std::thread::Builder::new()
-            .name("phone-map".into())
-            .spawn(move || {
-                let created = obex::create_session(&session, &address, "map").and_then(|path| {
-                    obex::set_folder(&session, &path, "telecom/msg")?;
-                    Ok(path)
-                });
-                let _ = inputs.unbounded_send(Input::MapSession(
-                    address,
-                    created.map_err(|e| e.to_string()),
-                ));
-            });
-        if let Err(error) = spawned {
-            tracing::warn!(%error, "no thread for MAP");
-            self.messaging.creating = false;
-        }
+        self.session
+            .executor()
+            .spawn(
+                async move {
+                    let created = async {
+                        let path = obex::create_session(&session, &address, "map").await?;
+                        obex::set_folder(&session, &path, "telecom/msg").await?;
+                        Ok::<_, zbus::Error>(path)
+                    }
+                    .await;
+                    let _ = inputs.unbounded_send(Input::MapSession(
+                        address,
+                        created.map_err(|e| e.to_string()),
+                    ));
+                },
+                "phone-map",
+            )
+            .detach();
     }
 
     pub(super) async fn map_session(&mut self, address: String, created: Result<String, String>) {
@@ -324,7 +343,7 @@ impl Service {
             app_name: sherlock_ui::phone::MESSAGES.get().to_owned(),
             summary: title,
             body: crate::text::escape_markup(&message.text),
-            actions: vec![(REPLY.to_owned(), sherlock_ui::phone::REPLY.get().to_owned())],
+            actions: reply_actions(desktop::inline_reply(&self.session).await),
             urgency: 1,
             quiet: false,
             resident: false,
@@ -395,6 +414,23 @@ impl Service {
             .map(|(c, m)| (c.number.clone(), m.text.clone()));
         if let Some((number, text)) = again {
             self.send(&number, &text, Some(id)).await;
+        }
+    }
+
+    /// The text typed in the reply field of a message's notification (lot AN-04b), sent to its
+    /// conversation's number; when the number is not known (an ANCS notification of someone
+    /// not yet in the conversations), « Téléphone » opens on the list instead.
+    pub(super) async fn replied(&mut self, id: u32, text: &str) {
+        let Some(opens) = self.messaging.notes.remove(&id) else {
+            return;
+        };
+        let number = match &opens {
+            Opens::Conversation(key) => self.store().conversation(key).map(|c| c.number.clone()),
+            Opens::Titled(title) => self.store().find(title).map(|c| c.number.clone()),
+        };
+        match number.filter(|n| !n.is_empty()) {
+            Some(number) => self.send(&number, text, None).await,
+            None => open(APP_PROGRAM, &["--messages"]),
         }
     }
 

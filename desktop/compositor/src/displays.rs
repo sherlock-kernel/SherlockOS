@@ -126,6 +126,8 @@ pub enum Refused {
     Off(String),
     #[error("scale {0} is out of 0.5 to 4")]
     Scale(f64),
+    #[error("scale {0} is under 1 on a screen other than the laptop's")]
+    ExternalScale(f64),
     #[error("position out of reach")]
     Position,
     #[error("the screen refused: {0}")]
@@ -303,6 +305,10 @@ impl State {
                     if !(file::SCALES.0..=file::SCALES.1).contains(&scale) {
                         return Err(Refused::Scale(scale));
                     }
+                    // Never under 1 on a screen other than the laptop's (lot Q-322).
+                    if scale < 1.0 && !crate::projection::internal(&screen.output) {
+                        return Err(Refused::ExternalScale(scale));
+                    }
                     let position = setting
                         .position
                         .or(now.map(|l| l.position))
@@ -362,6 +368,18 @@ impl State {
             }
         }
         self.set_screens(&targets, &before);
+        // The card's underscan is counted in pixels: made again at a new mode (lot Q-323).
+        for (output, target) in &targets {
+            let old = before
+                .iter()
+                .find(|(o, _)| o == output)
+                .and_then(|(_, l)| *l);
+            if let (Some(old), Some(new)) = (old, target)
+                && old.mode != new.mode
+            {
+                self.screen_mode_changed(output);
+            }
+        }
         self.save_screens_later();
         Ok(())
     }
@@ -505,7 +523,13 @@ impl State {
                     height: lit.mode.size.h,
                     refresh: lit.mode.refresh,
                 });
-                record.scale = lit.scale;
+                // A screen other than the laptop's never keeps a scale under 1 (lot Q-322).
+                let internal = crate::projection::internal(&screen.output);
+                if lit.scale >= 1.0 || internal {
+                    record.scale = lit.scale;
+                } else if record.scale < 1.0 {
+                    record.scale = 1.0;
+                }
                 record.position = (lit.position.x, lit.position.y);
                 record.transform = turn(lit.transform);
             }

@@ -45,13 +45,30 @@ fn start(bus: &Bus, folder: PathBuf, settings: &str) {
 /// A method of `org.sherlockos.Phone1`.
 macro_rules! call {
     ($bus:expr, $method:expr, $body:expr) => {
-        $bus.call_method(
-            Some(phone::bus::NAME),
-            phone::bus::PATH,
-            Some(phone::bus::INTERFACE),
-            $method,
-            $body,
-        )
+        common::read(|| {
+            $bus.call_method(
+                Some(phone::bus::NAME),
+                phone::bus::PATH,
+                Some(phone::bus::INTERFACE),
+                $method,
+                $body,
+            )
+        })
+    };
+}
+
+/// A method of `org.sherlockos.Phone1` that acts (`common::act`).
+macro_rules! act {
+    ($bus:expr, $method:expr, $body:expr) => {
+        common::act(|| {
+            $bus.call_method(
+                Some(phone::bus::NAME),
+                phone::bus::PATH,
+                Some(phone::bus::INTERFACE),
+                $method,
+                $body,
+            )
+        })
     };
 }
 
@@ -74,13 +91,15 @@ fn messages(bus: &Connection, key: &str) -> Vec<Message> {
 }
 
 fn messages_state(bus: &Connection) -> String {
-    bus.call_method(
-        Some(phone::bus::NAME),
-        phone::bus::PATH,
-        Some("org.freedesktop.DBus.Properties"),
-        "Get",
-        &(phone::bus::INTERFACE, "Messages"),
-    )
+    common::read(|| {
+        bus.call_method(
+            Some(phone::bus::NAME),
+            phone::bus::PATH,
+            Some("org.freedesktop.DBus.Properties"),
+            "Get",
+            &(phone::bus::INTERFACE, "Messages"),
+        )
+    })
     .ok()
     .and_then(|r| r.body().deserialize::<zbus::zvariant::OwnedValue>().ok())
     .and_then(|v| String::try_from(v).ok())
@@ -163,7 +182,7 @@ fn messages_come_are_answered_and_forgotten() {
     });
 
     // A reply: pushed to the outbox, then sent.
-    call!(&reader, "Send", &(number.as_str(), "Oui, à tout à l'heure")).unwrap();
+    act!(&reader, "Send", &(number.as_str(), "Oui, à tout à l'heure")).unwrap();
     wait_for("the push", || !obexd.seen().pushed.is_empty());
     let (pushed_folder, bmsg) = obexd.seen().pushed[0].clone();
     assert_eq!(pushed_folder, "outbox");
@@ -178,7 +197,7 @@ fn messages_come_are_answered_and_forgotten() {
 
     // A reply the phone refuses: « failed », then sent again.
     obexd.seen().fail_push = true;
-    call!(&reader, "Send", &(number.as_str(), "Encore")).unwrap();
+    act!(&reader, "Send", &(number.as_str(), "Encore")).unwrap();
     wait_for("failed", || {
         messages(&reader, &key)
             .last()
@@ -186,7 +205,7 @@ fn messages_come_are_answered_and_forgotten() {
     });
     obexd.seen().fail_push = false;
     let failed = messages(&reader, &key).last().unwrap().0;
-    call!(&reader, "Retry", &(failed,)).unwrap();
+    act!(&reader, "Retry", &(failed,)).unwrap();
     wait_for("sent again", || {
         messages(&reader, &key)
             .last()
@@ -195,8 +214,8 @@ fn messages_come_are_answered_and_forgotten() {
     assert_eq!(obexd.seen().pushed.len(), 3);
 
     // What cannot be sent is refused at once.
-    assert!(call!(&reader, "Send", &("Claire", "x")).is_err());
-    assert!(call!(&reader, "Send", &(number.as_str(), "  ")).is_err());
+    assert!(act!(&reader, "Send", &("Claire", "x")).is_err());
+    assert!(act!(&reader, "Send", &(number.as_str(), "  ")).is_err());
 
     // A message typed on the iPhone: filed as sent, no notification.
     let sent = String::from_utf8_lossy(INBOX)
@@ -207,10 +226,25 @@ fn messages_come_are_answered_and_forgotten() {
     assert!(messages(&reader, &key)[3].2);
     assert_eq!(got.lock().unwrap().shown.len(), 1);
 
+    // With the desktop's reply field (lot AN-04b): a click opens the conversation, « Répondre »
+    // answers in the bubble, the text pushed to the outbox.
+    got.lock().unwrap().inline_reply = true;
+    obexd.new_message("TELECOM/MSG/INBOX", INBOX);
+    wait_for("the second notification", || {
+        got.lock().unwrap().shown.len() == 2
+    });
+    let second = got.lock().unwrap().shown[1].clone();
+    assert_eq!(second.actions, ["default", "", "inline-reply", "Répondre"]);
+    notifications::reply(&daemon, second.id, "J'arrive");
+    wait_for("the reply pushed", || obexd.seen().pushed.len() == 4);
+    let (_, bmsg) = obexd.seen().pushed[3].clone();
+    assert!(bmsg.contains("TEL:+33612345678\r\n"));
+    assert!(bmsg.contains("J'arrive"));
+
     // Read, then everything forgotten.
-    call!(&reader, "MarkRead", &(key.as_str(),)).unwrap();
+    act!(&reader, "MarkRead", &(key.as_str(),)).unwrap();
     wait_for("read", || conversations(&reader)[0].6 == 0);
-    call!(&reader, "ClearAll", &()).unwrap();
+    act!(&reader, "ClearAll", &()).unwrap();
     wait_for("forgotten", || conversations(&reader).is_empty());
     wait_for("its notification closed", || {
         got.lock().unwrap().closed.contains(&shown.id)
@@ -219,13 +253,17 @@ fn messages_come_are_answered_and_forgotten() {
 }
 
 fn property<T: TryFrom<zbus::zvariant::OwnedValue>>(bus: &Connection, name: &str) -> Option<T> {
-    bus.call_method(
-        Some(phone::bus::NAME),
-        phone::bus::PATH,
-        Some("org.freedesktop.DBus.Properties"),
-        "Get",
-        &(phone::bus::INTERFACE, name),
-    )
+    common::read(|| {
+        common::read(|| {
+            bus.call_method(
+                Some(phone::bus::NAME),
+                phone::bus::PATH,
+                Some("org.freedesktop.DBus.Properties"),
+                "Get",
+                &(phone::bus::INTERFACE, name),
+            )
+        })
+    })
     .ok()
     .and_then(|r| r.body().deserialize::<zbus::zvariant::OwnedValue>().ok())
     .and_then(|v| T::try_from(v).ok())
@@ -295,7 +333,7 @@ fn contacts_are_read_once_named_and_forgotten() {
     std::thread::sleep(std::time::Duration::from_millis(600));
     assert_eq!(obexd.seen().pulled.len(), 1);
 
-    call!(reader, "ClearAll", &()).unwrap();
+    act!(reader, "ClearAll", &()).unwrap();
     wait_for("forgotten", || {
         property::<u32>(&reader, "ContactsCount") == Some(0)
     });

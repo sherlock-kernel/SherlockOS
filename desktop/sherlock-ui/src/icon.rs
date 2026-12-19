@@ -150,6 +150,13 @@ pub enum Icon {
     Compose,
     /// A screen with icons on it: Control Room's « Bureau » page (lot DK-04).
     DesktopIcons,
+    /// A phone, its earpiece and its home bar: Control Room's « Téléphone » page (lot PL-08).
+    Smartphone,
+    /// Phone Link's « Téléphone » (lot PL-07): a handset, « Appeler »; a speech bubble,
+    /// « Messages »; the twelve keys of a keypad, « Clavier ».
+    Phone,
+    Message,
+    Dialpad,
 }
 
 /// The sides, in pixels, of the reductions of the picture icons: twice the small, the usual
@@ -183,7 +190,7 @@ macro_rules! pictures {
 
 impl Icon {
     /// All the icons, for the tests and the gallery.
-    pub const ALL: [Self; 81] = [
+    pub const ALL: [Self; 84] = [
         Self::Chevron,
         Self::Check,
         Self::Search,
@@ -265,6 +272,10 @@ impl Icon {
         Self::Stop,
         Self::Compose,
         Self::DesktopIcons,
+        Self::Smartphone,
+        Self::Phone,
+        Self::Message,
+        Self::Dialpad,
     ];
 
     /// The name of a picture icon, that of its source `icons/interface/<name>.png`; `None` for
@@ -425,6 +436,10 @@ impl Icon {
             Self::Restart => "M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4v4h4",
             Self::Power => "M12 3v8M7.2 6.2a7.5 7.5 0 1 0 9.6 0",
             Self::Spinner => "M12 4a8 8 0 1 1-8 8",
+            // Drawn for Control Room on the grid and stroke of the others (lot PL-08).
+            Self::Smartphone => {
+                "M8.5 2.5h7A2 2 0 0 1 17.5 4.5v15a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2zM10.5 5h3M10.5 18.5h3"
+            }
             // The Reglages board's.
             Self::Bluetooth => "M7 7l10 10-5 4V3l5 4L7 17",
             // A touchpad with its button line, drawn for Control Room.
@@ -459,6 +474,17 @@ impl Icon {
             // The screen of « Écrans » with two icons against its right edge, as the desktop
             // fills them.
             Self::DesktopIcons => "M3 5h18v11H3zM9 20h6M12 16v4M15 7.5h3v2.5h-3zM15 11.5h3v2.5h-3z",
+            // Phone Link's (lot PL-07), on the stroke of the others: a handset, a bubble with its
+            // tail, the keypad's four rows of round keys.
+            Self::Phone => {
+                "M6.6 3.5h2.5l1.5 4.3-2.1 1.4a11 11 0 0 0 6.3 6.3l1.4-2.1 4.3 1.5v2.5a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 4.6 5.7a2 2 0 0 1 2-2.2z"
+            }
+            Self::Message => {
+                "M5 4.5h14A1.5 1.5 0 0 1 20.5 6v9a1.5 1.5 0 0 1-1.5 1.5h-8.5L6 20v-3.5H5A1.5 1.5 0 0 1 3.5 15V6A1.5 1.5 0 0 1 5 4.5z"
+            }
+            Self::Dialpad => {
+                "M7 2.8a1.2 1.2 0 1 0 0 2.4a1.2 1.2 0 1 0 0-2.4zM12 2.8a1.2 1.2 0 1 0 0 2.4a1.2 1.2 0 1 0 0-2.4zM17 2.8a1.2 1.2 0 1 0 0 2.4a1.2 1.2 0 1 0 0-2.4zM7 7.8a1.2 1.2 0 1 0 0 2.4a1.2 1.2 0 1 0 0-2.4zM12 7.8a1.2 1.2 0 1 0 0 2.4a1.2 1.2 0 1 0 0-2.4zM17 7.8a1.2 1.2 0 1 0 0 2.4a1.2 1.2 0 1 0 0-2.4zM7 12.8a1.2 1.2 0 1 0 0 2.4a1.2 1.2 0 1 0 0-2.4zM12 12.8a1.2 1.2 0 1 0 0 2.4a1.2 1.2 0 1 0 0-2.4zM17 12.8a1.2 1.2 0 1 0 0 2.4a1.2 1.2 0 1 0 0-2.4zM12 17.8a1.2 1.2 0 1 0 0 2.4a1.2 1.2 0 1 0 0-2.4z"
+            }
             // The Reglages and Panels boards'.
             Self::Star => "M12 3.8l2.5 5.1 5.6.8-4 3.9.9 5.6L12 16.6l-5 2.6.9-5.6-4-3.9 5.6-.8z",
             Self::Gauge => "M4.5 17a7.5 7.5 0 1 1 15 0M12 17l3.5-4.5",
