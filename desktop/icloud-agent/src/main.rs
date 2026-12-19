@@ -4,14 +4,15 @@
 
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use icloud::Endpoints;
 use icloud_agent::agent::{Agent, Command, Effect};
 use icloud_agent::bus;
 use icloud_agent::dav::{self, Ask};
 use icloud_agent::dav_bus;
+use icloud_agent::drives::Drives;
 use icloud_agent::vault::{Memory, SecretService, Vault};
 use tracing_subscriber::EnvFilter;
 
@@ -55,10 +56,28 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         cache(),
     );
     let (sender, commands) = mpsc::channel::<Command>();
-    let served = match bus::serve(
+    // iCloud Drive's file system asks the agent to renew a session Apple ended.
+    let renew = Mutex::new(sender.clone());
+    let drives = Arc::new(Drives::new(
+        Endpoints::apple(),
+        cache(),
+        icloud_agent::fuse::mount_point(),
+        Arc::new(move || {
+            let _ = renew
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .send(Command::Renew);
+        }),
+    ));
+    {
+        let drives = drives.clone();
+        agent.watch_session(Box::new(move |session| drives.session(session)));
+    }
+    let served = match bus::serve_with(
         zbus::blocking::connection::Builder::session()?,
         sender.clone(),
         agent.status().clone(),
+        Some(drives.clone()),
     )? {
         Some(served) => served,
         None => {
@@ -77,6 +96,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         icloud_agent::RETRY_EVERY,
         &mut |status| {
             served.publish(status);
+            drives.update(status);
             // The calendars follow the account: signed in, signed out, another one.
             let now = Some((status.state, status.apple_id.clone()));
             if now != account {
@@ -88,6 +108,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             Effect::NeedsPassword => needs_password(session.clone()),
         },
     );
+    drives.stop();
     Ok(())
 }
 
