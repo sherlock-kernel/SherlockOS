@@ -577,6 +577,11 @@ where
                     .get_binding()
                     .copied()
                     .unwrap_or_else(IcedId::unique);
+                crate::toplevels::note(
+                    iced_id,
+                    ex_wlshell_window.get_wlsurface(),
+                    wrapper.toplevel.clone(),
+                );
                 let shell_type = match ex_wlshell_window.wl_shell_type() {
                     exwlshellev::WlShellType::LayerShell => shell::ShellType::LayerShell,
                     exwlshellev::WlShellType::PopUp => shell::ShellType::PopUp,
@@ -851,6 +856,7 @@ where
             return;
         };
         self.cached_layer_dimensions.remove(&iced_id);
+        crate::toplevels::forget(iced_id);
         self.window_manager.remove(iced_id);
         self.user_interfaces.remove(&iced_id);
         self.iced_events.retain(|(id, _)| *id != iced_id);
@@ -1179,7 +1185,15 @@ where
                 settings,
                 id: iced_id,
             } => {
-                ev.create_xdg_base_window(settings.into(), iced_id);
+                if let Some(shell_id) = ev.create_xdg_base_window(settings.into(), iced_id)
+                    && let Some(state) = ev.shell_state(shell_id)
+                {
+                    crate::toplevels::note(
+                        iced_id,
+                        state.get_wlsurface(),
+                        state.gen_wrapper().toplevel.clone(),
+                    );
+                }
             }
             ExWlShellCustomAction::RemoveWindow => {
                 if let Some(shell_id) = exshell_id {

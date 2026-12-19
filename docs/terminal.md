@@ -214,6 +214,45 @@ the runtime's way of reading runs 30,000 rounds.
   typed. Without the portal, or when it gives none, the list is typed as before. A source that
   offers only the key is accepted.
 
+## Tabs torn off, windows of one program
+
+As in the browsers. Chrome on Wayland drags a tab out of its strip into a window of its own that
+follows the pointer, a live window and not a picture, and puts it back in any of its windows'
+strips when it is dragged over one; the only tab of a window carries the window itself; its tab
+menu has « Move tab to new window ». Firefox tears the tab off at the drop (a picture follows the
+pointer), moves it to another window's strip, and has « Move tab > Move to new window ». Safari
+does as Chrome, and « Move Tab to New Window ». Inquiry does as Chrome (`src/tabs.rs`):
+
+- **A tab is shown at the press**, and held. Dragged along the bar, past the middle of a
+  neighbour, it takes its place. Dragged up or down 28 px out of the bar, it is torn off: a new
+  window, as large as the one it leaves, holding it, follows the pointer, the pointer where it
+  held the tab. The only tab of a window carries the window itself (by its tab, as by its title
+  bar).
+- **Dropped on the bar of an Inquiry window**, it goes between the tabs under the pointer, where
+  a line of the accent showed while it was over the bar; the window it was carried in closes.
+  Dropped anywhere else, its window stays where it was let go.
+- **« Déplacer vers une nouvelle fenêtre »** in the tab's right-click menu (with « Fermer
+  l'onglet »), when the window has other tabs.
+- **Nothing starts again.** The windows of Inquiry are one program (`src/windows.rs`): each is
+  the state of `app::App`, and a tab goes from one to the other with its panes, their shells, the
+  scrollback, where they were scrolled, the blocks, Sherlock's panel of the tab. The panes' notes
+  go to the window that holds the pane now; the ids of a window's panes and tabs start 2³² from
+  the previous window's, so that none meets another. Ctrl + Shift + N opens a window of this
+  program (it was a second program, whose tabs could not join).
+- **The window follows the pointer** through `xdg_toplevel_drag_v1` (staging), which the
+  compositor serves: the drag of `wl_data_device` carries the type
+  `application/x-sherlockos-inquiry-tab`, the new window is attached to it, and the compositor
+  moves it with the pointer, leaving it out of the windows under the pointer, so that the drop
+  lands on the bar beneath it. The drag thread (`src/dnd.rs`) takes such a drop on the bar band
+  of a window of the program only; another Inquiry program's tab is refused, its panes live
+  there. `iced_exwlshell` gives each window's `xdg_toplevel` and `wl_surface` by its id
+  (`third_party/iced_exwlshell/SHERLOCKOS.md`). Without the protocol (another compositor), the
+  torn-off tab opens in a new window where the compositor puts it, and the only tab moves its
+  window as the title bar does.
+- **Escape** during the drag leaves the window where it is: smithay tells the source
+  `cancelled` alike for Escape and for a drop nobody took, so a revert would also undo a window
+  dropped on the desktop.
+
 ## « Serveurs » (lot T-17)
 
 The home of remote machines, a tab of its own as Termius's vault
