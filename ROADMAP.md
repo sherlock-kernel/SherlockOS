@@ -794,7 +794,7 @@ FUSE, the state of each file, a fake iCloud server for every test.
 | IC-06 | The FUSE file system of iCloud Drive: the tree from the cache, a file downloaded when opened, sent when closed, the state of each file as an extended attribute, the cache's room, offline | Done (#1392) |
 | IC-07 | Evidence: the « iCloud » section with « iCloud Drive », the state of each file, « Télécharger maintenant », « Conserver le téléchargement », « Libérer de l'espace », the offline banner, the onboarding card | Done (#1424) |
 | IC-08 | iCloud Photos' calls: the library by pages, the smart albums, the user's albums, the originals, the Live Photos' videos, the renderings; against the fake server | Done (#1391) |
-| IC-09 | « Photos iCloud » in the file system and Evidence: « Photothèque » by month, « Favoris », « Vidéos », the albums, thumbnails from Apple's renderings, HEIC and Live Photos | Done |
+| IC-09 | « Photos iCloud » in the file system and Evidence: « Photothèque » by month, « Favoris », « Vidéos », the albums, thumbnails from Apple's renderings, HEIC and Live Photos | Done (#1428) |
 | IC-10 | Advanced Data Protection: the approval on a trusted device (`enableDeviceConsentForPCS`, `requestPCS`), asked again when it expires | Planned |
 | IC-11 | Calendars: CalDAV with an app-specific password, the events in the bar's calendar panel | Done (#1418) |
 | IC-12 | Contacts: CardDAV with the same password, in the launcher's search | Done (#1419) |
