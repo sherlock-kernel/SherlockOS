@@ -124,6 +124,23 @@ pub enum Message {
     Files(crate::files_panel::FilesMsg),
     /// A notification of a long command clicked: its pane is shown (lot T-06).
     ShowPane(PaneId),
+    /// A tab pressed: it is shown, and may be dragged along the bar or out of it.
+    TabPress(usize),
+    /// The pointer and the button's release while a tab is held, in the window.
+    TabPointer(iced::Point),
+    TabRelease,
+    /// A tab's right-click menu, its entries, its closing.
+    TabMenu(usize),
+    CloseTabMenu,
+    /// « Déplacer vers une nouvelle fenêtre ».
+    MoveTabToWindow(usize),
+    /// What window `.0` saw: an event of a listening subscription, which hears every window,
+    /// for this one only.
+    Seen(window::Id, Box<Message>),
+    /// A message of window `.0`'s view or subscriptions, for the windows (`windows`).
+    In(window::Id, Box<Message>),
+    /// What the thread of the drags tells the windows (`dnd::Told`).
+    Told(crate::dnd::Told),
 }
 
 /// What a block's buttons do.
@@ -287,16 +304,16 @@ impl Panel {
 
 /// The window.
 pub struct App {
-    notes: Option<UnboundedSender<(PaneId, Note)>>,
+    pub(crate) notes: Option<UnboundedSender<(PaneId, Note)>>,
     pub panes: HashMap<PaneId, Pane>,
     pub tabs: Vec<Tab>,
     pub active: usize,
-    next: PaneId,
+    pub(crate) next: PaneId,
     /// The size of the cells' text, at the text size as designed: Ctrl + plus and minus move
     /// it, `shown_size` gives it at the text size of « Apparence » (lot PZ-06).
     pub font_size: f32,
     /// What the first pane runs (`-e`), and where.
-    launch: Launch,
+    pub(crate) launch: Launch,
     pub menu: Option<Menu>,
     /// The overlay that just opened and when: it arrives (`arrive`, lot UX-11). Kept once it
     /// is in place: it is then drawn at rest.
@@ -305,15 +322,15 @@ pub struct App {
     /// The Sherlock panel of the tab shown; each tab keeps its own (lot SH-09).
     pub panel: Option<Panel>,
     /// The key of the tab `panel` belongs to, and the next key of a tab.
-    panel_tab: u64,
-    tab_keys: u64,
-    client: Option<Client>,
+    pub(crate) panel_tab: u64,
+    pub(crate) tab_keys: u64,
+    pub(crate) client: Option<Client>,
     pub notice: Option<String>,
     /// What a shortcut or a menu entry just did, said for a moment at the bottom of the
     /// window (lot UX-33): « Copié ».
     pub said: sherlock_ui::confirm::Notice,
     theme: ThemeFade,
-    main: Option<window::Id>,
+    pub(crate) main: Option<window::Id>,
     /// The window's size, in logical pixels.
     pub size: iced::Size,
     /// The project's sidebar is wanted (shown when the window is wide enough).
@@ -325,7 +342,7 @@ pub struct App {
     /// Sherlock under the failed blocks, by pane and block.
     pub help: HashMap<(PaneId, u64), crate::help::Help>,
     /// The menus served in the bar, to tell them the sidebar's state.
-    menubar: Option<crate::menubar::MenuBar>,
+    pub(crate) menubar: Option<crate::menubar::MenuBar>,
     /// The time the prompt shows, fixed: for the captures. The machine's otherwise.
     pub clock: Option<String>,
     /// Where each pane was drawn, for a drop (`place`).
@@ -340,7 +357,7 @@ pub struct App {
     /// The choices the user made, kept in `inquiry.conf` (lot T-15): only those are written.
     pub prefs: crate::prefs::Prefs,
     /// When each pane last showed a program's notification (lot T-06b).
-    notified: HashMap<PaneId, std::time::Instant>,
+    pub(crate) notified: HashMap<PaneId, std::time::Instant>,
     /// The saved SSH hosts (lot T-05), read when first wanted.
     pub hosts: crate::hosts::Hosts,
     /// « Serveurs », their home in a tab of its own (lot T-17).
@@ -349,6 +366,15 @@ pub struct App {
     pub files: crate::files_panel::Files,
     /// The panes told to broadcast, by tab (lot T-23).
     pub broadcast_told: crate::broadcast::Told,
+    /// Where each tab was drawn in the bar, for a tab dropped on it.
+    pub tab_places: crate::place::TabPlaces,
+    /// The tab held, and its right-click menu.
+    pub tab_press: Option<crate::tabs::Press>,
+    pub tab_menu: Option<crate::tabs::TabMenu>,
+    /// Where a tab carried over the bar would go.
+    pub tab_slot: Option<usize>,
+    /// What the window asks of the windows (`windows`): another window, a tab torn off.
+    pub outbox: Vec<crate::tabs::Out>,
 }
 
 /// The id of the palette's field, for the focus.
@@ -412,6 +438,11 @@ impl App {
             home: crate::servers::Home::default(),
             files: crate::files_panel::Files::default(),
             broadcast_told: Vec::new(),
+            tab_places: RefCell::default(),
+            tab_press: None,
+            tab_menu: None,
+            tab_slot: None,
+            outbox: Vec::new(),
         }
     }
 
@@ -508,7 +539,7 @@ impl App {
         self.ask_sherlock(request, Some(origin), true)
     }
 
-    fn sync_menubar(&self) {
+    pub(crate) fn sync_menubar(&self) {
         if let Some(menubar) = &self.menubar {
             menubar.update(self.menubar_state());
         }
@@ -572,7 +603,7 @@ impl App {
     /// The panel follows the tab shown (lot SH-09): the one of the tab left is parked in it,
     /// the one of the tab shown comes back, read again from its stored events; a closed tab's
     /// goes with it.
-    fn sync_panel(&mut self) {
+    pub(crate) fn sync_panel(&mut self) {
         let Some(key) = self.tabs.get(self.active).map(|tab| tab.key) else {
             return;
         };
@@ -825,7 +856,7 @@ impl App {
                 self.home.shown = true;
                 return Task::none();
             }
-            return iced::exit();
+            return self.close_window();
         }
         if self.active >= self.tabs.len() || self.active > index {
             self.active = self.active.saturating_sub(1).min(self.tabs.len() - 1);
@@ -1065,13 +1096,31 @@ impl App {
                 }
             }
             Message::HoverTab(index, on) => {
+                self.tab_hovered(index, on);
                 if let Some(tab) = self.tabs.get_mut(index) {
                     tab.hovered
                         .set(on, animated::clock(), sherlock_ui::motion::FADE);
                 }
             }
             Message::WindowClosed(id) if self.main == Some(id) => return iced::exit(),
-            Message::WindowClosed(_) | Message::Nothing => {}
+            Message::WindowClosed(_) | Message::Nothing | Message::In(..) | Message::Told(_) => {}
+            Message::Seen(id, message) => {
+                if self.main == Some(id) {
+                    return self.update_one(*message);
+                }
+            }
+            Message::TabPress(index) => self.tab_pressed(index),
+            Message::TabPointer(at) => self.tab_pointer(at),
+            Message::TabRelease => self.tab_press = None,
+            Message::TabMenu(index) => self.open_tab_menu(index),
+            Message::CloseTabMenu => self.tab_menu = None,
+            Message::MoveTabToWindow(index) => {
+                self.tab_menu = None;
+                if self.tabs.len() > 1 && index < self.tabs.len() {
+                    self.outbox
+                        .push(crate::tabs::Out::Detach { index, grab: None });
+                }
+            }
             Message::Context(id, context) => {
                 if let Some(pane) = self.panes.get_mut(&id) {
                     pane.context = *context;
@@ -1136,7 +1185,7 @@ impl App {
                     WindowAction::Drag => window::drag(id),
                     WindowAction::Minimize => window::minimize(id, true),
                     WindowAction::Maximize => window::toggle_maximize(id),
-                    WindowAction::Close => iced::exit(),
+                    WindowAction::Close => window::close(id),
                 };
             }
             _ => {}
@@ -1277,7 +1326,7 @@ impl App {
         self.menu = None;
         match action {
             Action::NewTab => self.new_tab(),
-            Action::NewWindow => new_window(),
+            Action::NewWindow => self.outbox.push(crate::tabs::Out::NewWindow),
             Action::ClosePane => {
                 if let Some(id) = self.focused_id() {
                     return self.close_pane(id);
@@ -2090,7 +2139,6 @@ impl App {
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
-        let notes = Subscription::run(crate::shell::notes);
         let followed = match (&self.client, &self.panel) {
             (
                 Some(client),
@@ -2110,11 +2158,6 @@ impl App {
             .map(Message::Event),
             _ => Subscription::none(),
         };
-        let appearance = match appearance_config::path() {
-            Some(path) => Subscription::run_with(path, |path| crate::shell::appearance(path))
-                .map(Message::Theme),
-            None => Subscription::none(),
-        };
         let now = animated::clock();
         let crosses = self.tabs.iter().any(|tab| {
             let mut hovered = tab.hovered;
@@ -2126,64 +2169,86 @@ impl App {
             Subscription::none()
         };
         let palette_keys = if self.palette.is_some() {
-            iced::event::listen_with(|event, _, _| match event {
-                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
-                    key,
-                    location,
-                    text,
-                    ..
-                }) => {
-                    use iced::keyboard::key::Named;
-                    // With Num Lock on, 2 and 8 of the keypad type in the field, not move.
-                    match crate::input::keypad(&key, location, text.as_deref()) {
-                        iced::keyboard::Key::Named(Named::ArrowDown) => {
-                            Some(Message::PaletteMove(1))
+            iced::event::listen_with(|event, _, window| {
+                seen(
+                    window,
+                    match event {
+                        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                            key,
+                            location,
+                            text,
+                            ..
+                        }) => {
+                            use iced::keyboard::key::Named;
+                            // With Num Lock on, 2 and 8 of the keypad type in the field, not move.
+                            match crate::input::keypad(&key, location, text.as_deref()) {
+                                iced::keyboard::Key::Named(Named::ArrowDown) => {
+                                    Some(Message::PaletteMove(1))
+                                }
+                                iced::keyboard::Key::Named(Named::ArrowUp) => {
+                                    Some(Message::PaletteMove(-1))
+                                }
+                                iced::keyboard::Key::Named(Named::Escape) => {
+                                    Some(Message::ClosePalette)
+                                }
+                                _ => None,
+                            }
                         }
-                        iced::keyboard::Key::Named(Named::ArrowUp) => {
-                            Some(Message::PaletteMove(-1))
-                        }
-                        iced::keyboard::Key::Named(Named::Escape) => Some(Message::ClosePalette),
                         _ => None,
-                    }
-                }
-                _ => None,
+                    },
+                )
             })
         } else {
             Subscription::none()
         };
         // An identity's form closes with Escape (lot T-18).
         let identity_keys = if self.home.keys.editor.is_some() && self.hosts.editor.is_none() {
-            iced::event::listen_with(|event, _, _| match event {
-                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
-                    key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::Home(crate::servers::HomeMsg::Keys(
-                    crate::keys::KeysMsg::Identity(crate::keys::IdMsg::Close),
-                ))),
-                _ => None,
+            iced::event::listen_with(|event, _, window| {
+                seen(
+                    window,
+                    match event {
+                        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                            key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                            ..
+                        }) => Some(Message::Home(crate::servers::HomeMsg::Keys(
+                            crate::keys::KeysMsg::Identity(crate::keys::IdMsg::Close),
+                        ))),
+                        _ => None,
+                    },
+                )
             })
         } else if self.home.snippet.is_some() {
             // A snippet's form too (lot T-20).
-            iced::event::listen_with(|event, _, _| match event {
-                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
-                    key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::Home(crate::servers::HomeMsg::Snippet(
-                    crate::snippets::SnippetMsg::Close,
-                ))),
-                _ => None,
+            iced::event::listen_with(|event, _, window| {
+                seen(
+                    window,
+                    match event {
+                        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                            key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                            ..
+                        }) => Some(Message::Home(crate::servers::HomeMsg::Snippet(
+                            crate::snippets::SnippetMsg::Close,
+                        ))),
+                        _ => None,
+                    },
+                )
             })
         } else {
             Subscription::none()
         };
         // The host's form and key card close with Escape (lot T-05).
         let host_keys = if self.hosts.editor.is_some() || self.hosts.prompt.is_some() {
-            iced::event::listen_with(|event, _, _| match event {
-                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
-                    key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::Hosts(crate::hosts::HostMsg::CloseEditor)),
-                _ => None,
+            iced::event::listen_with(|event, _, window| {
+                seen(
+                    window,
+                    match event {
+                        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                            key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                            ..
+                        }) => Some(Message::Hosts(crate::hosts::HostMsg::CloseEditor)),
+                        _ => None,
+                    },
+                )
             })
         } else {
             Subscription::none()
@@ -2194,18 +2259,23 @@ impl App {
             .as_ref()
             .is_some_and(|p| p.shown && (p.typing || p.confirm.is_some()))
         {
-            iced::event::listen_with(|event, _, _| match event {
-                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
-                    key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::PanelLeave),
-                // « Lancer » from the keyboard (does nothing without a command waiting).
-                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
-                    key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter),
-                    modifiers,
-                    ..
-                }) if modifiers.control() => Some(Message::RunConfirmed),
-                _ => None,
+            iced::event::listen_with(|event, _, window| {
+                seen(
+                    window,
+                    match event {
+                        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                            key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                            ..
+                        }) => Some(Message::PanelLeave),
+                        // « Lancer » from the keyboard (does nothing without a command waiting).
+                        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                            key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter),
+                            modifiers,
+                            ..
+                        }) if modifiers.control() => Some(Message::RunConfirmed),
+                        _ => None,
+                    },
+                )
             })
         } else {
             Subscription::none()
@@ -2218,27 +2288,34 @@ impl App {
             && self.home.keys.editor.is_none()
             && self.home.snippet.is_none()
         {
-            iced::event::listen_with(|event, status, _| {
-                use crate::servers::HomeMsg;
-                // The search field's own keys stay its own (its caret's arrows).
-                if status == iced::event::Status::Captured {
-                    return None;
-                }
-                use iced::keyboard::key::Named;
-                let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, .. }) = event
-                else {
-                    return None;
-                };
-                let message = match key {
-                    iced::keyboard::Key::Named(Named::ArrowLeft) => HomeMsg::Move(-1),
-                    iced::keyboard::Key::Named(Named::ArrowRight) => HomeMsg::Move(1),
-                    iced::keyboard::Key::Named(Named::ArrowUp) => HomeMsg::Move(-2),
-                    iced::keyboard::Key::Named(Named::ArrowDown) => HomeMsg::Move(2),
-                    iced::keyboard::Key::Named(Named::Enter) => HomeMsg::Submit,
-                    iced::keyboard::Key::Named(Named::Escape) => HomeMsg::Hide,
-                    _ => return None,
-                };
-                Some(Message::Home(message))
+            iced::event::listen_with(|event, status, window| {
+                seen(
+                    window,
+                    (move || {
+                        use crate::servers::HomeMsg;
+                        // The search field's own keys stay its own (its caret's arrows).
+                        if status == iced::event::Status::Captured {
+                            return None;
+                        }
+                        use iced::keyboard::key::Named;
+                        let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                            key, ..
+                        }) = event
+                        else {
+                            return None;
+                        };
+                        let message = match key {
+                            iced::keyboard::Key::Named(Named::ArrowLeft) => HomeMsg::Move(-1),
+                            iced::keyboard::Key::Named(Named::ArrowRight) => HomeMsg::Move(1),
+                            iced::keyboard::Key::Named(Named::ArrowUp) => HomeMsg::Move(-2),
+                            iced::keyboard::Key::Named(Named::ArrowDown) => HomeMsg::Move(2),
+                            iced::keyboard::Key::Named(Named::Enter) => HomeMsg::Submit,
+                            iced::keyboard::Key::Named(Named::Escape) => HomeMsg::Hide,
+                            _ => return None,
+                        };
+                        Some(Message::Home(message))
+                    })(),
+                )
             })
         } else {
             Subscription::none()
@@ -2246,60 +2323,76 @@ impl App {
         // The files' panel takes the arrows, Enter, Backspace and Escape while it has the
         // keyboard (lot T-22); its new folder's field keeps its own.
         let files_keys = if self.files.shown && self.files.keys && self.palette.is_none() {
-            iced::event::listen_with(|event, status, _| {
-                use crate::files_panel::FilesMsg;
-                if status == iced::event::Status::Captured {
-                    return None;
-                }
-                use iced::keyboard::key::Named;
-                let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
-                    key, modifiers, ..
-                }) = event
-                else {
-                    return None;
-                };
-                let bare = !(modifiers.control() || modifiers.alt() || modifiers.logo());
-                let message = match key {
-                    iced::keyboard::Key::Named(Named::ArrowUp) => FilesMsg::Move(-1),
-                    iced::keyboard::Key::Named(Named::ArrowDown) => FilesMsg::Move(1),
-                    iced::keyboard::Key::Named(Named::Enter) => FilesMsg::OpenChosen,
-                    iced::keyboard::Key::Named(Named::Backspace) => FilesMsg::Up,
-                    iced::keyboard::Key::Named(Named::Escape) => FilesMsg::Release,
-                    iced::keyboard::Key::Character(c) if bare && c.as_str() == "e" => {
-                        FilesMsg::Evidence
-                    }
-                    _ => return None,
-                };
-                Some(Message::Files(message))
+            iced::event::listen_with(|event, status, window| {
+                seen(
+                    window,
+                    (move || {
+                        use crate::files_panel::FilesMsg;
+                        if status == iced::event::Status::Captured {
+                            return None;
+                        }
+                        use iced::keyboard::key::Named;
+                        let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                            key,
+                            modifiers,
+                            ..
+                        }) = event
+                        else {
+                            return None;
+                        };
+                        let bare = !(modifiers.control() || modifiers.alt() || modifiers.logo());
+                        let message = match key {
+                            iced::keyboard::Key::Named(Named::ArrowUp) => FilesMsg::Move(-1),
+                            iced::keyboard::Key::Named(Named::ArrowDown) => FilesMsg::Move(1),
+                            iced::keyboard::Key::Named(Named::Enter) => FilesMsg::OpenChosen,
+                            iced::keyboard::Key::Named(Named::Backspace) => FilesMsg::Up,
+                            iced::keyboard::Key::Named(Named::Escape) => FilesMsg::Release,
+                            iced::keyboard::Key::Character(c) if bare && c.as_str() == "e" => {
+                                FilesMsg::Evidence
+                            }
+                            _ => return None,
+                        };
+                        Some(Message::Files(message))
+                    })(),
+                )
             })
         } else {
             Subscription::none()
         };
-        let menubar = if crate::menubar::enabled() {
-            Subscription::run_with(crate::menubar::Start(self.menubar_state()), |start| {
-                crate::menubar::events(start.0.clone())
+        // The tab held: the pointer, wherever it goes, until the button is released.
+        let tab_pointer = if self.tab_press.is_some() {
+            iced::event::listen_with(|event, _, window| {
+                use iced::mouse::{Button, Event as Mouse};
+                let message = match event {
+                    iced::Event::Mouse(Mouse::CursorMoved { position }) => {
+                        Message::TabPointer(position)
+                    }
+                    iced::Event::Mouse(Mouse::ButtonReleased(Button::Left)) => Message::TabRelease,
+                    _ => return None,
+                };
+                Some(Message::Seen(window, Box::new(message)))
             })
-            .map(Message::MenuBar)
         } else {
             Subscription::none()
         };
         Subscription::batch([
-            menubar,
+            tab_pointer,
             palette_keys,
             host_keys,
             panel_keys,
             home_keys,
             files_keys,
             identity_keys,
-            notes,
             followed,
-            appearance,
             frames,
-            Subscription::run(crate::dnd::drops).map(Message::Dropped),
-            window::close_events().map(Message::WindowClosed),
-            window::resize_events().map(|(_, size)| Message::WindowSize(size)),
         ])
     }
+}
+
+/// An event a listening subscription heard in `window`, for that window only: the
+/// subscription hears every window of the program.
+fn seen(window: window::Id, message: Option<Message>) -> Option<Message> {
+    message.map(|message| Message::Seen(window, Box::new(message)))
 }
 
 /// Matches counted at most: past it, the count says « 999 ».
@@ -2315,20 +2408,6 @@ pub fn regex_escaped(text: &str) -> String {
         out.push(c);
     }
     out
-}
-
-/// Ctrl + Shift + N: another window, its own process.
-fn new_window() {
-    let Ok(program) = sherlock_ui::program::own() else {
-        return;
-    };
-    let mut command = std::process::Command::new(program);
-    // Its own renderer choice, made from the user's environment (lot Q-294).
-    sherlock_ui::gpu::for_child(&mut command);
-    match command.stdin(std::process::Stdio::null()).spawn() {
-        Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
-        Err(error) => tracing::warn!(%error, "no new window"),
-    }
 }
 
 /// The conversation in Sherlock's application, where it goes on.

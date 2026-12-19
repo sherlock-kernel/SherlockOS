@@ -16,6 +16,10 @@
 //! connection lose events: the runtime looks at its queue, then waits on the socket; when the
 //! thread read the socket in between, the runtime's events lay in its queue while it waited on
 //! a socket with nothing more to say, and Inquiry showed no window.
+//!
+//! The same thread carries a tab torn off (`tabs`): a drag of its own, with a window attached
+//! that the compositor moves with the pointer (`xdg_toplevel_drag_v1`), and the drop of that
+//! tab on the bar of a window of the program. It tells which window has the keyboard, too.
 
 use std::io::{Read as _, Write as _};
 use std::os::fd::{AsFd as _, AsRawFd as _, OwnedFd};
@@ -47,6 +51,10 @@ use wayland_protocols::wp::primary_selection::zv1::client::{
     zwp_primary_selection_offer_v1::{self, ZwpPrimarySelectionOfferV1 as PrimaryOffer},
     zwp_primary_selection_source_v1::{self, ZwpPrimarySelectionSourceV1 as PrimarySource},
 };
+use wayland_protocols::xdg::toplevel_drag::v1::client::{
+    xdg_toplevel_drag_manager_v1::XdgToplevelDragManagerV1 as DragManager,
+    xdg_toplevel_drag_v1::XdgToplevelDragV1 as ToplevelDrag,
+};
 
 use crate::dropped::{self, Dropped};
 
@@ -62,9 +70,15 @@ const MAX_BYTES: usize = 32 << 20;
 /// once.
 const TICK: Duration = Duration::from_millis(16);
 
-/// A drop, once read: where it landed in the window (logical pixels) and what it holds.
+/// The type a tab carried offers: a window of this program, whose tab it is.
+pub const TAB_TYPE: &str = "application/x-sherlockos-inquiry-tab";
+/// Longest wait for the window a tab is torn off into to be made, before the drag starts.
+const CARRY_PATIENCE: Duration = Duration::from_secs(1);
+
+/// A drop, once read: the window it landed in, where (logical pixels) and what it holds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Drop {
+    pub window: Option<iced::window::Id>,
     pub at: (f32, f32),
     pub dropped: Dropped,
     /// Alt was held (the compositor chose « ask », lot T-07b): a folder is gone to with `cd`.
@@ -74,6 +88,33 @@ pub struct Drop {
 enum Command {
     Write(Kind, String),
     Read(Kind, mpsc::Sender<Option<String>>),
+    Carry(Carry),
+}
+
+/// A window carried by the pointer held since the last press (`tabs`): `window`, held at
+/// `grab` of it, its drag started from `origin`, where the press was.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Carry {
+    pub origin: iced::window::Id,
+    pub window: iced::window::Id,
+    pub grab: (f32, f32),
+}
+
+/// What the thread tells the windows.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Told {
+    /// This window has the keyboard.
+    Focus(iced::window::Id),
+    /// A tab carried over this window: at `x` of its bar, or off it (`None`).
+    TabOver(iced::window::Id, Option<f32>),
+    /// The carried window dropped on the bar of window `on`, at `x`.
+    TabDropped {
+        on: iced::window::Id,
+        x: f32,
+        carried: iced::window::Id,
+    },
+    /// The carried window's drag is over.
+    CarryEnded(iced::window::Id),
 }
 
 /// The thread's commands, once started.
@@ -89,15 +130,41 @@ pub fn focused() -> bool {
 
 /// The drops, handed to the window's subscription once.
 static DROPS: Mutex<Option<stream::UnboundedReceiver<Drop>>> = Mutex::new(None);
+/// What the thread tells the windows, handed to their subscription once.
+static TOLD: Mutex<Option<stream::UnboundedReceiver<Told>>> = Mutex::new(None);
+/// The compositor carries windows with a drag (`xdg_toplevel_drag_v1`).
+static CAN_CARRY: AtomicBool = AtomicBool::new(false);
+
+/// Whether a window can be carried by the pointer (`carry`).
+pub fn can_carry() -> bool {
+    CAN_CARRY.load(Ordering::Relaxed)
+}
+
+/// Carries `carry.window` with the pointer, from the press that holds it; once the window is
+/// made when it is new. Nothing happens when the button is released before.
+pub fn carry(carry: Carry) {
+    SessionText::send(Command::Carry(carry));
+}
+
+/// What the thread tells the windows, for their subscription.
+pub fn told() -> impl iced::futures::Stream<Item = Told> {
+    use iced::futures::StreamExt as _;
+    let receiver = TOLD.lock().ok().and_then(|mut r| r.take());
+    match receiver {
+        Some(receiver) => receiver.left_stream(),
+        None => iced::futures::stream::pending().right_stream(),
+    }
+}
 
 /// Inquiry runs on `iced_exwlshell` with this connection: the drops and the clipboard use it
 /// too. The thread starts at once, to know the keyboard's serials before the first copy.
 pub fn share(connection: Connection) {
     let (commands, received) = mpsc::channel();
     let (drops, receiver) = stream::unbounded();
+    let (tell, told) = stream::unbounded();
     let spawned = thread::Builder::new()
         .name("inquiry-data".into())
-        .spawn(move || run(&connection, &received, &drops));
+        .spawn(move || run(&connection, &received, &drops, tell));
     match spawned {
         Ok(_) => {
             if let Ok(mut link) = LINK.lock() {
@@ -105,6 +172,9 @@ pub fn share(connection: Connection) {
             }
             if let Ok(mut slot) = DROPS.lock() {
                 *slot = Some(receiver);
+            }
+            if let Ok(mut slot) = TOLD.lock() {
+                *slot = Some(told);
             }
         }
         Err(error) => tracing::warn!(%error, "no drag and drop, no clipboard"),
@@ -145,11 +215,21 @@ impl iced_exwlshell::TextClipboard for SessionText {
     }
 }
 
-/// A drag over the window: its offer, the serial of its entry, where the pointer is.
+/// A drag over a window: its offer, the serial of its entry, where the pointer is, the window,
+/// and whether it carries a tab.
 struct Over {
     offer: WlDataOffer,
     serial: u32,
     at: (f32, f32),
+    window: Option<iced::window::Id>,
+    tab: bool,
+}
+
+/// The drag of a carried window, while it lasts.
+struct Carrying {
+    source: WlDataSource,
+    drag: ToplevelDrag,
+    window: iced::window::Id,
 }
 
 #[derive(Default)]
@@ -162,11 +242,18 @@ struct Worker {
     keyed: Option<u32>,
     /// The serial of the last key or button: what the primary selection is set with.
     input: Option<u32>,
+    /// The serial of the last press of a button: what a drag starts from.
+    pressed: Option<u32>,
+    drags: Option<DragManager>,
+    /// A window to carry, waiting for it to be made, and since when.
+    waiting: Option<(Carry, Instant)>,
+    carrying: Option<Carrying>,
+    tell: Option<stream::UnboundedSender<Told>>,
     offers: Vec<(WlDataOffer, Vec<String>)>,
     selection: Option<WlDataOffer>,
     over: Option<Over>,
-    /// Drops being read, by their offer, with where they landed.
-    reading: Vec<(WlDataOffer, (f32, f32), bool)>,
+    /// Drops being read, by their offer, with the window and where they landed.
+    reading: Vec<Reading>,
     /// The offers whose action the compositor last set to « ask » (Alt held, lot T-07b).
     asked: Vec<WlDataOffer>,
     /// Where the reading threads hand what they read.
@@ -183,6 +270,9 @@ struct Worker {
     selected: Option<(PrimarySource, String)>,
 }
 
+/// A drop being read: its offer, the window and where it landed, and whether it was « ask ».
+type Reading = (WlDataOffer, Option<iced::window::Id>, (f32, f32), bool);
+
 /// A drop read off the protocol's thread: its offer, what it held.
 type Read = (WlDataOffer, Option<Dropped>);
 
@@ -190,10 +280,14 @@ fn run(
     connection: &Connection,
     commands: &mpsc::Receiver<Command>,
     drops: &stream::UnboundedSender<Drop>,
+    tell: stream::UnboundedSender<Told>,
 ) {
     let mut queue = connection.new_event_queue();
     let qh = queue.handle();
-    let mut worker = Worker::default();
+    let mut worker = Worker {
+        tell: Some(tell),
+        ..Worker::default()
+    };
     let registry = connection.display().get_registry(&qh, ());
     let waker = Waker::from(Arc::new(Unpark(thread::current())));
     let mut cx = task::Context::from_waker(&waker);
@@ -225,6 +319,10 @@ fn run(
         worker.primary_device = Some(manager.get_device(seat, &qh, ()));
         worker.primary_manager = Some(manager);
     }
+    if let Some((id, version)) = find(DragManager::interface().name) {
+        worker.drags = Some(registry.bind(id, version.min(1), &qh, ()));
+        CAN_CARRY.store(true, Ordering::Relaxed);
+    }
     let (reads, read) = mpsc::channel::<Read>();
     worker.reads = Some(reads);
     loop {
@@ -242,6 +340,7 @@ fn run(
         while let Ok((offer, content)) = read.try_recv() {
             worker.finish_drop(&offer, content, drops);
         }
+        worker.start_carry(&qh);
         if connection.flush().is_err() {
             return;
         }
@@ -312,12 +411,28 @@ impl Worker {
         offer.destroy();
     }
 
+    /// The drag left the window it was over: a tab's place there is gone.
+    fn leave(&mut self) {
+        let Some(over) = self.over.take() else {
+            return;
+        };
+        if over.tab
+            && let Some(window) = over.window
+        {
+            self.tell(Told::TabOver(window, None));
+        }
+        self.forget(&over.offer);
+    }
+
     /// Tells the source whether the window takes the drag where it is: a copy of what it
     /// carries, when Inquiry can type it. Said again at each motion, as the protocol asks.
     fn answer(&self) {
         let Some(over) = &self.over else {
             return;
         };
+        if over.tab {
+            return self.answer_tab(over);
+        }
         match dropped::chosen(self.types_of(&over.offer)) {
             Some(mime) => {
                 over.offer.accept(over.serial, Some(mime.to_owned()));
@@ -337,15 +452,96 @@ impl Worker {
         }
     }
 
+    /// A tab carried over a window of the program: taken over its bar, where it would go told
+    /// to the window. Another Inquiry's tab is not taken: its panes live in that program.
+    fn answer_tab(&self, over: &Over) {
+        let bar = self.carrying.is_some() && crate::tabs::over_bar(over.at.1);
+        let (Some(window), true) = (over.window, bar) else {
+            over.offer.accept(over.serial, None);
+            if over.offer.version() >= 3 {
+                over.offer
+                    .set_actions(DndAction::empty(), DndAction::empty());
+            }
+            if let Some(window) = over.window {
+                self.tell(Told::TabOver(window, None));
+            }
+            return;
+        };
+        over.offer.accept(over.serial, Some(TAB_TYPE.to_owned()));
+        if over.offer.version() >= 3 {
+            over.offer.set_actions(DndAction::Move, DndAction::Move);
+        }
+        self.tell(Told::TabOver(window, Some(over.at.0)));
+    }
+
+    fn tell(&self, told: Told) {
+        if let Some(tell) = &self.tell {
+            let _ = tell.unbounded_send(told);
+        }
+    }
+
+    /// The window waiting to be carried, once it is made: the drag starts, from the press
+    /// that still holds the pointer, the window attached to it.
+    fn start_carry(&mut self, qh: &QueueHandle<Self>) {
+        let Some((carry, since)) = self.waiting else {
+            return;
+        };
+        let origin = iced_exwlshell::toplevels::toplevel(carry.origin);
+        let carried = iced_exwlshell::toplevels::toplevel(carry.window);
+        let (Some((origin, _)), Some((_, toplevel))) = (origin, carried) else {
+            if since.elapsed() > CARRY_PATIENCE {
+                tracing::warn!(?carry, "the window to carry was never made");
+                self.waiting = None;
+                self.tell(Told::CarryEnded(carry.window));
+            }
+            return;
+        };
+        self.waiting = None;
+        let (Some(manager), Some(device), Some(drags), Some(serial)) =
+            (&self.manager, &self.device, &self.drags, self.pressed)
+        else {
+            self.tell(Told::CarryEnded(carry.window));
+            return;
+        };
+        let source = manager.create_data_source(qh, Carried(carry.window));
+        source.offer(TAB_TYPE.to_owned());
+        if source.version() >= 3 {
+            source.set_actions(DndAction::Move);
+        }
+        let drag = drags.get_xdg_toplevel_drag(&source, qh, ());
+        let (x, y) = carry.grab;
+        drag.attach(&toplevel, x.round() as i32, y.round() as i32);
+        device.start_drag(Some(&source), &origin, None, serial);
+        tracing::info!(?carry, "window carried");
+        if let Some(old) = self.carrying.replace(Carrying {
+            source,
+            drag,
+            window: carry.window,
+        }) {
+            old.source.destroy();
+        }
+    }
+
+    /// The drag of the carried window is over: its objects go.
+    fn carry_ended(&mut self, source: &WlDataSource) {
+        if self.carrying.as_ref().is_some_and(|c| c.source == *source)
+            && let Some(carrying) = self.carrying.take()
+        {
+            carrying.drag.destroy();
+            self.tell(Told::CarryEnded(carrying.window));
+        }
+        source.destroy();
+    }
+
     /// The drop of `offer` at `at`: its content is asked for, read off this thread.
-    fn start_read(&mut self, offer: WlDataOffer, at: (f32, f32)) {
+    fn start_read(&mut self, offer: WlDataOffer, window: Option<iced::window::Id>, at: (f32, f32)) {
         let Some(reads) = self.reads.clone() else {
             return;
         };
         let mime = dropped::chosen(self.types_of(&offer));
         tracing::info!(types = ?self.types_of(&offer), ?mime, "drop");
         let asked = self.asked.contains(&offer);
-        self.reading.push((offer.clone(), at, asked));
+        self.reading.push((offer.clone(), window, at, asked));
         let Some(mime) = mime else {
             let _ = reads.send((offer, None));
             return;
@@ -399,10 +595,10 @@ impl Worker {
         content: Option<Dropped>,
         drops: &stream::UnboundedSender<Drop>,
     ) {
-        let Some(index) = self.reading.iter().position(|(o, _, _)| o == offer) else {
+        let Some(index) = self.reading.iter().position(|(o, _, _, _)| o == offer) else {
             return;
         };
-        let (offer, at, asked) = self.reading.remove(index);
+        let (offer, window, at, asked) = self.reading.remove(index);
         if offer.version() >= 3 && content.is_some() {
             // An « ask » is answered before the end: a copy.
             if asked {
@@ -414,7 +610,12 @@ impl Worker {
         match content {
             Some(dropped) => {
                 tracing::info!(?dropped, "dropped");
-                let _ = drops.unbounded_send(Drop { at, dropped, asked });
+                let _ = drops.unbounded_send(Drop {
+                    window,
+                    at,
+                    dropped,
+                    asked,
+                });
             }
             None => tracing::info!("the drop held nothing to type"),
         }
@@ -422,6 +623,7 @@ impl Worker {
 
     fn command(&mut self, command: Command, qh: &QueueHandle<Self>) {
         match command {
+            Command::Carry(carry) => self.waiting = Some((carry, Instant::now())),
             Command::Write(Kind::Primary, text) => {
                 let (Some(manager), Some(device), Some(serial)) =
                     (&self.primary_manager, &self.primary_device, self.input)
@@ -665,9 +867,14 @@ impl Dispatch<WlKeyboard, ()> for Worker {
         _: &QueueHandle<Self>,
     ) {
         match event {
-            wl_keyboard::Event::Enter { serial, .. } => {
+            wl_keyboard::Event::Enter {
+                serial, surface, ..
+            } => {
                 worker.keyed = Some(serial);
                 FOCUSED.store(true, std::sync::atomic::Ordering::Relaxed);
+                if let Some(window) = iced_exwlshell::toplevels::window_of(&surface) {
+                    worker.tell(Told::Focus(window));
+                }
             }
             wl_keyboard::Event::Leave { .. } => {
                 FOCUSED.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -692,8 +899,11 @@ impl Dispatch<WlPointer, ()> for Worker {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_pointer::Event::Button { serial, .. } = event {
+        if let wl_pointer::Event::Button { serial, state, .. } = event {
             worker.input = Some(serial);
+            if state == WEnum::Value(wl_pointer::ButtonState::Pressed) {
+                worker.pressed = Some(serial);
+            }
         }
     }
 }
@@ -712,23 +922,33 @@ impl Dispatch<WlDataDevice, ()> for Worker {
             wl_data_device::Event::Selection { id } => {
                 if let Some(old) = std::mem::replace(&mut worker.selection, id)
                     && worker.over.as_ref().is_none_or(|o| o.offer != old)
-                    && worker.reading.iter().all(|(o, _, _)| *o != old)
+                    && worker.reading.iter().all(|(o, _, _, _)| *o != old)
                 {
                     worker.forget(&old);
                 }
             }
             wl_data_device::Event::Enter {
-                serial, x, y, id, ..
+                serial,
+                surface,
+                x,
+                y,
+                id,
             } => {
                 let Some(offer) = id else {
                     return;
                 };
-                if let Some(old) = worker.over.take() {
-                    worker.forget(&old.offer);
-                }
+                worker.leave();
                 let at = (x as f32, y as f32);
+                let window = iced_exwlshell::toplevels::window_of(&surface);
+                let tab = worker.types_of(&offer).iter().any(|t| t == TAB_TYPE);
                 tracing::info!(?at, types = ?worker.types_of(&offer), "drag over the window");
-                worker.over = Some(Over { offer, serial, at });
+                worker.over = Some(Over {
+                    offer,
+                    serial,
+                    at,
+                    window,
+                    tab,
+                });
                 worker.answer();
             }
             wl_data_device::Event::Motion { x, y, .. } => {
@@ -737,15 +957,30 @@ impl Dispatch<WlDataDevice, ()> for Worker {
                     worker.answer();
                 }
             }
-            wl_data_device::Event::Leave => {
-                if let Some(over) = worker.over.take() {
-                    worker.forget(&over.offer);
-                }
-            }
+            wl_data_device::Event::Leave => worker.leave(),
             wl_data_device::Event::Drop => {
-                if let Some(over) = worker.over.take() {
-                    worker.start_read(over.offer, over.at);
+                let Some(over) = worker.over.take() else {
+                    return;
+                };
+                if !over.tab {
+                    worker.start_read(over.offer, over.window, over.at);
+                    return;
                 }
+                // A tab, on the bar of a window: it joins that window.
+                let carried = worker.carrying.as_ref().map(|c| c.window);
+                if let (Some(on), Some(carried), true) =
+                    (over.window, carried, crate::tabs::over_bar(over.at.1))
+                {
+                    if over.offer.version() >= 3 {
+                        over.offer.finish();
+                    }
+                    worker.tell(Told::TabDropped {
+                        on,
+                        x: over.at.0,
+                        carried,
+                    });
+                }
+                worker.forget(&over.offer);
             }
             _ => {}
         }
@@ -786,6 +1021,32 @@ impl Dispatch<WlDataOffer, ()> for Worker {
     }
 }
 
+/// The window a source carries (`Carrying`).
+struct Carried(iced::window::Id);
+
+impl Dispatch<WlDataSource, Carried> for Worker {
+    fn event(
+        worker: &mut Self,
+        source: &WlDataSource,
+        event: wl_data_source::Event,
+        carried: &Carried,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            // What a tab is, to another program that would read it: a window of this one.
+            wl_data_source::Event::Send { fd, .. } => {
+                write_off_thread(fd, format!("{}\n", std::process::id()));
+            }
+            wl_data_source::Event::DndFinished | wl_data_source::Event::Cancelled => {
+                tracing::debug!(window = ?carried.0, "carried window let go");
+                worker.carry_ended(source);
+            }
+            _ => {}
+        }
+    }
+}
+
 impl Dispatch<WlDataSource, Given> for Worker {
     fn event(
         worker: &mut Self,
@@ -818,6 +1079,8 @@ impl Dispatch<WlDataSource, Given> for Worker {
 }
 
 delegate_noop!(Worker: WlDataDeviceManager);
+delegate_noop!(Worker: DragManager);
+delegate_noop!(Worker: ToplevelDrag);
 delegate_noop!(Worker: PrimaryManager);
 
 impl Dispatch<PrimaryDevice, ()> for Worker {

@@ -46,8 +46,12 @@ pub mod servers;
 pub mod servers_view;
 pub mod shell;
 pub mod snippets;
+/// Tabs dragged along the bar, torn off into windows, moved between windows.
+pub mod tabs;
 pub mod urls;
 pub mod view;
+/// The windows of the one process: each a window's state (`app::App`).
+pub mod windows;
 
 /// The fonts and the text size of the window, for the runtime and the captures.
 pub fn settings() -> iced::Settings {

@@ -2,7 +2,7 @@
 
 This is the published crate `iced_exwlshell` 0.21.4 (MIT, `LICENSE`, from
 https://github.com/waycrate/exwlshelleventloop), used through `[patch.crates-io]` in the root
-`Cargo.toml`. Three changes:
+`Cargo.toml`. Four changes:
 
 - `IcedNewPopupSettings::grab` (and its builder `grab(bool)`), `true` by default. With `false`,
   `NewPopUp` creates the popup without `xdg_popup.grab`, so that it leaves the keyboard to its
@@ -22,9 +22,14 @@ https://github.com/waycrate/exwlshelleventloop), used through `[patch.crates-io]
   glass sends nothing, as before. The crate declares `wayland-client` (0.31, the version
   exwlshellev already pulls) to name the surface.
 
+- `toplevels` (Inquiry's tabs torn off into windows): the `wl_surface` and the `xdg_toplevel`
+  of each window, by its iced id, noted when the runtime creates the window and forgotten when
+  it closes. Inquiry starts a drag that carries one of its windows (`xdg_toplevel_drag_v1`)
+  on the runtime's connection, and tells which of its windows a drag is over.
+
 The first change is merged upstream (waycrate/exwlshelleventloop#459), not yet in a release; `.github/workflows/third-party-watch.yml` says when one carries it (`docs/third-party.md`). Files changed:
 `src/actions.rs` (with a test), `src/window.rs`, `src/clipboard.rs`, `src/lib.rs`,
-`src/surface_regions.rs` (with a test), `Cargo.toml`. Everything
+`src/surface_regions.rs` (with a test), `src/toplevels.rs`, `Cargo.toml`. Everything
 else is the published crate as is. Remove this folder and the `[patch.crates-io]` entry once a
 release carries what Evidence needs, and the third is ours alone: it stays while the shell
 sends the opacity of its glass.

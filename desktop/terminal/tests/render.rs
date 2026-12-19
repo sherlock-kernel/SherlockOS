@@ -576,6 +576,7 @@ mod tests {
         ]);
         let at = (right.x + right.width / 2.0, right.y + right.height / 2.0);
         let _ = app.update(Message::Dropped(Drop {
+            window: None,
             at,
             dropped,
             asked: false,
@@ -832,6 +833,59 @@ mod tests {
     }
 
     /// Where the cross of the tab named `name` sits: after its name.
+    /// A tab pressed is shown at once and held, to be dragged (`tabs`); its right-click menu
+    /// moves it into a window of its own, as in the browsers; the tab bar notes where each tab
+    /// is, for a tab dropped on it.
+    #[test]
+    fn a_tab_is_held_at_the_press_and_its_menu_moves_it_to_a_window() {
+        let _turn = theme_turn();
+        let mut app = named_tabs();
+        settle_at(&mut app, LAPTOP);
+        let on = name_bounds(&app, "api", LAPTOP).unwrap().center();
+        let press = [button(mouse::Event::ButtonPressed, mouse::Button::Left)];
+        let messages = pointer_at(&app, on, LAPTOP, &press);
+        assert!(messages.iter().any(|m| matches!(m, Message::TabPress(0))));
+        for message in messages {
+            let _ = app.update(message);
+        }
+        assert_eq!(app.active, 0);
+        assert!(app.tab_press.is_some());
+        let _ = app.update(Message::TabRelease);
+        assert!(app.tab_press.is_none());
+        // Its menu.
+        let on = name_bounds(&app, "Onglet 3", LAPTOP).unwrap().center();
+        let right = [button(mouse::Event::ButtonPressed, mouse::Button::Right)];
+        let messages = pointer_at(&app, on, LAPTOP, &right);
+        assert!(messages.iter().any(|m| matches!(m, Message::TabMenu(2))));
+        for message in messages {
+            let _ = app.update(message);
+        }
+        assert!(found(&app, "Déplacer vers une nouvelle fenêtre"));
+        assert!(found(&app, "Fermer l'onglet"));
+        capture_at(&app, "terminal-tab-menu", LAPTOP);
+        // Each tab's place as drawn, left to right, for a drop on the bar.
+        let places = app.tab_places.borrow().clone();
+        assert_eq!(places.len(), 3);
+        assert!(places[&0].x < places[&1].x && places[&1].x < places[&2].x);
+        assert_eq!(
+            terminal::place::tab_slot(&app.tab_places, 3, places[&1].x + 1.0),
+            1
+        );
+        assert_eq!(terminal::place::tab_slot(&app.tab_places, 3, 1900.0), 3);
+        let _ = app.update(Message::MoveTabToWindow(2));
+        assert!(app.tab_menu.is_none());
+        assert_eq!(
+            app.outbox,
+            vec![terminal::tabs::Out::Detach {
+                index: 2,
+                grab: None
+            }]
+        );
+        // A tab carried over the bar: where it would go is marked.
+        app.tab_slot = Some(1);
+        capture_at(&app, "terminal-tab-slot", LAPTOP);
+    }
+
     fn cross_of(app: &App, name: &str, size: (f32, f32)) -> iced::Rectangle {
         let bounds = name_bounds(app, name, size).unwrap();
         let side = look::TAB_CLOSE;
