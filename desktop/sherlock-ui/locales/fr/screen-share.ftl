@@ -14,3 +14,11 @@ screen-share-untitled = Sans titre
 screen-share-stop = Arrêter le partage
 # The name of the PipeWire stream, shown by the sound and screen tools of the session.
 screen-share-stream = Partage d'écran
+
+# A remote desktop (RemoteDesktop: AnyDesk, RustDesk): the application would drive the mouse and
+# the keyboard (lot RD-01).
+screen-share-control-title = { $app } veut contrôler cet ordinateur
+screen-share-control-detail = { $app } pourra déplacer le pointeur, cliquer et taper au clavier, jusqu'à ce que tu arrêtes le partage dans la barre.
+screen-share-control = Laisser { $app } contrôler la souris et le clavier
+screen-share-remember = Se souvenir de ce choix
+screen-share-allow = Autoriser

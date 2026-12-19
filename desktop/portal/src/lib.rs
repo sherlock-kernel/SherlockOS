@@ -2,7 +2,9 @@
 //! applications that ask `xdg-desktop-portal` (Discord, Chrome, Firefox), and their open and
 //! save dialogs through Evidence's picker (lot D-75), and what an application is allowed (the
 //! microphone, the camera, the position) in the access sheet (lot UX-07a), where who the user is
-//! (lot UX-07b) and « Ouvrir avec » (lot UX-07c) are asked too. See `docs/portal.md`.
+//! (lot UX-07b) and « Ouvrir avec » (lot UX-07c) are asked too; and the remote desktop of
+//! AnyDesk or RustDesk, the screen seen and the pointer and the keyboard driven (lot RD-01).
+//! See `docs/portal.md`.
 
 pub mod access;
 pub mod account;
@@ -12,9 +14,11 @@ pub mod chooser;
 pub mod files;
 pub mod opener;
 pub mod owner;
+pub mod persist;
 pub mod picker;
 pub mod pipewire;
 pub mod pod;
+pub mod remote;
 pub mod screencast;
 
 /// The name of the backend on the session bus, given in `sherlockos.portal`.

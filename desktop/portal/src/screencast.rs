@@ -4,7 +4,8 @@
 //! the application.
 //!
 //! A session lives at the path the frontend gives, with `org.freedesktop.impl.portal.Session`:
-//! closing it, or the application leaving, stops its shares.
+//! closing it, or the application leaving, stops its shares. A remote desktop's session
+//! (`remote.rs`) is one of these too: the frontend selects its screens here.
 
 use std::{
     collections::HashMap,
@@ -17,8 +18,10 @@ use zbus::{
     zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value},
 };
 
+use crate::remote::{Input, Tools};
 use crate::{
     capture::{self, Share, Source},
+    persist::{Persist, Restore},
     picker,
 };
 
@@ -28,12 +31,16 @@ pub const WINDOW: u32 = 2;
 /// `AvailableCursorModes`: hidden or drawn into the frames, never as metadata.
 const CURSOR_HIDDEN: u32 = 1;
 const CURSOR_EMBEDDED: u32 = 2;
+/// The devices of a remote desktop: the keyboard and the pointer; never a touch screen.
+pub const KEYBOARD: u32 = 1;
+pub const POINTER: u32 = 2;
+pub const DEVICES: u32 = KEYBOARD | POINTER;
 /// Answers of a request.
-const SUCCESS: u32 = 0;
-const CANCELLED: u32 = 1;
-const FAILED: u32 = 2;
+pub(crate) const SUCCESS: u32 = 0;
+pub(crate) const CANCELLED: u32 = 1;
+pub(crate) const FAILED: u32 = 2;
 
-type Options = HashMap<String, OwnedValue>;
+pub(crate) type Options = HashMap<String, OwnedValue>;
 
 /// What the application asked for in `SelectSources`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,7 +81,19 @@ impl Selection {
 pub struct Session {
     pub app_id: String,
     pub selection: Selection,
+    /// A screen or a window is shared: a screen share, or a remote desktop that selected
+    /// sources.
+    pub cast: bool,
+    /// A remote desktop's (`remote.rs`).
+    pub remote: bool,
+    /// The devices a remote desktop asked for, then those the user let it drive.
+    pub devices: u32,
+    pub granted: u32,
+    /// « Se souvenir de ce choix »: what the application asked for and the data handed back.
+    pub persist: Persist,
     pub shares: Vec<(Source, Share)>,
+    /// The connection that drives the pointer and the keyboard, for the devices granted.
+    pub input: Option<Box<dyn Input>>,
 }
 
 /// The sessions open, by path: shared with the indicator.
@@ -82,23 +101,24 @@ pub type Sessions = Arc<Mutex<HashMap<OwnedObjectPath, Session>>>;
 
 pub struct ScreenCast {
     pub sessions: Sessions,
+    pub tools: Tools,
 }
 
 /// Where the bar follows the shares and stops them (`org.sherlockos.ScreenShare1`).
 pub const SHARES_PATH: &str = "/org/sherlockos/ScreenShare";
 pub const SHARES_INTERFACE: &str = "org.sherlockos.ScreenShare1";
 
-/// The applications sharing now, one per session that shares.
+/// The applications sharing now, one per session that shares or controls the desktop.
 fn sharing(sessions: &Sessions) -> Vec<String> {
     lock(sessions)
         .values()
-        .filter(|s| !s.shares.is_empty())
+        .filter(|s| !s.shares.is_empty() || s.granted != 0)
         .map(|s| s.app_id.clone())
         .collect()
 }
 
 /// Tells the bar what is shared now.
-async fn announce(bus: &Connection, sessions: &Sessions) {
+pub(crate) async fn announce(bus: &Connection, sessions: &Sessions) {
     let apps = sharing(sessions);
     let emitted = (bus.emit_signal(
         None::<()>,
@@ -162,7 +182,9 @@ impl Shares {
     }
 }
 
-fn lock(sessions: &Sessions) -> std::sync::MutexGuard<'_, HashMap<OwnedObjectPath, Session>> {
+pub(crate) fn lock(
+    sessions: &Sessions,
+) -> std::sync::MutexGuard<'_, HashMap<OwnedObjectPath, Session>> {
     sessions.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -176,21 +198,11 @@ impl ScreenCast {
         _options: Options,
         #[zbus(connection)] bus: &Connection,
     ) -> (u32, Options) {
-        let path = OwnedObjectPath::from(session_handle);
-        let object = SessionObject {
-            path: path.clone(),
-            sessions: Arc::clone(&self.sessions),
-        };
-        if let Err(err) = bus.object_server().at(&path, object).await {
-            tracing::warn!("session {path}: {err}");
-            return (FAILED, Options::new());
-        }
         let session = Session {
             app_id,
             ..Session::default()
         };
-        lock(&self.sessions).insert(path, session);
-        (SUCCESS, Options::new())
+        open(bus, &self.sessions, session_handle, session).await
     }
 
     async fn select_sources(
@@ -204,6 +216,8 @@ impl ScreenCast {
         match lock(&self.sessions).get_mut(&path) {
             Some(session) => {
                 session.selection = Selection::from_options(&options);
+                session.cast = true;
+                session.persist.read(&options);
                 (SUCCESS, Options::new())
             }
             None => (FAILED, Options::new()),
@@ -220,41 +234,10 @@ impl ScreenCast {
         #[zbus(connection)] bus: &Connection,
     ) -> (u32, Options) {
         let path = OwnedObjectPath::from(session_handle);
-        let Some((app_id, selection)) = lock(&self.sessions)
-            .get(&path)
-            .map(|s| (s.app_id.clone(), s.selection.clone()))
-        else {
-            tracing::warn!(%path, "screen share asked for an unknown session");
-            return (FAILED, Options::new());
-        };
-        // Said in the log: whether an application's request reaches the backend at all.
-        tracing::info!(app_id, ?selection, "screen share asked");
-        // The picker waits for the user, the shares for PipeWire: off the bus's thread.
-        let started = blocking::unblock(move || start(&app_id, &selection)).await;
-        let shares = match started {
-            Ok(Some(shares)) => shares,
-            Ok(None) => return (CANCELLED, Options::new()),
-            Err(err) => {
-                tracing::warn!("screen share: {err}");
-                return (FAILED, Options::new());
-            }
-        };
-        let streams: Vec<(u32, HashMap<&str, Value<'_>>)> = shares
-            .iter()
-            .map(|(source, share)| (share.node, stream_properties(source, share.size)))
-            .collect();
-        let results = HashMap::from([("streams", Value::from(streams))]);
-        let results: Options = results
-            .into_iter()
-            .filter_map(|(k, v)| Some((k.to_owned(), OwnedValue::try_from(v).ok()?)))
-            .collect();
-        match lock(&self.sessions).get_mut(&path) {
-            Some(session) => session.shares = shares,
-            // Closed while the user chose: the shares stop.
-            None => return (CANCELLED, Options::new()),
+        match begin(bus, &self.sessions, &path, &self.tools).await {
+            Ok(results) => (SUCCESS, results),
+            Err(code) => (code, Options::new()),
         }
-        announce(bus, &self.sessions).await;
-        (SUCCESS, results)
     }
 
     #[zbus(property, name = "AvailableSourceTypes")]
@@ -287,25 +270,205 @@ fn stream_properties(source: &Source, (w, h): (u32, u32)) -> HashMap<&'static st
 
 /// Why a share could not start.
 #[derive(Debug, thiserror::Error)]
-enum StartError {
+pub(crate) enum StartError {
     #[error(transparent)]
     Capture(#[from] capture::Error),
     #[error(transparent)]
     Picker(#[from] picker::Error),
 }
 
-/// Asks the user, then starts a share of each source chosen. `None`: cancelled.
-fn start(app_id: &str, selection: &Selection) -> Result<Option<Vec<(Source, Share)>>, StartError> {
-    let sources = capture::sources()?;
-    let Some(chosen) = picker::pick(app_id, selection, &sources)? else {
+/// What a session asks at `Start`.
+#[derive(Debug, Clone)]
+pub(crate) struct Ask {
+    pub app_id: String,
+    pub selection: Selection,
+    pub cast: bool,
+    pub devices: u32,
+    pub persist: Persist,
+}
+
+/// What `Start` gives: the shares, the devices the application may drive, and what is
+/// remembered when the user said so.
+pub(crate) struct Started {
+    pub shares: Vec<(Source, Share)>,
+    pub granted: u32,
+    pub remember: Option<Restore>,
+}
+
+/// What the user chose, or what was remembered: the sources, the devices, whether to keep it.
+pub(crate) fn decide(
+    ask: &Ask,
+    sources: &[Source],
+    pick: impl FnOnce(&picker::Request) -> Result<Option<picker::Answer>, picker::Error>,
+) -> Result<Option<(Vec<Source>, u32, bool)>, picker::Error> {
+    // Remembered: every source there again, and the devices asked among those let before.
+    if let Some(restore) = &ask.persist.restore {
+        let chosen = match ask.cast {
+            true => restore.resolve(sources),
+            false => Some(Vec::new()),
+        };
+        let devices = ask.devices & restore.devices == ask.devices;
+        let something = ask.cast || ask.devices != 0;
+        if let Some(chosen) = chosen
+            && devices
+            && something
+        {
+            tracing::info!(app_id = ask.app_id, "the choice remembered: not asked");
+            return Ok(Some((chosen, ask.devices, true)));
+        }
+    }
+    let request = picker::Request {
+        app_id: ask.app_id.clone(),
+        selection: ask.selection.clone(),
+        sources: sources.to_vec(),
+        devices: ask.devices,
+        persist: ask.persist.mode != crate::persist::PERSIST_NONE,
+        cast: ask.cast,
+    };
+    let Some(answer) = pick(&request)? else {
+        return Ok(None);
+    };
+    let granted = if answer.control { ask.devices } else { 0 };
+    Ok(Some((answer.sources, granted, answer.remember)))
+}
+
+/// Asks the user, or takes what was remembered, then starts a share of each source chosen.
+/// `None`: cancelled.
+pub(crate) fn start(ask: &Ask, picker: &std::path::Path) -> Result<Option<Started>, StartError> {
+    let sources = match ask.cast {
+        true => capture::sources()?,
+        false => Vec::new(),
+    };
+    let pick = |request: &picker::Request| {
+        let mut command = std::process::Command::new(picker);
+        command.arg("--pick");
+        picker::pick_with(command, request)
+    };
+    let Some((chosen, granted, remember)) = decide(ask, &sources, pick)? else {
         return Ok(None);
     };
     let mut shares = Vec::new();
-    for source in chosen {
-        let share = capture::share(source.clone(), selection.cursor)?;
-        shares.push((source, share));
+    for source in &chosen {
+        let share = capture::share(source.clone(), ask.selection.cursor)?;
+        shares.push((source.clone(), share));
     }
-    Ok(Some(shares))
+    let remember = remember.then(|| Restore::of(&chosen, granted));
+    Ok(Some(Started {
+        shares,
+        granted,
+        remember,
+    }))
+}
+
+/// Puts `session` at `session_handle`, with its `Session` object.
+pub(crate) async fn open(
+    bus: &Connection,
+    sessions: &Sessions,
+    session_handle: ObjectPath<'_>,
+    session: Session,
+) -> (u32, Options) {
+    let path = OwnedObjectPath::from(session_handle);
+    let object = SessionObject {
+        path: path.clone(),
+        sessions: Arc::clone(sessions),
+    };
+    if let Err(err) = bus.object_server().at(&path, object).await {
+        tracing::warn!("session {path}: {err}");
+        return (FAILED, Options::new());
+    }
+    lock(sessions).insert(path, session);
+    (SUCCESS, Options::new())
+}
+
+/// `Start` of the session at `path`, for both portals: asks, starts the shares, connects the
+/// remote input when devices were granted, and answers the results. `Err`: the answer code.
+pub(crate) async fn begin(
+    bus: &Connection,
+    sessions: &Sessions,
+    path: &OwnedObjectPath,
+    tools: &Tools,
+) -> Result<Options, u32> {
+    let Some((ask, remote)) = lock(sessions).get(path).map(|s| {
+        let ask = Ask {
+            app_id: s.app_id.clone(),
+            selection: s.selection.clone(),
+            // A screen share shares, SelectSources called or not.
+            cast: s.cast || !s.remote,
+            devices: if s.remote { s.devices } else { 0 },
+            persist: s.persist.clone(),
+        };
+        (ask, s.remote)
+    }) else {
+        tracing::warn!(%path, "a share asked for an unknown session");
+        return Err(FAILED);
+    };
+    // Said in the log: whether an application's request reaches the backend at all.
+    tracing::info!(ask.app_id, ?ask.selection, ask.cast, ask.devices, "screen share asked");
+    // The picker waits for the user, the shares for PipeWire: off the bus's thread.
+    let tools = tools.clone();
+    let started = blocking::unblock(move || {
+        let started = start(&ask, &tools.picker)?;
+        // The pointer and the keyboard, on the compositor's shell socket.
+        let input = match &started {
+            Some(s) if s.granted != 0 => match (tools.input)() {
+                Ok(input) => Some(input),
+                Err(err) => {
+                    tracing::warn!("remote desktop: {err}");
+                    None
+                }
+            },
+            _ => None,
+        };
+        Ok::<_, StartError>((started, input, ask))
+    })
+    .await;
+    let (started, input, ask) = match started {
+        Ok((Some(started), input, ask)) => (started, input, ask),
+        Ok((None, _, _)) => return Err(CANCELLED),
+        Err(err) => {
+            tracing::warn!("screen share: {err}");
+            return Err(FAILED);
+        }
+    };
+    let granted = if input.is_some() { started.granted } else { 0 };
+    let mut results: Vec<(&str, Value<'_>)> = Vec::new();
+    if ask.cast {
+        let streams: Vec<(u32, HashMap<&str, Value<'_>>)> = (started.shares.iter())
+            .map(|(source, share)| (share.node, stream_properties(source, share.size)))
+            .collect();
+        results.push(("streams", Value::from(streams)));
+    }
+    if remote {
+        results.push(("devices", Value::from(granted)));
+        results.push(("clipboard_enabled", Value::from(false)));
+    }
+    let remember = started.remember.map(|mut r| {
+        r.devices = granted;
+        r
+    });
+    results.extend(ask.persist.results(remember.as_ref()));
+    let results: Options = results
+        .into_iter()
+        .filter_map(|(k, v)| Some((k.to_owned(), OwnedValue::try_from(v).ok()?)))
+        .collect();
+    match lock(sessions).get_mut(path) {
+        Some(session) => {
+            session.shares = started.shares;
+            session.granted = granted;
+            session.input = input;
+        }
+        // Closed while the user chose: the shares stop.
+        None => return Err(CANCELLED),
+    }
+    if granted != 0 {
+        tracing::info!(
+            ask.app_id,
+            granted,
+            "remote desktop: the application drives the input"
+        );
+    }
+    announce(bus, sessions).await;
+    Ok(results)
 }
 
 /// `org.freedesktop.impl.portal.Session` of a session.
