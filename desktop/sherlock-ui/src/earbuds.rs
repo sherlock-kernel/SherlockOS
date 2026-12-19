@@ -268,11 +268,9 @@ mod view {
                     vec![device.glyph.svg()],
                     p.text_secondary,
                 ))
-                .push(
-                    component::body(device.name.clone())
-                        .width(Length::Fill)
-                        .wrapping(iced::widget::text::Wrapping::None),
-                );
+                // A long name (« CORSAIR VOID ELITE Wireless Gaming Dongle ») is cut with « … »
+                // before the levels: it ran over them.
+                .push(component::ellipsis(device.name.clone()).width(Length::Fill));
             for &(part, level, charging) in &device.parts {
                 let mark = if charging {
                     BatteryMark::Charging
