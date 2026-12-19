@@ -41,6 +41,7 @@ mod servers;
 mod servers_page;
 mod sheets;
 
+pub(crate) use columns::folder_name;
 pub use sheets::Dialog;
 mod side;
 mod transfers;
@@ -80,10 +81,10 @@ fn vline<'a>() -> Element<'a, Message> {
 }
 
 /// Secondary text of a cell, without a copy.
+/// Cut with « … » where a column narrowed by hand stops it (lot E-46).
 fn cell_ref(content: &str, width: f32) -> Element<'_, Message> {
-    ui::body(content)
+    ellipsis(content)
         .color(color::palette().text_secondary)
-        .wrapping(text::Wrapping::None)
         .width(width)
         .into()
 }
@@ -108,8 +109,36 @@ fn veil<'a>(fill: color::Color, alpha: f32) -> Element<'a, Message> {
         .into()
 }
 
+/// The edge of a column (lot E-46): its rule, `rule` high, in the middle of a band `width`
+/// wide that the pointer catches, with the cursor of a width; a double click fits the column.
+pub(crate) fn column_edge<'a>(
+    edge: crate::widths::Edge,
+    width: f32,
+    rule: Length,
+) -> Element<'a, Message> {
+    let line = container(space().width(metrics::BORDER_WIDTH).height(rule)).style(theme::separator);
+    mouse_area(container(line).center_x(width).center_y(Length::Fill))
+        .on_press(Message::ColumnEdge(edge))
+        .on_double_click(Message::ColumnFit(edge))
+        .interaction(iced::mouse::Interaction::ResizingHorizontally)
+        .into()
+}
+
+/// The header of column `k` of the list after the name: what it reads in the folder or the
+/// trash.
+pub(crate) fn list_header_label(k: usize, in_trash: bool) -> &'static str {
+    match (k, in_trash) {
+        (0, false) => t::COLUMN_MODIFIED.get(),
+        (0, true) => t::COLUMN_DELETED.get(),
+        (1, _) => t::COLUMN_SIZE.get(),
+        (2, _) => t::COLUMN_KIND.get(),
+        (_, false) => t::COLUMN_GIT.get(),
+        (_, true) => t::COLUMN_ORIGIN.get(),
+    }
+}
+
 /// Label and tone of the git status.
-fn git_badge(status: GitStatus) -> (&'static str, Tone) {
+pub(crate) fn git_badge(status: GitStatus) -> (&'static str, Tone) {
     match status {
         GitStatus::Modified => (t::GIT_MODIFIED.get(), Tone::Warning),
         GitStatus::New => (t::GIT_NEW.get(), Tone::Success),
@@ -234,6 +263,13 @@ impl App {
         // On Wayland the sheets are in a popup of their own, over the window (lot UI-12b).
         if !self.menus_in_popups() {
             layers.extend(self.sheet_layers());
+        }
+        // An edge held (lot E-46): the cursor of a width wherever the pointer goes, nothing
+        // under it lights up.
+        if self.resizing.is_some() {
+            let held = mouse_area(space().width(Length::Fill).height(Length::Fill))
+                .interaction(iced::mouse::Interaction::ResizingHorizontally);
+            layers.push(opaque(held));
         }
         // The pointer is read here rather than from a subscription, whose message would come
         // after a press of the same batch of events: a menu opened right after the pointer
@@ -733,35 +769,38 @@ impl App {
     /// The listing, with the columns its width leaves room for (`layout`).
     fn list(&self, now: Duration, shown: [bool; 4]) -> Element<'_, Message> {
         let in_trash = self.location == Location::Trash;
-        let [w_date, w_size, w_kind, w_last] = metrics::LIST_COLUMNS;
         let header = |label: &str, column: SortColumn, sortable: bool| {
             let sorted = (self.sort.column == column).then_some(self.sort.ascending);
             ui::column_header(label, sorted, sortable.then_some(Message::Sort(column)))
         };
-        let (date_label, last_label) = if in_trash {
-            (t::COLUMN_DELETED, t::COLUMN_ORIGIN)
-        } else {
-            (t::COLUMN_MODIFIED, t::COLUMN_GIT)
-        };
-        let columns = [
-            container(header(date_label.get(), SortColumn::Modified, true)).width(w_date),
-            container(header(t::COLUMN_SIZE.get(), SortColumn::Size, true)).width(w_size),
-            container(header(t::COLUMN_KIND.get(), SortColumn::Kind, true)).width(w_kind),
-            container(header(last_label.get(), SortColumn::Git, !in_trash)).width(w_last),
+        let sorts = [
+            SortColumn::Modified,
+            SortColumn::Size,
+            SortColumn::Kind,
+            SortColumn::Git,
         ];
-        let headers = Row::new()
+        // Between two headers, in the gap of the rows, the edge of the column on its right
+        // (lot E-46): dragged, the name gives or takes the room.
+        let mut headers = Row::new()
             .push(
                 container(header(t::COLUMN_NAME.get(), SortColumn::Name, true)).width(Length::Fill),
             )
-            .extend(
-                columns
-                    .into_iter()
-                    .zip(shown)
-                    .filter(|(_, on)| *on)
-                    .map(|(c, _)| c.into()),
-            )
-            .spacing(metrics::LIST_COLUMN_GAP)
-            .align_y(Alignment::Center);
+            .align_y(Alignment::Center)
+            .height(Length::Fill);
+        for k in (0..4).filter(|k| shown[*k]) {
+            let label = list_header_label(k, in_trash);
+            let sortable = k != crate::layout::LAST || !in_trash;
+            headers = headers
+                .push(column_edge(
+                    crate::widths::Edge::List(k),
+                    metrics::LIST_COLUMN_GAP,
+                    Length::Fixed(more::HEADER_EDGE),
+                ))
+                .push(
+                    container(header(label, sorts[k], sortable))
+                        .width(self.view_memory.widths.list[k]),
+                );
+        }
         let headers: Element<'_, Message> = match self.view_mode {
             ViewMode::Icons => self.grid_header(),
             ViewMode::Columns => self.columns_header(),
@@ -974,7 +1013,7 @@ impl App {
         .spacing(metrics::GAP_ICON)
         .align_y(Alignment::Center)
         .width(Length::Fill);
-        let [w_date, w_size, w_kind, w_last] = metrics::LIST_COLUMNS;
+        let [w_date, w_size, w_kind, w_last] = self.view_memory.widths.list;
         let last: Element<'a, Message> = match (&entry.origin, entry.git) {
             (Some(origin), _) => ellipsis(self.origin_label(origin))
                 .color(color::palette().text_secondary)

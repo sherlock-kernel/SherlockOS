@@ -159,6 +159,9 @@ pub const DISCLOSURE: f32 = 14.0;
 pub const DISCLOSURE_INDENT: f32 = 18.0;
 /// A column of the columns view (lot E-13b), its rule included.
 pub const COLUMN_WIDTH: f32 = 240.0;
+/// The rule between two headers of the list, which a drag widens (lot E-46): shorter than the
+/// header, as the Finder's.
+pub const HEADER_EDGE: f32 = 14.0;
 /// The view's slider, as wide as a short field.
 pub const ICON_SLIDER_WIDTH: f32 = 140.0;
 /// Changing the view fades the new one in.

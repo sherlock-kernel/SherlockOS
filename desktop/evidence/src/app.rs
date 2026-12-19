@@ -86,6 +86,7 @@ mod tag;
 mod thumbnails;
 mod type_icons;
 mod view_mode;
+mod widths;
 pub use crate::views::ViewMode;
 pub use columns::DirColumn;
 pub use path::{FoldedMenu, PathEdit};
@@ -326,6 +327,9 @@ pub enum Command {
     EmptyTrash,
     Refresh,
     TogglePreview,
+    /// « Ajuster la largeur des colonnes », « Largeur des colonnes par défaut » (lot E-46).
+    FitColumns,
+    ResetColumns,
     SelectAll,
     /// « Autre application… »: the chooser of every application.
     ChooseApp,
@@ -599,6 +603,10 @@ pub enum Message {
     Cursor(Point),
     /// The left button went up, wherever the pointer is: a lasso ends.
     Released,
+    /// The edge of a column taken by the pointer, to drag (lot E-46).
+    ColumnEdge(crate::widths::Edge),
+    /// A double click on the edge of a column: it fits its content.
+    ColumnFit(crate::widths::Edge),
     Resized(Size),
     /// The window exists (for the start log).
     Opened,
@@ -803,6 +811,8 @@ pub struct App {
     /// The preview sliding in or out (lot E-08), and the file that remembers it.
     pub(crate) preview_slide: Option<Fade>,
     pub(crate) prefs: Option<PathBuf>,
+    /// The edge of a column being dragged (lot E-46); the widths are in `view_memory`.
+    pub(crate) resizing: Option<crate::widths::Resize>,
     /// The view shown, the views remembered for each folder, and their file (lot E-13).
     pub(crate) view_mode: ViewMode,
     pub(crate) view_memory: crate::views::Memory,
@@ -1012,6 +1022,7 @@ impl App {
             show_preview: true,
             preview_slide: None,
             prefs: None,
+            resizing: None,
             view_mode: ViewMode::List,
             view_memory: crate::views::Memory::default(),
             views_file: None,
@@ -1380,15 +1391,21 @@ impl App {
         let preview = self.show_preview
             && !sherlock
             && !matches!(self.view_mode, ViewMode::Columns | ViewMode::Gallery);
-        let width = if sherlock {
+        let width = self.panes_width();
+        let widths = self.view_memory.widths.list;
+        if self.dual() {
+            return crate::layout::Panes::dual(width, widths);
+        }
+        crate::layout::Panes::at(width, preview, self.preview_pinned, widths)
+    }
+
+    /// The width the panes share: the window's, but Sherlock's panel.
+    pub fn panes_width(&self) -> f32 {
+        if self.sherlock_panel.is_some() {
             self.size.width - crate::sherlock::WIDTH
         } else {
             self.size.width
-        };
-        if self.dual() {
-            return crate::layout::Panes::dual(width);
         }
-        crate::layout::Panes::at(width, preview, self.preview_pinned)
     }
 
     pub fn can_go_back(&self) -> bool {
@@ -1632,6 +1649,7 @@ impl App {
             in_trash: self.location == Location::Trash,
             show_hidden: self.show_hidden,
             show_preview: self.show_preview,
+            sizable_columns: self.sizable_columns(),
             dual: self.dual(),
             ssh_here: self.ssh_here(),
             bookmark: self.bookmark_here().map(|(_, _, kept)| kept),
@@ -1843,7 +1861,10 @@ impl App {
                 self.dnd_release();
                 self.lasso = None;
                 self.lasso_frame = None;
+                return self.release_edge();
             }
+            Message::ColumnEdge(edge) => self.grab_edge(edge),
+            Message::ColumnFit(edge) => return self.fit_edge(edge),
             Message::Key(event) => return self.key(event),
             Message::Modifiers(modifiers) => {
                 self.modifiers = modifiers;
@@ -1851,6 +1872,7 @@ impl App {
             }
             Message::Cursor(position) => {
                 self.pointer = position;
+                self.drag_edge();
                 self.dnd_moved();
                 self.drag_lasso();
             }
@@ -3005,22 +3027,33 @@ impl App {
                     })
                     .collect()
             }
-            Sub::View => ViewMode::ALL
-                .into_iter()
-                .map(|mode| {
-                    let label = view_label(mode);
-                    if !self.view_available(mode) {
-                        return MenuItem::Disabled(label);
-                    }
-                    MenuItem::Action {
-                        label,
-                        keys: None,
-                        command: Command::View(mode),
-                        danger: false,
-                        checked: self.view_mode == mode,
-                    }
-                })
-                .collect(),
+            Sub::View => {
+                let mut items: Vec<MenuItem> = ViewMode::ALL
+                    .into_iter()
+                    .map(|mode| {
+                        let label = view_label(mode);
+                        if !self.view_available(mode) {
+                            return MenuItem::Disabled(label);
+                        }
+                        MenuItem::Action {
+                            label,
+                            keys: None,
+                            command: Command::View(mode),
+                            danger: false,
+                            checked: self.view_mode == mode,
+                        }
+                    })
+                    .collect();
+                // The widths of the columns (lot E-46), where the view has columns.
+                if self.sizable_columns() {
+                    items.extend([
+                        MenuItem::Separator,
+                        MenuItem::action(texts::FIT_COLUMNS.get(), None, Command::FitColumns),
+                        MenuItem::action(texts::RESET_COLUMNS.get(), None, Command::ResetColumns),
+                    ]);
+                }
+                items
+            }
         }
     }
 
@@ -3771,6 +3804,8 @@ impl App {
                 self.preview_slide = Some(Fade::new(from, 1.0, now, more::PREVIEW_SLIDE));
             }
             Command::TogglePreview => return self.toggle_preview(),
+            Command::FitColumns => return self.fit_columns(),
+            Command::ResetColumns => return self.reset_columns(),
             Command::DeviceOpen | Command::DeviceUnmount | Command::DeviceEject => {
                 let Some(id) = self.device_menu.clone() else {
                     return Task::none();

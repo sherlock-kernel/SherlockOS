@@ -1,7 +1,9 @@
 //! The ways a folder is shown, as in the Finder (lot E-13): a list, a grid of icons, columns,
 //! a gallery. The one chosen is remembered for each folder, and the size of the icons once,
-//! in `$XDG_CONFIG_HOME/evidence/views`: `size=72`, then one `<view>\t<folder>` line per
-//! folder, the most recent last. Bounded on reading and on writing.
+//! in `$XDG_CONFIG_HOME/evidence/views`: `size=72`, the widths of the list's columns and of
+//! the columns view's when chosen by hand (lot E-46, `crate::widths`), then one
+//! `<view>\t<folder>` line per folder, the most recent last. Bounded on reading and on
+//! writing.
 
 use std::collections::VecDeque;
 use std::io;
@@ -53,6 +55,8 @@ pub struct Memory {
     folders: VecDeque<(PathBuf, ViewMode)>,
     /// Side of the icons of the grid, in pixels.
     pub icon_size: f32,
+    /// The widths of the columns, of the list and of the columns view (lot E-46).
+    pub widths: crate::widths::Widths,
 }
 
 impl Default for Memory {
@@ -60,6 +64,7 @@ impl Default for Memory {
         Self {
             folders: VecDeque::new(),
             icon_size: sherlock_ui::evidence::GRID_ICON_DEFAULT,
+            widths: crate::widths::Widths::default(),
         }
     }
 }
@@ -86,6 +91,7 @@ impl Memory {
     /// The file's text.
     pub fn to_text(&self) -> String {
         let mut text = format!("size={}\n", self.icon_size.round());
+        text.push_str(&self.widths.to_text());
         for (dir, mode) in &self.folders {
             // A name with a tab or a line break would break the line: such a folder is not
             // remembered.
@@ -101,6 +107,9 @@ impl Memory {
     pub fn from_text(text: &str) -> Self {
         let mut memory = Self::default();
         for line in text.lines() {
+            if memory.widths.read_line(line) {
+                continue;
+            }
             if let Some(size) = line.strip_prefix("size=") {
                 if let Ok(size) = size.trim().parse::<f32>() {
                     memory.icon_size = clamp_icon(size);
@@ -161,6 +170,8 @@ mod tests {
         memory.set(Path::new("/home/ada/Images"), ViewMode::Gallery);
         memory.set(Path::new("/tmp/a\tb"), ViewMode::Icons);
         memory.icon_size = 96.0;
+        memory.widths.set_list(0, 200.0);
+        memory.widths.set_miller(0, 300.0, false);
         write(&file, &memory).expect("write");
         let back = read(&file);
         assert_eq!(
@@ -173,6 +184,7 @@ mod tests {
         );
         assert_eq!(back.get(Path::new("/tmp/a\tb")), None, "not written");
         assert_eq!(back.icon_size, 96.0);
+        assert_eq!(back.widths, memory.widths, "the columns' widths (lot E-46)");
         // Nonsense is skipped, a size out of range is brought back into it.
         let odd = Memory::from_text("size=9000\nweird\tline\nicons\trelative/dir\n");
         assert_eq!(odd.icon_size, sherlock_ui::evidence::GRID_ICON_MAX);
