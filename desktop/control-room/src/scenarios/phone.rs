@@ -758,3 +758,70 @@ fn the_android_branch_reads_the_service_and_asks_it() {
     assert_eq!(app.phone_link.android.rung.as_deref(), Some(GALAXY));
     assert!(!app.phone_link.android.failed);
 }
+
+// Samsung's extras (lot AN-16).
+
+#[test]
+fn the_galaxy_s_screen_its_advice_and_what_stays_closed() {
+    let _theme = in_theme(Theme::Dark);
+    let (_tmp, mut app) = bench("phone-android-galaxy", Vec::new());
+    let _ = app.update(Message::Go(Page::Phone));
+    let _ = app.update(bluez(vec![headset()]));
+    let _ = app.update(android(Some(galaxy_paired())));
+    app.settle();
+    assert!(found(&app, ps::ANDROID_SCREEN.get()));
+    assert!(
+        found(&app, ps::ANDROID_SAMSUNG.get()),
+        "One UI's advice for a Galaxy"
+    );
+    assert!(found(&app, ps::ANDROID_LIMITS.get()));
+    for line in ps::ANDROID_LIMIT_LINES {
+        assert!(found(&app, line.get()), "{}", line.get());
+    }
+    let path = capture(&app, "phone-android-galaxy-tall-dark", TALL);
+    assert!(path.exists());
+
+    // « Afficher l'écran » and « Sans fil » start scrcpy with the phone's name.
+    let shown = clicked(&app, ps::ANDROID_SCREEN_SHOW.get());
+    assert!(
+        shown.iter().any(|m| matches!(
+            m,
+            Message::PhoneLink(Msg::Android(droid::Msg::Screen(false)))
+        )),
+        "{shown:?}"
+    );
+    app.phone_link.android.scrcpy = Some(Some(std::path::PathBuf::from("/usr/bin/scrcpy")));
+    let _ = app.update(Message::PhoneLink(Msg::Android(droid::Msg::Screen(false))));
+    let _ = app.update(Message::PhoneLink(Msg::Android(droid::Msg::Screen(true))));
+    app.settle();
+    assert_eq!(
+        app.phone_link.android.started,
+        [
+            vec![
+                "/usr/bin/scrcpy".to_owned(),
+                "--stay-awake".to_owned(),
+                "--window-title=Galaxy S24".to_owned(),
+            ],
+            vec![
+                "/usr/bin/scrcpy".to_owned(),
+                "--stay-awake".to_owned(),
+                "--tcpip".to_owned(),
+                "--window-title=Galaxy S24".to_owned(),
+            ],
+        ]
+    );
+    assert!(found(&app, ps::ANDROID_SCREEN_SHOWN.get()));
+    // Without scrcpy: said, nothing started.
+    app.phone_link.android.scrcpy = Some(None);
+    let _ = app.update(Message::PhoneLink(Msg::Android(droid::Msg::Screen(false))));
+    app.settle();
+    assert!(found(&app, ps::ANDROID_SCREEN_MISSING.get()));
+    assert_eq!(app.phone_link.android.started.len(), 2);
+
+    // Another maker's phone: no One UI advice.
+    let mut pixel = galaxy_paired();
+    pixel.devices[0].name = String::from("Pixel 8");
+    let _ = app.update(android(Some(pixel)));
+    app.settle();
+    assert!(!found(&app, ps::ANDROID_SAMSUNG.get()));
+}

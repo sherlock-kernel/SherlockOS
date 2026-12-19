@@ -168,3 +168,22 @@ pub fn android_signal(network: &str, bars: u8) -> String {
 pub fn android_forget_question(phone: &str) -> String {
     crate::t!("phone-settings-android-forget-question", phone = phone)
 }
+
+// Samsung's extras (lot AN-16, ADR 0079).
+pub const ANDROID_SCREEN: Tr = Tr("phone-settings-android-screen");
+pub const ANDROID_SCREEN_HELP: Tr = Tr("phone-settings-android-screen-help");
+pub const ANDROID_SCREEN_SHOW: Tr = Tr("phone-settings-android-screen-show");
+pub const ANDROID_SCREEN_WIRELESS: Tr = Tr("phone-settings-android-screen-wireless");
+pub const ANDROID_SCREEN_WIRELESS_HELP: Tr = Tr("phone-settings-android-screen-wireless-help");
+pub const ANDROID_SCREEN_DEVELOPER: Tr = Tr("phone-settings-android-screen-developer");
+pub const ANDROID_SCREEN_MISSING: Tr = Tr("phone-settings-android-screen-missing");
+pub const ANDROID_SCREEN_SHOWN: Tr = Tr("phone-settings-android-screen-shown");
+pub const ANDROID_SAMSUNG: Tr = Tr("phone-settings-android-samsung");
+pub const ANDROID_LIMITS: Tr = Tr("phone-settings-android-limits");
+pub const ANDROID_LIMIT_LINES: [Tr; 5] = [
+    Tr("phone-settings-android-limit-flow"),
+    Tr("phone-settings-android-limit-apps"),
+    Tr("phone-settings-android-limit-dex"),
+    Tr("phone-settings-android-limit-notes"),
+    Tr("phone-settings-android-limit-google"),
+];

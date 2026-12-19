@@ -83,6 +83,12 @@ impl AndroidPart {
     }
 }
 
+/// A Samsung phone, by the name One UI gives it (« Galaxy S24 », « SM-S921B »).
+fn samsung(name: &str) -> bool {
+    let name = name.to_lowercase();
+    name.contains("galaxy") || name.starts_with("sm-") || name.contains("samsung")
+}
+
 impl App {
     /// The cards of the Android branch.
     pub(crate) fn android_cards(&self, width: f32) -> Vec<Element<'_, Message>> {
@@ -99,6 +105,7 @@ impl App {
         let mut cards = Vec::new();
         if paired.is_empty() {
             cards.push(self.android_setup(width));
+            cards.push(self.android_limits());
         } else {
             for phone in &paired {
                 cards.push(self.android_phone(width, phone));
@@ -115,8 +122,63 @@ impl App {
                 cards.insert(0, self.card(None, pending));
             }
             cards.push(self.android_apps(width));
+            cards.push(self.android_limits());
         }
         cards
+    }
+
+    /// What stays closed (lot AN-16, ADR 0079): Samsung's and Microsoft's, said where a user
+    /// would look for them.
+    fn android_limits(&self) -> Element<'_, Message> {
+        self.card(
+            Some(texts::ANDROID_LIMITS.get()),
+            vec![
+                Column::with_children(
+                    texts::ANDROID_LIMIT_LINES
+                        .iter()
+                        .map(|line| ui::description(line.get()).into()),
+                )
+                .spacing(metrics::GAP_TIGHT * 2.0)
+                .into(),
+            ],
+        )
+    }
+
+    /// « Afficher l'écran » and « Sans fil » with scrcpy (lot AN-16).
+    fn phone_screen_rows(&self, width: f32) -> Vec<Element<'_, Message>> {
+        let state = &self.phone_link.android;
+        let buttons = row![
+            ui::secondary_button(
+                texts::ANDROID_SCREEN_WIRELESS.get(),
+                Some(android(android::Msg::Screen(true)))
+            ),
+            ui::secondary_button(
+                texts::ANDROID_SCREEN_SHOW.get(),
+                Some(android(android::Msg::Screen(false)))
+            ),
+        ]
+        .spacing(metrics::GAP_TIGHT * 3.0);
+        let mut rows = vec![
+            self.row(
+                Setting::PhoneScreen,
+                width,
+                texts::ANDROID_SCREEN_HELP.get(),
+                buttons.into(),
+                false,
+            ),
+            ui::description(texts::ANDROID_SCREEN_WIRELESS_HELP.get()).into(),
+            ui::description(texts::ANDROID_SCREEN_DEVELOPER.get()).into(),
+        ];
+        match state.screen {
+            Some(android::Screen::Shown) => {
+                rows.push(ui::description(texts::ANDROID_SCREEN_SHOWN.get()).into());
+            }
+            Some(android::Screen::Missing) => {
+                rows.push(error_line(texts::ANDROID_SCREEN_MISSING.get()));
+            }
+            None => {}
+        }
+        rows
     }
 
     /// No phone paired: the three steps.
@@ -172,6 +234,7 @@ impl App {
         }
         open.extend(nearby.into_iter().map(|d| self.nearby_row(d)));
         open.extend(self.address_rows(width));
+        open.push(ui::description(texts::ANDROID_SAMSUNG.get()).into());
         let second = match (heard, read.is_some_and(|r| r.listening)) {
             (true, _) => Step::Done,
             (false, true) => Step::Waiting,
@@ -392,6 +455,11 @@ impl App {
         ));
         if state.rung.as_deref() == Some(phone.id.as_str()) {
             rows.push(ui::description(texts::ANDROID_RUNG.get()).into());
+        }
+        rows.extend(self.phone_screen_rows(width));
+        // One UI puts KDE Connect to sleep: said for a Galaxy (lot AN-16).
+        if samsung(&phone.name) {
+            rows.push(ui::description(texts::ANDROID_SAMSUNG.get()).into());
         }
         let forgetting = state.forgetting.as_deref() == Some(phone.id.as_str());
         let ask = (!forgetting).then(|| android(android::Msg::AskForget(phone.id.clone())));

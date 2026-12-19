@@ -3,7 +3,7 @@
 
 phone-settings-page = Téléphone
 phone-settings-page-about = Les notifications, les messages, les appels et les contacts de ton iPhone ou de ton téléphone Android.
-phone-settings-words = téléphone iphone android samsung galaxy pixel kde connect portable mobile phone link smartphone notifications messages sms imessage appels contacts bluetooth effacer associer sonner presse-papiers adresse ip
+phone-settings-words = téléphone iphone android samsung galaxy pixel kde connect portable mobile phone link smartphone notifications messages sms imessage appels contacts bluetooth effacer associer sonner presse-papiers adresse ip écran scrcpy recopie samsung flow dex one ui
 
 # The guided set-up.
 phone-settings-setup = Configuration
@@ -132,3 +132,21 @@ phone-settings-android-calls-on = Actif. Les appels du téléphone sonnent sur l
 phone-settings-android-clipboard-on = Actif. Un texte copié d'un côté se colle de l'autre.
 phone-settings-android-apps = Applications du téléphone
 phone-settings-android-apps-help = Celles dont le téléphone a envoyé une notification depuis l'ouverture de ta session. Une application muette n'affiche plus ses notifications sur l'ordinateur.
+
+# Samsung's extras (lot AN-16, ADR 0079): the phone's screen with scrcpy, One UI's advice, what
+# is not possible.
+phone-settings-android-screen = Écran du téléphone
+phone-settings-android-screen-help = Le téléphone s'affiche dans une fenêtre et se pilote à la souris et au clavier, avec scrcpy. Une fois pour toutes : active le débogage USB dans ses options pour les développeurs, branche-le en USB et touche « Autoriser » sur le téléphone.
+phone-settings-android-screen-show = Afficher l'écran
+phone-settings-android-screen-wireless = Sans fil
+phone-settings-android-screen-wireless-help = « Sans fil » : le téléphone branché, l'écran s'ouvre par le Wi-Fi ; le câble peut ensuite être débranché.
+phone-settings-android-screen-developer = Pour les options pour les développeurs : Paramètres › À propos du téléphone, touche sept fois « Numéro de build ». Sur un Galaxy : À propos du téléphone › Informations sur le logiciel › « Numéro de version ».
+phone-settings-android-screen-missing = scrcpy n'est pas installé sur cet ordinateur. Installe les mises à jour, puis réessaie.
+phone-settings-android-screen-shown = L'écran s'ouvre. Si rien ne vient, déverrouille le téléphone et vérifie le câble.
+phone-settings-android-samsung = Sur un Galaxy, One UI met KDE Connect en veille et la liaison se coupe. Paramètres › Batterie › Limites d'utilisation en arrière-plan › Applications jamais en veille : ajoute KDE Connect.
+phone-settings-android-limits = Ce qui reste fermé
+phone-settings-android-limit-flow = Samsung Flow et Lien avec Windows sont réservés à Windows : Samsung et Microsoft n'en publient rien.
+phone-settings-android-limit-apps = Une application du téléphone ne s'ouvre pas seule dans une fenêtre : scrcpy montre l'écran entier.
+phone-settings-android-limit-dex = DeX pour PC n'existe plus : Samsung l'a arrêté.
+phone-settings-android-limit-notes = Samsung Notes et Samsung Cloud ne s'ouvrent que sur les appareils Samsung.
+phone-settings-android-limit-google = Les services entre appareils de Google demandent un compte Google et restent entre leurs propres appareils.

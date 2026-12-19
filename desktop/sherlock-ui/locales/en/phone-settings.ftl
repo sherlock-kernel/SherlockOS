@@ -3,7 +3,7 @@
 
 phone-settings-page = Phone
 phone-settings-page-about = The notifications, messages, calls and contacts of your iPhone or your Android phone.
-phone-settings-words = phone iphone android samsung galaxy pixel kde connect mobile cell phone link smartphone notifications messages sms imessage calls contacts bluetooth clear erase pair ring clipboard ip address
+phone-settings-words = phone iphone android samsung galaxy pixel kde connect mobile cell phone link smartphone notifications messages sms imessage calls contacts bluetooth clear erase pair ring clipboard ip address screen scrcpy mirroring samsung flow dex one ui
 
 # The guided set-up.
 phone-settings-setup = Set-up
@@ -132,3 +132,21 @@ phone-settings-android-calls-on = On. The phone's calls ring on the computer.
 phone-settings-android-clipboard-on = On. Text copied on one side pastes on the other.
 phone-settings-android-apps = The phone's apps
 phone-settings-android-apps-help = Those the phone sent a notification from since your session started. A muted app no longer shows its notifications on the computer.
+
+# Samsung's extras (lot AN-16, ADR 0079): the phone's screen with scrcpy, One UI's advice, what
+# is not possible.
+phone-settings-android-screen = The phone's screen
+phone-settings-android-screen-help = The phone shows in a window and is driven with the mouse and the keyboard, with scrcpy. Once and for all: turn on USB debugging in its developer options, plug it in over USB and tap "Allow" on the phone.
+phone-settings-android-screen-show = Show the screen
+phone-settings-android-screen-wireless = Wireless
+phone-settings-android-screen-wireless-help = "Wireless": with the phone plugged in, the screen opens over Wi-Fi; the cable can then be unplugged.
+phone-settings-android-screen-developer = For the developer options: Settings › About phone, tap "Build number" seven times. On a Galaxy: About phone › Software information › "Build number".
+phone-settings-android-screen-missing = scrcpy is not installed on this computer. Install the updates, then try again.
+phone-settings-android-screen-shown = The screen is opening. If nothing comes, unlock the phone and check the cable.
+phone-settings-android-samsung = On a Galaxy, One UI puts KDE Connect to sleep and the link drops. Settings › Battery › Background usage limits › Never sleeping apps: add KDE Connect.
+phone-settings-android-limits = What stays closed
+phone-settings-android-limit-flow = Samsung Flow and Link to Windows are for Windows only: Samsung and Microsoft publish nothing of them.
+phone-settings-android-limit-apps = One app of the phone does not open alone in a window: scrcpy shows the whole screen.
+phone-settings-android-limit-dex = DeX for PC no longer exists: Samsung discontinued it.
+phone-settings-android-limit-notes = Samsung Notes and Samsung Cloud open only on Samsung devices.
+phone-settings-android-limit-google = Google's cross-device services need a Google account and stay between Google's own devices.
