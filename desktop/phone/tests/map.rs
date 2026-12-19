@@ -322,6 +322,27 @@ fn contacts_are_read_once_named_and_forgotten() {
         found,
         [("Claire Martin".to_owned(), "06 12 34 56 78".to_owned())]
     );
+    // The whole list, by name, with each contact's numbers and addresses.
+    let all: Vec<(String, Vec<String>, Vec<String>)> = call!(reader, "ListContacts", &())
+        .unwrap()
+        .body()
+        .deserialize()
+        .unwrap();
+    assert_eq!(
+        all,
+        [
+            (
+                "Claire Martin".to_owned(),
+                vec!["06 12 34 56 78".to_owned()],
+                vec!["claire@example.org".to_owned()]
+            ),
+            (
+                "Maman".to_owned(),
+                vec!["+33 6 00 00 00 01".to_owned()],
+                vec![]
+            ),
+        ]
+    );
     let name: String = call!(reader, "ContactName", &("+33612345678",))
         .unwrap()
         .body()
@@ -343,6 +364,12 @@ fn contacts_are_read_once_named_and_forgotten() {
         .deserialize()
         .unwrap();
     assert!(found.is_empty());
+    let all: Vec<(String, Vec<String>, Vec<String>)> = call!(reader, "ListContacts", &())
+        .unwrap()
+        .body()
+        .deserialize()
+        .unwrap();
+    assert!(all.is_empty());
     std::thread::sleep(std::time::Duration::from_millis(600));
     assert_eq!(
         obexd.seen().pulled.len(),

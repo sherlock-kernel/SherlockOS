@@ -123,6 +123,10 @@ pub mod app {
     pub const SEARCH: Tr = Tr("phone-app-search");
     pub const CONTACTS_NOTE: Tr = Tr("phone-app-contacts-note");
     pub const NO_CONTACT: Tr = Tr("phone-app-no-contact");
+    pub const CONTACTS_NONE: Tr = Tr("phone-app-contacts-none");
+    pub const PHONE_LABEL: Tr = Tr("phone-app-phone-label");
+    pub const EMAIL_LABEL: Tr = Tr("phone-app-email-label");
+    pub const WRITE_EMAIL: Tr = Tr("phone-app-write-email");
     pub const MESSAGE: Tr = Tr("phone-app-message");
 
     /// The Android phone (lot AN-08): its words where the iPhone's say iOS' limits. The note

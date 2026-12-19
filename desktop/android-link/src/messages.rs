@@ -898,6 +898,7 @@ mod tests {
         store.set_contacts(vec![Contact {
             name: "Marie Curie".into(),
             numbers: vec!["+33 6 12 34 56 78".into()],
+            ..Contact::default()
         }]);
         let all = store.conversations();
         assert_eq!(all.len(), 1);
@@ -992,7 +993,7 @@ mod tests {
             CONTACTS_VCARDS,
             json!({
                 "uids": ["1", "3", "../x y"],
-                "1": "BEGIN:VCARD\nVERSION:2.1\nFN:Marie Curie\nTEL;CELL:+33 6 12 34 56 78\nX-KDECONNECT-ID-DEV-abc:1\nREV:973486597\nEND:VCARD",
+                "1": "BEGIN:VCARD\nVERSION:2.1\nFN:Marie Curie\nTEL;CELL:+33 6 12 34 56 78\nEMAIL;HOME:marie@example.org\nX-KDECONNECT-ID-DEV-abc:1\nREV:973486597\nEND:VCARD",
                 "3": "BEGIN:VCARD\nVERSION:2.1\nFN:Paul\nEND:VCARD",
                 "../x y": "BEGIN:VCARD\nFN:Intrus\nTEL:0600000000\nEND:VCARD",
             }),
@@ -1002,5 +1003,14 @@ mod tests {
         assert_eq!(read[0].name, "Marie Curie");
         assert_eq!(search(&read, "12 34")[0].0, "Marie Curie");
         assert!(search(&read, "paul").is_empty());
+        // The whole list, as « Téléphone » shows it, with the addresses.
+        assert_eq!(
+            vcard::list(&read),
+            [(
+                "Marie Curie".to_owned(),
+                vec!["+33 6 12 34 56 78".to_owned()],
+                vec!["marie@example.org".to_owned()]
+            )]
+        );
     }
 }

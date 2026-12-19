@@ -11,7 +11,7 @@ use sherlock_ui::color::{Theme, ThemeFade};
 use zbus::Connection;
 
 use crate::instance::Open;
-use crate::service::{self, Ask, CallState, Kind, Link, Refusal, Snapshot, Text, Unread};
+use crate::service::{self, Ask, CallState, Kind, Link, Person, Refusal, Snapshot, Text, Unread};
 
 #[cfg(test)]
 mod tests;
@@ -56,8 +56,6 @@ pub enum Search {
     Recipient,
     /// The numbers typed on the keypad.
     Keypad,
-    /// The « Contacts » section.
-    Contacts,
 }
 
 /// A request the service did not take, said where it was made.
@@ -123,8 +121,15 @@ pub enum Message {
     Keypad,
     Tone(char),
     AudioHere,
-    /// « Contacts »: the search typed; « Message » on a contact.
+    /// « Contacts »: the whole list read for a phone and its count; the search typed, a
+    /// contact chosen (its place in the list), a letter of the index, an address written to,
+    /// Ctrl + F; « Message » on a number.
+    ContactsRead(Kind, u32, Result<Vec<Person>, String>),
     ContactsQuery(String),
+    PickContact(usize),
+    Letter(char),
+    Email(String),
+    FindContact,
     MessageTo(String, String),
     /// The service's answer to a request.
     Done(Ask, Result<(), Refusal>),
@@ -165,6 +170,9 @@ pub fn key(event: keyboard::Event) -> Option<Message> {
         (_, Physical::Code(Code::Digit3)) if ctrl => Some(Message::Open(Section::Contacts)),
         (Key::Character(letter), _) if ctrl && letter.eq_ignore_ascii_case("n") => {
             Some(Message::NewMessage)
+        }
+        (Key::Character(letter), _) if ctrl && letter.eq_ignore_ascii_case("f") => {
+            Some(Message::FindContact)
         }
         _ => sherlock_ui::focus::tab(event).map(Message::Focus),
     }
@@ -226,9 +234,13 @@ pub struct App {
     /// « Clavier » open during the call, and the tones sent.
     pub keypad: bool,
     pub tones: String,
-    /// « Contacts »: the search, its result (`None` before the first answer).
+    /// « Contacts »: the whole list, by section letter then name (`None` before it is read),
+    /// the phone and the count it was read for, the search that filters it, the contact chosen
+    /// (its place in the list; the first shown when none is).
+    pub contacts: Option<Vec<Person>>,
+    contacts_of: Option<(Kind, u32)>,
     pub contacts_query: String,
-    pub contacts: Option<Vec<(String, String)>>,
+    pub contact: Option<usize>,
     /// When each call became active: its duration counts from it.
     pub started: HashMap<String, Instant>,
     pub now: Instant,
@@ -293,8 +305,10 @@ impl App {
             dial_found: Vec::new(),
             keypad: false,
             tones: String::new(),
-            contacts_query: String::new(),
             contacts: None,
+            contacts_of: None,
+            contacts_query: String::new(),
+            contact: None,
             started: HashMap::new(),
             now: Instant::now(),
             epoch: appearance_config::epoch_now(),
@@ -479,9 +493,6 @@ impl App {
             Message::Open(section) => {
                 self.section = section;
                 self.failure = None;
-                if section == Section::Contacts && self.contacts.is_none() {
-                    return self.search(Search::Contacts, self.contacts_query.clone());
-                }
             }
             Message::Conversation(key) => return self.open_conversation(key),
             Message::NewMessage => {
@@ -533,7 +544,6 @@ impl App {
             Message::Found(search, query, found) => match search {
                 Search::Recipient if query == self.to_query => self.to_found = found,
                 Search::Keypad if query == self.dialled => self.dial_found = found,
-                Search::Contacts if query == self.contacts_query => self.contacts = Some(found),
                 _ => {}
             },
             Message::Dialled(typed) => {
@@ -586,9 +596,37 @@ impl App {
                 return self.ask(Ask::Tones(tone.to_string()));
             }
             Message::AudioHere => return self.ask(Ask::AudioHere),
+            Message::ContactsRead(kind, count, read) => self.contacts_read(kind, count, read),
             Message::ContactsQuery(query) => {
                 self.contacts_query = query.chars().take(MAX_NUMBER * 2).collect();
-                return self.search(Search::Contacts, self.contacts_query.clone());
+                return crate::view::contacts::scroll_top();
+            }
+            Message::PickContact(at) => {
+                if self.contacts.as_ref().is_some_and(|all| at < all.len()) {
+                    self.contact = Some(at);
+                }
+            }
+            Message::Letter(letter) => {
+                let shown = self.shown_contacts();
+                if let Some(at) = shown.iter().position(|(_, p)| {
+                    // « # » comes last, after Z.
+                    let l = crate::view::contacts::letter(&p.name);
+                    l == '#' || (letter != '#' && l >= letter)
+                }) {
+                    let (picked, task) =
+                        (shown[at].0, crate::view::contacts::scroll_to(&shown, at));
+                    self.contact = Some(picked);
+                    return task;
+                }
+            }
+            Message::Email(address) => {
+                let mailto = format!("mailto:{address}");
+                (self.starter)("xdg-open", &[mailto.as_str()]);
+            }
+            Message::FindContact => {
+                self.section = Section::Contacts;
+                self.failure = None;
+                return iced::widget::operation::focus(crate::view::contacts::SEARCH);
             }
             Message::MessageTo(name, number) => {
                 let known = self
@@ -728,6 +766,86 @@ impl App {
         )
     }
 
+    /// The phone's whole list of contacts read, when it is not yet for this phone and this
+    /// count: at the first read, at a phone shown, at contacts added or forgotten.
+    fn read_contacts(&mut self, snapshot: &Snapshot) -> Task<Message> {
+        let of = (snapshot.kind, snapshot.contacts_count);
+        if self.contacts_of == Some(of) {
+            return Task::none();
+        }
+        let Some(bus) = self.bus.clone() else {
+            return Task::none();
+        };
+        self.contacts_of = Some(of);
+        let (kind, count) = of;
+        Task::perform(
+            async move { service::contacts(&bus, kind).await },
+            move |read| Message::ContactsRead(kind, count, read),
+        )
+    }
+
+    /// The list read: by section letter (« # » last, as on the iPhone), then by name, case
+    /// and accents ignored; the contact chosen kept by its name.
+    fn contacts_read(&mut self, kind: Kind, count: u32, read: Result<Vec<Person>, String>) {
+        if kind != self.kind || self.contacts_of != Some((kind, count)) {
+            return;
+        }
+        match read {
+            Ok(mut all) => {
+                let chosen = self
+                    .contact
+                    .and_then(|at| self.contacts.as_ref()?.get(at))
+                    .map(|p| p.name.clone());
+                all.sort_by_cached_key(|p| {
+                    let letter = crate::view::contacts::letter(&p.name);
+                    (letter == '#', letter, app_search::search::fold(&p.name))
+                });
+                self.contact = chosen.and_then(|name| all.iter().position(|p| p.name == name));
+                self.contacts = Some(all);
+            }
+            Err(error) => {
+                tracing::warn!(%error, "the contacts were not read");
+                // Read again at the next change.
+                self.contacts_of = None;
+                if self.contacts.is_none() {
+                    self.contacts = Some(Vec::new());
+                }
+            }
+        }
+    }
+
+    /// The contacts the search keeps, with their place in the whole list: each whose name
+    /// holds the query (case and accents ignored), whose number holds its digits (two at
+    /// least), or whose address holds it.
+    pub fn shown_contacts(&self) -> Vec<(usize, &Person)> {
+        let Some(all) = &self.contacts else {
+            return Vec::new();
+        };
+        let query = app_search::search::fold(self.contacts_query.trim());
+        let digits = phone::number::digits(&query);
+        all.iter()
+            .enumerate()
+            .filter(|(_, p)| {
+                query.is_empty()
+                    || app_search::search::fold(&p.name).contains(&query)
+                    || (digits.len() >= 2
+                        && p.numbers
+                            .iter()
+                            .any(|n| phone::number::digits(n).contains(&digits)))
+                    || p.emails.iter().any(|e| e.to_lowercase().contains(&query))
+            })
+            .collect()
+    }
+
+    /// The contact on the right: the one chosen while the search keeps it, else the first
+    /// shown.
+    pub fn contact_shown(&self) -> Option<(usize, &Person)> {
+        let shown = self.shown_contacts();
+        self.contact
+            .and_then(|at| shown.iter().find(|(i, _)| *i == at).copied())
+            .or_else(|| shown.first().copied())
+    }
+
     /// A contacts' search for `which`.
     fn search(&self, which: Search, query: String) -> Task<Message> {
         let asked = query.clone();
@@ -820,11 +938,11 @@ impl App {
                 self.service = Service::Absent;
             }
         }
-        let mut tasks = self.settle(Kind::Iphone);
-        // The service came back: the searches are asked again.
-        if !had_service && matches!(self.service, Service::Ready(_)) && self.contacts.is_some() {
-            tasks.push(self.search(Search::Contacts, self.contacts_query.clone()));
+        // The service came back: its contacts are read again.
+        if !had_service && self.kind == Kind::Iphone {
+            self.contacts_of = None;
         }
+        let mut tasks = self.settle(Kind::Iphone);
         if std::mem::take(&mut self.again) {
             tasks.push(self.read());
         }
@@ -874,14 +992,14 @@ impl App {
             }
             self.dial_found.clear();
             self.contacts = None;
+            self.contacts_of = None;
+            self.contact = None;
             self.failure = None;
-            if self.section == Section::Contacts {
-                tasks.push(self.search(Search::Contacts, self.contacts_query.clone()));
-            }
         }
         let Some(snapshot) = self.snapshot().cloned() else {
             return tasks;
         };
+        tasks.push(self.read_contacts(&snapshot));
         let now = Instant::now();
         self.now = now;
         self.started.retain(|path, _| {

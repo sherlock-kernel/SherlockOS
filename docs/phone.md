@@ -149,7 +149,9 @@ sent; a reply typed in the bubble pushed to the outbox (lot AN-04b); « Tout eff
 
 `org.sherlockos.Phone1` gains `Contacts` (`off`, `waiting`, `on`, `refused`, `unavailable`),
 `ContactsCount`, `SearchContacts(query)` (name holding the query, case ignored, or number holding
-its digits, by name, at most 50 lines of name and number) and `ContactName(number)`.
+its digits, by name, at most 50 lines of name and number), `ListContacts()` (every contact, by name:
+its name, numbers and e-mail addresses, `a(sasas)`, for « Contacts »' whole list) and
+`ContactName(number)`. The cards' `FN`, `N`, `TEL` and `EMAIL` are read, nothing else.
 
 **Tests**: `tests/map.rs`, `contacts_are_read_once_named_and_forgotten`: the book pulled once,
 its file and session removed, the search by name and by digits, a number named in another form,
@@ -208,7 +210,7 @@ service for everything it does.
 | iOS' limits | Said where they matter, in the words of the table above: over the list (« Seuls les messages reçus pendant que l'iPhone est connecté s'affichent. »), in full when no conversation is open (no history, no group conversation, no photo, video or voice message), at the top of a conversation, under « Nouveau message » (one recipient; iMessage or SMS is the iPhone's choice) |
 | « Appels » | The keypad: the number, the contacts it matches from two digits, the twelve keys with their letters, « Appeler » (`Dial`); under it, « Pas d'historique d'appels : iOS ne le partage pas avec l'ordinateur. ». The call under way replaces it: the name, the number, its state (« Appel… », « Sonnerie… », the duration once active, « En attente »), « Muet » (`SetMuted`), « Clavier » (`SendTones`, a key at a time), « Audio sur l'ordinateur » while the iPhone keeps it (`MoveAudioHere`), « Raccrocher » (`Hangup`); a call that rings: « Répondre » and « Refuser » (`Answer`, `Hangup`); a second call below the first |
 | A call elsewhere | Over « Messages » and « Contacts », a strip: « Répondre » and « Refuser » while it rings, « Afficher l'appel » and « Raccrocher » once under way |
-| « Contacts » | Their count, the search by name or number (`SearchContacts`), each with « Message » (its conversation, or a new message to it) and « Appeler »; « read from the iPhone at each connection and kept in memory only » said above them |
+| « Contacts » | As the iPhone's Contacts and Phone Link's « Contacts »: the whole list at once (`ListContacts`, read again whenever `ContactsCount` changes), by name under its section letter, a round avatar with the initials, an index of the letters on the right that jumps to one; the search above it filters the list as it is typed (name, number by its digits, e-mail). On the right, the contact chosen (the first by default): its large avatar, its name, « Appeler » and « Message » for its first number, then every number with « Appeler » (`Dial`) and « Message » (its conversation, or a new message to it, `Send`) and every e-mail address; « read from the phone at each connection and kept in memory only » said under the list. The Android phone's contacts are shown the same |
 | States | Each said with what to do, never an empty list: the service not answering; no iPhone chosen; the iPhone not connected (the conversations of the session stay shown, sending and calls wait, a line says so); a part `off`, `unavailable`, `refused` (« Synchroniser les contacts ») or `waiting` (« Afficher les notifications » for messages). Where the answer is in the settings, « Ouvrir les réglages du téléphone » runs `control-room --page phone` (the page is lot PL-08) |
 
 **The Android phone** (lot AN-08, `docs/android.md`). The window reads `org.sherlockos.Android1`

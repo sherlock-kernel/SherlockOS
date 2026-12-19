@@ -15,7 +15,7 @@ use crate::look;
 use crate::service::{Call, CallState, Kind, Snapshot};
 
 mod calls;
-mod contacts;
+pub mod contacts;
 mod messages;
 
 impl Section {
