@@ -1524,6 +1524,7 @@ impl App {
                         | Setting::PhoneClipboard
                         | Setting::PhoneRing
                         | Setting::PhoneForget
+                        | Setting::PhoneScreen
                 ) {
                     self.phone_link.chosen_branch = Some(crate::phone_link::Branch::Android);
                 }

@@ -170,8 +170,10 @@ package_sherlockos-shell() {
   # libheif and libpng: the preview of an AirDrop request sent as a HEIC, decoded by libheif's
   # heif-dec into a PNG (sherlockos-share, lot Q-307; libpng is heif-dec's PNG writer).
   # fuse3: fusermount3, with which sherlockos-icloud mounts iCloud Drive (ADR 0077, lot IC-06).
+  # scrcpy (with android-tools' adb): the Android phone's screen in a window, from Control Room's
+  # phone page (ADR 0079, lot AN-16).
   depends=(sherlockos-compositor sherlockos-themes libgcc glibc sh pam dbus wayland libxkbcommon
-    vulkan-icd-loader mesa xdg-user-dirs polkit libheif libpng fuse3)
+    vulkan-icd-loader mesa xdg-user-dirs polkit libheif libpng fuse3 scrcpy)
   optdepends=(
     'sherlockos-evidence: the file manager'
     'sherlockos-control-room: the settings'
@@ -215,6 +217,12 @@ package_sherlockos-shell() {
   install -Dm644 desktop/system-services/pipewire/50-sherlockos-microphone.conf \
     "$pkgdir/usr/share/sherlockos/pipewire/50-sherlockos-microphone.conf"
   install -Dm644 desktop/lock/pam/sherlockos-lock "$pkgdir/etc/pam.d/sherlockos-lock"
+  # scrcpy's menu entries left out: the phone's screen opens from Control Room's phone page, with
+  # the phone's name; alone, without a phone, scrcpy opens no window (lot AN-16). The session reads
+  # /usr/share/sherlockos before /usr/share (sherlockos-session).
+  install -Dm644 -t "$pkgdir/usr/share/sherlockos/applications" \
+    distro/packages/sherlockos/desktop/scrcpy.desktop \
+    distro/packages/sherlockos/desktop/scrcpy-console.desktop
   install -Dm644 -t "$pkgdir/usr/share/sherlockos/lock" assets/lock/lock-dark.jpg \
     assets/lock/lock-light.jpg
   # Sherlock's application, in the PATH as Evidence: its desktop entry runs `sherlock-app`

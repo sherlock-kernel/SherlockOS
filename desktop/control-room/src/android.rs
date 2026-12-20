@@ -166,6 +166,27 @@ pub enum Msg {
     AddAddress,
     /// A call ended; whether it was taken.
     Called(Call, bool),
+    /// « Afficher l'écran » with scrcpy (lot AN-16): over USB, or « Sans fil » (`--tcpip`).
+    Screen(bool),
+}
+
+/// What « Afficher l'écran » did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    Shown,
+    /// scrcpy is not installed.
+    Missing,
+}
+
+/// scrcpy, which shows the phone's screen (lot AN-16).
+pub const SCRCPY: &str = "scrcpy";
+
+/// `program` found in `$PATH`.
+fn in_path(program: &str) -> Option<std::path::PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(program))
+        .find(|candidate| candidate.is_file())
 }
 
 /// What a call was, for what the page says after it.
@@ -197,6 +218,13 @@ pub struct Android {
     pub failed: bool,
     /// A private bus instead of the session bus (the tests').
     pub bus: Option<String>,
+    /// What « Afficher l'écran » did, said until the page is left.
+    pub screen: Option<Screen>,
+    /// scrcpy, instead of the one in `$PATH` (the tests'); `Some(None)`: not installed.
+    pub scrcpy: Option<Option<std::path::PathBuf>>,
+    /// The programs started, with their arguments (the tests read them; nothing is started
+    /// while `scrcpy` is given).
+    pub started: Vec<Vec<String>>,
 }
 
 impl Android {
@@ -208,6 +236,7 @@ impl Android {
         self.hello = None;
         self.rung = None;
         self.failed = false;
+        self.screen = None;
         self.read_service()
     }
 
@@ -258,6 +287,7 @@ impl Android {
                 }
                 return call(Call::Hello, "Hello", typed.to_owned());
             }
+            Msg::Screen(wireless) => self.show_screen(wireless),
             Msg::Called(what, taken) => {
                 self.failed = !taken;
                 match what {
@@ -274,6 +304,34 @@ impl Android {
             }
         }
         Task::none()
+    }
+
+    /// scrcpy in its own window, the phone's name as its title; over the Wi-Fi with `--tcpip`,
+    /// which switches a phone plugged in to TCP and connects to its address.
+    fn show_screen(&mut self, wireless: bool) {
+        let given = self.scrcpy.is_some();
+        let Some(program) = self.scrcpy.clone().unwrap_or_else(|| in_path(SCRCPY)) else {
+            self.screen = Some(Screen::Missing);
+            return;
+        };
+        let mut args = vec![String::from("--stay-awake")];
+        if wireless {
+            args.push(String::from("--tcpip"));
+        }
+        if let Some(phone) = self.read.as_ref().and_then(|r| r.paired().first().copied()) {
+            args.push(format!("--window-title={}", phone.name));
+        }
+        self.screen = Some(Screen::Shown);
+        if given {
+            let mut line = vec![program.to_string_lossy().into_owned()];
+            line.extend(args);
+            self.started.push(line);
+            return;
+        }
+        crate::about::launch(
+            program.into_os_string(),
+            args.into_iter().map(Into::into).collect(),
+        );
     }
 
     pub fn read_service(&self) -> Task<Msg> {

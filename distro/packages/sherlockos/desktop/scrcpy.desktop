@@ -1,0 +1,8 @@
+# Left out of the menu of SherlockOS: the phone's screen opens from Control Room › « Téléphone »,
+# which gives scrcpy the phone's name; alone, without a phone plugged in, it opens no window
+# (lot AN-16, docs/android.md).
+[Desktop Entry]
+Type=Application
+Name=scrcpy
+Exec=scrcpy
+NoDisplay=true

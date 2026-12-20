@@ -361,6 +361,8 @@ pub enum Setting {
     PhoneClipboard,
     PhoneRing,
     PhoneForget,
+    // Samsung's extras (lot AN-16).
+    PhoneScreen,
     ScreenOff,
     PowerProfile,
     Theme,
@@ -559,7 +561,7 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Self; 227] = [
+    pub const ALL: [Self; 228] = [
         Self::Arrangement,
         Self::Resolution,
         Self::Refresh,
@@ -600,6 +602,7 @@ impl Setting {
         Self::PhoneClipboard,
         Self::PhoneRing,
         Self::PhoneForget,
+        Self::PhoneScreen,
         Self::ScreenOff,
         Self::PowerProfile,
         Self::Theme,
@@ -849,6 +852,7 @@ impl Setting {
             Self::PhoneClipboard => (Phone, ps::CLIPBOARD_SEARCH.get(), ps::WORDS.get()),
             Self::PhoneRing => (Phone, ps::ANDROID_RING_SEARCH.get(), ps::WORDS.get()),
             Self::PhoneForget => (Phone, ps::ANDROID_FORGET_SEARCH.get(), ps::WORDS.get()),
+            Self::PhoneScreen => (Phone, ps::ANDROID_SCREEN.get(), ps::WORDS.get()),
             Self::ScreenOff => (Energy, t::SCREEN_OFF.get(), t::SCREEN_OFF_WORDS.get()),
             Self::PowerProfile => (Energy, t::POWER_PROFILE.get(), t::PROFILE_WORDS.get()),
             Self::Theme => (Appearance, t::THEME.get(), t::THEME_WORDS.get()),
@@ -1304,7 +1308,8 @@ impl Setting {
                 | Self::PhoneAndroid
                 | Self::PhoneAndroidAddress
                 | Self::PhoneRing
-                | Self::PhoneForget => return None,
+                | Self::PhoneForget
+                | Self::PhoneScreen => return None,
                 _ => File::Phone,
             },
             Page::Bluetooth => match self {

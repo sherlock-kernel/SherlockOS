@@ -736,3 +736,67 @@ accepting only because the signature is the code's; « Retour » back to the lis
 **On a real Galaxy** (the owner's test, AN-16): same Wi-Fi, « Envoyer à un appareil… » on a file,
 « Afficher un code QR », the Galaxy's camera (or Quick Share › « Scanner le code QR ») on it: the
 file arrives without a question.
+
+## Samsung's extras, and what stays closed (lot AN-16)
+
+**The phone's screen.** « Écran du téléphone » in the paired phone's card shows the phone in a
+window, driven with the mouse and the keyboard, through `scrcpy` (Apache-2.0, with
+android-tools' `adb`; a dependency of `sherlockos-shell`). « Afficher l'écran » runs
+`scrcpy --stay-awake --window-title=<the phone's name>` over USB; « Sans fil » adds `--tcpip`,
+which switches a phone plugged in to adb over TCP and connects to its address, after which the
+cable can be unplugged. Once and for all, the user turns on USB debugging in the developer
+options (the page says how: seven taps on « Numéro de build », on a Galaxy under « Informations
+sur le logiciel ») and allows the computer's key on the phone. Without scrcpy the page says so.
+scrcpy's own menu entries are hidden (`NoDisplay` in `/usr/share/sherlockos/applications`):
+alone, without a phone, scrcpy opens no window, and the page gives it the phone's name.
+This is a choice the user makes on the phone: nothing is turned on from the computer.
+
+**One UI.** A Galaxy puts KDE Connect to sleep and the link drops after some minutes in the
+background. The set-up says, and a paired phone whose name is a Galaxy's (« Galaxy », `SM-`)
+says it again: « Paramètres › Batterie › Limites d'utilisation en arrière-plan › Applications
+jamais en veille », add KDE Connect.
+
+**What stays closed**, said in a card of the page: Samsung Flow and Link to Windows (Windows
+only, nothing published); an application of the phone alone in a window (scrcpy shows the whole
+screen); DeX for PC (discontinued); Samsung Notes and Samsung Cloud (Samsung's devices only);
+Google's cross-device services (a Google account, Google's own devices).
+
+**Tests.** Control Room's scenario: the screen's row, the advice for a Galaxy and not for a
+Pixel, the five lines; « Afficher l'écran » and « Sans fil » with scrcpy's arguments (a program
+given, nothing started), scrcpy missing said. Capture `phone-android-galaxy-tall-dark`.
+
+## The owner's test plan, with an Android phone and a Galaxy
+
+Nothing here can be tested with a real phone; these steps measure what the tests cannot. Each
+with a recent Pixel (or another Android phone) and a Galaxy (One UI 8), the computer on a Wi-Fi
+with a password.
+
+1. **Set-up.** Control Room › « Téléphone » › « Android »: scan a QR code, install KDE Connect,
+   open it. The phone appears under « Ouvre KDE Connect sur le même Wi-Fi » within a few
+   seconds; « Associer »; the same eight characters on both screens; accept on the phone. The
+   page shows the phone, « Connecté par le Wi-Fi », its signal.
+2. **From the phone.** Pair from KDE Connect instead: the notification « « Pixel » veut
+   s'associer » and the page's row, both with the code; « Accepter » on the page.
+3. **By address.** On a network that blocks broadcasts (a guest Wi-Fi), « Ajouter par adresse
+   IP » with the phone's address: the phone appears.
+4. **Notifications.** A WhatsApp message: shown with its picture, « Répondre » typed on the
+   desktop arrives; WhatsApp listed under « Applications du téléphone »; « Muet » hides the next
+   one; « Notifications » off hides them all.
+5. **Messages and calls.** The SMS history in « Téléphone », a text sent; a call rings on the
+   desktop, « Couper la sonnerie »; « Messages » and « Appels » off stop them.
+6. **The clipboard, the music, files.** A text copied each way; the phone's player in the bar;
+   a photo sent from the phone into « Téléchargements », a file sent from Evidence.
+7. **Touchpad and commands.** KDE Connect's « Contrôle à distance » moves the pointer; a command
+   listed in `phone-commands.conf` runs.
+8. **Quick Share.** « Recevoir » in the control centre, a photo shared from the phone with Quick
+   Share, the four digits on both sides; a file sent to the phone from the picker; on the
+   Galaxy, the QR code.
+9. **The screen.** USB debugging on, the phone plugged in: « Afficher l'écran » shows it,
+   typing works; « Sans fil », then unplug: it stays.
+10. **The Galaxy's sleep.** Without the One UI advice applied, note when the link drops; with
+    it, the link holds for an hour with the screen off.
+11. **Forget.** « Oublier ce téléphone », asked first: the phone leaves the page, its
+    notifications leave the desktop, KDE Connect on the phone shows it unpaired.
+12. **« Faire sonner ».** The phone silenced rings until it is touched.
+
+Write down for each step what happened, the phone's model and Android or One UI version.
