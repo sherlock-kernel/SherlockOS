@@ -186,7 +186,7 @@ package_sherlockos-shell() {
     "$pkgdir/usr/share/dbus-1/services/org.sherlockos.Share1.service"
   # The session services the session starts (earbuds, Phone Link, iCloud, Android phones): the
   # bus starts them too on the first call, for a session older than the update that brought
-  # them, or after one gave up. A second one finds the first and stops.
+  # them. One instance runs: the session leaves one the bus started to the bus (keep --bus).
   install -Dm644 -t "$pkgdir/usr/share/dbus-1/services" \
     desktop/earbuds/session/org.sherlockos.Earbuds.service \
     desktop/phone/session/org.sherlockos.Phone.service \
