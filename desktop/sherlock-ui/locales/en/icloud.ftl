@@ -30,7 +30,8 @@ icloud-session-ended = The session expired. Your password is enough to resume it
 icloud-sign-out = Sign Out
 icloud-sign-out-ask = Signing out deletes the session and the iCloud files kept on this computer. Your files stay in iCloud.
 icloud-retry = Try Again
-icloud-not-running = The iCloud service does not answer. It starts with the session.
+icloud-not-running = The iCloud service could not start.
+icloud-starting = Starting the iCloud service…
 icloud-not-kept = The keyring is locked: you will stay signed in until the end of this session only.
 icloud-error-wrong-password = The Apple ID or the password is incorrect.
 icloud-error-wrong-code = This code is not the right one. Check it or ask for another.
@@ -42,7 +43,13 @@ icloud-error-refused = Apple refuses the sign-in for now. Try again in 15 minute
 icloud-error-offline = No Internet connection.
 icloud-error-terms = Apple asks you to accept new terms. Open icloud.com in a browser, accept them, then press « Try Again ».
 icloud-error-web-access-off = Access to iCloud data on the web is off. Turn it on on your iPhone (Settings › your name › iCloud › Access iCloud Data on the Web), then press « Try Again ».
-icloud-error-adp = Advanced Data Protection is on for this account: iCloud Drive and iCloud Photos can be read only on your Apple devices. To use them here, turn it off on your iPhone (Settings › your name › iCloud › Advanced Data Protection), then press « Try Again ».
+icloud-error-adp = Advanced Data Protection is on for this account: iCloud Drive and iCloud Photos open here only once the access is approved on one of your Apple devices.
+icloud-error-adp-denied = The request was not approved. Ask again, then press « Allow » on your iPhone within five minutes.
+icloud-error-adp-expired = The approval given on your iPhone expired: iCloud Drive and iCloud Photos wait for a new approval.
+icloud-approve = Ask for Approval on the iPhone
+icloud-approving = Approve the request on your iPhone…
+icloud-approving-note = A request to access your iCloud data shows on your iPhone and your other Apple devices. Unlock one and press « Allow »: SherlockOS waits for your answer for five minutes.
+icloud-adp-off = Another way: turn Advanced Data Protection off on your iPhone (Settings › your name › iCloud › Advanced Data Protection), then press « Try Again ». Access to iCloud data on the web must stay on either way.
 icloud-error-not-signing-in = The sign-in was interrupted. Start it again.
 icloud-error-unexpected = iCloud answered in an unexpected way. Try again later.
 
@@ -68,3 +75,31 @@ icloud-calendars-offline = No Internet connection: the bar shows the events kept
 icloud-calendars-disconnect = Disconnect
 icloud-calendars-error-wrong-password = Apple does not accept this app-specific password. Check it or create a new one.
 icloud-calendars-error-revoked = This app-specific password was revoked. Create a new one, then paste it here.
+
+# iCloud Photos (lot IC-09): the folders of the mount, what Evidence says of the library.
+icloud-photos-library = Library
+icloud-photos-favorites = Favorites
+icloud-photos-videos = Videos
+icloud-photos-live = Live Photos
+icloud-photos-screenshots = Screenshots
+icloud-photos-panoramas = Panoramas
+icloud-photos-slow-motion = Slo-mo
+icloud-photos-time-lapse = Time-lapse
+icloud-photos-bursts = Bursts
+icloud-photos-albums = Albums
+icloud-photos-undated = No Date
+icloud-photos-month = { $month ->
+    [1] January
+    [2] February
+    [3] March
+    [4] April
+    [5] May
+    [6] June
+    [7] July
+    [8] August
+    [9] September
+    [10] October
+    [11] November
+   *[12] December
+}
+icloud-error-indexing = iCloud is still preparing your photo library. Your photos will appear here as soon as it is ready, with nothing to do.

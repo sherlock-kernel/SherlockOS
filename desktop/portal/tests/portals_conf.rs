@@ -104,6 +104,16 @@ mod tests {
         );
     }
 
+    /// Lot RD-01: a remote desktop (AnyDesk) is ours, never GTK's, which has none.
+    #[test]
+    fn the_remote_desktop_is_ours() {
+        assert_eq!(
+            backends("org.freedesktop.impl.portal.RemoteDesktop"),
+            ["sherlockos"]
+        );
+        assert!(PORTAL.contains("org.freedesktop.impl.portal.RemoteDesktop;"));
+    }
+
     #[test]
     fn each_interface_given_to_sherlock_portal_is_one_it_serves() {
         let served = PORTAL

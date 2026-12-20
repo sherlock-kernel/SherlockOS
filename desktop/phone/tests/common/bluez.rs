@@ -1,6 +1,8 @@
 //! A fake BlueZ with a fake iPhone: the adapter and its advertising manager, the phone's
 //! device and battery, and its ANCS service whose Control Point answers as an iPhone does, on
-//! the Data Source, in parts.
+//! the Data Source, in parts. Its `StartNotify` is BlueZ's: without the iPhone's LE link it is
+//! only queued (`Notifying` stays false), asked again it answers `InProgress`, and the link up
+//! it notifies.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -16,6 +18,26 @@ pub const ADDRESS: &str = "AA:BB:CC:DD:EE:FF";
 pub const NS: &str = "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF/service0010/char0011";
 pub const CP: &str = "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF/service0010/char0014";
 pub const DS: &str = "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF/service0010/char0017";
+/// The iPhone's LE side as a device of its own, at a private address (no LE bond yet).
+pub const LE_PHONE: &str = "/org/bluez/hci0/dev_5A_11_22_33_44_55";
+
+/// BlueZ's errors.
+#[derive(Debug, zbus::DBusError)]
+#[zbus(prefix = "org.bluez.Error")]
+pub enum Error {
+    #[zbus(error)]
+    ZBus(zbus::Error),
+    InProgress(String),
+}
+
+/// How the fake iPhone is bonded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bond {
+    /// Over LE (and BR/EDR): it opens its LE link by itself.
+    Le,
+    /// Over BR/EDR only (`Bearer.BREDR1`, no `Bearer.LE1`): no LE link.
+    Classic,
+}
 
 /// What the fake was asked.
 #[derive(Debug, Default)]
@@ -29,6 +51,10 @@ pub struct Seen {
     pub paired: Vec<String>,
     /// The adapter's `Pairable`: false, as BlueZ leaves it without `AlwaysPairable`.
     pub pairable: bool,
+    /// The `StartNotify`s answered `InProgress`.
+    pub in_progress: Vec<String>,
+    /// The iPhone's LE link is up.
+    pub le_up: bool,
 }
 
 /// The fake iPhone's notifications and applications.
@@ -111,13 +137,15 @@ impl Advertising {
 pub struct Device {
     pub seen: Arc<Mutex<Seen>>,
     pub paired: bool,
+    pub address: &'static str,
+    pub icon: &'static str,
 }
 
 #[zbus::interface(name = "org.bluez.Device1")]
 impl Device {
     #[zbus(property)]
     fn address(&self) -> String {
-        ADDRESS.into()
+        self.address.into()
     }
     #[zbus(property)]
     fn alias(&self) -> String {
@@ -125,7 +153,7 @@ impl Device {
     }
     #[zbus(property)]
     fn icon(&self) -> String {
-        "phone".into()
+        self.icon.into()
     }
     #[zbus(property)]
     fn paired(&self) -> bool {
@@ -135,10 +163,53 @@ impl Device {
     fn connected(&self) -> bool {
         true
     }
+    #[zbus(property)]
+    fn services_resolved(&self) -> bool {
+        lock(&self.seen).le_up
+    }
     fn pair(&self, #[zbus(header)] header: Header<'_>) {
         lock(&self.seen)
             .paired
             .push(header.path().map(|p| p.to_string()).unwrap_or_default());
+    }
+}
+
+/// A device's LE side.
+pub struct BearerLe {
+    pub seen: Arc<Mutex<Seen>>,
+    pub bonded: bool,
+    /// Connected whatever the fake's LE link (the iPhone's LE side as a device of its own).
+    pub always: bool,
+}
+
+#[zbus::interface(name = "org.bluez.Bearer.LE1")]
+impl BearerLe {
+    #[zbus(property)]
+    fn bonded(&self) -> bool {
+        self.bonded
+    }
+    #[zbus(property)]
+    fn paired(&self) -> bool {
+        self.bonded
+    }
+    #[zbus(property)]
+    fn connected(&self) -> bool {
+        self.always || lock(&self.seen).le_up
+    }
+}
+
+/// A device's BR/EDR side.
+pub struct BearerBredr;
+
+#[zbus::interface(name = "org.bluez.Bearer.BREDR1")]
+impl BearerBredr {
+    #[zbus(property)]
+    fn bonded(&self) -> bool {
+        true
+    }
+    #[zbus(property)]
+    fn connected(&self) -> bool {
+        true
     }
 }
 
@@ -166,6 +237,9 @@ pub struct Characteristic {
     pub uuid: &'static str,
     pub value: Vec<u8>,
     pub shared: Shared,
+    pub notifying: bool,
+    /// A `StartNotify` taken without an LE link: notified once the link is up.
+    pub queued: bool,
 }
 
 #[zbus::interface(name = "org.bluez.GattCharacteristic1")]
@@ -180,10 +254,37 @@ impl Characteristic {
         self.value.clone()
     }
 
-    fn start_notify(&self, #[zbus(header)] header: Header<'_>) {
-        lock(&self.shared.0)
-            .started
-            .push(header.path().map(|p| p.to_string()).unwrap_or_default());
+    #[zbus(property)]
+    fn notifying(&self) -> bool {
+        self.notifying
+    }
+
+    /// As BlueZ: notifying already, `Ok`; queued already, `InProgress`; no LE link, queued.
+    async fn start_notify(
+        &mut self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(signal_emitter)] emitter: zbus::object_server::SignalEmitter<'_>,
+    ) -> Result<(), Error> {
+        let path = header.path().map(|p| p.to_string()).unwrap_or_default();
+        if self.notifying {
+            return Ok(());
+        }
+        if self.queued {
+            lock(&self.shared.0).in_progress.push(path);
+            return Err(Error::InProgress("In Progress".into()));
+        }
+        let le_up = {
+            let mut seen = lock(&self.shared.0);
+            seen.started.push(path);
+            seen.le_up
+        };
+        if le_up {
+            self.notifying = true;
+            self.notifying_changed(&emitter).await?;
+        } else {
+            self.queued = true;
+        }
+        Ok(())
     }
 
     fn stop_notify(&self) {}
@@ -249,8 +350,14 @@ pub struct Fake {
 }
 
 impl Fake {
-    /// BlueZ with an adapter and the paired iPhone (or not), its battery, no ANCS yet.
+    /// BlueZ with an adapter and the paired iPhone (or not), bonded over LE, its battery, no
+    /// ANCS yet.
     pub fn start(bus: &mut super::Bus, paired: bool, battery: Option<u8>) -> Self {
+        Self::bonded(bus, paired, battery, Bond::Le)
+    }
+
+    /// The same, bonded as `bond` says; with `Bond::Classic`, no `Bearer.LE1` (BlueZ ≥ 5.83).
+    pub fn bonded(bus: &mut super::Bus, paired: bool, battery: Option<u8>, bond: Bond) -> Self {
         let seen = Arc::new(Mutex::new(Seen::default()));
         let iphone = Arc::new(Mutex::new(Iphone::default()));
         let connection = zbus::blocking::connection::Builder::address(bus.address.as_str())
@@ -268,8 +375,12 @@ impl Fake {
                 Device {
                     seen: seen.clone(),
                     paired,
+                    address: ADDRESS,
+                    icon: "phone",
                 },
             )
+            .unwrap()
+            .serve_at(PHONE, BearerBredr)
             .unwrap()
             .build()
             .unwrap();
@@ -277,6 +388,19 @@ impl Fake {
             connection
                 .object_server()
                 .at(PHONE, Battery(level))
+                .unwrap();
+        }
+        if bond == Bond::Le {
+            connection
+                .object_server()
+                .at(
+                    PHONE,
+                    BearerLe {
+                        seen: seen.clone(),
+                        bonded: paired,
+                        always: false,
+                    },
+                )
                 .unwrap();
         }
         bus.served.push(connection.clone());
@@ -289,21 +413,118 @@ impl Fake {
 
     /// The iPhone's ANCS appears (the iPhone connected over BLE).
     pub fn add_ancs(&self) {
+        lock(&self.seen).le_up = true;
+        self.add_ancs_at(PHONE);
+    }
+
+    /// The iPhone's ANCS as BlueZ keeps it from an earlier link, without an LE link: its
+    /// `StartNotify`s are only queued.
+    pub fn add_cached_ancs(&self) {
+        self.add_ancs_at(PHONE);
+    }
+
+    fn add_ancs_at(&self, device: &str) {
         let server = self.connection.object_server();
         server
-            .at("/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF/service0010", Service)
+            .at(format!("{device}/service0010").as_str(), Service)
             .unwrap();
-        for (path, uuid) in [
-            (NS, ancs::NOTIFICATION_SOURCE),
-            (CP, ancs::CONTROL_POINT),
-            (DS, ancs::DATA_SOURCE),
+        for (char, uuid) in [
+            ("char0011", ancs::NOTIFICATION_SOURCE),
+            ("char0014", ancs::CONTROL_POINT),
+            ("char0017", ancs::DATA_SOURCE),
         ] {
             let characteristic = Characteristic {
                 uuid,
                 value: Vec::new(),
                 shared: (self.seen.clone(), self.iphone.clone()),
+                notifying: false,
+                queued: false,
             };
-            server.at(path, characteristic).unwrap();
+            server
+                .at(
+                    format!("{device}/service0010/{char}").as_str(),
+                    characteristic,
+                )
+                .unwrap();
+        }
+    }
+
+    /// The iPhone's LE side connects as a device of its own, at a private address, not bonded
+    /// over LE, with its ANCS.
+    pub fn add_le_side(&self) {
+        let server = self.connection.object_server();
+        server
+            .at(
+                LE_PHONE,
+                Device {
+                    seen: self.seen.clone(),
+                    paired: false,
+                    address: "5A:11:22:33:44:55",
+                    icon: "",
+                },
+            )
+            .unwrap();
+        server
+            .at(
+                LE_PHONE,
+                BearerLe {
+                    seen: self.seen.clone(),
+                    bonded: false,
+                    always: true,
+                },
+            )
+            .unwrap();
+        self.add_ancs_at(LE_PHONE);
+    }
+
+    /// The iPhone paired again over LE: its `Bearer.LE1`, bonded.
+    pub fn bond_le(&self) {
+        self.connection
+            .object_server()
+            .at(
+                PHONE,
+                BearerLe {
+                    seen: self.seen.clone(),
+                    bonded: true,
+                    always: false,
+                },
+            )
+            .unwrap();
+    }
+
+    /// The iPhone's LE link up or down: BlueZ notifies what it queued, or stops notifying and
+    /// keeps the asks to notify at the next link.
+    pub fn le_link(&self, up: bool) {
+        lock(&self.seen).le_up = up;
+        let server = self.connection.object_server();
+        for path in [NS, DS] {
+            let Ok(characteristic) = server.interface::<_, Characteristic>(path) else {
+                continue;
+            };
+            let emitter = characteristic.signal_emitter().clone();
+            let changed = {
+                let mut c = characteristic.get_mut();
+                let was = c.notifying;
+                if up && c.queued {
+                    c.queued = false;
+                    c.notifying = true;
+                } else if !up && c.notifying {
+                    c.notifying = false;
+                    c.queued = true;
+                }
+                was != c.notifying
+            };
+            if changed {
+                zbus::block_on(characteristic.get().notifying_changed(&emitter)).unwrap();
+            }
+        }
+        if let Ok(device) = server.interface::<_, Device>(PHONE) {
+            let emitter = device.signal_emitter().clone();
+            zbus::block_on(device.get().services_resolved_changed(&emitter)).unwrap();
+        }
+        if let Ok(bearer) = server.interface::<_, BearerLe>(PHONE) {
+            let emitter = bearer.signal_emitter().clone();
+            zbus::block_on(bearer.get().connected_changed(&emitter)).unwrap();
         }
     }
 

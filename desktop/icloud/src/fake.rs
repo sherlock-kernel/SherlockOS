@@ -3,8 +3,9 @@
 //! with the shapes rclone, pyicloud and icloudpd document, and plays every case a test sets: a
 //! good and a wrong password, SRP's two protocols, an account with and without a second factor,
 //! trusted devices or a text message only, a good, a wrong and an expired code, too many tries,
-//! a locked account, a security key, new terms, ADP, the web access off, Apple refusing, a session
-//! that expires; a drive (`fake_drive`), a photo library (`fake_photos`) and calendars (`fake_dav`). Every request is
+//! a locked account, a security key, new terms, ADP and its approval on a trusted device
+//! (`FakeConsent`: pending, approved, refused or not answered, expired), the web access off, Apple
+//! refusing, a session that expires; a drive (`fake_drive`), a photo library (`fake_photos`) and calendars (`fake_dav`). Every request is
 //! recorded, so that tests can look for a secret in them.
 //!
 //! The accounts, passwords and codes are made up. Nothing here contacts Apple.
@@ -69,6 +70,82 @@ impl FakeAccount {
     }
 }
 
+/// What the trusted device does with ADP's approval request (lot IC-10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    /// « Autoriser ».
+    Approve,
+    /// « Ne pas autoriser »: Apple says nothing of it, the consent never comes and the request
+    /// is gone from the iPhone.
+    Refuse,
+    /// The iPhone is away: nothing comes, the request stays on it and can be approved later.
+    Ignore,
+}
+
+/// ADP's approval on the server's side, as pyicloud and icloudpd meet it.
+#[derive(Debug, Clone)]
+pub struct FakeConsent {
+    /// What the device does with the request.
+    pub answer: Answer,
+    /// The reads of `requestWebAccessState` before the device's answer shows (the user takes
+    /// time to unlock the iPhone).
+    pub delay: u32,
+    /// The `requestPCS` answered « the cookies are on their way » before they come.
+    pub uploads: u32,
+    /// `enableDeviceConsentForPCS` can reach a trusted device.
+    pub can_notify: bool,
+    /// `requestPCS` answers a failure it does not explain.
+    pub fail: bool,
+    /// The user approved (`isDeviceConsentedForPCS`).
+    pub consented: bool,
+    /// The requests sent to the devices.
+    pub notifications: u32,
+    /// The `requestPCS` asked: the app and `derivedFromUserAction`.
+    pub asked: Vec<(String, bool)>,
+    /// The PCS cookies given and still good, by name.
+    pub given: BTreeMap<String, String>,
+    /// A request is on the devices, not answered yet.
+    pending: bool,
+    waited: u32,
+    uploaded: u32,
+}
+
+impl Default for FakeConsent {
+    fn default() -> Self {
+        Self {
+            answer: Answer::Approve,
+            delay: 1,
+            uploads: 1,
+            can_notify: true,
+            fail: false,
+            consented: false,
+            notifications: 0,
+            asked: Vec::new(),
+            given: BTreeMap::new(),
+            pending: false,
+            waited: 0,
+            uploaded: 0,
+        }
+    }
+}
+
+impl FakeConsent {
+    /// The approval is over: the consent and the cookies given are no longer good.
+    pub fn expire(&mut self) {
+        self.consented = false;
+        self.given.clear();
+        self.pending = false;
+        self.waited = 0;
+        self.uploaded = 0;
+    }
+
+    /// Whether `request` carries the PCS cookie `name` given and still good.
+    pub fn carries(&self, request: &Recorded, name: &str) -> bool {
+        cookie(request, name)
+            .is_some_and(|value| self.given.get(name).map(String::as_str) == Some(value))
+    }
+}
+
 /// One request as the server got it.
 #[derive(Debug, Clone)]
 pub struct Recorded {
@@ -127,6 +204,8 @@ pub struct Fake {
     pub photos: crate::fake_photos::FakePhotos,
     /// Calendars' CalDAV (lot IC-11).
     pub dav: crate::fake_dav::FakeDav,
+    /// ADP's approval (lot IC-10).
+    pub consent: FakeConsent,
     base: String,
     counter: u64,
     pending: Option<Pending>,
@@ -159,6 +238,7 @@ impl Fake {
             drive: crate::fake_drive::FakeDrive::sample(),
             photos: crate::fake_photos::FakePhotos::sample(),
             dav: crate::fake_dav::FakeDav::sample(),
+            consent: FakeConsent::default(),
             base: String::new(),
             counter: 0,
             pending: None,
@@ -173,6 +253,15 @@ impl Fake {
 
     pub fn account_mut(&mut self, apple_id: &str) -> Option<&mut FakeAccount> {
         self.accounts.iter_mut().find(|a| a.apple_id == apple_id)
+    }
+
+    /// Whether the request's account has ADP on and lacks the PCS cookie `name`: iCloud Drive
+    /// and Photos then refuse it.
+    pub fn without_pcs(&self, request: &Recorded, name: &str) -> bool {
+        web_account(self, request)
+            .and_then(|account| self.account(&account).map(|a| a.adp))
+            .unwrap_or(false)
+            && !self.consent.carries(request, name)
     }
 
     fn account(&self, apple_id: &str) -> Option<&FakeAccount> {
@@ -464,11 +553,43 @@ fn route(fake: &mut Fake, request: &Recorded) -> Reply {
                     let (allowed, adp) = a.map(|a| (a.web_access, a.adp)).unwrap_or((true, false));
                     let mut state = json!({"isWebAccessAllowed": allowed, "dsid": "1234567890"});
                     if adp {
+                        let consent = &mut fake.consent;
+                        if consent.pending {
+                            consent.waited += 1;
+                            if consent.waited > consent.delay {
+                                match consent.answer {
+                                    Answer::Approve => {
+                                        consent.consented = true;
+                                        consent.pending = false;
+                                    }
+                                    Answer::Refuse => consent.pending = false,
+                                    // Still on the iPhone: it can be approved later.
+                                    Answer::Ignore => {}
+                                }
+                            }
+                        }
                         state["isICDRSDisabled"] = json!(true);
-                        state["isDeviceConsentedForPCS"] = json!(false);
+                        state["isDeviceConsentedForPCS"] = json!(consent.consented);
                     }
                     Reply::json(200, state)
                 }
+                None => Reply::empty(421),
+            },
+            "/enableDeviceConsentForPCS" => match web_account(fake, request) {
+                Some(_) => {
+                    let consent = &mut fake.consent;
+                    let sent = consent.can_notify;
+                    if sent {
+                        consent.notifications += 1;
+                        consent.pending = true;
+                        consent.waited = 0;
+                    }
+                    Reply::json(200, json!({"isDeviceConsentNotificationSent": sent}))
+                }
+                None => Reply::empty(421),
+            },
+            "/requestPCS" => match web_account(fake, request) {
+                Some(_) => request_pcs(fake, request),
                 None => Reply::empty(421),
             },
             "/logout" => {
@@ -480,6 +601,48 @@ fn route(fake: &mut Fake, request: &Recorded) -> Reply {
         };
     }
     Reply::empty(404)
+}
+
+/// `requestPCS`: the cookie of the app once the user approved and the device uploaded it.
+fn request_pcs(fake: &mut Fake, request: &Recorded) -> Reply {
+    let sent = body(request);
+    let cookie = match sent["appName"].as_str() {
+        Some("iclouddrive") => "X-APPLE-WEBAUTH-PCS-Documents",
+        Some("photos") => "X-APPLE-WEBAUTH-PCS-Photos",
+        _ => return Reply::error(400, "BAD_REQUEST"),
+    };
+    let Some(from_user) = sent["derivedFromUserAction"].as_bool() else {
+        return Reply::error(400, "BAD_REQUEST");
+    };
+    let app = sent["appName"].as_str().unwrap_or("").to_owned();
+    let value = fake.next("pcs");
+    let consent = &mut fake.consent;
+    consent.asked.push((app, from_user));
+    let failure = |message: &str| {
+        Reply::json(
+            200,
+            json!({"isWebAccessAllowed": true, "isDeviceConsentedForPCS": true, "status": "failure", "message": message}),
+        )
+    };
+    if !consent.consented || consent.fail {
+        return failure("Device consent missing.");
+    }
+    if consent.uploaded < consent.uploads {
+        consent.uploaded += 1;
+        return failure(match consent.uploaded {
+            1 => "Requested the device to upload cookies.",
+            _ => "Cookies not available yet on server.",
+        });
+    }
+    consent.given.insert(cookie.to_owned(), value.clone());
+    Reply::json(
+        200,
+        json!({"isWebAccessAllowed": true, "isDeviceConsentedForPCS": true, "status": "success", "message": "Cookies attached."}),
+    )
+    .with(
+        "Set-Cookie",
+        &format!("{cookie}={value}; Domain=.icloud.com; Path=/; Secure; HttpOnly"),
+    )
 }
 
 fn signin_init(fake: &mut Fake, request: &Recorded, framed: bool) -> Reply {

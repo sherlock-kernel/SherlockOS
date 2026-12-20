@@ -193,6 +193,8 @@ impl App {
         match self.place_dir(place) {
             // The trash, or a tab showing it.
             None => true,
+            // Photos iCloud is read only (lot IC-09).
+            Some(dir) if crate::icloud::is_photos(&dir) => false,
             Some(dir) => self.dnd.out.as_ref().is_none_or(|out| {
                 !out.iter()
                     .all(|p| p.parent() == Some(dir.as_path()) || dir.starts_with(p))
@@ -394,9 +396,15 @@ impl App {
     /// (`bring`). During another window's drag, the compositor reads the keys instead.
     fn drop_action(&self) -> Action {
         let m = self.modifiers;
+        // Out of Photos iCloud, which is read only, a photo is copied (lot IC-09).
+        let read_only = self
+            .dnd
+            .out
+            .as_ref()
+            .is_some_and(|out| out.iter().any(|p| crate::icloud::is_photos(p)));
         if m.alt() || m.control() && m.shift() {
             Action::Link
-        } else if m.control() {
+        } else if m.control() || read_only {
             Action::Copy
         } else {
             Action::Move
@@ -444,13 +452,15 @@ impl App {
 
     /// Where a drop on the folder `target` (or on the folder shown) lands.
     fn drop_dir(&self, target: Option<&PathBuf>) -> Option<PathBuf> {
-        match target {
+        let dir = match target {
             Some(dir) => Some(dir.clone()),
             None => match &self.location {
                 Location::Folder(dir) => Some(dir.clone()),
                 Location::Trash => None,
             },
-        }
+        };
+        // Nothing lands in Photos iCloud, which is read only (lot IC-09).
+        dir.filter(|dir| !crate::icloud::is_photos(dir))
     }
 
     pub(super) fn dnd_event(&mut self, event: Event) -> Task<Message> {

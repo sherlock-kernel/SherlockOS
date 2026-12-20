@@ -239,6 +239,15 @@ impl Fake {
             .collect()
     }
 
+    fn list_contacts(&self) -> Vec<(String, Vec<String>, Vec<String>)> {
+        let mut all = listed(&self.0.lock().unwrap().contacts);
+        // An address, as the cards of an iPhone give them.
+        if let Some(marie) = all.iter_mut().find(|(n, _, _)| n == "Marie Curie") {
+            marie.2.push("marie@example.org".into());
+        }
+        all
+    }
+
     fn contact_name(&self, _number: &str) -> String {
         String::new()
     }
@@ -502,6 +511,10 @@ impl FakeAndroidPhone {
             .collect()
     }
 
+    fn list_contacts(&self) -> Vec<(String, Vec<String>, Vec<String>)> {
+        listed(&self.0.lock().unwrap().contacts)
+    }
+
     #[allow(clippy::type_complexity)]
     fn call_list(&self) -> Vec<(String, String, String, bool, i64, Vec<u8>)> {
         let state = self.0.lock().unwrap();
@@ -705,4 +718,18 @@ pub fn act(app: &mut App, message: Message) {
 /// What the fake was asked since the last call.
 pub fn asked(state: &Arc<Mutex<State>>) -> Vec<String> {
     std::mem::take(&mut state.lock().unwrap().asked)
+}
+
+/// The fakes' contacts as `ListContacts` gives them: one per name, its numbers gathered, by
+/// name.
+fn listed(contacts: &[(String, String)]) -> Vec<(String, Vec<String>, Vec<String>)> {
+    let mut all: Vec<(String, Vec<String>, Vec<String>)> = Vec::new();
+    for (name, number) in contacts {
+        match all.iter_mut().find(|(n, _, _)| n == name) {
+            Some((_, numbers, _)) => numbers.push(number.clone()),
+            None => all.push((name.clone(), vec![number.clone()], Vec::new())),
+        }
+    }
+    all.sort_by_key(|(name, _, _)| name.to_lowercase());
+    all
 }

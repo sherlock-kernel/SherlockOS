@@ -1,5 +1,6 @@
 //! PBAP's phone book: vCards 2.1 and 3.0 as a phone writes them, read for the contacts' names
-//! and numbers only (`FN`, `N`, `TEL`). Everything else of a card is skipped unread.
+//! numbers and e-mail addresses only (`FN`, `N`, `TEL`, `EMAIL`). Everything else of a card is
+//! skipped unread.
 
 use crate::number;
 use crate::text;
@@ -10,16 +11,20 @@ pub const MAX: usize = 8 * 1024 * 1024;
 pub const CONTACTS_MAX: usize = 5000;
 /// The most numbers kept per contact.
 pub const NUMBERS_MAX: usize = 16;
+/// The most e-mail addresses kept per contact, and the longest kept, in bytes.
+pub const EMAILS_MAX: usize = 8;
+const EMAIL_MAX: usize = 254;
 /// The longest line read (folded lines joined), in bytes: a photo's line is longer and skipped.
 const LINE_MAX: usize = 4096;
 /// The longest name kept, in bytes.
 pub const NAME_MAX: usize = 128;
 
-/// A contact: its name and its numbers, cleaned.
+/// A contact: its name, its numbers and its e-mail addresses, cleaned.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Contact {
     pub name: String,
     pub numbers: Vec<String>,
+    pub emails: Vec<String>,
 }
 
 /// The lines of `content` unfolded: a line that starts with a space or a tab continues the
@@ -131,6 +136,14 @@ impl Contact {
                         contact.numbers.push(number);
                     }
                 }
+                "EMAIL" if contact.emails.len() < EMAILS_MAX => {
+                    let value = value.strip_prefix("mailto:").unwrap_or(&value);
+                    let email = text::one_line(&text::clean_str(&unescape(value), EMAIL_MAX));
+                    let email = email.trim();
+                    if email.contains('@') && !contact.emails.iter().any(|e| e == email) {
+                        contact.emails.push(email.to_owned());
+                    }
+                }
                 _ => {}
             }
         }
@@ -169,6 +182,20 @@ fn structured_name(value: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ");
     clean_name(&name)
+}
+
+/// A contact as `ListContacts` gives it: its name, its numbers, its e-mail addresses.
+pub type Listed = (String, Vec<String>, Vec<String>);
+
+/// Every contact of `contacts`, by name (case ignored), for « Contacts »' whole list.
+pub fn list(contacts: &[Contact]) -> Vec<Listed> {
+    let mut all: Vec<Listed> = contacts
+        .iter()
+        .take(CONTACTS_MAX)
+        .map(|c| (c.name.clone(), c.numbers.clone(), c.emails.clone()))
+        .collect();
+    all.sort_by_cached_key(|(name, _, _)| name.to_lowercase());
+    all
 }
 
 /// The contacts of a phone book: at most `CONTACTS_MAX`, those without a number left out (they

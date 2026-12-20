@@ -184,6 +184,16 @@ impl State {
         }
     }
 
+    /// The window listed for the capture clients with the foreign toplevel `identifier`: the
+    /// portal drives the pointer in a window it shares (`motion_window`, RemoteDesktop).
+    pub(crate) fn listed_window(&self, identifier: &str) -> Option<smithay::desktop::Window> {
+        let listed = self.screencast.listed.iter();
+        let (id, _) = listed
+            .filter(|(_, handle)| !handle.is_closed())
+            .find(|(_, handle)| handle.identifier() == identifier)?;
+        self.window_by_id(*id)
+    }
+
     /// Lists the windows for the capture clients: a handle for each new one, its title and
     /// application changed, `closed` for those gone. Called with the shell's refresh, after a
     /// change.

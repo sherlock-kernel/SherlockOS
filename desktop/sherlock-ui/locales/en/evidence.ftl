@@ -183,6 +183,8 @@ evidence-menu-go = Go
 evidence-menu-window = Window
 evidence-parent-folder = Parent folder
 evidence-show-preview = Preview
+evidence-fit-columns = Size Columns to Fit
+evidence-reset-columns = Default Column Widths
 evidence-preview-button = Show or hide the preview (Ctrl+Alt+P)
 evidence-refresh = Refresh
 evidence-select-all = Select all
@@ -537,3 +539,10 @@ evidence-icloud-delete-detail = { $count ->
     [one] The item stays 30 days in “Recently Deleted”, on iCloud.com and your Apple devices.
    *[other] The { $count } items stay 30 days in “Recently Deleted”, on iCloud.com and your Apple devices.
 }
+evidence-icloud-photos = iCloud Photos
+evidence-icloud-photos-card-title = Your iCloud Photos, in Evidence
+evidence-icloud-photos-card-line = Connect your Apple Account to find your photo library here, sorted by month, with your favorites, your videos and your albums. A photo downloads when you open it.
+evidence-icloud-photos-offline = Offline: the photos already downloaded open, the others come back with the connection.
+evidence-icloud-photos-loading = Loading your photo library: { $done } of { $total } photos…
+evidence-icloud-photos-read-only = iCloud Photos is read-only: copy a photo elsewhere to edit it.
+evidence-icloud-photos-copy-to-pictures = Copy to Pictures

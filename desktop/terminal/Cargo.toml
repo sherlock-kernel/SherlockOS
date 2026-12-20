@@ -40,9 +40,10 @@ sherlock-conversations = { path = "../../sherlock/sherlock-conversations" }
 sherlock-app = { path = "../sherlock-app" }
 serde_json = "=1.0.154"
 # Drops and the text clipboard on the runtime's own Wayland connection (lot T-03), as Evidence
-# and Control Room (same versions).
+# and Control Room (same versions); `staging` for a tab torn off into a window that follows the
+# pointer (`xdg_toplevel_drag_v1`).
 wayland-client = "=0.31.15"
-wayland-protocols = { version = "=0.32.13", features = ["client", "unstable"] }
+wayland-protocols = { version = "=0.32.13", features = ["client", "staging", "unstable"] }
 libc = "=0.2.191"
 # The saved SSH hosts, shared with Evidence (lot T-05, `docs/remote-hosts.md`).
 remote-hosts = { path = "../remote-hosts" }

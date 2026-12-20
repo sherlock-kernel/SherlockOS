@@ -295,6 +295,8 @@ fn key(state: State) -> String {
         State::On => "on",
         State::Unavailable => "unavailable",
         State::Refused => "refused",
+        State::Classic => "classic",
+        State::Allow => "allow",
     }
     .to_owned()
 }

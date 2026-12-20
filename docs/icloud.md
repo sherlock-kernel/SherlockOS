@@ -126,6 +126,31 @@ ones, or says `Gone` when it was deleted. An answer is read within 4 MiB; ADP's 
 (« private db access disabled », a missing PCS cookie) is `Adp`, an expired web session
 `Expired`, as for Drive.
 
+**Advanced Data Protection's approval** (`pcs.rs`, lot IC-10). With ADP on,
+`requestWebAccessState` says `isICDRSDisabled`, and iCloud Drive and Photos answer only with the
+PCS cookies (`X-APPLE-WEBAUTH-PCS-Documents`, `X-APPLE-WEBAUTH-PCS-Photos`) that a trusted device
+hands over once the user approved. As pyicloud and icloudpd ask them:
+
+1. `Client::ask_approval` posts `enableDeviceConsentForPCS` (unless `isDeviceConsentedForPCS`
+   says the consent is there already): Apple shows the request on the trusted devices and
+   answers `isDeviceConsentNotificationSent`; false (no device to ask) is `AdpDenied`.
+2. `Client::poll_approval`, one round each time, reads `requestWebAccessState` again until
+   `isDeviceConsentedForPCS` is true: the user approved.
+3. It then posts `requestPCS` with `{"appName": "iclouddrive" | "photos",
+   "derivedFromUserAction": true}` (false after the first), for the services the account has,
+   until each answers `status` `success`: the cookie comes with the answer. « Requested the device
+   to upload cookies. » and « Cookies not available yet on server. » mean waiting; any other
+   failure is `AdpDenied`. Apple gives the reason only as these English sentences, matched as
+   pyicloud does.
+
+Each round returns at once: the service polls and keeps the time limit. Apple says nothing of a
+refusal on the device: it looks like no answer. The cookies are kept in the jar with the
+session's others, so in the keyring only, never logged; `Debug` prints none. At each sign-in and
+renewal with ADP on, `requestPCS` is asked again without bothering the user: when the consent
+or the cookies are gone, the error is `AdpExpired` if the session held PCS cookies (an approval
+given once is over), `Adp` otherwise. A Drive or Photos call refused for missing PCS cookies is
+`Adp`.
+
 **The errors** (`error.rs`). One case per thing the user must hear (ADR 0077's table), read from
 the status, `serviceErrors`' codes (`-20101`, `-20751`, `-20209`, `-21669`) and the code's flags
 (`securityCodeLocked`, `tooManyCodesSent`, `tooManyCodesValidated`). A wrong code more than 10
@@ -148,6 +173,7 @@ of Apple.
 | `SendCode(s code, u phone)` | The code of a trusted device (`phone` 0) or of the text message sent to `phone` |
 | `SendSms(u phone)` | Sends the code by text message to this number instead |
 | `Retry()` | After ADP, the web access, Apple refusing or the network: asks again with the kept session |
+| `Approve()` | ADP's approval asked on the trusted devices (lot IC-10), while ADP blocks the account (`adp`, `adp-denied`, `adp-expired`) |
 | `SignOut()` | Forgets everything (below) |
 | `Download(as paths)` | « Télécharger maintenant »: the files, or everything the folders hold, downloaded (lot IC-06) |
 | `Keep(as paths, b on)` | « Toujours conserver sur cet appareil »: downloaded and never freed; a kept folder's new files too |
@@ -155,18 +181,30 @@ of Apple.
 
 The methods return at once; the answer comes as the properties change, each announced by
 `PropertiesChanged`: `State` (`signed-out`, `signing-in`, `needs-code`, `ready`, `offline`,
-`needs-password`, `blocked`), `AppleId`, `Name`, `Error` (`icloud::Error::id`, empty for
+`needs-password`, `blocked`, `approving`), `AppleId`, `Name`, `Error` (`icloud::Error::id`, empty for
 none), `Phones` (`a(us)`, the numbers as Apple hides them), `CodeSent` (`device`, `sms:<id>`),
 `Drive`, `Photos`, `PausedUntil` (seconds since the epoch: nothing is asked to Apple before),
 `Kept` (the session is in the keyring). Read when asked, not announced: `DrivePath` (where iCloud
-Drive is mounted, empty when it is not) and `Pending` (the files waiting to be sent). The paths
-of `Download`, `Keep` and `FreeUp` are absolute, in the mount.
+Drive is mounted, empty when it is not), `PhotosPath` (where Photos iCloud is, lot IC-09) and
+`Pending` (the files waiting to be sent). The paths of `Download`, `Keep` and `FreeUp` are
+absolute, in a mount; in Photos iCloud, `Download` and `FreeUp` only (nothing is kept there by
+choice).
 
 **The states.** A wrong password leaves `signed-out` with the error; a wrong or expired code
 stays on `needs-code`. ADP, the web access off and new terms are `blocked`: the session is kept,
 and « Réessayer » (`Retry`) comes back without the password once the user changed the setting.
 Apple refusing pauses every call for 15 minutes (`PausedUntil`); a sign-in in that time is
 answered `refused` without asking Apple.
+
+**ADP's approval** (lot IC-10). Blocked by ADP (`Error` `adp`, `adp-denied` or `adp-expired`),
+`Approve` sends the request to the trusted devices and the state becomes `approving`; the
+service asks Apple every 5 seconds whether the user approved and the cookies came, then renews
+the session and is `ready`. After 5 minutes without them, it gives up: `blocked` with
+`adp-denied`, and `Approve` can be called again. A renewal meanwhile is left aside. The
+approval's end is found at the renewal (every 6 hours, after a sleep, `Retry`), and by iCloud
+Drive's file system: a call refused for missing PCS cookies fails at once and asks the renewal,
+which gets the cookies again or says `adp-expired` (`blocked`, the drive offline), and Control
+Room offers the approval again.
 
 **The session in the keyring.** One item of schema `org.sherlockos.ICloud` (attributes
 `xdg:schema`, `service=icloud`) in the default collection, labelled « Compte Apple (iCloud) »:
@@ -185,8 +223,8 @@ code.
 cache `~/.cache/sherlockos/icloud` deleted, the memory emptied. The next sign-in asks the code
 again.
 
-**« Se déconnecter »** unmounts iCloud Drive too, before its cache is deleted; a file written
-and not sent yet is lost with it.
+**« Se déconnecter »** unmounts iCloud Drive and Photos iCloud too, before their cache is
+deleted; a file written and not sent yet is lost with it.
 
 **The log.** The state and the error's identifier, never the Apple ID, a password, a code or a
 token: `tests/log.rs` signs in, renews, fails and signs out under a subscriber that records
@@ -264,6 +302,81 @@ speaks to Apple: it reads the mount and follows `org.sherlockos.ICloud1` on the 
 - The folder shown is read again every 3 s: the mount sends no inotify event, and the states
   change as files come and go.
 
+## Photos iCloud's file system
+
+`desktop/icloud-agent/src/photos` (lot IC-09). Beside iCloud Drive, while an account is there,
+the service mounts the photo library read only at `$XDG_RUNTIME_DIR/sherlockos-icloud/Photos
+iCloud` (`ro`, folders 0500, files 0400, the user's alone), and unmounts it at sign-out. Apple is
+asked only while the account is `ready` and has iCloud Photos (`Photos`). The tree is the one
+iCloud for Windows and the Finder give a library, with the Photos app's names:
+
+| Folder | What it holds |
+| --- | --- |
+| « Photothèque/<année>/<année>-<mois> <nom> » | Every photo, by the month it was taken in the computer's time zone (« 2026-12 décembre »: sorted by name, the months are in order); « Photothèque/Sans date » for those Apple gives no date |
+| « Favoris » | Always there, as in Photos |
+| « Vidéos », « Live Photos », « Captures d'écran », « Panoramas », « Ralentis », « Accélérés », « Rafales » | Apple's smart albums, each shown while it holds something |
+| « Albums/<nom> » | The user's albums, those of folders with the others; two of one name told apart (« Famille (2) ») |
+
+**A photo** is a file named as on the iPhone (`IMG_0042.HEIC`), cleaned as Drive's names; two of
+one name in a folder are told apart from the oldest, so that a new photo never renames one already
+there. Its size is the original's, its date the day it was taken. A Live Photo's video is beside
+it (`IMG_0042.MOV`). The original is the file, never an edit.
+
+**The months need every photo's date.** The service walks the library once in the background, a
+page of 100 at a time (`CPLAssetAndMasterByAssetDateWithoutHiddenOrDeleted`), and keeps the walk
+in the cache. Until the first walk ends, « Photothèque » shows what is walked, the newest months
+first, and the root's attribute `user.sherlockos.icloud.library` says `loading:<walked>/<photos>`.
+Then it checks Apple's count every 5 minutes: new photos are read from the newest page down to the
+first page already known; a count lower than the walk (a deletion), a walk older than a day or a
+walk stopped half-way walk the whole library again, the old walk shown meanwhile. A library iCloud
+still indexes (`Error::Indexing`) says `indexing`, and is asked again at the next check. The
+albums and their counts are asked at most once a minute; an album is read when it is opened, again
+when Apple counts another number or after 30 minutes; from the cache offline.
+
+**Downloads.** An original or a video is downloaded into the cache when it is opened, its download
+addresses asked again (`records/lookup`) when they are older than 30 minutes, never kept on disk,
+or when Apple refuses them; a photo deleted meanwhile is `ENOENT` and its state `error`. Offline,
+what is here opens and the rest fails at once (`ENETUNREACH`). Whatever writes is `EROFS`.
+`user.sherlockos.icloud.state` says `cloud`, `local`, `downloading` or `error`, as Drive's.
+
+**Apple's renderings.** Each photo's attributes `user.sherlockos.icloud.thumbnail` and
+`user.sherlockos.icloud.preview` name, relative to the mount, Apple's JPEG renderings
+(`resJPEGThumb`, `resJPEGMed`): hidden files of `.renderings`, named by a hash of the photo's
+identifier, not listed, downloaded when read. A HEIC, a video, a RAW or a photo in iCloud only is
+shown from them, without its original. The thumbnails of a folder opened are downloaded in the
+background (2,000 at most, the folder opened last first).
+
+**The cache** is the account's `photos/` folder: `albums.json`, `lists/` (each album's photos and
+the library's walk, named by a hash of the album's identifier), `files/` (originals, videos and
+renderings under numbers of ours) and `index.json`. Its room is Drive's rule, counted apart: the
+oldest content is freed first past 10 % of the disk's free room (at least 1 GiB, at most
+50 GiB). « Libérer de l'espace » frees the originals and videos and keeps the renderings, so that
+the library still shows offline.
+
+## Photos iCloud in Evidence
+
+`desktop/evidence/src/icloud.rs`, `app/icloud.rs`, `view/icloud.rs` (lot IC-09).
+
+- **The sidebar's « iCloud »** has « Photos iCloud » under « iCloud Drive », always there, with
+  the eight petals of Photos; the path bar starts at « Photos iCloud ».
+- **The grid** is the presentation of every folder there until the user chooses another one, as
+  Photos shows a library. The thumbnails and the preview (the gallery's large picture, Quick
+  Look) come from Apple's renderings: a HEIC needs no decoder, a video shows its picture, and
+  nothing downloads the original.
+- **The menu** keeps what reads and what copies out: « Ouvrir », « Ouvrir avec », « Demander à
+  Sherlock », « Télécharger maintenant », « Libérer de l'espace », « Copier », « Copier dans
+  Images » (the selection copied into the Pictures folder through the transfers, as iCloud for
+  Windows downloads), « Copier le chemin », « Propriétés ». Cut, paste, rename, duplicate,
+  compress, tags, a new folder and delete are not offered; their keys, and a drop there, say
+  « Photos iCloud est en lecture seule : copie une photo ailleurs pour la modifier. ». A photo
+  dragged out is copied, never moved.
+- **The banner**: offline (the photos downloaded open, the others come back with the
+  connection), while iCloud indexes the library (« iCloud prépare encore ta photothèque… »), and
+  during the first walk (« Chargement de ta photothèque : 1 200 photos sur 15 000… »), read from
+  the root's attribute with each listing.
+- **Without an account**, the card « Tes photos iCloud, dans Evidence » and « Se connecter au
+  compte Apple ».
+
 ## Control Room, « Compte Apple »
 
 Lot IC-05. « Appareils Apple » is always in the sidebar now; its first card is the account
@@ -282,10 +395,17 @@ every few seconds while it shows, never starts the service, and says:
   connection lasts until the end of the session. « Se déconnecter » asks first what it deletes.
 - **Blocked**: ADP, the web access off or new terms said with the steps on the iPhone, and
   « Réessayer »; Apple refusing, with the 15 minutes.
+- **ADP** (lot IC-10): what it blocks, « Demander l'approbation sur l'iPhone » (on a line of
+  its own in a narrow window), and the other way out, ADP turned off on the iPhone then
+  « Réessayer », with the web access kept on either way. While the approval is awaited:
+  « Approuve la demande sur ton iPhone… » with what to touch there and the five minutes. Not
+  approved in time, « La demande n'a pas été approuvée »; an approval Apple ended, that it
+  expired. Both offer the request again.
 - **The session ended**: the password alone, no code.
 
 The search finds the card with « icloud », « compte », « apple »… (`Setting::AppleAccount`).
-`scenarios::captures_of_the_apple_account` draws the four states.
+`scenarios::captures_of_the_apple_account` draws the four states, then ADP's: blocked, the
+approval awaited, not given and expired (`apple-account-adp-*`).
 
 ## Calendars (CalDAV)
 
@@ -414,6 +534,12 @@ password, an unknown account, the two SRP protocols, an account with and without
 factor, trusted devices or a text message only, a good, a wrong and an expired code, a good one
 answered with a 409, too many tries, a locked account, a security key only, new terms, ADP, the
 web access off, Apple refusing, a web session and tokens that expire. It records every request.
+ADP's approval (`FakeConsent`): the request sent or not to a device, the user approving after a
+few polls, refusing or not answering, the cookies uploaded after a few `requestPCS`, a failure
+it does not explain, and the approval ended (`expire`); with ADP on, the fake drive and library
+answer only with the cookies given. `tests/approval.rs` covers each, and `icloud-agent`'s
+`tests/approval.rs` the service: asked, awaited, approved, given up after 5 minutes, expired at
+the renewal and asked again, a Drive call that meets the end.
 
 The fake drive (`fake_drive.rs`) holds a tree in memory (« Documents/Notes.txt », and
 « Café.txt » named in NFD), answers the listing, the download's address and bytes, the three
@@ -456,6 +582,14 @@ the listing, the modes, the size without blocks, the state attribute, a file rea
 sent, a folder made, a move, offline; it needs `/dev/fuse` and `fusermount3`, which SherlockOS
 and the CI have, and says so without them.
 
+`desktop/icloud-agent/tests/photos.rs` runs Photos iCloud's file system against the fake
+library without mounting: the tree by month, the smart albums and the albums, a download once then
+the cache, the renderings without the original, the thumbnails of a folder opened, offline from
+the cache after a restart, an address expired and photos deleted, a new photo named apart, a
+library still indexing, « Télécharger maintenant » on an album, « Libérer de l'espace » and the
+room. `tests/fuse.rs` mounts it read only and goes through the kernel: the listing, the modes,
+the attributes, a rendering and an original read, `EROFS` on every write, offline.
+
 The fake CalDAV (`fake_dav.rs`) answers as iCloud does: the principal under `/caldav/`, the
 home on another « host » (`/caldav-p42/1234567890/calendars/`), unprefixed `DAV:` elements,
 colours with their opacity, `calendar-data` escaped. It holds « Maison » (a dinner on
@@ -483,3 +617,8 @@ steps.
 plays a folder named as the mount, its states given by the test: the section, the path bar, the
 marks, the menu as the states allow, the question before deleting, the banner offline and the card
 without an account; captures `evidence-icloud-{drive,menu,offline,card}-{dark,light}`.
+`icloud_photos_shows_its_grid_its_menu_its_banners_and_its_card` plays Photos iCloud with
+renderings drawn by the test: the grid by default, the thumbnails of photos in iCloud only, the
+gallery's large picture of a HEIC, the menu without what writes, a deletion refused, the banner
+of the first walk and the card; captures
+`evidence-icloud-photos-{grid,menu,gallery,loading,card}-{dark,light}`.

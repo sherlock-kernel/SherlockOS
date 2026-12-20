@@ -20,6 +20,15 @@ pub const LIST_WIDTH: f32 = 320.0;
 pub const ROW_HEIGHT: f32 = 62.0;
 pub const AVATAR: f32 = 38.0;
 pub const AVATAR_LARGE: f32 = 88.0;
+/// « Contacts »: the list's width, a row's height and its avatar, a section letter's height,
+/// the index of the letters (its width, its tallest), the card's widest.
+pub const CONTACT_LIST_WIDTH: f32 = 340.0;
+pub const CONTACT_ROW: f32 = 52.0;
+pub const CONTACT_AVATAR: f32 = 34.0;
+pub const LETTER_HEIGHT: f32 = 28.0;
+pub const INDEX_WIDTH: f32 = 18.0;
+pub const INDEX_MAX_HEIGHT: f32 = 27.0 * 18.0;
+pub const CONTACT_CARD_WIDTH: f32 = 520.0;
 /// A page's padding (vertical, horizontal), and the gap under its head.
 pub const PAGE_PADDING: (f32, f32) = (18.0, 20.0);
 pub const PAGE_GAP: f32 = metrics::GAP_SECTION;

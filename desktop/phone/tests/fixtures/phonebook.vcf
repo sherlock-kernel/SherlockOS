@@ -4,6 +4,9 @@ FN:Claire Martin
 N:Martin;Claire;;;
 TEL;TYPE=CELL:+33 6 12 34 56 78
 TEL;TYPE=HOME:01 23 45 67 89
+item1.EMAIL;TYPE=INTERNET:claire@example.org
+EMAIL;TYPE=WORK:mailto:c.martin@example.com
+EMAIL:claire@example.org
 PHOTO;ENCODING=b;TYPE=JPEG:/9j/4AAQSkZJRgABAQAAAQABAAD
   /2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIx
 END:VCARD

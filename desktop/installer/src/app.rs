@@ -13,8 +13,7 @@ use iced::{
 use install_engine::Step;
 use install_engine::disks::{Disk, Kind};
 use install_engine::plan::{KEYBOARDS, Language};
-use install_engine::probe::{self, Probe};
-use install_engine::steps::WindowsState;
+use install_engine::probe::Probe;
 use lock::app::Mascot;
 use lock::background::{Picture, Pictures};
 use sherlock_3d::{Cut, Mood, Sherlock3d};
@@ -26,6 +25,7 @@ use sherlock_ui::motion::Animation;
 use sherlock_ui::{color, component, t, texts, typography};
 use std::path::PathBuf;
 
+use crate::beside;
 use crate::failure::{Failure, Said};
 use crate::keys::{self, Press};
 use crate::model::{self, Choices, DiskMode, Link, Page, Problem};
@@ -58,12 +58,12 @@ pub enum Message {
     Typed(String),
     /// How SherlockOS goes on the disk.
     Mode(DiskMode),
-    /// Windows read by `sherlockos-install probe`.
-    Probed(Result<Probe, Failure>),
+    /// The disk's systems and free space read by `sherlockos-install probe`, for that disk.
+    Probed(PathBuf, Result<Probe, Failure>),
     /// Encrypt SherlockOS's partition, or not.
     Encrypt(bool),
-    /// The slider of Windows' size, from its least to its most, 0 to 100.
-    WindowsShare(u8),
+    /// The slider of the other system's size, from its least to its most, 0 to 100.
+    Share(u8),
     /// A key no control took (`keys::press`).
     Key(Press),
     Next,
@@ -159,8 +159,12 @@ pub struct Installer {
     typed: String,
     /// The encrypted disk's recovery key, shown on the last page only.
     recovery: Option<String>,
-    /// Windows as the engine read it, beside Windows.
+    /// The chosen disk's systems and free space as the engine read them (lot S-41c).
     probe: Option<Result<Probe, Failure>>,
+    /// The way onto the disk was chosen by a click, not by the probe's default.
+    mode_chosen: bool,
+    /// « À côté de Pop!_OS », the label of the choice beside the other system.
+    beside_label: String,
     /// « Détails » is unfolded under the failure shown.
     details: bool,
     mascot: Option<Mascot>,
@@ -200,6 +204,8 @@ impl Installer {
             typed: String::new(),
             recovery: None,
             probe: None,
+            mode_chosen: false,
+            beside_label: t!("installer-disk-mode-other"),
             details: false,
             mascot: None,
             stills: Vec::new(),
@@ -333,6 +339,31 @@ impl Installer {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        let task = self.answer(message);
+        // « À côté de Pop!_OS », in the language and for the disk of the moment, kept here for
+        // the view to borrow.
+        self.beside_label = match self.other_name() {
+            Some(name) => t!("installer-disk-mode-beside", name = name),
+            None => t!("installer-disk-mode-other"),
+        };
+        task
+    }
+
+    /// The name of the system kept beside SherlockOS: its real name once read, Windows or
+    /// Linux before; `None` when the disk holds neither.
+    fn other_name(&self) -> Option<String> {
+        if let Some(system) = self.beside_target() {
+            return Some(system.name);
+        }
+        let disk = self.choices.disk.as_ref()?;
+        if disk.has_windows() {
+            Some("Windows".to_owned())
+        } else {
+            disk.has_linux().then(|| "Linux".to_owned())
+        }
+    }
+
+    fn answer(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Frame(at) => self.now = at.saturating_duration_since(self.start),
             Message::Mascot(mascot) => {
@@ -362,10 +393,11 @@ impl Installer {
             Message::Disks(disks, raid) => {
                 self.intel_raid = raid;
                 // One disk only: it is chosen for you, as macOS does.
-                if disks.len() == 1 && self.choices.disk.is_none() {
-                    self.choices.disk = disks.first().cloned();
-                }
+                let only = disks.len() == 1 && self.choices.disk.is_none();
                 self.disks = disks;
+                if only {
+                    return self.answer(Message::Disk(0));
+                }
             }
             Message::Net(change) => return self.net.update(change),
             Message::Language(language) => {
@@ -385,8 +417,11 @@ impl Installer {
             Message::Disk(index) => {
                 self.choices.disk = self.disks.get(index).cloned();
                 self.choices.mode = DiskMode::Erase;
-                self.choices.windows = None;
+                self.choices.shrink = None;
                 self.probe = None;
+                self.mode_chosen = false;
+                // What the disk holds is read at once: the page offers to keep it.
+                return self.probe_disk();
             }
             Message::FullName(name) => self.choices.set_full_name(name),
             Message::User(user) => self.choices.set_user(user),
@@ -397,31 +432,45 @@ impl Installer {
             Message::Typed(typed) => self.typed = typed,
             Message::Mode(mode) => {
                 self.choices.mode = mode;
-                self.choices.windows = None;
-                if let (DiskMode::Beside, Some(disk)) = (mode, &self.choices.disk) {
-                    self.probe = None;
-                    self.details = false;
-                    let device = disk.path.clone();
-                    return lock::in_background(
-                        "probe",
-                        move || Some(system::probe(&device)),
-                        |probe| probe.map(Message::Probed),
-                    );
+                self.mode_chosen = true;
+                self.choices.shrink = None;
+                match self.probe {
+                    // Read again after a failure (the question of the password closed).
+                    Some(Err(_)) if mode != DiskMode::Erase => {
+                        self.probe = None;
+                        return self.probe_disk();
+                    }
+                    Some(Ok(_)) if mode == DiskMode::Beside => self.advise(),
+                    _ => {}
                 }
             }
             Message::Encrypt(encrypt) => self.choices.encrypt = encrypt,
-            Message::Probed(probe) => {
+            Message::Probed(device, probe) => {
+                // A disk chosen since: its own answer comes.
+                if self.choices.disk.as_ref().map(|d| &d.path) != Some(&device) {
+                    return Task::none();
+                }
                 self.probe = Some(probe);
-                self.choices.windows = None;
-                // The advised size first: SherlockOS 64 GiB when the disk allows it.
-                if let Some((windows, _, _, advised)) = self.beside_range() {
-                    self.choices.windows = Some((windows.partition, advised));
+                self.choices.shrink = None;
+                // Kept by default, as Ubuntu's « À côté de » is: the other system when it has
+                // room, else the free space, else the disk erased, which says what it erases.
+                if !self.mode_chosen {
+                    self.choices.mode = if self.beside_range().is_some() {
+                        DiskMode::Beside
+                    } else if self.free_possible() {
+                        DiskMode::Free
+                    } else {
+                        DiskMode::Erase
+                    };
+                }
+                if self.choices.mode == DiskMode::Beside {
+                    self.advise();
                 }
             }
-            Message::WindowsShare(share) => {
-                if let Some((windows, least, most, _)) = self.beside_range() {
+            Message::Share(share) => {
+                if let Some((system, least, most, _)) = self.beside_range() {
                     let bytes = least + (most - least) / 100 * u64::from(share.min(100));
-                    self.choices.windows = Some((windows.partition, bytes));
+                    self.choices.shrink = Some((system.partition, bytes));
                 }
             }
             Message::Next => match self.leave() {
@@ -528,12 +577,69 @@ impl Installer {
         }
     }
 
-    /// Beside Windows: its partition, and the least, most and advised sizes it may keep.
-    fn beside_range(&self) -> Option<(probe::Windows, u64, u64, u64)> {
-        let windows = self.probe.as_ref()?.as_ref().ok()?.windows.first()?.clone();
-        let free = self.free_room();
-        let (least, most, advised) = probe::windows_range(&windows, self.minimum, free)?;
-        Some((windows, least, most, advised))
+    /// The chosen disk's systems and free space, once read.
+    fn probed(&self) -> Option<&Probe> {
+        self.probe.as_ref()?.as_ref().ok()
+    }
+
+    /// `sherlockos-install probe` on the chosen disk, off the interface's thread. A blank disk
+    /// has nothing to keep.
+    fn probe_disk(&mut self) -> Task<Message> {
+        self.details = false;
+        let Some(disk) = self.choices.disk.as_ref().filter(|d| !d.is_blank()) else {
+            return Task::none();
+        };
+        let device = disk.path.clone();
+        lock::in_background(
+            "probe",
+            move || {
+                let probe = system::probe(&device);
+                Some((device, probe))
+            },
+            |probe| probe.map(|(device, probe)| Message::Probed(device, probe)),
+        )
+    }
+
+    /// The advised size first: SherlockOS 64 GiB when the disk allows it.
+    fn advise(&mut self) {
+        self.choices.shrink = self
+            .beside_range()
+            .map(|(system, _, _, advised)| (system.partition, advised));
+    }
+
+    /// The system « À côté de » shrinks, or why none can be (`beside::target`).
+    fn beside_target(&self) -> Option<beside::System> {
+        let probe = self.probed()?;
+        beside::target(probe, self.minimum, self.free_room())
+    }
+
+    /// Beside another system: the one shrunk, and the least, most and advised sizes it may keep.
+    fn beside_range(&self) -> Option<(beside::System, u64, u64, u64)> {
+        let probe = self.probed()?;
+        let disk = self.choices.disk.as_ref()?;
+        if beside::disk_refusal(probe, disk).is_some() {
+            return None;
+        }
+        let system = self.beside_target()?;
+        let (least, most, advised) = beside::range(&system, self.minimum, self.free_room())?;
+        Some((system, least, most, advised))
+    }
+
+    /// The name of a system kept beside SherlockOS that starts with Secure Boot on, for the
+    /// summary's warning; `Some("")` when only the firmware says it is on.
+    fn secure_boot_kept(&self) -> Option<String> {
+        if self.choices.mode == DiskMode::Erase {
+            return None;
+        }
+        beside::secure_boot_system(self.probed()?)
+    }
+
+    /// Whether « Dans l'espace libre » can hold SherlockOS.
+    fn free_possible(&self) -> bool {
+        match (self.probed(), &self.choices.disk) {
+            (Some(probe), Some(disk)) => beside::free_possible(probe, disk, self.minimum),
+            _ => false,
+        }
     }
 
     /// The chosen disk's room that no partition holds.
@@ -544,19 +650,22 @@ impl Installer {
         })
     }
 
-    /// SherlockOS's room beside Windows kept at `kept` bytes: what the shrink makes, and the
+    /// SherlockOS's room beside a system kept at `kept` bytes: what the shrink makes, and the
     /// disk's free room, as the bar after shows.
-    fn sherlockos_room(&self, windows: &probe::Windows, kept: u64) -> u64 {
-        windows.bytes.saturating_sub(kept) + self.free_room()
+    fn sherlockos_room(&self, system: &beside::System, kept: u64) -> u64 {
+        system.bytes.saturating_sub(kept) + self.free_room()
     }
 
-    /// Whether the forward button acts: not beside Windows while Windows is refused or the
-    /// disk has no room, there being nothing to choose then (the other pages say what is
-    /// missing when it is pressed).
+    /// Whether the forward button acts: not beside another system while it is refused or the
+    /// disk has no room, nor in a free space too small, there being nothing to choose then (the
+    /// other pages say what is missing when it is pressed).
     pub fn can_go_forward(&self) -> bool {
         let beside_unread = self.page == Page::Disk
-            && self.choices.mode == DiskMode::Beside
-            && self.choices.windows.is_none();
+            && match self.choices.mode {
+                DiskMode::Beside => self.choices.shrink.is_none(),
+                DiskMode::Free => !self.free_possible(),
+                DiskMode::Erase => false,
+            };
         let offline = self.page == Page::Network && self.leave().is_err();
         !(beside_unread || offline)
     }
@@ -768,7 +877,7 @@ impl Installer {
             Problem::ShortPassword => t!("installer-account-short"),
             Problem::PasswordsDiffer => t!("installer-account-differ"),
             Problem::BadHostname => t!("installer-account-bad-hostname"),
-            Problem::NoWindowsSize => t!("installer-beside-no-size"),
+            Problem::NoSize => t!("installer-beside-no-size"),
         }
     }
 
@@ -874,8 +983,8 @@ impl Installer {
                 Message::Disk(index),
             ));
         }
-        let beside_possible = self.choices.disk.as_ref().is_some_and(Disk::has_windows);
         let mode = self.choices.mode;
+        let kept = self.choices.disk.as_ref().is_some_and(|d| !d.is_blank());
         let modes = component::segmented(vec![
             (
                 Tr("installer-disk-mode-erase").get(),
@@ -883,9 +992,16 @@ impl Installer {
                 Some(Message::Mode(DiskMode::Erase)),
             ),
             (
-                Tr("installer-disk-mode-beside").get(),
+                self.beside_label.as_str(),
                 mode == DiskMode::Beside,
-                beside_possible.then_some(Message::Mode(DiskMode::Beside)),
+                self.other_name()
+                    .is_some()
+                    .then_some(Message::Mode(DiskMode::Beside)),
+            ),
+            (
+                Tr("installer-disk-mode-free").get(),
+                mode == DiskMode::Free,
+                kept.then_some(Message::Mode(DiskMode::Free)),
             ),
         ]);
         let mut page = column![].spacing(ui::ROW_GAP * 2.0);
@@ -914,13 +1030,17 @@ impl Installer {
                 }
                 DiskMode::Erase => {}
                 DiskMode::Beside => page = page.push(self.beside()),
+                DiskMode::Free => page = page.push(self.free()),
             }
-            let windows = match mode {
-                DiskMode::Beside => self.choices.windows.clone(),
-                DiskMode::Erase => None,
+            let names = self.probed().map(beside::names).unwrap_or_default();
+            let after = match (mode, &self.choices.shrink) {
+                (DiskMode::Erase, _) => Some(After::Erase),
+                (DiskMode::Beside, Some(shrink)) => Some(After::Shrink(shrink)),
+                (DiskMode::Free, _) if self.free_possible() => Some(After::Free),
+                _ => None,
             };
-            if mode == DiskMode::Erase || windows.is_some() {
-                page = page.push(before_after(disk, windows.as_ref()));
+            if let Some(after) = after {
+                page = page.push(before_after(disk, after, &names));
             }
         }
         // Encryption, ticked by default on a laptop (ADR 0050).
@@ -948,56 +1068,103 @@ impl Installer {
         page.into()
     }
 
-    /// Beside Windows: what the engine read, the refusals in plain words, or the slider.
-    fn beside(&self) -> Element<'_, Message> {
+    /// The disk being read: a spinner; or its reading failed, the failure and its details.
+    fn probing(&self) -> Option<Element<'_, Message>> {
         let palette = color::palette();
-        let refusal = |key: &'static str| -> Element<'_, Message> {
-            text(Tr(key).get()).color(palette.salmon_text).into()
-        };
-        let windows = match &self.probe {
-            None => {
-                return row![
+        match &self.probe {
+            None => Some(
+                row![
                     component::spinner(ui::CHOICE_ICON),
                     text(Tr("installer-beside-probing").get()).color(palette.text_secondary),
                 ]
                 .spacing(ui::ROW_GAP)
                 .align_y(Alignment::Center)
+                .into(),
+            ),
+            Some(Err(failure)) => Some(component::failure(
+                failure.sentence(),
+                failure.raw.as_deref(),
+                self.details,
+                Message::Details,
+            )),
+            Some(Ok(_)) => None,
+        }
+    }
+
+    /// Why SherlockOS cannot go beside anything on the disk (MBR, no EFI partition), in plain
+    /// words.
+    fn disk_refused(&self) -> Option<Element<'_, Message>> {
+        let refusal = beside::disk_refusal(self.probed()?, self.choices.disk.as_ref()?)?;
+        let key = match refusal {
+            beside::DiskRefusal::NotGpt => "installer-beside-not-gpt",
+            beside::DiskRefusal::NoEfi => "installer-beside-no-efi",
+        };
+        Some(
+            text(Tr(key).get())
+                .color(color::palette().salmon_text)
+                .into(),
+        )
+    }
+
+    /// Beside another system: what the engine read, the refusals in plain words, or the slider.
+    fn beside(&self) -> Element<'_, Message> {
+        let palette = color::palette();
+        if let Some(waiting) = self.probing() {
+            return waiting;
+        }
+        if let Some(refused) = self.disk_refused() {
+            return refused;
+        }
+        let Some(system) = self.beside_target() else {
+            return text(Tr("installer-beside-none").get())
+                .color(palette.salmon_text)
                 .into();
-            }
-            Some(Err(failure)) => {
-                return component::failure(
-                    failure.sentence(),
-                    failure.raw.as_deref(),
-                    self.details,
-                    Message::Details,
-                );
-            }
-            Some(Ok(probe)) => probe.windows.first(),
         };
-        let Some(windows) = windows else {
-            return refusal("installer-beside-no-room");
-        };
-        match windows.state {
-            WindowsState::BitLocker => return refusal("installer-beside-bitlocker"),
-            WindowsState::Hibernated => return refusal("installer-beside-hibernated"),
-            WindowsState::Unclean => return refusal("installer-beside-unclean"),
-            WindowsState::Ready => {}
+        let name = system.name.clone();
+        if let Some(refusal) = system.refusal {
+            let line = match refusal {
+                beside::Refusal::BitLocker => t!("installer-beside-bitlocker"),
+                beside::Refusal::WindowsHibernated => t!("installer-beside-hibernated"),
+                beside::Refusal::WindowsUnclean => t!("installer-beside-unclean"),
+                beside::Refusal::Hibernated => t!("installer-beside-linux-hibernated", name = name),
+                beside::Refusal::Unclean => t!("installer-beside-linux-unclean", name = name),
+                beside::Refusal::Encrypted => t!("installer-beside-encrypted", name = name),
+                beside::Refusal::Lvm => t!("installer-beside-lvm", name = name),
+                beside::Refusal::Xfs => t!("installer-beside-xfs", name = name),
+                beside::Refusal::Unknown => t!("installer-beside-unknown", name = name),
+                beside::Refusal::NoRoom => t!("installer-beside-no-room", name = name),
+            };
+            return text(line).color(palette.salmon_text).into();
         }
         let (Some((_, least, most, advised)), Some((_, kept))) =
-            (self.beside_range(), self.choices.windows.as_ref())
+            (self.beside_range(), self.choices.shrink.as_ref())
         else {
-            return refusal("installer-beside-no-room");
+            return text(t!("installer-beside-no-room", name = name))
+                .color(palette.salmon_text)
+                .into();
         };
         let share = ((kept - least) * 100 / (most - least).max(1)).min(100) as u8;
-        let sherlockos = self.sherlockos_room(windows, *kept);
-        let advised = self.sherlockos_room(windows, advised);
+        let sherlockos = self.sherlockos_room(&system, *kept);
+        let advised = self.sherlockos_room(&system, advised);
+        // Windows checks its disk at its next start; a Linux system starts as before, from
+        // SherlockOS's menu.
+        let warning = if system.windows {
+            t!("installer-beside-shrink", size = texts::size(*kept))
+        } else {
+            t!(
+                "installer-beside-shrink-linux",
+                name = name.clone(),
+                size = texts::size(*kept)
+            )
+        };
         column![
-            component::slider(share, Some(Message::WindowsShare)),
+            component::slider(share, Some(Message::Share)),
             // The sizes and the advice on one line, the page holding at 1080 lines.
             row![
                 text(t!(
                     "installer-beside-sizes",
-                    windows = texts::size(*kept),
+                    name = name,
+                    kept = texts::size(*kept),
                     sherlockos = texts::size(sherlockos)
                 ))
                 .color(palette.text_secondary),
@@ -1008,11 +1175,34 @@ impl Installer {
             .spacing(ui::LEGEND_GAP)
             .align_y(Alignment::Center),
             // No icon: sherlock-ui has no warning one yet, and a bin would say « deleted ».
-            text(t!("installer-beside-shrink", size = texts::size(*kept)))
-                .color(palette.salmon_text),
+            text(warning).color(palette.salmon_text),
         ]
         .spacing(ui::TEXT_GAP)
         .into()
+    }
+
+    /// In the free space: what it holds, or why it cannot hold SherlockOS.
+    fn free(&self) -> Element<'_, Message> {
+        let palette = color::palette();
+        if let Some(waiting) = self.probing() {
+            return waiting;
+        }
+        if let Some(refused) = self.disk_refused() {
+            return refused;
+        }
+        let free = self.probed().map_or(0, |p| p.free);
+        if free < self.minimum {
+            return text(t!(
+                "installer-free-small",
+                free = texts::size(free),
+                size = texts::size(self.minimum)
+            ))
+            .color(palette.salmon_text)
+            .into();
+        }
+        text(t!("installer-free-kept", size = texts::size(free)))
+            .color(palette.text_secondary)
+            .into()
     }
 
     fn account(&self) -> Element<'_, Message> {
@@ -1075,13 +1265,19 @@ impl Installer {
         let palette = color::palette();
         let disk = self.choices.disk.as_ref();
         let disk_line = disk.map(disk_name).unwrap_or_default();
-        let erase = match (&self.choices.mode, &self.choices.windows) {
-            (DiskMode::Beside, Some((_, kept))) => {
-                t!("installer-summary-shrink", size = texts::size(*kept))
-            }
+        let erase = match (&self.choices.mode, &self.choices.shrink) {
+            (DiskMode::Beside, Some((_, kept))) => t!(
+                "installer-summary-shrink",
+                name = self.beside_target().map(|s| s.name).unwrap_or_default(),
+                size = texts::size(*kept)
+            ),
+            (DiskMode::Free, _) => t!(
+                "installer-summary-free",
+                size = texts::size(self.probed().map_or(0, |p| p.free))
+            ),
             _ => t!("installer-summary-erase", disk = disk_line.clone()),
         };
-        let destructive = column![
+        let mut destructive = column![
             component::section_label(Tr("installer-summary-destructive").get()),
             row![
                 component::icon(Icon::Trash, ui::CHOICE_ICON, palette.salmon_text),
@@ -1091,6 +1287,15 @@ impl Installer {
             .align_y(Alignment::Center),
         ]
         .spacing(ui::TEXT_GAP);
+        // A system kept that starts with Secure Boot on: SherlockOS needs it off (ADR 0059).
+        if let Some(name) = self.secure_boot_kept() {
+            let line = if name.is_empty() {
+                t!("installer-summary-secure-boot-on")
+            } else {
+                t!("installer-summary-secure-boot", name = name)
+            };
+            destructive = destructive.push(text(line).color(palette.text_secondary));
+        }
         let language = Tr(match self.choices.language {
             Language::Fr => "installer-language-fr",
             Language::En => "installer-language-en",
@@ -1216,7 +1421,7 @@ impl Installer {
             Page::Summary => {
                 let label = match self.choices.mode {
                     DiskMode::Erase => "installer-install-erase",
-                    DiskMode::Beside => "installer-install",
+                    DiskMode::Beside | DiskMode::Free => "installer-install",
                 };
                 let install = component::danger_button(Tr(label).get(), Some(Message::Install));
                 return buttons
@@ -1322,14 +1527,31 @@ pub(crate) fn choice_style(chosen: bool, status: button::Status) -> button::Styl
 /// A part of the disk's bars: its bytes, its color and its name in the legend.
 type Part = (u64, color::Color, String);
 
-/// The parts of the disk before and after: Windows' data partition at the size kept, under the
-/// same name as the slider and the warning give its size, its small partitions under their own.
-fn disk_parts(disk: &Disk, windows: Option<&(PathBuf, u64)>) -> (Vec<Part>, Vec<Part>) {
+/// SherlockOS's place on the disk after the installation, for the bar after.
+#[derive(Debug, Clone, Copy)]
+enum After<'a> {
+    /// The disk erased: EFI and SherlockOS alone.
+    Erase,
+    /// A system's partition shrunk to the size kept, SherlockOS in what is left free.
+    Shrink(&'a (PathBuf, u64)),
+    /// The free space taken, nothing shrunk.
+    Free,
+}
+
+/// The parts of the disk before and after: the shrunk system's partition at the size kept,
+/// under the same name as the slider and the warning give its size (`names`, the probe's:
+/// « Pop!_OS »), Windows' small partitions under their own.
+fn disk_parts(
+    disk: &Disk,
+    after: After<'_>,
+    names: &[(PathBuf, String)],
+) -> (Vec<Part>, Vec<Part>) {
     let palette = color::palette();
     let total = disk.bytes.max(1);
     // Each part: its share of the disk, its color, its name and size for the legend.
     let mut parts: Vec<Part> = Vec::new();
     for part in &disk.partitions {
+        let named = names.iter().find(|(path, _)| *path == part.path);
         let (fill, name) = match part.kind {
             Kind::Windows => (palette.blue, "Windows".to_owned()),
             Kind::Efi => (palette.blue_dark, "EFI".to_owned()),
@@ -1343,6 +1565,12 @@ fn disk_parts(disk: &Disk, windows: Option<&(PathBuf, u64)>) -> (Vec<Part>, Vec<
             ),
             _ => (palette.divider, Tr("installer-disk-other").get().to_owned()),
         };
+        let fill = match (named, part.kind) {
+            (Some(_), Kind::Windows | Kind::Linux) => fill,
+            (Some(_), _) => palette.amber,
+            (None, _) => fill,
+        };
+        let name = named.map_or(name, |(_, n)| n.clone());
         parts.push((part.bytes, fill, name));
     }
     let used: u64 = parts.iter().map(|(bytes, _, _)| bytes).sum();
@@ -1354,41 +1582,55 @@ fn disk_parts(disk: &Disk, windows: Option<&(PathBuf, u64)>) -> (Vec<Part>, Vec<
         ));
     }
     let efi = install_engine::steps::EFI_MIB * 1024 * 1024;
-    // Beside Windows: its partition shrunk, SherlockOS in what is left free.
-    let after = if let Some((partition, kept)) = windows {
-        let mut after: Vec<Part> = Vec::new();
-        for (part, (bytes, fill, name)) in disk.partitions.iter().zip(parts.iter().cloned()) {
-            let bytes = if part.path == *partition {
-                *kept
-            } else {
-                bytes
-            };
-            after.push((bytes, fill, name));
+    let after = match after {
+        // Beside a system: its partition shrunk, SherlockOS in what is left free.
+        After::Shrink((partition, kept)) => {
+            let mut after: Vec<Part> = Vec::new();
+            for (part, (bytes, fill, name)) in disk.partitions.iter().zip(parts.iter().cloned()) {
+                let bytes = if part.path == *partition {
+                    *kept
+                } else {
+                    bytes
+                };
+                after.push((bytes, fill, name));
+            }
+            let used: u64 = after.iter().map(|(bytes, _, _)| bytes).sum();
+            after.push((
+                total.saturating_sub(used),
+                palette.accent,
+                "SherlockOS".to_owned(),
+            ));
+            after
         }
-        let used: u64 = after.iter().map(|(bytes, _, _)| bytes).sum();
-        after.push((
-            total.saturating_sub(used),
-            palette.accent,
-            "SherlockOS".to_owned(),
-        ));
-        after
-    } else {
-        vec![
+        // In the free space: the partitions as they are, the free space SherlockOS's.
+        After::Free => {
+            let mut after = parts.clone();
+            if let Some(free) = after.get_mut(disk.partitions.len()) {
+                free.1 = palette.accent;
+                free.2 = "SherlockOS".to_owned();
+            }
+            after
+        }
+        After::Erase => vec![
             (efi, palette.blue_dark, "EFI".to_owned()),
             (
                 total.saturating_sub(efi),
                 palette.accent,
                 "SherlockOS".to_owned(),
             ),
-        ]
+        ],
     };
     (parts, after)
 }
 
-fn before_after<'a>(disk: &Disk, windows: Option<&(PathBuf, u64)>) -> Element<'a, Message> {
+fn before_after<'a>(
+    disk: &Disk,
+    after: After<'_>,
+    names: &[(PathBuf, String)],
+) -> Element<'a, Message> {
     let palette = color::palette();
     let total = disk.bytes.max(1);
-    let (parts, after) = disk_parts(disk, windows);
+    let (parts, after) = disk_parts(disk, after, names);
     let bar = |label: &'static str, parts: Vec<(u64, color::Color, String)>| {
         let mut segments = row![].spacing(ui::DISK_BAR_GAP);
         // The legend gathers the parts of one name: Windows' small partitions together.
@@ -1538,7 +1780,11 @@ mod tests {
             ],
         };
         let kept = 500 * GIB;
-        let (_, after) = disk_parts(&disk, Some(&(PathBuf::from("/dev/nvme0n1p3"), kept)));
+        let (_, after) = disk_parts(
+            &disk,
+            After::Shrink(&(PathBuf::from("/dev/nvme0n1p3"), kept)),
+            &[],
+        );
         let windows: u64 = after
             .iter()
             .filter(|(_, _, name)| name == "Windows")

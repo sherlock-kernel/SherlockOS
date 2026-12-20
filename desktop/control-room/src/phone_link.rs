@@ -50,6 +50,10 @@ pub enum State {
     Unavailable,
     /// The phone said no (contacts: « Synchroniser les contacts » off on the iPhone).
     Refused,
+    /// Notifications: the iPhone bonded over classic Bluetooth only, which ANCS does not use.
+    Classic,
+    /// Notifications: linked over LE, the iPhone's « Partager les notifications système » awaited.
+    Allow,
 }
 
 impl State {
@@ -60,6 +64,8 @@ impl State {
             "on" => Self::On,
             "unavailable" => Self::Unavailable,
             "refused" => Self::Refused,
+            "classic" => Self::Classic,
+            "allow" => Self::Allow,
             _ => Self::Waiting,
         }
     }
@@ -125,6 +131,8 @@ impl Part {
             (_, State::Unavailable) => words(texts::STATE_UNAVAILABLE),
             (Self::Contacts, State::Refused) => words(texts::STATE_CONTACTS_REFUSED),
             (_, State::Refused) => words(texts::STATE_REFUSED),
+            (_, State::Classic) => words(texts::STATE_CLASSIC),
+            (_, State::Allow) => words(texts::STATE_ALLOW),
         }
     }
 }
@@ -365,11 +373,15 @@ async fn bus(address: Option<&str>) -> zbus::Result<zbus::Connection> {
     builder.method_timeout(TIMEOUT).build().await
 }
 
-/// The service's properties and applications, when it runs: never started from here.
+/// The service's properties and applications. Started by the bus when it does not run yet
+/// (`session/org.sherlockos.Phone.service`): a session older than the update that brought it.
 pub async fn read(address: Option<String>) -> Option<Read> {
     let bus = bus(address.as_deref()).await.ok()?;
     let dbus = zbus::fdo::DBusProxy::new(&bus).await.ok()?;
     let name = zbus::names::BusName::try_from(NAME).ok()?;
+    if let Ok(known) = zbus::names::WellKnownName::try_from(NAME) {
+        let _ = dbus.start_service_by_name(known, 0).await;
+    }
     if !dbus.name_has_owner(name).await.ok()? {
         return None;
     }
@@ -589,7 +601,16 @@ mod tests {
             ..Read::default()
         };
         assert_eq!(Part::Contacts.said(&on), texts::contacts_on(312));
-        for key in ["off", "waiting", "pairing", "on", "unavailable", "refused"] {
+        for key in [
+            "off",
+            "waiting",
+            "pairing",
+            "on",
+            "unavailable",
+            "refused",
+            "classic",
+            "allow",
+        ] {
             let state = State::from_key(key);
             assert!(key == "waiting" || state != State::Waiting, "{key}");
         }

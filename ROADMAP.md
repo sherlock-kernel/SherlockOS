@@ -291,6 +291,7 @@ on the desktop, is still to be checked on the reference laptop.
 | E-42 | « Ouvrir un terminal ici » on an SSH server opens Inquiry's tab of that host, not a bare ssh: `--host <alias> --cwd <folder>` for a saved host (its key checked, its secret, its colour, its files beside it), `ssh://[user@]machine[:port]/<folder>` otherwise (lot T-25's options); IPv6 keeps `-e ssh` | Done |
 | E-45 | Addresses' `%XX` read strictly: two hexadecimal digits or the `%` kept as typed (`from_str_radix` took a sign, `%+5` became a control character); a `%XX` at the very end is read, which the tests now say (`percent_escapes_are_read_to_the_last_one`) | Done |
 | E-44 | The queue's leftovers: tried again, a transfer goes on after the items it handled (a move called off partway no longer fails with « Ce fichier n'existe plus. »); a move on one disk says it is instant, without « Pause »; the transfers not over are kept in `$XDG_STATE_HOME/sherlockos/evidence-transfers` (atomic writes) and offered again at the next start with « Reprendre » and « Abandonner », a half-written copy to the trash first | Done (#1282) |
+| E-46 | Columns sized by hand, as the Finder, the Explorer and Nautilus: the edge between two headers of the list dragged with the cursor of a width, the name taking the room left and never under its least; a double click on an edge fits the column to its content; in the columns view each column has its own edge, Alt gives them all the width; « Ajuster la largeur des colonnes » and « Largeur des colonnes par défaut » in « Présentation » for the keyboard; the widths kept per view in the views file | Done |
 | UI-12a, UI-12b | Blur behind Evidence's popups, sidebar and sheets | Done |
 
 ### Control Room
@@ -705,9 +706,9 @@ The AUR packages the user installed himself, updated after he read what changed 
 | - | Secure Boot with the machine's own keys (`sbctl`), the encrypted disk unlocked by the TPM2 | Done (#715, #765, #769) |
 | S-30 | A base and modules (Office, Gaming, Development, Creation), chosen at the installation and changed in Control Room (ADR 0060) | Done (#712, #683, #768) |
 | S-41a | Beside another Linux system, the probe: Pop!_OS, Ubuntu, Fedora, Mint… found by their `os-release` (each file system mounted read-only, nothing replayed), their layout (ext4, btrfs and its subvolumes, LUKS, LVM, XFS, swap, Pop!_OS's recovery), their least size, what starts them (systemd-boot, shim and GRUB), a hibernated or unclean system, the disk's free space, Secure Boot; tested on disk images | Done (#1394) |
-| S-41b | Beside another Linux system, the engine: ext4 shrunk (`e2fsck -f`, `resize2fs`, then the partition), btrfs shrunk mounted (`btrfs filesystem resize`), LUKS, LVM and XFS refused; SherlockOS in the free space; the CI's installation beside a Pop!_OS disk | In review |
-| S-41c | Beside another Linux system, the window: « À côté de Pop!_OS » (its real name) with the slider, « Dans l'espace libre », the refusals in plain words, the Secure Boot warning on the summary | Planned |
-| S-41d | Beside another Linux system, the boot: the EFI partition shared or SherlockOS's own, an entry of GRUB's menu for each system found (its loader chainloaded, systemd-boot included), the fallback path and the firmware's entries kept | Planned |
+| S-41b | Beside another Linux system, the engine: ext4 shrunk (`e2fsck -f`, `resize2fs`, then the partition), btrfs shrunk mounted (`btrfs filesystem resize`), LUKS, LVM and XFS refused; SherlockOS in the free space; the CI's installation beside a Pop!_OS disk | Done (#1395) |
+| S-41c | Beside another Linux system, the window: « À côté de Pop!_OS » (its real name) with the slider, « Dans l'espace libre », the refusals in plain words, the Secure Boot warning on the summary | Done (#1400) |
+| S-41d | Beside another Linux system, the boot: the EFI partition shared or SherlockOS's own, an entry of GRUB's menu for each system found (its loader chainloaded, systemd-boot included), the fallback path and the firmware's entries kept | In review |
 
 ## Wireless earbuds
 
@@ -795,8 +796,8 @@ FUSE, the state of each file, a fake iCloud server for every test.
 | IC-06 | The FUSE file system of iCloud Drive: the tree from the cache, a file downloaded when opened, sent when closed, the state of each file as an extended attribute, the cache's room, offline | Done (#1392) |
 | IC-07 | Evidence: the « iCloud » section with « iCloud Drive », the state of each file, « Télécharger maintenant », « Conserver le téléchargement », « Libérer de l'espace », the offline banner, the onboarding card | Done (#1424) |
 | IC-08 | iCloud Photos' calls: the library by pages, the smart albums, the user's albums, the originals, the Live Photos' videos, the renderings; against the fake server | Done (#1391) |
-| IC-09 | « Photos iCloud » in the file system and Evidence: « Photothèque » by month, « Favoris », « Vidéos », the albums, thumbnails from Apple's renderings, HEIC and Live Photos | Planned |
-| IC-10 | Advanced Data Protection: the approval on a trusted device (`enableDeviceConsentForPCS`, `requestPCS`), asked again when it expires | Planned |
+| IC-09 | « Photos iCloud » in the file system and Evidence: « Photothèque » by month, « Favoris », « Vidéos », the albums, thumbnails from Apple's renderings, HEIC and Live Photos | Done (#1428) |
+| IC-10 | Advanced Data Protection: the approval on a trusted device (`enableDeviceConsentForPCS`, `requestPCS`), asked again when it expires | Done (#1431) |
 | IC-11 | Calendars: CalDAV with an app-specific password, the events in the bar's calendar panel | Done (#1418) |
 | IC-12 | Contacts: CardDAV with the same password, in the launcher's search | Done (#1419) |
 | IC-13 | The owner's test plan on his account (`docs/icloud-test-plan.md`) | Done (#1425) |
