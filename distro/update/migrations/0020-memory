@@ -1,0 +1,47 @@
+#!/bin/sh
+# Lot Q-330, on systems installed before it: systemd-oomd started at once (docs/memory.md). The
+# package sherlockos-base now enables it from /usr/lib (multi-user.target.wants,
+# sockets.target.wants) with its settings (oomd.conf.d), which a new start would apply; this
+# starts it now, or restarts it when it ran already, so that it reads them. A mask of the
+# administrator's (/etc/systemd/system/systemd-oomd.service to /dev/null) is left as it is. The
+# session's protections (the scores of greetd's session, of the user's manager and of its vital
+# services) take effect at the next login: the running session is not touched. Idempotent. Best
+# effort: a service that cannot start now starts with the system.
+#
+# SHERLOCKOS_ROOT, for the tests only: the folder that stands for /. SHERLOCKOS_SYSTEMCTL: the
+# program that starts the service, for the tests (nothing is started in another root otherwise).
+set -eu
+
+root="${SHERLOCKOS_ROOT:-}"
+if [ ! -f "$root/usr/lib/systemd/oomd.conf.d/50-sherlockos.conf" ]; then
+	echo "no oomd.conf.d/50-sherlockos.conf: sherlockos-base is not up to date"
+	exit 0
+fi
+if [ ! -f "$root/usr/lib/systemd/system/systemd-oomd.service" ]; then
+	echo "systemd-oomd is not installed: the kernel alone stops what fills memory"
+	exit 0
+fi
+mask="$root/etc/systemd/system/systemd-oomd.service"
+if [ -L "$mask" ] && [ "$(readlink "$mask")" = /dev/null ]; then
+	echo "systemd-oomd is masked by the administrator: left off"
+	exit 0
+fi
+systemctl="${SHERLOCKOS_SYSTEMCTL:-}"
+if [ -z "$systemctl" ]; then
+	[ -z "$root" ] || exit 0
+	systemctl=systemctl
+fi
+
+"$systemctl" daemon-reload || true
+"$systemctl" start systemd-oomd.socket >/dev/null 2>&1 || true
+if "$systemctl" is-active --quiet systemd-oomd.service; then
+	verb=restart
+else
+	verb=start
+fi
+if "$systemctl" "$verb" systemd-oomd.service >/dev/null 2>&1; then
+	echo "systemd-oomd: ${verb}ed with SherlockOS's settings"
+else
+	echo "systemd-oomd could not $verb now: it starts with the system"
+fi
+echo "the session's protections take effect at the next login"

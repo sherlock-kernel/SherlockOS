@@ -172,6 +172,12 @@ as soon as the package is updated. The migration `0018-ptrace-scope` makes sure 
 `/etc/sysctl.d` before the packages, which would still say 1; only that copy, recognised by its
 lot and its value. It never fails: a value that cannot be applied at once is at the next start.
 
+Memory full (lot Q-330, `docs/memory.md`): `sherlockos-base` enables systemd-oomd from `/usr/lib`
+with its settings, which the next start applies. The migration `0020-memory` starts it at once, or
+restarts it when it ran, so that it reads them; a mask of the administrator's stays. The session's
+scores (greetd's, the user's manager's, its vital services') take effect at the next login: the
+running session is not touched. Tested by `distro/update/tests/test-migration-memory.sh`.
+
 Until the first index is read, `/etc/pacman.d/sherlockos-mirrors` points at the folder `0`, made
 by the build: `sherlockos` without a server (no release is known when the disk is built: it is
 published after its test), `arch` at the date of `distro/arch/snapshot` the disk was built from.

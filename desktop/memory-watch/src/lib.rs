@@ -15,6 +15,8 @@
 //! `QUIET`: the kernel kills a browser's processes one by one, and oomd's and the kernel's
 //! messages can both come for the same unit.
 
+pub mod pressure;
+
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -123,6 +125,15 @@ pub fn notice(app: &str) -> (String, String) {
     )
 }
 
+/// The warning's title, body and button for the application `app` holding `bytes`.
+pub fn warning(app: &str, bytes: u64) -> (String, String, String) {
+    (
+        sherlock_ui::memory::LOW.get().to_owned(),
+        sherlock_ui::memory::heaviest(app, bytes),
+        sherlock_ui::memory::close(app),
+    )
+}
+
 /// The units already told, so that one stop gives one notification.
 #[derive(Debug, Default)]
 pub struct Told {
@@ -182,9 +193,18 @@ mod tests {
         let oomd = r#"{"MESSAGE_ID":"d989611b15e44c9dbf31e3c81256e4ed","USER_UNIT":"app-sherlockos-inquiry-a32fb520.scope"}"#;
         assert_eq!(parse(oomd).map(|kill| kill.by), Some(Killer::Oomd));
         let system = r#"{"MESSAGE_ID":"d989611b15e44c9dbf31e3c81256e4ed","UNIT":"docker.service"}"#;
-        assert_eq!(parse(system).map(|kill| kill.unit), Some("docker.service".into()));
-        assert_eq!(parse(r#"{"MESSAGE_ID":"other","USER_UNIT":"a.service"}"#), None);
-        assert_eq!(parse(r#"{"MESSAGE_ID":"fe6faa94e7774663a0da52717891d8ef"}"#), None);
+        assert_eq!(
+            parse(system).map(|kill| kill.unit),
+            Some("docker.service".into())
+        );
+        assert_eq!(
+            parse(r#"{"MESSAGE_ID":"other","USER_UNIT":"a.service"}"#),
+            None
+        );
+        assert_eq!(
+            parse(r#"{"MESSAGE_ID":"fe6faa94e7774663a0da52717891d8ef"}"#),
+            None
+        );
         assert_eq!(parse("not json"), None);
     }
 
@@ -198,7 +218,10 @@ mod tests {
             name("app-flatpak-app.zen_browser.zen-528482248.scope", &entries),
             "Zen Browser"
         );
-        assert_eq!(name("app-sherlockos-inquiry-a32fb520.scope", &entries), "Inquiry");
+        assert_eq!(
+            name("app-sherlockos-inquiry-a32fb520.scope", &entries),
+            "Inquiry"
+        );
         assert_eq!(
             name("app-sherlockos-code\\x2doss-0000002a.scope", &entries),
             "code-oss",
@@ -236,6 +259,27 @@ mod tests {
         assert_eq!(
             notice("Zen Browser").1,
             "Zen Browser was stopped to keep the system responsive"
+        );
+        set_thread_language(None);
+    }
+
+    #[test]
+    fn the_warning_names_the_heaviest_application_and_offers_to_close_it() {
+        set_thread_language(Some(Language::French));
+        assert_eq!(
+            warning("Zen Browser", 12_400_000_000),
+            (
+                "Mémoire presque saturée".to_owned(),
+                "Zen Browser utilise 12,4 Go. Fermez-la pour libérer de la mémoire : sinon le \
+                 système arrêtera l'application la plus lourde."
+                    .to_owned(),
+                "Fermer Zen Browser".to_owned()
+            )
+        );
+        set_thread_language(Some(Language::English));
+        assert_eq!(
+            warning("Zen Browser", 12_400_000_000).2,
+            "Close Zen Browser"
         );
         set_thread_language(None);
     }

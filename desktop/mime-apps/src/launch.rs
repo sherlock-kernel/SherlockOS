@@ -335,7 +335,10 @@ mod tests {
         );
         std::fs::remove_file(bin.join("choom")).unwrap();
         assert!(
-            matches!(Way::detect_with(env(None), &journal), Way::Scope { choom: None, .. }),
+            matches!(
+                Way::detect_with(env(None), &journal),
+                Way::Scope { choom: None, .. }
+            ),
             "no choom: a scope still, at the session's score"
         );
         assert_eq!(

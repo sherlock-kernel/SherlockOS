@@ -69,6 +69,7 @@ fn run(program: PathBuf, args: Vec<String>, failure: Failure) -> Task<Message> {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
     sherlock_ui::gpu::for_child(&mut command);
+    crate::quick::as_application(&mut command);
     match command.process_group(0).spawn() {
         Ok(mut child) => {
             std::thread::spawn(move || child.wait());
@@ -3363,6 +3364,7 @@ fn spawn(launch: &source::Launch) -> Result<(), String> {
         .stderr(std::process::Stdio::null());
     sherlock_ui::gpu::for_child(&mut command);
     command.env(games::client::BACKGROUND_VAR, "1");
+    crate::quick::as_application(&mut command);
     let mut child = command
         .process_group(0)
         .spawn()
