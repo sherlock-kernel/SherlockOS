@@ -192,6 +192,14 @@ package_sherlockos-shell() {
   # offers nothing unless Owly (sherlockos-hardware) says the card can.
   install -Dm644 desktop/share-agent/session/org.sherlockos.Share1.service \
     "$pkgdir/usr/share/dbus-1/services/org.sherlockos.Share1.service"
+  # The session services the session starts (earbuds, Phone Link, iCloud, Android phones): the
+  # bus starts them too on the first call, for a session older than the update that brought
+  # them, or after one gave up. A second one finds the first and stops.
+  install -Dm644 -t "$pkgdir/usr/share/dbus-1/services" \
+    desktop/earbuds/session/org.sherlockos.Earbuds.service \
+    desktop/phone/session/org.sherlockos.Phone.service \
+    desktop/icloud-agent/session/org.sherlockos.ICloud1.service \
+    desktop/android-link/session/org.sherlockos.Android1.service
   install -Dm755 desktop/compositor/session/sherlockos-session \
     "$pkgdir/usr/lib/sherlockos/sherlockos-session"
   install -Dm755 desktop/compositor/session/sherlockos-mode \
@@ -537,6 +545,9 @@ package_sherlockos-base() {
     # sound crackled under load, in games first.
     rtkit
     xdg-desktop-portal xdg-desktop-portal-gtk gnome-keyring
+    # wl-copy and wl-paste: the clipboard of command-line programs under Wayland (an image pasted
+    # into a terminal program such as Claude Code is read through wl-paste).
+    wl-clipboard
     # The accounts of Control Room's Users page, started by D-Bus when asked (lot D-26r).
     accountsservice
     noto-fonts noto-fonts-emoji inter-font ttf-jetbrains-mono

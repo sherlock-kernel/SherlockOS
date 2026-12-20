@@ -131,6 +131,14 @@ minutes instead of one and a half to three hours, and six jobs instead of fourte
 | `ci-distro.yml`: `scripts`, `packages`, `kernels`, `repository`, `image`, `install`, `upgrade` | `distro/`, `desktop/installer/`, `desktop/install-engine/`, `assets/`, `third_party/`, `TRADEMARKS.md`, `rust-toolchain.toml`, `.cargo/`, `VERSION`, `justfile`, `ci-distro.yml`, `.github/scripts/` |
 | `ci-boot.yml`: the bench steps of `test-boot` | `distro/builder/`, `distro/tests/`, `justfile`, `ci-boot.yml`, `.github/scripts/` |
 | `ci-sandbox.yml`: `sandbox-vm` (by its own `paths`, not `changes.sh`) | `desktop/sandbox-engine/`, `desktop/sandbox-guest/`, `sherlock/sherlockd/src/sandboxes_*.rs`, `distro/arch/`, `distro/kernels/build.sh`, `distro/packages/libkrun/`, `distro/packages/libkrunfw5/`, `ci-sandbox.yml`, `.github/scripts/sandbox-vm.sh` |
+| `ci-owly.yml`: `owly-hwsim` (by its own `paths`, not `changes.sh`) | `distro/packages/owly/`, `ci-owly.yml`, `.github/scripts/owly-hwsim.sh` |
+
+`owly-hwsim` runs Owly's radio modes on `mac80211_hwsim` (ADR 0081): the `owly` package's
+source at its pin and checksum, our patches applied in order, then upstream's hwsim test as root
+on an `ubuntu-22.04` machine, whose kernel still has the module. The test puts three simulated
+radios in network namespaces of their own and runs every mode, including patch 0004's
+(an access point off AWDL's channels). It loads a kernel module, so it never runs on a
+developer's machine.
 
 `sandbox-vm` boots real microVMs with Podman and `krun` in an Arch container given the runner's
 `/dev/kvm` (`docs/sandboxes.md`), on what an installed system has (lot L-40): Arch's archive at

@@ -1,7 +1,9 @@
 //! iCloud Drive in Evidence (lot IC-07, ADR 0077): the place the service `sherlockos-icloud`
 //! mounts, the state of each of its files, the account's standing, and the three requests of the
-//! menu. Evidence never speaks to Apple: it reads the mount and asks the service on the session
-//! bus (`org.sherlockos.ICloud1`).
+//! menu. Photos iCloud (lot IC-09): the library the service mounts read only beside it, its
+//! photos shown from Apple's renderings, where the library stands. Evidence never speaks to
+//! Apple: it reads the mounts and asks the service on the session bus
+//! (`org.sherlockos.ICloud1`).
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -15,6 +17,11 @@ const NAME: &str = "org.sherlockos.ICloud1";
 const PATH: &str = "/org/sherlockos/ICloud1";
 /// The extended attribute the service gives each item of the mount.
 const ATTRIBUTE: &str = "user.sherlockos.icloud.state";
+/// The attributes of a photo that name Apple's renderings, relative to the mount (lot IC-09).
+const THUMBNAIL: &str = "user.sherlockos.icloud.thumbnail";
+const PREVIEW: &str = "user.sherlockos.icloud.preview";
+/// The attribute of the library's root that tells where the library stands.
+const LIBRARY: &str = "user.sherlockos.icloud.library";
 /// How long a request of the menu may wait for the service (it answers at once).
 const TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -42,10 +49,167 @@ pub fn set_test_root(root: &Path) {
     TEST_ROOT.with(|r| *r.borrow_mut() = Some(root.to_path_buf()));
 }
 
-/// Whether `path` is in iCloud Drive: each item may be in iCloud only, and a look at its content
-/// downloads it.
+/// Where the service mounts Photos iCloud: `$XDG_RUNTIME_DIR/sherlockos-icloud/Photos iCloud`.
+pub fn photos_root() -> Option<PathBuf> {
+    #[cfg(test)]
+    if let Some(root) = TEST_PHOTOS_ROOT.with(|r| r.borrow().clone()) {
+        return Some(root);
+    }
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join("sherlockos-icloud").join("Photos iCloud"))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Photos iCloud's mount as this test thread sees it.
+    static TEST_PHOTOS_ROOT: std::cell::RefCell<Option<PathBuf>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Makes `root` Photos iCloud's mount for the tests of this thread.
+#[cfg(test)]
+pub fn set_test_photos_root(root: &Path) {
+    TEST_PHOTOS_ROOT.with(|r| *r.borrow_mut() = Some(root.to_path_buf()));
+}
+
+/// Whether `path` is in iCloud Drive or Photos iCloud: each item may be in iCloud only, and a
+/// look at its content downloads it.
 pub fn is_icloud(path: &Path) -> bool {
-    root().is_some_and(|root| path.starts_with(root))
+    root().is_some_and(|root| path.starts_with(root)) || is_photos(path)
+}
+
+/// Whether `path` is in Photos iCloud: read only, its photos shown from Apple's renderings.
+pub fn is_photos(path: &Path) -> bool {
+    photos_root().is_some_and(|root| path.starts_with(root))
+}
+
+/// The extended attribute `name` of `path`, as text, within 512 bytes.
+fn attribute(path: &Path, name: &str) -> Option<String> {
+    let file = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).ok()?;
+    let name = std::ffi::CString::new(name).ok()?;
+    let mut buffer = [0u8; 512];
+    // SAFETY: both strings end with a nul byte and live through the call; the buffer's length
+    // is the one given.
+    let read = unsafe {
+        libc::getxattr(
+            file.as_ptr(),
+            name.as_ptr(),
+            buffer.as_mut_ptr().cast(),
+            buffer.len(),
+        )
+    };
+    let read = usize::try_from(read).ok()?;
+    std::str::from_utf8(buffer.get(..read)?)
+        .ok()
+        .map(str::to_owned)
+}
+
+/// Which of Apple's renderings of a photo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Rendering {
+    /// For the grid and the gallery's strip.
+    Thumbnail,
+    /// For the preview and the gallery's large picture.
+    Preview,
+}
+
+/// Renderings the tests give to paths.
+#[cfg(test)]
+type Renderings = Mutex<std::collections::HashMap<(PathBuf, Rendering), PathBuf>>;
+#[cfg(test)]
+fn test_renderings() -> &'static Renderings {
+    static RENDERINGS: std::sync::OnceLock<Renderings> = std::sync::OnceLock::new();
+    RENDERINGS.get_or_init(Mutex::default)
+}
+
+/// Gives the photo `path` the rendering `file` for the tests.
+#[cfg(test)]
+pub fn set_test_rendering(path: &Path, which: Rendering, file: &Path) {
+    if let Ok(mut renderings) = test_renderings().lock() {
+        renderings.insert((path.to_path_buf(), which), file.to_path_buf());
+    }
+}
+
+/// Apple's JPEG rendering of the photo or video `path` of Photos iCloud, as the service names it:
+/// a thumbnail or a preview without downloading the original, a HEIC's or a video's picture
+/// without decoding it. Reading it downloads only the rendering.
+pub fn rendering(path: &Path, which: Rendering) -> Option<PathBuf> {
+    if !is_photos(path) {
+        return None;
+    }
+    #[cfg(test)]
+    if let Some(file) = test_renderings()
+        .lock()
+        .ok()
+        .and_then(|r| r.get(&(path.to_path_buf(), which)).cloned())
+    {
+        return Some(file);
+    }
+    let name = match which {
+        Rendering::Thumbnail => THUMBNAIL,
+        Rendering::Preview => PREVIEW,
+    };
+    let relative = PathBuf::from(attribute(path, name)?);
+    // Only a hidden file of the mount: never a way out of it.
+    let plain = relative
+        .components()
+        .all(|c| matches!(c, std::path::Component::Normal(_)));
+    if !plain {
+        return None;
+    }
+    Some(photos_root()?.join(relative))
+}
+
+/// Where the photo library stands, as the service tells it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Library {
+    /// Ready, or nothing said.
+    #[default]
+    Ready,
+    /// iCloud is still indexing the library: its photos come later.
+    Indexing,
+    /// The first walk of the library is under way.
+    Loading { done: u64, total: u64 },
+}
+
+impl Library {
+    fn from_id(id: &str) -> Self {
+        if id == "indexing" {
+            return Self::Indexing;
+        }
+        let loading = id.strip_prefix("loading:").and_then(|counts| {
+            let (done, total) = counts.split_once('/')?;
+            Some(Self::Loading {
+                done: done.parse().ok()?,
+                total: total.parse().ok()?,
+            })
+        });
+        loading.unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_LIBRARY: std::cell::Cell<Option<Library>> = const { std::cell::Cell::new(None) };
+}
+
+/// Makes the library stand as `library` for the tests of this thread.
+#[cfg(test)]
+pub fn set_test_library(library: Library) {
+    TEST_LIBRARY.with(|l| l.set(Some(library)));
+}
+
+/// Where the photo library stands now.
+pub fn library() -> Library {
+    #[cfg(test)]
+    if let Some(library) = TEST_LIBRARY.with(std::cell::Cell::get) {
+        return library;
+    }
+    photos_root()
+        .and_then(|root| attribute(&root, LIBRARY))
+        .map_or(Library::Ready, |id| Library::from_id(&id))
 }
 
 /// The state of a file of iCloud Drive, as the service tells it.
@@ -111,21 +275,7 @@ pub fn state(path: &Path) -> Option<FileState> {
     if let Some(state) = test_states().lock().ok().and_then(|s| s.get(path).copied()) {
         return Some(state);
     }
-    let file = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).ok()?;
-    let name = std::ffi::CString::new(ATTRIBUTE).ok()?;
-    let mut buffer = [0u8; 32];
-    // SAFETY: both strings end with a nul byte and live through the call; the buffer's length
-    // is the one given.
-    let read = unsafe {
-        libc::getxattr(
-            file.as_ptr(),
-            name.as_ptr(),
-            buffer.as_mut_ptr().cast(),
-            buffer.len(),
-        )
-    };
-    let read = usize::try_from(read).ok()?;
-    FileState::from_id(std::str::from_utf8(buffer.get(..read)?).ok()?)
+    FileState::from_id(&attribute(path, ATTRIBUTE)?)
 }
 
 /// Where the Apple account stands, for Evidence.
@@ -335,6 +485,32 @@ mod tests {
         assert_eq!(state(Path::new("/home/ada/Notes.txt")), None);
         set_test_state(&root.join("a.txt"), FileState::Kept);
         assert_eq!(state(&root.join("a.txt")), Some(FileState::Kept));
+    }
+
+    #[test]
+    fn photos_icloud_is_its_own_place_and_a_rendering_stays_in_it() {
+        let root = std::env::temp_dir().join("icloud-root-test/Photos iCloud");
+        set_test_photos_root(&root);
+        let photo = root.join("Favoris/IMG_0042.HEIC");
+        assert!(is_photos(&photo) && is_icloud(&photo));
+        assert!(!is_photos(Path::new("/home/ada/Images/IMG_0042.HEIC")));
+        assert_eq!(
+            rendering(Path::new("/home/ada/a.jpg"), Rendering::Thumbnail),
+            None
+        );
+        let thumb = root.join(".renderings/ab-thumb.jpg");
+        set_test_rendering(&photo, Rendering::Thumbnail, &thumb);
+        assert_eq!(rendering(&photo, Rendering::Thumbnail), Some(thumb));
+        assert_eq!(Library::from_id("indexing"), Library::Indexing);
+        assert_eq!(
+            Library::from_id("loading:200/1500"),
+            Library::Loading {
+                done: 200,
+                total: 1500
+            }
+        );
+        assert_eq!(Library::from_id("ready"), Library::Ready);
+        assert_eq!(Library::from_id("loading:x"), Library::Ready);
     }
 
     #[test]

@@ -1,5 +1,7 @@
 //! iCloud in Evidence (lot IC-07): the sidebar's section, the card while no Apple account is
-//! signed in, the banner while iCloud is out of reach, the state beside each file's name.
+//! signed in, the banner while iCloud is out of reach, the state beside each file's name. Photos
+//! iCloud (lot IC-09): its place under iCloud Drive, its card, the banner while iCloud prepares
+//! or loads the library.
 
 use iced::widget::{Column, column, container, row, space, text};
 use iced::{Alignment, Element, Length};
@@ -30,12 +32,14 @@ pub(crate) fn cloud_mark<'a>(entry: &Entry) -> Option<Element<'a, Message>> {
 
 impl App {
     /// The sidebar's « iCloud » (lot IC-07), after the favourites as in the Finder: « iCloud
-    /// Drive », always there; without an account it opens the card that signs in.
+    /// Drive » and « Photos iCloud » (lot IC-09), always there; without an account each opens
+    /// the card that signs in.
     pub(crate) fn icloud_section<'a>(&'a self, nav: Column<'a, Message>) -> Column<'a, Message> {
         let Some(root) = crate::icloud::root().filter(|_| self.icloud_section) else {
             return nav;
         };
-        let active = self.in_icloud();
+        let photos = self.in_photos();
+        let active = self.in_icloud() && !photos;
         // Offline, its icon says so; the files waiting to be sent are counted beside it.
         let glyph = match self.icloud.standing {
             Standing::Offline => Icon::NetworkOff,
@@ -50,7 +54,17 @@ impl App {
             active,
             Some(Message::OpenPlace(Location::Folder(root))),
         );
-        nav.push(ui::nav_section(t::ICLOUD.get())).push(item)
+        let mut nav = nav.push(ui::nav_section(t::ICLOUD.get())).push(item);
+        if let Some(library) = crate::icloud::photos_root() {
+            nav = nav.push(ui::nav_item(
+                Icon::Photos,
+                t::ICLOUD_PHOTOS,
+                None,
+                photos,
+                Some(Message::OpenPlace(Location::Folder(library))),
+            ));
+        }
+        nav
     }
 
     /// Whether the folder shown is iCloud Drive while no account is signed in: the card
@@ -63,17 +77,27 @@ impl App {
     /// « Compte Apple ».
     pub(crate) fn icloud_card(&self) -> Element<'_, Message> {
         let p = color::palette();
-        let square = container(ui::icon(Icon::Cloud, 28.0, p.accent_text))
+        let mark = match self.in_photos() {
+            true => Icon::Photos,
+            false => Icon::Cloud,
+        };
+        let square = container(ui::icon(mark, 28.0, p.accent_text))
             .center(look::SERVERS_EMPTY_MARK)
             .style(look::server_mark(p.accent_text));
         let signing = self.icloud.standing == Standing::SigningIn;
-        let (line, button) = match signing {
-            true => (t::ICLOUD_CARD_SIGNING, t::ICLOUD_OPEN_SETTINGS),
-            false => (t::ICLOUD_CARD_LINE, t::ICLOUD_CARD_SIGN_IN),
+        let photos = self.in_photos();
+        let (line, button) = match (signing, photos) {
+            (true, _) => (t::ICLOUD_CARD_SIGNING, t::ICLOUD_OPEN_SETTINGS),
+            (false, true) => (t::ICLOUD_PHOTOS_CARD_LINE, t::ICLOUD_CARD_SIGN_IN),
+            (false, false) => (t::ICLOUD_CARD_LINE, t::ICLOUD_CARD_SIGN_IN),
+        };
+        let title = match photos {
+            true => t::ICLOUD_PHOTOS_CARD_TITLE,
+            false => t::ICLOUD_CARD_TITLE,
         };
         let content = column![
             square,
-            ui::title(t::ICLOUD_CARD_TITLE.get()),
+            ui::title(title.get()),
             container(ui::description(line).align_x(Alignment::Center))
                 .max_width(look::SERVERS_EMPTY_WIDTH),
             ui::primary_button(button.get(), Some(Message::Run(Command::ICloudAccount))),
@@ -87,14 +111,22 @@ impl App {
             .into()
     }
 
-    /// Whether the banner shows above the listing: in iCloud Drive, while Apple is out of
-    /// reach, the session ended, or iCloud refuses.
+    /// Whether the banner shows above the listing: in iCloud Drive or Photos iCloud, while
+    /// Apple is out of reach, the session ended, or iCloud refuses; in Photos iCloud, while
+    /// iCloud prepares the library or its first walk is under way.
     pub(crate) fn icloud_banner_shown(&self) -> bool {
         self.in_icloud()
-            && matches!(
+            && (matches!(
                 self.icloud.standing,
                 Standing::Offline | Standing::NeedsPassword | Standing::Blocked
-            )
+            ) || self.photos_waiting())
+    }
+
+    /// In Photos iCloud, signed in, while the library is not all there yet.
+    fn photos_waiting(&self) -> bool {
+        self.in_photos()
+            && self.icloud.standing.signed_in()
+            && self.photos_library != crate::icloud::Library::Ready
     }
 
     /// Height of the banner, when it shows.
@@ -122,6 +154,27 @@ impl App {
                 t::ICLOUD_BLOCKED.get().to_owned(),
                 Some(t::ICLOUD_WHY.get()),
             ),
+            Standing::Offline if self.in_photos() => (
+                Icon::NetworkOff,
+                t::ICLOUD_PHOTOS_OFFLINE.get().to_owned(),
+                None,
+            ),
+            _ if self.photos_waiting() => match self.photos_library {
+                crate::icloud::Library::Loading { done, total } => {
+                    let region = sherlock_ui::i18n::Region::current();
+                    let count = |n: u64| region.number(n as f64, 0);
+                    (
+                        Icon::Spinner,
+                        t::icloud_photos_loading(&count(done), &count(total)),
+                        None,
+                    )
+                }
+                _ => (
+                    Icon::Photos,
+                    sherlock_ui::icloud::ERROR_INDEXING.get().to_owned(),
+                    None,
+                ),
+            },
             _ => {
                 let mut words = t::ICLOUD_OFFLINE.get().to_owned();
                 if self.icloud.pending > 0 {

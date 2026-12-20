@@ -15,7 +15,7 @@ use crate::look;
 use crate::service::{Call, CallState, Kind, Snapshot};
 
 mod calls;
-mod contacts;
+pub mod contacts;
 mod messages;
 
 impl Section {
@@ -401,18 +401,26 @@ impl App {
                 t::ANDROID_CALLS_LINE.get(),
                 true,
             ),
-            (Part::Waiting | Part::Pairing, Which::Messages) if android => (
-                Icon::Message,
-                t::ANDROID_MESSAGES_WAITING.get(),
-                t::ANDROID_MESSAGES_WAITING_LINE.get(),
-                false,
-            ),
-            (Part::Waiting | Part::Pairing, Which::Contacts) if android => (
-                Icon::Person,
-                t::ANDROID_CONTACTS_WAITING.get(),
-                t::ANDROID_CONTACTS_WAITING_LINE.get(),
-                false,
-            ),
+            (Part::Waiting | Part::Pairing | Part::Classic | Part::Allow, Which::Messages)
+                if android =>
+            {
+                (
+                    Icon::Message,
+                    t::ANDROID_MESSAGES_WAITING.get(),
+                    t::ANDROID_MESSAGES_WAITING_LINE.get(),
+                    false,
+                )
+            }
+            (Part::Waiting | Part::Pairing | Part::Classic | Part::Allow, Which::Contacts)
+                if android =>
+            {
+                (
+                    Icon::Person,
+                    t::ANDROID_CONTACTS_WAITING.get(),
+                    t::ANDROID_CONTACTS_WAITING_LINE.get(),
+                    false,
+                )
+            }
             (Part::Off, _) => (which.icon(), which.off(), t::OFF_LINE.get(), true),
             (Part::Unavailable, Which::Calls) => (
                 Icon::Warning,
@@ -432,19 +440,19 @@ impl App {
                 t::CONTACTS_REFUSED_LINE.get(),
                 true,
             ),
-            (Part::Waiting | Part::Pairing, Which::Messages) => (
+            (Part::Waiting | Part::Pairing | Part::Classic | Part::Allow, Which::Messages) => (
                 Icon::Message,
                 t::MESSAGES_WAITING.get(),
                 t::MESSAGES_WAITING_LINE.get(),
                 true,
             ),
-            (Part::Waiting | Part::Pairing, Which::Calls) => (
+            (Part::Waiting | Part::Pairing | Part::Classic | Part::Allow, Which::Calls) => (
                 Icon::Phone,
                 t::CALLS_WAITING.get(),
                 t::CALLS_WAITING_LINE.get(),
                 false,
             ),
-            (Part::Waiting | Part::Pairing, Which::Contacts) => (
+            (Part::Waiting | Part::Pairing | Part::Classic | Part::Allow, Which::Contacts) => (
                 Icon::Person,
                 t::CONTACTS_WAITING.get(),
                 t::CONTACTS_WAITING_LINE.get(),

@@ -56,12 +56,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         cache(),
     );
     let (sender, commands) = mpsc::channel::<Command>();
-    // iCloud Drive's file system asks the agent to renew a session Apple ended.
+    // iCloud Drive's and Photos' file systems ask the agent to renew a session Apple ended.
     let renew = Mutex::new(sender.clone());
     let drives = Arc::new(Drives::new(
         Endpoints::apple(),
         cache(),
         icloud_agent::fuse::mount_point(),
+        icloud_agent::fuse::photos_mount_point(),
         Arc::new(move || {
             let _ = renew
                 .lock()

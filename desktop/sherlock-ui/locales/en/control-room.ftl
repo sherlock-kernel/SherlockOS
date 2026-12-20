@@ -24,7 +24,11 @@ cr-bluetooth-words = wireless headset headphones earbuds mouse keyboard controll
 ## The « Appareils Apple » page (lot AD-07, ADR 0072, docs/apple-devices.md)
 cr-apple = Apple devices
 cr-apple-about = Your Apple Account for iCloud Drive and iCloud Photos, and the files exchanged with an iPhone, an iPad or a Mac.
-cr-apple-none = The Wi-Fi card of this computer cannot exchange files with Apple devices.
+cr-apple-none = AirDrop is not available on this computer. AirDrop links the iPhone to the computer over a direct Wi-Fi link, alongside your network, and this computer's Wi-Fi card cannot do that.
+cr-apple-from-android = From an Android phone
+cr-apple-from-android-help = Quick Share works with every card. Open receiving here, then choose this computer under « Share » on the phone.
+cr-apple-from-iphone = From an iPhone
+cr-apple-from-iphone-help = Save the file to iCloud Drive: it shows in Evidence once your Apple account is signed in above.
 cr-apple-receive-card = Receiving
 cr-apple-this-card = This computer
 cr-apple-receive = Receive files from an Apple device

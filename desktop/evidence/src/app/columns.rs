@@ -6,7 +6,6 @@
 use std::path::{Path, PathBuf};
 
 use iced::Task;
-use sherlock_ui::evidence as more;
 
 use super::{App, Location, Message};
 use crate::listing::{self, Entry, Kind};
@@ -42,8 +41,8 @@ fn read_column(dir: &Path, hidden: bool, sort: listing::Sort) -> DirColumn {
 impl App {
     /// How many folders above the one shown have room, beside it and the column on its right.
     pub fn ancestor_room(&self) -> usize {
-        let room = self.content_width() / more::COLUMN_WIDTH;
-        (room.floor() as usize).saturating_sub(2)
+        // Each column at the width it was given (lot E-46).
+        self.view_memory.widths.miller_room(self.content_width())
     }
 
     /// The folders above the one shown that the columns show, from the highest.
@@ -159,6 +158,6 @@ impl App {
 
     /// Left of the column of the folder shown, in the listing.
     pub fn shown_column_left(&self) -> f32 {
-        self.column_dirs.len() as f32 * more::COLUMN_WIDTH
+        self.view_memory.widths.miller_left(self.column_dirs.len())
     }
 }

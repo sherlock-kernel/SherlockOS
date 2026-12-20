@@ -53,11 +53,18 @@ when it changes:
 1. While notifications are on and no ANCS link is up, an LE advertisement is registered with
    BlueZ (`/org/sherlockos/phone/advertisement`: `peripheral`, the adapter's name,
    `SolicitUUIDs` = ANCS's service), so that the iPhone lists the computer and connects to it
-   over BLE; it is withdrawn once the link is up or the switch is off.
-2. The ANCS characteristics of a connected device (the phone's own, else any connected one:
-   over BLE an iPhone may be a device object of its own): when it is **paired**, `StartNotify`
-   on the Data Source, then on the Notification Source, on a thread (the first may wait for
-   the pairing the user confirms). When it is **not paired**, `Device1.Pair` once: the
+   over BLE; it is withdrawn once BlueZ notifies (`Notifying` true on both sources) or the
+   switch is off.
+2. The ANCS characteristics of a connected device: the one BlueZ notifies, else one on an LE
+   link (`Bearer.LE1.Connected`; over BLE an iPhone may be a device object of its own, at a
+   private address), else the phone's own (BlueZ keeps its GATT services from an earlier link,
+   even when it is bonded over BR/EDR only). When it is **paired**, `StartNotify` on the Data
+   Source, then on the Notification Source, on a thread. BlueZ answers it without an LE link
+   and only queues it: the link is **on** only once the characteristics' `Notifying` is true
+   (read again on their `PropertiesChanged`). `org.bluez.Error.InProgress` (BlueZ holds the
+   ask already) is pending, not a failure. When `Notifying` drops or the LE link comes back,
+   asked again. When it is **not paired**, or on an LE link without an LE bond
+   (`Bearer.LE1.Bonded` false: BlueZ then pairs the LE bearer), `Device1.Pair` once: the
    session's agent shows the code, nothing pairs without « Confirmer ».
 3. Each event (`phone::center`): its attributes asked, then its application's name once per
    application, one command at a time, an answer given up after 2 s. Every application is
@@ -74,7 +81,7 @@ when it changes:
 | Member | What |
 | --- | --- |
 | `Phone`, `Address`, `Connected` | The phone's name, address, whether it is linked |
-| `Notifications` | `off`, `waiting` (no ANCS link yet), `pairing`, `on`, `unavailable` (no adapter) |
+| `Notifications` | `off`, `waiting` (no ANCS link yet), `pairing`, `classic` (bonded and connected over BR/EDR only: no LE link, no ANCS), `allow` (LE link up, BlueZ not notifying: the iPhone's « Partager les notifications système »), `on` (BlueZ notifies), `unavailable` (no adapter) |
 | `Battery` | BlueZ's `Battery1` of the phone (or of its BLE device), 0 to 100; -1 unknown |
 | `Apps()` | The iPhone's applications seen since the session began: bundle identifier and name, by name |
 | `ClearAll()` | « Tout effacer »: the phone's notifications closed, everything the service holds forgotten |
@@ -149,7 +156,9 @@ sent; a reply typed in the bubble pushed to the outbox (lot AN-04b); « Tout eff
 
 `org.sherlockos.Phone1` gains `Contacts` (`off`, `waiting`, `on`, `refused`, `unavailable`),
 `ContactsCount`, `SearchContacts(query)` (name holding the query, case ignored, or number holding
-its digits, by name, at most 50 lines of name and number) and `ContactName(number)`.
+its digits, by name, at most 50 lines of name and number), `ListContacts()` (every contact, by name:
+its name, numbers and e-mail addresses, `a(sasas)`, for « Contacts »' whole list) and
+`ContactName(number)`. The cards' `FN`, `N`, `TEL` and `EMAIL` are read, nothing else.
 
 **Tests**: `tests/map.rs`, `contacts_are_read_once_named_and_forgotten`: the book pulled once,
 its file and session removed, the search by name and by digits, a number named in another form,
@@ -208,7 +217,7 @@ service for everything it does.
 | iOS' limits | Said where they matter, in the words of the table above: over the list (« Seuls les messages reçus pendant que l'iPhone est connecté s'affichent. »), in full when no conversation is open (no history, no group conversation, no photo, video or voice message), at the top of a conversation, under « Nouveau message » (one recipient; iMessage or SMS is the iPhone's choice) |
 | « Appels » | The keypad: the number, the contacts it matches from two digits, the twelve keys with their letters, « Appeler » (`Dial`); under it, « Pas d'historique d'appels : iOS ne le partage pas avec l'ordinateur. ». The call under way replaces it: the name, the number, its state (« Appel… », « Sonnerie… », the duration once active, « En attente »), « Muet » (`SetMuted`), « Clavier » (`SendTones`, a key at a time), « Audio sur l'ordinateur » while the iPhone keeps it (`MoveAudioHere`), « Raccrocher » (`Hangup`); a call that rings: « Répondre » and « Refuser » (`Answer`, `Hangup`); a second call below the first |
 | A call elsewhere | Over « Messages » and « Contacts », a strip: « Répondre » and « Refuser » while it rings, « Afficher l'appel » and « Raccrocher » once under way |
-| « Contacts » | Their count, the search by name or number (`SearchContacts`), each with « Message » (its conversation, or a new message to it) and « Appeler »; « read from the iPhone at each connection and kept in memory only » said above them |
+| « Contacts » | As the iPhone's Contacts and Phone Link's « Contacts »: the whole list at once (`ListContacts`, read again whenever `ContactsCount` changes), by name under its section letter, a round avatar with the initials, an index of the letters on the right that jumps to one; the search above it filters the list as it is typed (name, number by its digits, e-mail). On the right, the contact chosen (the first by default): its large avatar, its name, « Appeler » and « Message » for its first number, then every number with « Appeler » (`Dial`) and « Message » (its conversation, or a new message to it, `Send`) and every e-mail address; « read from the phone at each connection and kept in memory only » said under the list. The Android phone's contacts are shown the same |
 | States | Each said with what to do, never an empty list: the service not answering; no iPhone chosen; the iPhone not connected (the conversations of the session stay shown, sending and calls wait, a line says so); a part `off`, `unavailable`, `refused` (« Synchroniser les contacts ») or `waiting` (« Afficher les notifications » for messages). Where the answer is in the settings, « Ouvrir les réglages du téléphone » runs `control-room --page phone` (the page is lot PL-08) |
 
 **The Android phone** (lot AN-08, `docs/android.md`). The window reads `org.sherlockos.Android1`
@@ -266,6 +275,9 @@ as not charging. The phone away, the list is empty.
 
 ## Control Room › « Téléphone » (lot PL-08)
 
+The page has two branches, « iPhone » and « Android », chosen at its top; this section is the
+iPhone's, the Android one is in `docs/android.md` (lot AN-05).
+
 The page `phone` of Control Room (`control-room --page phone`; the empty states of
 « Téléphone » open it), in « Connexions » after « Bluetooth ». Its code is
 `desktop/control-room/src/phone_link.rs` (what it reads and asks) and `src/pages/phone.rs` (the
@@ -299,6 +311,8 @@ part, the state in words and the switch.
 | `on` | « Actif. »; contacts: « Actif. 312 contacts lus sur l'iPhone. » |
 | `unavailable` | « Indisponible. Cet ordinateur n'a pas d'adaptateur Bluetooth en marche. »; calls: « Indisponible. PipeWire ne prend pas en charge les appels Bluetooth sur cet ordinateur. » |
 | `refused` (contacts) | « Refusé par l'iPhone. Active « Synchroniser les contacts » dans ses réglages Bluetooth. » |
+| `classic` (notifications) | « Pas encore reçues : l'iPhone n'est appairé qu'en Bluetooth classique […] » and the steps on the iPhone: forget this computer, tap it in « Autres appareils », confirm the code, turn on « Partager les notifications système » |
+| `allow` (notifications) | « Relié à l'iPhone, qui n'envoie pas encore ses notifications. […] active « Partager les notifications système ». » |
 
 **Applications de l'iPhone**: every application the service saw (`Apps()`), by name, and those
 muted in `phone.conf` it has not seen this session, so that they can be unmuted; each with
@@ -392,7 +406,8 @@ took; keep the log of the session (below) when something fails.
 | The service runs | `pgrep -a sherlockos-phone` (the session starts it again when it stops) |
 | PipeWire's telephony, for the calls | `busctl --user tree org.pipewire.Telephony` (a gateway `/org/pipewire/Telephony/agN` for the iPhone, its calls under it) |
 | obexd, for messages and contacts | `pacman -Q bluez-obex`, and `busctl --user list \| grep org.bluez.obex` (activatable, or running once asked) |
-| BlueZ's view of the iPhone | `bluetoothctl info <address>` (`Paired`, `Connected`, its profiles) |
+| BlueZ's view of the iPhone | `bluetoothctl info <address>` (`Paired`, `Connected`, its profiles; `LE.*` lines only once bonded over LE) |
+| ANCS really notified | `busctl --system get-property org.bluez <char path> org.bluez.GattCharacteristic1 Notifying` |
 | The setting | `cat ~/.config/sherlockos/phone.conf` |
 
 « Contacts » saying « Refusé par l'iPhone » means step 3's « Synchroniser les contacts » is off

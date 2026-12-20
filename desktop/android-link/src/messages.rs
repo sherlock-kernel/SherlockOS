@@ -23,6 +23,7 @@
 //! address too), every text cleaned and bounded; 500 conversations, 200 messages each, 16
 //! addresses and 8 attachments a message, a thumbnail of 64 KiB, 5 000 contacts.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
@@ -687,12 +688,24 @@ pub fn contacts(packet: &Packet) -> Vec<Contact> {
 pub struct Messages {
     shared: Shared,
     bus: Connection,
+    /// `phone.conf`, whose `messages` switch is read at each packet (lot AN-05).
+    settings: Option<PathBuf>,
 }
 
 impl Messages {
     /// The plugin on `bus`, sharing `shared` with the bus object it serves.
     pub fn new(bus: Connection, shared: Shared) -> Messages {
-        Messages { shared, bus }
+        Messages {
+            shared,
+            bus,
+            settings: None,
+        }
+    }
+
+    /// `phone.conf`'s `messages = false` drops the phone's messages.
+    pub fn with_settings(mut self, settings: Option<PathBuf>) -> Messages {
+        self.settings = settings;
+        self
     }
 
     fn handset(&self, peer: &Peer, change: impl FnOnce(&mut Handset)) {
@@ -743,6 +756,9 @@ impl Plugin for Messages {
 
     fn packet(&mut self, peer: &Peer, packet: Packet) {
         match packet.kind.as_str() {
+            MESSAGES if !crate::switched_on(self.settings.as_deref(), |c| c.messages) => {
+                tracing::debug!(device = %peer.id, "the phone's messages are switched off");
+            }
             MESSAGES => {
                 let all = Sms::all(&packet);
                 self.handset(peer, |handset| {
@@ -898,6 +914,7 @@ mod tests {
         store.set_contacts(vec![Contact {
             name: "Marie Curie".into(),
             numbers: vec!["+33 6 12 34 56 78".into()],
+            ..Contact::default()
         }]);
         let all = store.conversations();
         assert_eq!(all.len(), 1);
@@ -992,7 +1009,7 @@ mod tests {
             CONTACTS_VCARDS,
             json!({
                 "uids": ["1", "3", "../x y"],
-                "1": "BEGIN:VCARD\nVERSION:2.1\nFN:Marie Curie\nTEL;CELL:+33 6 12 34 56 78\nX-KDECONNECT-ID-DEV-abc:1\nREV:973486597\nEND:VCARD",
+                "1": "BEGIN:VCARD\nVERSION:2.1\nFN:Marie Curie\nTEL;CELL:+33 6 12 34 56 78\nEMAIL;HOME:marie@example.org\nX-KDECONNECT-ID-DEV-abc:1\nREV:973486597\nEND:VCARD",
                 "3": "BEGIN:VCARD\nVERSION:2.1\nFN:Paul\nEND:VCARD",
                 "../x y": "BEGIN:VCARD\nFN:Intrus\nTEL:0600000000\nEND:VCARD",
             }),
@@ -1002,5 +1019,14 @@ mod tests {
         assert_eq!(read[0].name, "Marie Curie");
         assert_eq!(search(&read, "12 34")[0].0, "Marie Curie");
         assert!(search(&read, "paul").is_empty());
+        // The whole list, as « Téléphone » shows it, with the addresses.
+        assert_eq!(
+            vcard::list(&read),
+            [(
+                "Marie Curie".to_owned(),
+                vec!["+33 6 12 34 56 78".to_owned()],
+                vec!["marie@example.org".to_owned()]
+            )]
+        );
     }
 }

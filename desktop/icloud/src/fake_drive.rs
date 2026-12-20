@@ -183,7 +183,11 @@ pub fn route(fake: &mut Fake, request: &Recorded) -> Option<Reply> {
     {
         return Some(Reply::empty(421));
     }
-    if fake.drive.pcs_missing && !path.starts_with("/content/") {
+    // With ADP on, nothing without the approval's cookie (lot IC-10).
+    let pcs_missing = fake.drive.pcs_missing
+        || (!path.starts_with("/upload/")
+            && fake.without_pcs(request, "X-APPLE-WEBAUTH-PCS-Documents"));
+    if pcs_missing && !path.starts_with("/content/") {
         return Some(Reply::json(
             421,
             json!({"error": "Missing PCS cookies from the request"}),

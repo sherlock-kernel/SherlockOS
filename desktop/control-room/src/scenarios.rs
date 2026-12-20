@@ -801,7 +801,8 @@ fn capture(app: &App, name: &str, size: (f32, f32)) -> PathBuf {
 const SIZES: [((f32, f32), &str); 2] = [((1920.0, 1032.0), "wide"), ((520.0, 760.0), "narrow")];
 
 /// « Compte Apple » on « Appareils Apple » (lot IC-05) as the iCloud service would say it:
-/// signed out with the form, a code awaited from the iPhone, signed in, and ADP on;
+/// signed out with the form, a code awaited from the iPhone, signed in, and ADP on: blocked with
+/// « Demander l'approbation sur l'iPhone », the approval awaited, not given, expired (lot IC-10);
 /// `apple-account-<state>-wide-dark`. The page is in the sidebar without the sharing card.
 #[test]
 fn captures_of_the_apple_account() {
@@ -858,6 +859,29 @@ fn captures_of_the_apple_account() {
     assert!(capture(&app, "apple-account-adp-wide-dark", SIZES[0].0).exists());
     // In the narrow window too: the steps on the iPhone wrap.
     assert!(capture(&app, "apple-account-adp-narrow-dark", SIZES[1].0).exists());
+
+    // « Demander l'approbation sur l'iPhone », then the approval awaited (lot IC-10).
+    let _ = app.update(Message::Icloud(Msg::Approve));
+    assert!(app.icloud.sent);
+    let _ = app.update(Message::Icloud(Msg::Read(Some(read("approving", "")))));
+    assert!(!app.icloud.sent);
+    app.settle();
+    assert!(capture(&app, "apple-account-adp-approving-wide-dark", SIZES[0].0).exists());
+    assert!(capture(&app, "apple-account-adp-approving-narrow-dark", SIZES[1].0).exists());
+    // Not approved in time; then, once approved, Apple ended the approval.
+    let _ = app.update(Message::Icloud(Msg::Read(Some(read(
+        "blocked",
+        "adp-denied",
+    )))));
+    app.settle();
+    assert!(capture(&app, "apple-account-adp-denied-wide-dark", SIZES[0].0).exists());
+    let _ = app.update(Message::Icloud(Msg::Read(Some(read(
+        "blocked",
+        "adp-expired",
+    )))));
+    app.settle();
+    assert!(capture(&app, "apple-account-adp-expired-wide-dark", SIZES[0].0).exists());
+    assert!(capture(&app, "apple-account-adp-expired-narrow-dark", SIZES[1].0).exists());
 }
 
 /// « Calendriers et contacts » in the account's card (lot IC-11): not connected, with the

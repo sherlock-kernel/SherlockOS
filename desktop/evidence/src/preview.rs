@@ -201,6 +201,15 @@ pub(crate) fn image_fits(width: u32, height: u32) -> bool {
 /// opened: a named pipe, a socket or a device only gets its information. An unreadable,
 /// binary or empty file too.
 pub fn load(entry: &Entry) -> Preview {
+    // A photo of Photos iCloud shows Apple's rendering: without downloading the original, a
+    // HEIC without decoding it, a video by its picture (lot IC-09).
+    if entry.kind == Kind::File
+        && let Some(rendering) =
+            crate::icloud::rendering(&entry.path, crate::icloud::Rendering::Preview)
+        && let Some(picture) = decode_image(rendering)
+    {
+        return Preview::Image(picture);
+    }
     // A file in iCloud only is not downloaded for its preview, as in the Finder (lot IC-07).
     if entry.kind != Kind::File || !entry.cloud.is_none_or(crate::icloud::FileState::present) {
         return Preview::Info;

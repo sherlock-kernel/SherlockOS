@@ -2,8 +2,8 @@
 # switch of each part, the iPhone's applications, "Clear all", iOS' limits.
 
 phone-settings-page = Phone
-phone-settings-page-about = Your iPhone's notifications, messages, calls and contacts, over Bluetooth.
-phone-settings-words = phone iphone mobile cell phone link smartphone notifications messages sms imessage calls contacts bluetooth clear erase
+phone-settings-page-about = The notifications, messages, calls and contacts of your iPhone or your Android phone.
+phone-settings-words = phone iphone android samsung galaxy pixel kde connect mobile cell phone link smartphone notifications messages sms imessage calls contacts bluetooth clear erase pair ring clipboard ip address
 
 # The guided set-up.
 phone-settings-setup = Set-up
@@ -48,6 +48,8 @@ phone-settings-state-unavailable = Unavailable. This computer has no Bluetooth a
 phone-settings-state-calls-unavailable = Unavailable. PipeWire does not handle Bluetooth calls on this computer.
 phone-settings-state-contacts-refused = Refused by the iPhone. Turn on "Sync Contacts" in its Bluetooth settings.
 phone-settings-state-refused = Refused by the iPhone.
+phone-settings-state-classic = Not received yet: the iPhone is paired over classic Bluetooth only, and it sends its notifications over Bluetooth Low Energy only. On the iPhone, in Settings › Bluetooth, tap ⓘ next to this computer, then "Forget This Device". Then tap this computer under "Other Devices", confirm the code on both sides and turn on "Share System Notifications".
+phone-settings-state-allow = Linked to the iPhone, which does not send its notifications yet. On the iPhone, in Settings › Bluetooth, tap ⓘ next to this computer and turn on "Share System Notifications".
 phone-settings-service-stopped = The Phone service does not answer. Log out, then log in again.
 
 # The iPhone's applications.
@@ -74,3 +76,61 @@ phone-settings-limit-groups = Group conversations, photos, videos and voice mess
 phone-settings-limit-notifications = Notifications arrive without pictures.
 phone-settings-limit-calls = FaceTime video calls stay on the iPhone.
 phone-settings-limit-contacts = Contacts name the messages and calls, without photos. Nothing is written to the iPhone.
+
+# Android phones (lot AN-05, ADR 0079): the same page, the branch for a phone with KDE Connect.
+phone-settings-branch-iphone = iPhone
+phone-settings-branch-android = Android
+phone-settings-android = Android phone
+phone-settings-android-help = The Android phone whose notifications, texts, calls and clipboard the computer shows, through KDE Connect over Wi-Fi.
+phone-settings-android-step-install = Install KDE Connect on the phone
+phone-settings-android-step-install-help = KDE Connect is free and open source. Scan one of the two codes with the phone's camera, or look for "KDE Connect" in its app store.
+phone-settings-android-fdroid = F-Droid
+phone-settings-android-play = Google Play
+phone-settings-android-step-open = Open KDE Connect on the same Wi-Fi
+phone-settings-android-step-open-help = The phone and the computer must be on the same network. The phone shows up below: press "Pair". You can also tap "{ $computer }" in KDE Connect.
+phone-settings-android-nearby-none = No phone found yet.
+phone-settings-android-pair = Pair
+phone-settings-android-requested = Request sent. Check the code, then accept on the phone.
+phone-settings-android-asked = This phone asks to pair.
+phone-settings-android-code = Code: { $code }
+phone-settings-android-accept = Accept
+phone-settings-android-refuse = Refuse
+phone-settings-android-add-address = Add by IP address
+phone-settings-android-address-help = If the phone does not show up, the network may block discovery. Its IP address is in its Wi-Fi settings, under the network's name.
+phone-settings-android-address = The phone's IP address
+phone-settings-android-address-add = Add
+phone-settings-android-address-sent = Request sent. The phone shows up in the list if KDE Connect is open on it.
+phone-settings-android-address-wrong = This is not an IP address. For example: 192.168.1.42.
+phone-settings-android-step-code = Check the code
+phone-settings-android-step-code-help = Both screens show the same eight characters. If they match, accept here and on the phone.
+phone-settings-android-open-network = This Wi-Fi is open, without a password: the computer does not show itself to phones on it. Phones already paired still connect.
+phone-settings-android-port-busy = Another program already runs KDE Connect on this computer (KDE Connect or GSConnect). Quit it, then log out and back in.
+phone-settings-android-keyring-locked = The keyring is locked: the computer's key cannot be read. Unlock it in Security.
+phone-settings-android-keyring-missing = No keyring answers: the computer's key cannot be kept.
+phone-settings-android-stopped = The Android service does not answer. Log out, then log back in.
+phone-settings-android-linked = Connected over Wi-Fi.
+phone-settings-android-unlinked = Not connected. Open KDE Connect on the phone, on the same Wi-Fi as the computer.
+phone-settings-android-signal = { $bars ->
+    [one] { $network } · { $bars } bar of 4
+   *[other] { $network } · { $bars } bars of 4
+}
+phone-settings-android-signal-mobile = Mobile network
+phone-settings-android-ring = Ring
+phone-settings-android-ring-search = Ring the phone
+phone-settings-android-ring-help = The phone rings at full volume, even when silenced, until it is touched.
+phone-settings-android-rung = The phone is ringing.
+phone-settings-android-forget = Forget this phone
+phone-settings-android-forget-search = Forget the Android phone
+phone-settings-android-forget-help = It will have to be paired again to show up here.
+phone-settings-android-forget-question = Forget "{ $phone }"? Its notifications leave the computer and it will have to be paired again.
+phone-settings-android-forget-confirm = Forget
+phone-settings-android-failed = The Android service could not do it. Try again.
+phone-settings-clipboard = Clipboard
+phone-settings-clipboard-search = The phone's clipboard
+phone-settings-android-waiting = Waiting for the phone.
+phone-settings-android-notifications-on = On. Every notification of the phone shows here.
+phone-settings-android-messages-on = On. The texts are in Phone.
+phone-settings-android-calls-on = On. The phone's calls ring on the computer.
+phone-settings-android-clipboard-on = On. Text copied on one side pastes on the other.
+phone-settings-android-apps = The phone's apps
+phone-settings-android-apps-help = Those the phone sent a notification from since your session started. A muted app no longer shows its notifications on the computer.

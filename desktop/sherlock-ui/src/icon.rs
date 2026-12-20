@@ -64,6 +64,8 @@ pub enum Icon {
     NetworkOff,
     /// iCloud, and a file in iCloud only (lot IC-07).
     Cloud,
+    /// Photos iCloud (lot IC-09): the eight petals of Apple's Photos.
+    Photos,
     /// Sound muted.
     SoundMuted,
     /// Battery.
@@ -188,7 +190,7 @@ macro_rules! pictures {
 
 impl Icon {
     /// All the icons, for the tests and the gallery.
-    pub const ALL: [Self; 84] = [
+    pub const ALL: [Self; 85] = [
         Self::Chevron,
         Self::Check,
         Self::Search,
@@ -220,6 +222,7 @@ impl Icon {
         Self::Lock,
         Self::NetworkOff,
         Self::Cloud,
+        Self::Photos,
         Self::SoundMuted,
         Self::Battery,
         Self::BatteryCharging,
@@ -392,6 +395,9 @@ impl Icon {
             }
             Self::Cloud => {
                 "M7 18.5h10.5a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.6 10.1A4.25 4.25 0 0 0 7 18.5z"
+            }
+            Self::Photos => {
+                "M12 10C10.4 8.4 10.4 5.2 12 3.6C13.6 5.2 13.6 8.4 12 10zM13.41 10.59C13.41 8.32 15.68 6.06 17.94 6.06C17.94 8.32 15.68 10.59 13.41 10.59zM14 12C15.6 10.4 18.8 10.4 20.4 12C18.8 13.6 15.6 13.6 14 12zM13.41 13.41C15.68 13.41 17.94 15.68 17.94 17.94C15.68 17.94 13.41 15.68 13.41 13.41zM12 14C13.6 15.6 13.6 18.8 12 20.4C10.4 18.8 10.4 15.6 12 14zM10.59 13.41C10.59 15.68 8.32 17.94 6.06 17.94C6.06 15.68 8.32 13.41 10.59 13.41zM10 12C8.4 13.6 5.2 13.6 3.6 12C5.2 10.4 8.4 10.4 10 12zM10.59 10.59C8.32 10.59 6.06 8.32 6.06 6.06C8.32 6.06 10.59 8.32 10.59 10.59z"
             }
             Self::SoundMuted => "M4 10v4h3.5L12 18V6L7.5 10zM16 9.5l5 5M21 9.5l-5 5",
             Self::Battery => {

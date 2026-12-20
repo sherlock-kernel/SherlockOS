@@ -162,7 +162,7 @@ The service's parts are plugins (`service::Plugin`): each says the packets it re
 `notifications` shows **every** notification the phone sends; no application is filtered. The
 user mutes one in `phone.conf`'s `muted`, the list the iPhone's uses (ADR 0078), by its Android
 package (`com.whatsapp`), read again at each notification; the switches are in Control Room's
-page (AN-05).
+page (AN-05). `notifications = false` there stops them all.
 
 | From the phone | On the desktop |
 | --- | --- |
@@ -199,6 +199,48 @@ closing, a dismissal sent back, a quiet one, an application muted in `phone.conf
 still show, a picture fetched over TLS and kept by its hash, a reply typed on the desktop sent
 with the phone's reply id and the phone's notification left alone, everything closed at the
 unpairing.
+
+## Control Room › « Téléphone », Android (lot AN-05)
+
+The page of ADR 0078 (PL-08) with an Android branch, not a page of its own: at its top,
+« iPhone » and « Android ». Without a choice, the page shows Android once an Android phone is
+paired and no iPhone is; the search's Android settings (« Téléphone Android », « Ajouter par
+adresse IP », « Presse-papiers du téléphone », « Faire sonner le téléphone », « Oublier le
+téléphone Android ») open that branch. Everything comes from `org.sherlockos.Android1`
+(`control-room/src/android.rs`), read when the page opens and every 2 seconds while it is open;
+the service is never started from the page.
+
+- **The set-up**, while no phone is paired, in three steps with their states: install KDE
+  Connect (two QR codes, F-Droid and Google Play, dark on white in both themes); open it on the
+  same Wi-Fi (the phones heard, each with « Associer »; a phone that asks, with its eight
+  characters, « Refuser » and « Accepter »; « Ajouter par adresse IP », a field that refuses
+  what is not an address and calls `Hello`); check the eight characters on both screens. What
+  stands in the way is said: an open Wi-Fi (the computer does not show itself there), the
+  port held by another KDE Connect, a locked or missing keyring, the service not answering.
+- **The paired phone**: its name, « Connecté par le Wi-Fi » or what to do, its mobile signal
+  (« LTE · 3 barres sur 4 »), « Ouvrir Téléphone », « Faire sonner » (while linked),
+  « Oublier ce téléphone » (asked first, then `Unpair`). A phone asking to pair while another
+  is paired still shows, above.
+- **The parts**, with their switches in `phone.conf`, shared with the iPhone's: notifications,
+  messages, calls, and the clipboard (`clipboard`, AN-07b). The service reads them at each
+  packet: a part off drops what the phone sends for it.
+- **The applications**: those whose notifications came since the session started, by package,
+  each with « Muet » (`muted`, as the iPhone's), and those muted not seen yet.
+
+**The signal.** The `signal` plugin asks `kdeconnect.connectivity_report.request` at the link and
+keeps the phone's `kdeconnect.connectivity_report`: of its SIMs (`signalStrengths`), the
+strongest, its network's kind cleaned (16 characters) and its bars bounded to 0 to 4; nothing
+without a SIM; forgotten when the link ends. On the bus, `Signals() → a(ssy)` (id, network,
+bars) and `Apps() → a(ss)` (package, name, 256 at most), with `Changed()` at each change.
+
+**Tests.** `tests/signal.rs`: the request at the link, a report kept, a stronger one, no SIM,
+the phone gone; `tests/service.rs`: `Signals` and `Apps` on the private bus. Control Room's
+scenarios: the branch chosen, the three steps with a phone heard and one asking, an open
+Wi-Fi, a wrong address, the paired phone with its signal, parts and applications, the clipboard
+and an application written to `phone.conf`, « Oublier » asked first, the branch taken by
+itself and by the search; against a fake `Android1` on a private bus, its phones read and
+cleaned, a state not known left out, the signal bounded, each button reaching the service.
+Captures `phone-android-setup-tall-dark`, `phone-android-tall-<theme>`.
 
 ## The battery and « Faire sonner » (lot AN-06)
 
@@ -346,7 +388,7 @@ for two minutes, with « Réessayer ».
 | `ContactsCount` | The contacts read |
 | `Conversations() → a(ssssxbu)`, `MessagesOf(key) → a(txbssa(xsay))` | As `Phone1`'s, the messages with their attachments (part, type, thumbnail) |
 | `Send(number, text)`, `Retry(id)`, `MarkRead(key)`, `SaveAttachment(id, part)` | `number` is one or several, separated by commas; a phone not linked is an error |
-| `SearchContacts(query)`, `ContactName(number)` | From the contacts read |
+| `SearchContacts(query)`, `ListContacts()`, `ContactName(number)` | From the contacts read, as `Phone1`'s |
 | `Changed` | At each change, coalesced |
 
 **Why a backend in « Téléphone » and not a window of its own.** Phone Link and Link to Windows

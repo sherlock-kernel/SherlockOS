@@ -105,6 +105,8 @@ pub enum Failure {
     /// Apple or the cache failed.
     Io,
     BadHandle,
+    /// Written to iCloud Photos, which is read only here: `EROFS`.
+    ReadOnly,
 }
 
 impl Failure {
@@ -119,6 +121,7 @@ impl Failure {
             Self::Invalid => libc::EINVAL,
             Self::Io => libc::EIO,
             Self::BadHandle => libc::EBADF,
+            Self::ReadOnly => libc::EROFS,
         }
     }
 }
@@ -131,6 +134,8 @@ impl From<Error> for Failure {
             | Error::NeedsPassword
             | Error::Refused
             | Error::Adp
+            | Error::AdpDenied
+            | Error::AdpExpired
             | Error::WebAccessOff
             | Error::Terms
             | Error::Locked => Self::Offline,
@@ -214,14 +219,14 @@ fn cache_error(code: &str) -> Error {
 }
 
 /// Milliseconds since the epoch: when a file was last used.
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
         .unwrap_or(0)
 }
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
@@ -230,7 +235,7 @@ fn now() -> i64 {
 
 /// `name`, or « name (2).ext » and so on when another item of the folder has it: two names
 /// Apple keeps apart can be one once cleaned (NFD and NFC, a `/` shown as « ∕ »).
-fn unique(name: &str, seen: &mut HashSet<String>) -> String {
+pub(crate) fn unique(name: &str, seen: &mut HashSet<String>) -> String {
     if seen.insert(name.to_owned()) {
         return name.to_owned();
     }

@@ -25,7 +25,9 @@ pub mod network;
 pub mod notice;
 pub mod notifications;
 pub mod players;
+pub mod seen;
 pub mod service;
+pub mod signal;
 pub mod telephone;
 pub mod vault;
 
@@ -69,6 +71,17 @@ impl Observer for BusObserver {
 
 /// Serves `org.sherlockos.Android1` on `bus` (already owning the name, or not: the tests) and
 /// runs the loop until it ends.
+/// Whether a part is switched on in `phone.conf` (the iPhone's file, ADR 0078): `part` reads
+/// its switch; a missing or unreadable file leaves every part on.
+pub fn switched_on(
+    settings: Option<&std::path::Path>,
+    part: fn(&desktop_config::phone::Config) -> bool,
+) -> bool {
+    settings.is_none_or(|file| {
+        desktop_config::phone::Config::read_lenient(file).map_or(true, |(c, _)| part(&c))
+    })
+}
+
 pub fn serve(
     bus: Connection,
     config: Config,
@@ -76,9 +89,10 @@ pub fn serve(
     events: Sender<Event>,
     receiver: Receiver<Event>,
     plugins: Vec<Box<dyn Plugin>>,
+    seen: seen::Shared,
 ) -> zbus::Result<()> {
     let snapshot = Arc::new(Mutex::new(Snapshot::default()));
-    let object = bus::Android::new(events.clone(), snapshot.clone());
+    let object = bus::Android::new(events.clone(), snapshot.clone(), seen);
     zbus::block_on(bus.object_server().at(bus::PATH, object))?;
     let observer = BusObserver {
         bus,
@@ -95,4 +109,23 @@ pub fn serve(
         plugins,
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_part_is_on_unless_phone_conf_switches_it_off() {
+        let dir = std::env::temp_dir().join(format!("android-switch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("phone.conf");
+        assert!(switched_on(None, |c| c.messages));
+        assert!(switched_on(Some(&file), |c| c.messages), "no file");
+        std::fs::write(&file, "messages = false\n").unwrap();
+        assert!(!switched_on(Some(&file), |c| c.messages));
+        assert!(switched_on(Some(&file), |c| c.calls));
+        assert!(switched_on(Some(&file), |c| c.notifications));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

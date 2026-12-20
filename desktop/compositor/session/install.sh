@@ -98,6 +98,11 @@ sudo install -D -m 644 $q/desktop/portal/session/sherlockos.portal /usr/share/xd
 sed 's|/usr/lib/sherlockos|$dest|' $q/desktop/portal/session/org.freedesktop.impl.portal.desktop.sherlockos.service | sudo install -D -m 644 /dev/stdin /usr/local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.sherlockos.service
 # The sharing agent, files with Apple devices (ADR 0072): how the bus starts it.
 sed 's|/usr/lib/sherlockos|$dest|' $q/desktop/share-agent/session/org.sherlockos.Share1.service | sudo install -D -m 644 /dev/stdin /usr/local/share/dbus-1/services/org.sherlockos.Share1.service
+# The session services the session starts: how the bus starts them on a first call, for a
+# session older than them.
+for service in earbuds/session/org.sherlockos.Earbuds phone/session/org.sherlockos.Phone icloud-agent/session/org.sherlockos.ICloud1 android-link/session/org.sherlockos.Android1; do
+	sed 's|/usr/lib/sherlockos|$dest|' $q/desktop/$service.service | sudo install -D -m 644 /dev/stdin /usr/local/share/dbus-1/services/${service##*/}.service
+done
 # The cursor themes, their aliases kept as links:
 sudo install -d $icons
 sudo rm -rf $(for t in $themes; do printf '%s/%s ' "$icons" "$t"; done)

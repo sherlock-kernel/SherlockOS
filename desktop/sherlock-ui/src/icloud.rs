@@ -39,7 +39,23 @@ pub const SIGN_OUT: Tr = Tr("icloud-sign-out");
 pub const SIGN_OUT_ASK: Tr = Tr("icloud-sign-out-ask");
 pub const RETRY: Tr = Tr("icloud-retry");
 pub const NOT_RUNNING: Tr = Tr("icloud-not-running");
+pub const STARTING: Tr = Tr("icloud-starting");
 pub const NOT_KEPT: Tr = Tr("icloud-not-kept");
+
+// ADP's approval on a trusted device (lot IC-10).
+
+/// « Demander l'approbation sur l'iPhone ».
+pub const APPROVE: Tr = Tr("icloud-approve");
+/// The approval awaited: « Approuve la demande sur ton iPhone… », and what to do there.
+pub const APPROVING: Tr = Tr("icloud-approving");
+pub const APPROVING_NOTE: Tr = Tr("icloud-approving-note");
+/// The other way out: ADP turned off.
+pub const ADP_OFF: Tr = Tr("icloud-adp-off");
+
+/// Whether an error of the service is ADP's, which the approval answers.
+pub fn is_adp(id: &str) -> bool {
+    matches!(id, "adp" | "adp-denied" | "adp-expired")
+}
 
 // « Calendriers et contacts » (lot IC-11).
 
@@ -120,12 +136,38 @@ pub fn error(id: &str) -> Option<&'static str> {
         "terms" => Tr("icloud-error-terms"),
         "web-access-off" => Tr("icloud-error-web-access-off"),
         "adp" => Tr("icloud-error-adp"),
+        "adp-denied" => Tr("icloud-error-adp-denied"),
+        "adp-expired" => Tr("icloud-error-adp-expired"),
+        "indexing" => ERROR_INDEXING,
         "not-signing-in" => Tr("icloud-error-not-signing-in"),
         "" | "needs-password" => return None,
         _ => Tr("icloud-error-unexpected"),
     };
     Some(text.get())
 }
+
+/// The folders of « Photos iCloud » (lot IC-09), as the Photos app names its library and its
+/// media types.
+pub const PHOTOS_LIBRARY: Tr = Tr("icloud-photos-library");
+pub const PHOTOS_FAVORITES: Tr = Tr("icloud-photos-favorites");
+pub const PHOTOS_VIDEOS: Tr = Tr("icloud-photos-videos");
+pub const PHOTOS_LIVE: Tr = Tr("icloud-photos-live");
+pub const PHOTOS_SCREENSHOTS: Tr = Tr("icloud-photos-screenshots");
+pub const PHOTOS_PANORAMAS: Tr = Tr("icloud-photos-panoramas");
+pub const PHOTOS_SLOW_MOTION: Tr = Tr("icloud-photos-slow-motion");
+pub const PHOTOS_TIME_LAPSE: Tr = Tr("icloud-photos-time-lapse");
+pub const PHOTOS_BURSTS: Tr = Tr("icloud-photos-bursts");
+pub const PHOTOS_ALBUMS: Tr = Tr("icloud-photos-albums");
+/// The photos Apple gives no date.
+pub const PHOTOS_UNDATED: Tr = Tr("icloud-photos-undated");
+
+/// The name of `month` (1 to 12), in a folder of « Photothèque ».
+pub fn photos_month(month: u32) -> String {
+    crate::t!("icloud-photos-month", month = month)
+}
+
+/// `icloud::Error::Indexing`: iCloud Photos is still indexing the library.
+pub const ERROR_INDEXING: Tr = Tr("icloud-error-indexing");
 
 #[cfg(test)]
 mod tests {
@@ -145,6 +187,8 @@ mod tests {
             "terms",
             "web-access-off",
             "adp",
+            "adp-denied",
+            "adp-expired",
             "not-signing-in",
             "unexpected",
             "something-new",
@@ -169,5 +213,9 @@ mod tests {
         assert_ne!(calendars_error("wrong-password"), error("wrong-password"));
         assert_eq!(calendars_error(""), None);
         assert_eq!(error("needs-password"), None);
+        assert!(is_adp("adp-expired") && !is_adp("web-access-off"));
+        for text in [APPROVE, APPROVING, APPROVING_NOTE, ADP_OFF] {
+            assert!(!text.get().starts_with("icloud-"));
+        }
     }
 }

@@ -6,7 +6,7 @@ use std::time::Duration;
 use phone::bus::Part;
 
 use super::*;
-use crate::service::{Call, Conversation, Kind, Status};
+use crate::service::{Call, Conversation, Kind, Person, Status};
 
 fn conversation(key: &str, number: &str, title: &str, unread: u32) -> Conversation {
     Conversation {
@@ -385,4 +385,116 @@ fn a_request_goes_to_the_phone_that_answers_it() {
         Ask::SaveAttachment { id: 1, part: 2 }.target(Kind::Iphone),
         Kind::Android
     );
+}
+
+fn person(name: &str, number: &str, email: Option<&str>) -> Person {
+    Person {
+        name: name.into(),
+        numbers: vec![number.into()],
+        emails: email.into_iter().map(str::to_owned).collect(),
+    }
+}
+
+/// The list as the service gives it, by name, read for the phone and count asked.
+fn listed(app: &mut App) {
+    app.contacts_of = Some((Kind::Iphone, 3));
+    app.contacts_read(
+        Kind::Iphone,
+        3,
+        Ok(vec![
+            person("3615 Météo", "3615", None),
+            person("Émile Zola", "+33 6 45 23 11 09", Some("emile@example.org")),
+            person("Marie Curie", "+33 6 12 34 56 78", None),
+            person("éric", "06 00 00 00 01", None),
+        ]),
+    );
+}
+
+#[test]
+fn contacts_are_listed_by_letter_and_filtered_by_the_search() {
+    let mut app = app();
+    listed(&mut app);
+    let names: Vec<&str> = app
+        .contacts
+        .iter()
+        .flatten()
+        .map(|p| p.name.as_str())
+        .collect();
+    // Accents folded into their letter, case ignored, « # » last.
+    assert_eq!(names, ["Émile Zola", "éric", "Marie Curie", "3615 Météo"]);
+    assert_eq!(crate::view::contacts::letter("Émile"), 'E');
+    assert_eq!(crate::view::contacts::letter("3615"), '#');
+    assert_eq!(crate::view::contacts::letter("😀 Léo"), 'L');
+    // The first shown, until one is chosen.
+    assert_eq!(app.contact_shown().map(|(at, _)| at), Some(0));
+    let _ = app.update(Message::PickContact(2));
+    assert_eq!(app.contact_shown().map(|(at, _)| at), Some(2));
+    let _ = app.update(Message::PickContact(99));
+    assert_eq!(app.contact, Some(2), "out of the list: nothing chosen");
+    // By name without its accents, by the digits of a number, by an address.
+    for (query, shown) in [
+        ("emile", vec![0]),
+        ("ERIC", vec![1]),
+        ("12 34", vec![2]),
+        ("example.org", vec![0]),
+        ("+33 6", vec![0, 2]),
+        ("3615", vec![3]),
+        ("zz", vec![]),
+    ] {
+        let _ = app.update(Message::ContactsQuery(query.into()));
+        let at: Vec<usize> = app.shown_contacts().iter().map(|(at, _)| *at).collect();
+        assert_eq!(at, shown, "« {query} »");
+    }
+    // The one chosen filtered out: the first shown instead.
+    let _ = app.update(Message::ContactsQuery("emile".into()));
+    assert_eq!(app.contact_shown().map(|(at, _)| at), Some(0));
+    // A letter of the index chooses the first of its section, or of the next one.
+    let _ = app.update(Message::ContactsQuery(String::new()));
+    let _ = app.update(Message::Letter('M'));
+    assert_eq!(app.contact, Some(2));
+    let _ = app.update(Message::Letter('F'));
+    assert_eq!(app.contact, Some(2), "no F: the next section, M");
+    let _ = app.update(Message::Letter('#'));
+    assert_eq!(app.contact, Some(3));
+    // Read again: the one chosen kept by its name.
+    listed(&mut app);
+    assert_eq!(app.contact, Some(3));
+}
+
+#[test]
+fn a_list_read_for_another_phone_or_count_is_dropped() {
+    let mut app = app();
+    app.contacts_of = Some((Kind::Iphone, 4));
+    app.contacts_read(Kind::Iphone, 3, Ok(vec![person("A", "01", None)]));
+    assert_eq!(app.contacts, None, "the count changed since");
+    app.contacts_read(Kind::Android, 4, Ok(vec![person("A", "01", None)]));
+    assert_eq!(app.contacts, None, "another phone");
+    app.contacts_read(Kind::Iphone, 4, Err("no".into()));
+    assert_eq!(
+        app.contacts,
+        Some(Vec::new()),
+        "a failure shows an empty list"
+    );
+    assert_eq!(app.contacts_of, None, "read again at the next change");
+}
+
+#[test]
+fn an_address_is_written_to_with_the_mail_application() {
+    thread_local!(static STARTED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) });
+    let mut app = app();
+    app.starter = |program, args| {
+        STARTED.with(|s| s.borrow_mut().push(format!("{program} {}", args.join(" "))));
+    };
+    let _ = app.update(Message::Email("marie@example.org".into()));
+    assert_eq!(
+        STARTED.with(|s| s.borrow().clone()),
+        ["xdg-open mailto:marie@example.org"]
+    );
+}
+
+#[test]
+fn ctrl_f_opens_the_contacts_search() {
+    let mut app = app();
+    let _ = app.update(Message::FindContact);
+    assert_eq!(app.section, Section::Contacts);
 }

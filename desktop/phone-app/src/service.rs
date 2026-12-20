@@ -93,6 +93,7 @@ pub trait AndroidPhone {
     fn mark_read(&self, key: &str) -> zbus::Result<()>;
     fn save_attachment(&self, id: u64, part: i64) -> zbus::Result<()>;
     fn search_contacts(&self, query: &str) -> zbus::Result<Vec<(String, String)>>;
+    fn list_contacts(&self) -> zbus::Result<Vec<(String, Vec<String>, Vec<String>)>>;
     #[allow(clippy::type_complexity)]
     fn call_list(&self) -> zbus::Result<Vec<(String, String, String, bool, i64, Vec<u8>)>>;
     fn recent(&self) -> zbus::Result<Vec<(String, String, String, i64)>>;
@@ -133,6 +134,7 @@ pub trait Phone {
     fn retry(&self, id: u64) -> zbus::Result<()>;
     fn mark_read(&self, key: &str) -> zbus::Result<()>;
     fn search_contacts(&self, query: &str) -> zbus::Result<Vec<(String, String)>>;
+    fn list_contacts(&self) -> zbus::Result<Vec<(String, Vec<String>, Vec<String>)>>;
     fn call_list(&self) -> zbus::Result<Vec<(String, String, String, String)>>;
     fn dial(&self, number: &str) -> zbus::Result<()>;
     fn answer(&self, call: &str) -> zbus::Result<()>;
@@ -148,6 +150,18 @@ const MAX_CONVERSATIONS: usize = 500;
 const MAX_MESSAGES: usize = 200;
 const MAX_CALLS: usize = 8;
 const MAX_CONTACTS: usize = 50;
+/// « Contacts »' whole list: the service keeps 5 000 at most, 16 numbers and 8 addresses each.
+const MAX_LISTED: usize = 5000;
+const MAX_NUMBERS: usize = 16;
+const MAX_EMAILS: usize = 8;
+
+/// A contact of « Contacts »' list.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Person {
+    pub name: String,
+    pub numbers: Vec<String>,
+    pub emails: Vec<String>,
+}
 
 /// A conversation of the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -479,6 +493,10 @@ pub async fn read(bus: &Connection) -> Result<Snapshot, Unread> {
         .await
         .map_err(|e| Unread::Silent(e.to_string()))?;
     let name = zbus::names::BusName::try_from(NAME).map_err(|e| Unread::Silent(e.to_string()))?;
+    // Started by the bus when it does not run yet (`session/org.sherlockos.Phone.service`).
+    if let Ok(known) = zbus::names::WellKnownName::try_from(NAME) {
+        let _ = dbus.start_service_by_name(known, 0).await;
+    }
     if !dbus.name_has_owner(name).await.unwrap_or(false) {
         return Err(Unread::Absent);
     }
@@ -573,6 +591,10 @@ type DeviceLine = (String, String, String, String, bool, String);
 pub async fn read_android(bus: &Connection) -> Option<Snapshot> {
     let dbus = zbus::fdo::DBusProxy::new(bus).await.ok()?;
     let name = zbus::names::BusName::try_from(android::NAME).ok()?;
+    // Started by the bus when it does not run yet (`session/org.sherlockos.Android1.service`).
+    if let Ok(known) = zbus::names::WellKnownName::try_from(android::NAME) {
+        let _ = dbus.start_service_by_name(known, 0).await;
+    }
     if !dbus.name_has_owner(name).await.unwrap_or(false) {
         return None;
     }
@@ -754,6 +776,34 @@ pub async fn search(
     .map_err(|e| e.to_string())?;
     found.truncate(MAX_CONTACTS);
     Ok(found)
+}
+
+/// Every contact of the phone `kind`, by name, for « Contacts »' list.
+pub async fn contacts(bus: &Connection, kind: Kind) -> Result<Vec<Person>, String> {
+    let all = match kind {
+        Kind::Iphone => {
+            let p = proxy(bus).await.map_err(|e| e.to_string())?;
+            p.list_contacts().await
+        }
+        Kind::Android => {
+            let p = android_proxy(bus).await.map_err(|e| e.to_string())?;
+            p.list_contacts().await
+        }
+    }
+    .map_err(|e| e.to_string())?;
+    Ok(all
+        .into_iter()
+        .take(MAX_LISTED)
+        .map(|(name, mut numbers, mut emails)| {
+            numbers.truncate(MAX_NUMBERS);
+            emails.truncate(MAX_EMAILS);
+            Person {
+                name,
+                numbers,
+                emails,
+            }
+        })
+        .collect())
 }
 
 /// What « Téléphone » asks of the service.

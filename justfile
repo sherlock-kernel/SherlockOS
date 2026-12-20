@@ -265,10 +265,10 @@ test-install-beside image:
     distro/arch/container.sh distro/tests/install/windows-disk.sh
     export INSTALL_DISK=distro/tests/output/install-beside/windows.img INSTALL_OUTPUT=distro/tests/output/install-beside; {{ install_test }} {{ quote(image) }} distro/tests/install/beside.json
 
-# Installs beside a fake Pop!_OS (lot S-41): its disk made in the Arch container, its ext4 root shrunk; then SherlockOS from its firmware entry, and Pop!_OS from the disk's fallback path, its files checked (docs/installer.md)
+# Installs beside a fake Pop!_OS (lot S-41): its disk made in the Arch container, its ext4 root shrunk; then SherlockOS from its firmware entry, Pop!_OS from the disk's fallback path and from GRUB's menu, its files checked (docs/installer.md)
 test-install-beside-linux image:
     distro/arch/container.sh distro/tests/install/linux-disk.sh
-    export INSTALL_DISK=distro/tests/output/install-beside-linux/pop.img INSTALL_OUTPUT=distro/tests/output/install-beside-linux INSTALL_OTHER_MARKER=POPOS-OK INSTALL_OTHER_FAIL=POPOS-BROKEN INSTALL_OTHER_FALLBACK=1 INSTALL_OTHER_MENU=0; {{ install_test }} {{ quote(image) }} distro/tests/install/beside-linux.json
+    export INSTALL_DISK=distro/tests/output/install-beside-linux/pop.img INSTALL_OUTPUT=distro/tests/output/install-beside-linux INSTALL_OTHER_MARKER=POPOS-OK INSTALL_OTHER_FAIL=POPOS-BROKEN INSTALL_OTHER_FALLBACK=1; {{ install_test }} {{ quote(image) }} distro/tests/install/beside-linux.json
 
 # Installs on a disk plugged as a real machine's (nvme, ahci, usb) with a graphics card (std, virtio), then boots it alone the same way (lot S-36, docs/installer.md)
 test-install-hardware image bus vga="std":
@@ -404,7 +404,7 @@ test-update:
 
 # Checks the scripts of the publication, of the updates and of the CI's machines with shellcheck (docs/publishing.md, docs/ci.md)
 check-scripts:
-    shellcheck -x .github/scripts/changes.sh .github/scripts/ci-host.sh
+    shellcheck -x .github/scripts/changes.sh .github/scripts/ci-host.sh .github/scripts/owly-hwsim.sh
     shellcheck -x distro/packages/check-modules.sh distro/packages/check-published.sh distro/packages/publish.sh distro/packages/reuse.sh distro/packages/sign.sh distro/packages/release.sh distro/packages/build-any.sh distro/packages/tests/*.sh distro/packages/tests/fake-gh distro/packages/sherlockos-keyring/PKGBUILD distro/update/sherlockos-update distro/update/sherlockos-update-notify distro/update/sherlockos-update-settings distro/update/advance-arch-snapshot.sh distro/update/check-migrations.sh distro/update/tests/*.sh distro/packages/sherlockos-update/PKGBUILD distro/update/sherlockos-migrate distro/update/sherlockos-update-modules distro/update/sherlockos-update-apps distro/update/sherlockos-update-aur
     shellcheck -x distro/packages/sherlockos/boot/sherlockos-grub-install distro/packages/sherlockos/boot/tests/test-grub-install.sh distro/image/tests/test-key-nvidia.sh
     shellcheck -x distro/packages/sherlockos/boot/sherlockos-secure-boot distro/packages/sherlockos/boot/sherlockos-secure-boot.post distro/packages/sherlockos/boot/tests/test-secure-boot.sh distro/tests/secure-boot.sh distro/tests/tpm.sh

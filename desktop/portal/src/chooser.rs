@@ -3,6 +3,11 @@
 //! thumbnail, as macOS asks it. It grows in and fades in, and shrinks and fades out once the
 //! user shares or cancels; the program then writes its answer (`picker.rs`) and ends.
 //!
+//! For a remote desktop (AnyDesk) it asks too whether the application may drive the mouse and
+//! the keyboard, a switch on by default as GNOME's « Autoriser l'interaction à distance », and,
+//! when the application asks for it, whether the choice is remembered; without a screen to
+//! share, it asks only whether the control is allowed.
+//!
 //! Keys: the arrows move the choice, Tab goes from screens to windows, Enter shares, Escape
 //! cancels. A click beside the panel cancels too.
 
@@ -56,6 +61,10 @@ pub enum Message {
     Choose(usize),
     Share,
     Cancel,
+    /// The switch of the control of a remote desktop.
+    Control(bool),
+    /// The check box « Se souvenir de ce choix ».
+    Remember(bool),
     /// A press on the panel, beside its controls: it stays.
     Inside,
     Key(Named),
@@ -73,6 +82,12 @@ pub struct Picker {
     now: Duration,
     /// The answer, once the user shared or cancelled: the panel fades out, then it is written.
     answer: Option<Vec<usize>>,
+    /// The answer was a cancel.
+    cancelled: bool,
+    /// The application may drive the devices it asked for.
+    control: bool,
+    /// The choice is remembered.
+    remember: bool,
 }
 
 /// The thumbnails of `sources`, taken side by side; those not there after `THUMBNAILS` are
@@ -160,7 +175,12 @@ impl Picker {
             origin: Instant::now(),
             now: Duration::ZERO,
             answer: None,
+            cancelled: false,
+            control: false,
+            remember: false,
         };
+        picker.control = picker.request.devices != 0;
+        picker.remember = picker.request.persist;
         picker.choose_first();
         picker
     }
@@ -230,7 +250,7 @@ impl Picker {
                 if let Some(answer) = &self.answer
                     && !self.animating()
                 {
-                    write_answer(answer);
+                    write_answer(&self.answer_lines(answer));
                     return iced::exit();
                 }
             }
@@ -239,9 +259,11 @@ impl Picker {
                 self.choose_first();
             }
             Message::Choose(i) => self.choose(i),
-            Message::Share if !self.chosen.is_empty() => self.close(self.chosen.clone()),
+            Message::Share if self.may_share() => self.close(self.chosen.clone()),
             Message::Share => {}
-            Message::Cancel => self.close(Vec::new()),
+            Message::Cancel => self.cancel(),
+            Message::Control(on) => self.control = on && self.request.devices != 0,
+            Message::Remember(on) => self.remember = on && self.request.persist,
             Message::Key(key) => return self.key(key),
             _ => {}
         }
@@ -263,7 +285,7 @@ impl Picker {
 
     fn key(&mut self, key: Named) -> Task<Message> {
         match key {
-            Named::Escape => self.close(Vec::new()),
+            Named::Escape => self.cancel(),
             Named::Enter => return Task::done(Message::Share),
             Named::Tab if self.both_kinds() => {
                 let kind = match self.kind {
@@ -295,6 +317,28 @@ impl Picker {
         Task::none()
     }
 
+    /// Whether « Partager » (« Autoriser ») may be pressed: a source chosen, or for a remote
+    /// control alone, always.
+    fn may_share(&self) -> bool {
+        match self.request.cast {
+            true => !self.chosen.is_empty(),
+            false => self.control,
+        }
+    }
+
+    fn cancel(&mut self) {
+        self.cancelled = true;
+        self.close(Vec::new());
+    }
+
+    /// The lines written for `chosen`: nothing for a cancel.
+    fn answer_lines(&self, chosen: &[usize]) -> Vec<String> {
+        if self.cancelled {
+            return Vec::new();
+        }
+        crate::picker::answer_lines(chosen, self.control, self.remember, self.request.cast)
+    }
+
     /// Fades the panel out; the answer is written at the last frame.
     fn close(&mut self, answer: Vec<usize>) {
         let now = self.clock();
@@ -322,11 +366,22 @@ impl Picker {
 
     fn view_panel(&self, width: f32) -> Element<'_, Message> {
         let app = look::app_name(&self.request.app_id).unwrap_or(texts::SOME_APP.get());
-        let title = text(texts::title(app))
+        let cast = self.request.cast;
+        let title = match cast {
+            true => texts::title(app),
+            false => texts::control_title(app),
+        };
+        let title = text(title)
             .font(typography::ui_semibold())
             .size(typography::title_small_size());
         let mut parts: Vec<Element<'_, Message>> = vec![title.into()];
-        if self.both_kinds() {
+        if !cast {
+            let detail = text(texts::control_detail(app))
+                .style(sherlock_ui::panels::secondary_text)
+                .align_x(Alignment::Center);
+            parts.push(container(detail).max_width(look::THUMB_WIDTH * 2.5).into());
+        }
+        if cast && self.both_kinds() {
             let choice = |label, kind| (label, self.kind == kind, Some(Message::Kind(kind)));
             let switch = ui::segmented(vec![
                 choice(texts::SCREENS.get(), Kind::Screens),
@@ -334,10 +389,33 @@ impl Picker {
             ]);
             parts.push(container(switch).width(look::THUMB_WIDTH * 1.5).into());
         }
-        parts.push(self.view_grid(width));
+        if cast {
+            parts.push(self.view_grid(width));
+        }
+        if cast && self.request.devices != 0 {
+            let label = text(texts::control(app)).width(Length::Fill);
+            let switch = ui::toggle(self.control, Some(Message::Control));
+            let line = row![label, switch]
+                .spacing(metrics::GAP_INLINE)
+                .align_y(Alignment::Center);
+            parts.push(line.into());
+        }
+        if self.request.persist {
+            let remember = ui::checkbox(
+                texts::REMEMBER.get(),
+                self.remember,
+                Some(Message::Remember),
+            );
+            let line = row![Element::from(remember), Space::new().width(Length::Fill)];
+            parts.push(line.into());
+        }
         let cancel = ui::secondary_button(texts::CANCEL.get(), Some(Message::Cancel));
-        let share = (!self.chosen.is_empty()).then_some(Message::Share);
-        let share = ui::primary_button(texts::SHARE.get(), share);
+        let share = self.may_share().then_some(Message::Share);
+        let label = match cast {
+            true => texts::SHARE.get(),
+            false => texts::ALLOW.get(),
+        };
+        let share = ui::primary_button(label, share);
         let buttons = row![Space::new().width(Length::Fill), cancel, share]
             .spacing(metrics::GAP_INLINE)
             .align_y(Alignment::Center);
@@ -434,12 +512,12 @@ fn label(source: &Source, i: usize, all: &[Source]) -> (String, Option<String>) 
     }
 }
 
-/// The chosen numbers on the standard output, one a line: the portal reads them.
-fn write_answer(answer: &[usize]) {
+/// The answer on the standard output, one line each: the portal reads it.
+fn write_answer(answer: &[String]) {
     use std::io::Write as _;
     let mut out = std::io::stdout().lock();
-    for i in answer {
-        let _ = writeln!(out, "{i}");
+    for line in answer {
+        let _ = writeln!(out, "{line}");
     }
     let _ = out.flush();
 }
@@ -600,6 +678,9 @@ mod tests {
                 }),
                 screen("HDMI-A-1"),
             ],
+            devices: 0,
+            persist: false,
+            cast: true,
         }
     }
 
@@ -681,6 +762,90 @@ mod tests {
         assert_eq!(picker.answer, Some(vec![2]));
         let _ = picker.update(Message::Cancel);
         assert_eq!(picker.answer, Some(vec![2]), "the first answer stays");
+        assert_eq!(picker.answer_lines(&[2]), ["2"]);
+    }
+
+    /// Lot RD-01: a remote desktop asks for the control too, on by default, and remembers the
+    /// choice when the application asks; without a screen, it asks for the control alone.
+    #[test]
+    fn a_remote_desktop_asks_for_the_control_and_may_remember() {
+        let mut asked = request(MONITOR, false);
+        asked.app_id = String::from("com.anydesk.Anydesk");
+        asked.devices = 3;
+        asked.persist = true;
+        let mut picker = Picker::new(asked.clone(), Vec::new());
+        assert!(picker.control && picker.remember);
+        let _ = picker.update(Message::Choose(0));
+        let _ = picker.update(Message::Remember(false));
+        let _ = picker.update(Message::Share);
+        assert_eq!(picker.answer_lines(&[0]), ["0", "control"]);
+        // The control switched off: the screen alone.
+        let mut picker = Picker::new(asked.clone(), Vec::new());
+        let _ = picker.update(Message::Choose(0));
+        let _ = picker.update(Message::Control(false));
+        let _ = picker.update(Message::Share);
+        assert_eq!(picker.answer_lines(&[0]), ["0", "remember"]);
+        // A screen share never gets the control nor remembers.
+        let mut plain = Picker::new(request(MONITOR, false), Vec::new());
+        let _ = plain.update(Message::Control(true));
+        let _ = plain.update(Message::Remember(true));
+        assert!(!plain.control && !plain.remember);
+        // The control alone: « Autoriser », and Escape answers nothing.
+        asked.cast = false;
+        let mut alone = Picker::new(asked.clone(), Vec::new());
+        assert!(alone.may_share());
+        let _ = alone.update(Message::Share);
+        assert_eq!(alone.answer_lines(&[]), ["allow", "control", "remember"]);
+        let mut refused = Picker::new(asked, Vec::new());
+        let _ = refused.update(Message::Key(Named::Escape));
+        assert!(refused.answer_lines(&[]).is_empty());
+    }
+
+    /// Lot RD-01: what the remote desktop's panel says, in French. Captures
+    /// `portal-remote-desktop` and `portal-remote-control`.
+    #[test]
+    fn the_remote_desktop_panel_says_what_the_application_may_do() {
+        use sherlock_ui::i18n::{Language, set_thread_language};
+        set_thread_language(Some(Language::French));
+        color::set_active(sherlock_ui::color::Theme::Dark);
+        let mut asked = request(MONITOR, false);
+        asked.app_id = String::from("com.anydesk.Anydesk");
+        asked.devices = 3;
+        asked.persist = true;
+        let width = look::width(1920.0);
+        let picker = Picker::new(asked.clone(), Vec::new());
+        let mut ui = iced_test::simulator(picker.view_panel(width));
+        for said in [
+            "Que veux-tu partager avec Anydesk\u{a0}?",
+            "Laisser Anydesk contrôler la souris et le clavier",
+            "Se souvenir de ce choix",
+            "Partager",
+        ] {
+            assert!(ui.find(said).is_ok(), "{said}");
+        }
+        drop(ui);
+        assert!(
+            capture(
+                picker.view_panel(width),
+                (width + 80.0, 640.0),
+                "portal-remote-desktop"
+            ) > 2_000
+        );
+        asked.cast = false;
+        let picker = Picker::new(asked, Vec::new());
+        let mut ui = iced_test::simulator(picker.view_panel(width));
+        for said in ["Anydesk veut contrôler cet ordinateur", "Autoriser"] {
+            assert!(ui.find(said).is_ok(), "{said}");
+        }
+        drop(ui);
+        assert!(
+            capture(
+                picker.view_panel(width),
+                (width + 80.0, 360.0),
+                "portal-remote-control"
+            ) > 2_000
+        );
+        set_thread_language(None);
     }
 
     #[test]

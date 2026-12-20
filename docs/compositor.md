@@ -1519,6 +1519,17 @@ grab goes on, so that the drag goes into it and is dropped there. Escape ends th
 dock as anywhere: the dock hears it leave. An X11 drag reaching the band is carried to the
 Wayland side like over any Wayland surface (`dnd_x11.rs`), then reaches the dock the same way.
 
+### A window carried by the drag (`xdg_toplevel_drag_v1`)
+
+The compositor offers `xdg_toplevel_drag_manager_v1` to every client (`src/toplevel_drag.rs`,
+not in smithay 0.7): Inquiry tears its tabs off into windows with it, as Chrome and Firefox do
+on KWin and Mutter. The client starts an ordinary drag whose source has a toplevel drag, and
+attaches a toplevel with an offset; until the drop or the cancel, that window's geometry stays
+at the pointer less the offset, in front. Attached before its first content, it shows there
+rather than centered. It is left out of what is under the pointer (`State::hit`), so the drag
+enters the window beneath it: a tab dropped on another window's tab bar goes there. Dropped, it
+stays where it is, without snapping. `tests/toplevel_drag.rs` holds it to that.
+
 There is no window switcher yet (Alt + Tab, left of lot UX-16): during a drag, Alt + Tab goes to
 the application that has the keyboard, as any key. Super + Tab opens Mission Control, but its
 cards take no drop: the drag has no surface under it there. The dock is the way to another
@@ -3909,12 +3920,32 @@ user (a release passes, so no button stays held); Control + Alt with F1 to F12 (
 Backspace or Delete. A key is never held: a key the compositor took as a shortcut is released
 with it. The time of each event is the monotonic clock's, as libinput's.
 
+**Version 2: the portal's remote desktop (lot RD-01).** `sherlock-portal` drives the pointer
+and the keyboard for an application the user let control the desktop (AnyDesk, `docs/portal.md`,
+"Remote desktop"). The same checks, and:
+
+| Request | What passes |
+| --- | --- |
+| `motion_absolute(output, x, y, width, height)` | The point of a frame `width` × `height` showing the screen `output`, scaled to its logical place, kept inside; an unknown screen or a frame of no size moves nothing |
+| `motion_window(identifier, x, y, width, height)` | The same in the window of the foreign toplevel `identifier` (`ext-foreign-toplevel-list`), its geometry in the space |
+| `key_state(code, pressed)` | Any key of a keyboard (Linux codes 1 to 248) but power, sleep, wake up and suspend, held until released; a key of the session refused when this client holds Control and Alt; a release only of a key it holds |
+| `keysym_state(keysym, pressed)` | The key of the layout in use that gives the symbol, with Shift or AltGr pressed around it when its level asks and released with it |
+| `wheel(axis, steps)` | 100 steps at most, as a mouse's wheel (`v120`, 15 pixels a step) |
+
+`button` takes `BTN_LEFT` to `BTN_TASK` (the side buttons, back, forward) in both versions. What
+a client holds (buttons, keys, symbols with their modifiers) is released when it goes.
+
 **Tests** (`tests/remote_input.rs`): the global hidden from an application's client and refused
 to it; a step moving the pointer, a step too long cut; left and right clicks and a scroll reaching
 the application's window, a fourth button not; Return with Shift, a letter outside the list and
 the session's keys refused; « aA1@é🦊 » typed on AZERTY as Q, Shift + Q, Shift + &, AltGr + « à », « é »,
 the fox left out; a button held released when the client goes; nothing moved nor typed once the
-session is locked.
+session is locked. Version 2: the middle of a frame twice the screen's size is the middle of
+the screen, an unknown screen or an empty frame moves nothing, a point out of the frame stays at
+its edge; two wheel steps scroll 30 pixels; a key held then released; power, and F2 or Delete
+under Control + Alt, refused; « A » on AZERTY is Shift + Q held until released, « @ » AltGr +
+« à »; a key and a symbol held are released when the portal goes. `shell/remote_input.rs`: the
+keys of a keyboard but the power ones, a point scaled into its area and kept inside.
 
 ## Touchpad
 

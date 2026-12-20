@@ -35,7 +35,7 @@ step applies at once.
 | Welcome | The language: English (chosen first, the key's own) or French |
 | Keyboard | The layout (`KEYBOARDS`), with a field to try it: the language's own until one is picked, US for English, French AZERTY for French; every layout stays offered |
 | Network | Left out when a cable (or any link but Wi-Fi) reaches the network. The Wi-Fi networks around, strongest first, with their signal and a padlock when protected; one picked asks its password (hidden, or shown by the eye), unless it is open (Enhanced Open, OWE, included: lot Q-282) or saved; « Réseau masqué… » joins one by its name; a wrong password, a short one (under 8 characters, never sent), an enterprise network, polkit's refusal and a time out each have their sentence. Read again every 3 s while shown, a new scan every 15 s. « Continuer sans réseau » while the key carries the system (`NETWORK_REQUIRED`, ADR 0055) |
-| Disk | The disks `lsblk` lists, nothing of them mounted (the key is never offered), removable ones last; how (« Tout effacer », « À côté de Windows » once ADR 0049 is in); what will be erased, in salmon, on the page itself; the disk before and after, with a legend of names and sizes |
+| Disk | The disks `lsblk` lists, nothing of them mounted (the key is never offered), removable ones last; the disk chosen is read at once (`probe`, lot S-41c); how: « Effacer tout le disque », « À côté de Pop!_OS » (the system's own name, Windows' too), « Dans l'espace libre », the way that keeps the most chosen by default; what will be erased, in salmon, on the page itself; the disk before and after, with a legend of names and sizes |
 | Account | Full name, user name (drawn from the full name until typed), password twice, 6 characters at least, and the computer's name, each under its label: proposed as macOS does from the first name and the model the firmware gives (`product_family`, else `product_name`, placeholders such as « To be filled by O.E.M. » left out): `alex-rog-strix-g17`, `alex-sherlockos` without a model, `sherlockos` without a name; typed in lower case, a host name (letters, digits, dashes, 1 to 63, no dash at either end); it goes to the plan's `system.hostname` |
 | Summary | What will be erased, in salmon, then the settings and the computer's name; « Effacer et installer » (« Installer » beside Windows) is the only button that writes |
 | Installing | The engine's steps, each with its name, and the progress of the copy |
@@ -168,7 +168,7 @@ status: 126 » when the question of the password was closed, the last line of `s
 | A step failed with a `cause` | The cause's sentence: what happened to the disk or the network, and what to do | « Redémarrer » |
 | A step failed otherwise | « L'installation s'est arrêtée à cette étape. », the step named above it | « Redémarrer » |
 | The engine ended without an event | « L'installation s'est arrêtée sans dire pourquoi. » | « Redémarrer » |
-| Windows could not be read (`probe`) | « Je n'ai pas pu lire Windows sur ce disque. », or the closed question's sentence | The choice made again |
+| The disk's systems could not be read (`probe`) | « Je n'ai pas pu lire les systèmes de ce disque. », or the closed question's sentence | The choice made again |
 
 Under the sentence, « Détails » (`sherlock_ui::component::failure`) unfolds the line of the
 program that failed, in a code block: it is what a bug report needs, and stays out of the
@@ -343,9 +343,56 @@ shrink it. The steps beside Windows (above) stay; for a Linux system:
 | `shrink`, btrfs | Mounted on `/run/sherlockos-install/target.shrink`, `btrfs filesystem resize` (btrfs moves its data out of the end itself; a shrink it cannot do fails without a change), unmounted, then `sfdisk -N` as for ext4, then `btrfs check --readonly` | yes |
 | `partition` | As beside Windows: in the largest free space, after the shrunk partition (Pop!_OS's swap at the end of the disk stays where it is) | |
 
+**The boot** (lot S-41d). `check` keeps what the probe reads of the disk (`others::survey`,
+in the journal: `other system: …`, `loader: …`). The disk's EFI partition is shared when it has
+64 MiB free and no other system keeps a GRUB of its own in its `/grub` (an Arch Linux whose EFI
+partition is its `/boot`), where SherlockOS's goes; otherwise SherlockOS makes its own (512 MiB)
+at the start of the free space, as beside Windows. `grub-install` writes `EFI/SherlockOS` and the
+firmware's entry « SherlockOS », first in the boot order; the other systems' entries (Pop!_OS's
+« Linux Boot Manager », Ubuntu's « ubuntu ») stay, and so do their folders and the fallback path,
+marked in `/etc/sherlockos/grub-not-fallback`. `/efi/grub/other-systems.cfg` gets an entry for
+each system os-prober finds on an EFI partition (Windows), and for each loader the probe found
+that os-prober does not list: shim (`EFI/ubuntu/shimx64.efi`, `EFI/fedora/shimx64.efi`), GRUB,
+systemd-boot (`EFI/systemd/systemd-bootx64.efi`, Pop!_OS's), each chainloaded from its EFI
+partition by its UUID and named after its system (« Pop!_OS », « Ubuntu »; the name GRUB-quoted).
+Pop!_OS's entry starts its systemd-boot, which shows its own menu, its recovery included.
+
+A system updated later may put itself first in the boot order again (Ubuntu's `grub-install`
+does): the firmware's boot menu, or its settings, gives SherlockOS back; nothing is lost.
+
 The other system's files are never written but by its own tools' shrink; its UUIDs do not change,
 so its `/etc/fstab` and its loader's entries still name it. Beside an encrypted system, or with no
 shrink at all, `shrink` is `null`: SherlockOS goes into the free space as it is.
+
+**The window** (lot S-41c, `installer::beside`). The disk chosen is read at once, off the
+interface's thread (the key's polkit rule lets `live` run the engine without a password); an
+answer for a disk chosen before is left aside. Then:
+
+| Choice | When | What the page shows |
+| --- | --- | --- |
+| « À côté de Pop!_OS » | A system of the disk: Windows or a Linux one, under its `NAME`; the one whose shrink leaves SherlockOS the most room when there are several | The slider from its least size (its files, a tenth more and 8 GiB, 16 GiB at least) to SherlockOS's least room, at the advised size first; « Pop!_OS : 280 Go · SherlockOS : 64 Go »; the partition shrunk said in salmon; the bars before and after, the system under its own name |
+| « Dans l'espace libre » | The disk is not blank | The free space taken, nothing shrunk (`Layout::Beside` without `shrink`); or how much there is and how much SherlockOS needs |
+| « Effacer tout le disque » | Always | What is erased, as before |
+
+Chosen by default once the disk is read: beside the system when it can be shrunk, else the free
+space when it holds SherlockOS, else the disk erased. A system that cannot be shrunk says why, and
+« Suivant » does not act:
+
+| Case | The sentence |
+| --- | --- |
+| LUKS, LVM | It is encrypted (or in LVM), which the installer does not shrink: free room with its own tools or GParted, then come back and choose « Dans l'espace libre » |
+| XFS, another file system | It cannot be shrunk: the free space if there is enough, or another disk |
+| Hibernated, not shut down cleanly | Start it, then shut it down completely |
+| BitLocker, fast startup, chkdsk | Windows' sentences, as before |
+| An MBR table, no EFI partition | Nothing can go beside: erase it, or choose another disk |
+
+The summary says which partition is shrunk to what size, or that nothing is erased in the free
+space. When a system kept can start with Secure Boot on (Windows, or one started through shim,
+such as Ubuntu or Fedora), or the firmware says it is on, the summary adds that SherlockOS needs
+it to stay off to start, and that `sherlockos-secure-boot setup` turns it on again later for
+both (`sbctl enroll-keys --microsoft` keeps Microsoft's keys). Tests: `beside` (which system,
+which refusal, the free space, the warning) and `tests/render.rs` `beside_linux` (Pop!_OS on its
+disk: the default, the slider's least, each refusal, the free space, an answer for another disk).
 
 ### Encrypted (ADR 0050, proposed)
 
@@ -419,8 +466,8 @@ machine), most of it through the recipe it shares with the engine,
 | `bootloader` | `grub-install`: `EFI/SherlockOS/grubx64.efi` with the firmware's entry « SherlockOS », the fallback `EFI/BOOT/BOOTX64.EFI` | package (GRUB written again by its hook with the same options, lot S-25); the firmware's entry: never |
 | `finish` | `/var/log/sherlockos-install.log`, `/var/log/sherlockos/key-*` | never |
 
-| `bootloader`, beside Windows | `/efi/grub/other-systems.cfg`: an entry for each system `os-prober` found | never (a system added later: run `os-prober` again) |
-| `bootloader`, beside Windows | `/etc/sherlockos/grub-not-fallback`: the fallback path is Windows' | never |
+| `bootloader`, beside other systems | `/efi/grub/other-systems.cfg`: an entry for each system `os-prober` found, and each loader of another Linux system (lot S-41d) | never (a system added later: run `os-prober` again) |
+| `bootloader`, beside other systems | `/etc/sherlockos/grub-not-fallback`: the fallback path is the other system's | never |
 
 | `partition`, `encrypt`, encrypted | The clear `/boot` (ext4), the LUKS2 container, its recovery key in a second slot | never |
 | `configure`, encrypted | `/boot` in `/etc/fstab`, `/etc/mkinitcpio.conf.d/zz-sherlockos-luks.conf`, `cryptdevice=` in `/etc/kernel/cmdline` | migration |
@@ -485,7 +532,9 @@ the root, then writes POPOS-OK, or POPOS-BROKEN), installs with `beside-linux.js
 shrunk to 16 GiB), then boots SherlockOS from its firmware entry to `BOOT-OK`, and the disk with
 new firmware variables: the fallback path, still Pop!_OS's, starts it to POPOS-OK, every file of
 its root the same after the shrink (`INSTALL_OTHER_FALLBACK`, `INSTALL_OTHER_MARKER`,
-`INSTALL_OTHER_FAIL` of `install.sh`).
+`INSTALL_OTHER_FAIL` of `install.sh`); last, with SherlockOS's firmware variables again, the entry
+« Pop!_OS » of GRUB's menu (the one before the firmware's settings) chainloads its systemd-boot,
+to POPOS-OK (lot S-41d).
 
 `just test-install-encrypted <iso>` installs `encrypted.json`, then boots the disk: GRUB reads
 the kernels on the clear `/boot`, and the splash asks the passphrase (it does not ask on the
@@ -516,5 +565,6 @@ with it on that disk (`docs/user-journey.md`).
   the newer installer once the Wi-Fi is joined.
 
 - The Wi-Fi networks listed on the network page (the window says to plug a cable for now).
-- Beside an existing system: Windows found, NTFS shrunk (its own ADR), or free space; LUKS.
+- Beside a system encrypted by LUKS, or in LVM, shrunk by the installer itself (the window
+  points to the free space for now).
 - The real machines: ASUS ROG Strix G17 G713IM, ASUS Zephyrus G14 (2024).

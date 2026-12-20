@@ -323,8 +323,10 @@ pub fn route(fake: &mut Fake, request: &Recorded) -> Option<Reply> {
     if web_account(fake, request).is_none() {
         return Some(Reply::empty(421));
     }
+    let without_pcs = fake.without_pcs(request, "X-APPLE-WEBAUTH-PCS-Photos");
     let library = &fake.photos;
-    if library.adp {
+    // ADP on and no approval's cookie, as pyicloud meets it (lot IC-10).
+    if library.adp || without_pcs {
         return Some(error(
             403,
             "ACCESS_DENIED",

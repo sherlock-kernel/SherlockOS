@@ -50,6 +50,10 @@ pub enum State {
     Unavailable,
     /// The phone said no (contacts: « Synchroniser les contacts » off on the iPhone).
     Refused,
+    /// Notifications: the iPhone bonded over classic Bluetooth only, which ANCS does not use.
+    Classic,
+    /// Notifications: linked over LE, the iPhone's « Partager les notifications système » awaited.
+    Allow,
 }
 
 impl State {
@@ -60,6 +64,8 @@ impl State {
             "on" => Self::On,
             "unavailable" => Self::Unavailable,
             "refused" => Self::Refused,
+            "classic" => Self::Classic,
+            "allow" => Self::Allow,
             _ => Self::Waiting,
         }
     }
@@ -125,6 +131,8 @@ impl Part {
             (_, State::Unavailable) => words(texts::STATE_UNAVAILABLE),
             (Self::Contacts, State::Refused) => words(texts::STATE_CONTACTS_REFUSED),
             (_, State::Refused) => words(texts::STATE_REFUSED),
+            (_, State::Classic) => words(texts::STATE_CLASSIC),
+            (_, State::Allow) => words(texts::STATE_ALLOW),
         }
     }
 }
@@ -160,6 +168,18 @@ pub enum Msg {
     Cleared(bool),
     /// « Ouvrir Téléphone ».
     OpenApp,
+    /// « iPhone » or « Android » chosen at the top of the page (lot AN-05).
+    Branch(Branch),
+    /// The Android phones (lot AN-05).
+    Android(crate::android::Msg),
+}
+
+/// The kind of phone the page sets up: Phone Link's iPhone or an Android phone (ADR 0079:
+/// one page, two branches).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Branch {
+    IPhone,
+    Android,
 }
 
 /// What the page knows.
@@ -179,6 +199,10 @@ pub struct PhoneLink {
     pub bus: Option<String>,
     /// The name the iPhone lists this computer by: its host name, which BlueZ gives the adapter.
     pub computer: String,
+    /// The branch the user chose; `None` follows the phones there (`branch`).
+    pub chosen_branch: Option<Branch>,
+    /// The Android phones, from `sherlockos-android`.
+    pub android: crate::android::Android,
 }
 
 impl Default for PhoneLink {
@@ -190,6 +214,8 @@ impl Default for PhoneLink {
             clearing: false,
             cleared: false,
             bus: None,
+            chosen_branch: None,
+            android: crate::android::Android::default(),
             computer: std::fs::read_to_string("/proc/sys/kernel/hostname")
                 .map(|name| name.trim().to_owned())
                 .unwrap_or_default(),
@@ -238,6 +264,19 @@ impl PhoneLink {
         Some(Phone { address, name })
     }
 
+    /// The branch shown: the one chosen, else Android once an Android phone is paired and no
+    /// iPhone is, else the iPhone's.
+    pub fn branch(&self, config: &desktop_config::phone::Config) -> Branch {
+        if let Some(branch) = self.chosen_branch {
+            return branch;
+        }
+        let iphone = config.phone.is_some() || self.linked() || !self.choices().is_empty();
+        match self.android.has_paired() && !iphone {
+            true => Branch::Android,
+            false => Branch::IPhone,
+        }
+    }
+
     /// The link is up: the service is connected to the phone.
     pub fn linked(&self) -> bool {
         self.read.as_ref().is_some_and(|r| r.connected)
@@ -267,7 +306,12 @@ impl PhoneLink {
     pub fn open(&mut self) -> Task<Msg> {
         self.clearing = false;
         self.cleared = false;
-        Task::batch([read_phones(), self.read_service()])
+        // The tests' private bus is the Android service's too.
+        if self.bus.is_some() {
+            self.android.bus.clone_from(&self.bus);
+        }
+        let android = self.android.open().map(Msg::Android);
+        Task::batch([read_phones(), self.read_service(), android])
     }
 
     pub fn update(&mut self, message: Msg) -> Task<Msg> {
@@ -282,7 +326,12 @@ impl PhoneLink {
                 self.read = read.map(|r| *r);
             }
             Msg::Changed => return read_phones(),
-            Msg::Tick => return self.read_service(),
+            Msg::Tick => {
+                let android = self.android.read_service().map(Msg::Android);
+                return Task::batch([self.read_service(), android]);
+            }
+            Msg::Branch(branch) => self.chosen_branch = Some(branch),
+            Msg::Android(message) => return self.android.update(message).map(Msg::Android),
             Msg::AskClear => {
                 self.clearing = true;
                 self.cleared = false;
@@ -324,11 +373,15 @@ async fn bus(address: Option<&str>) -> zbus::Result<zbus::Connection> {
     builder.method_timeout(TIMEOUT).build().await
 }
 
-/// The service's properties and applications, when it runs: never started from here.
+/// The service's properties and applications. Started by the bus when it does not run yet
+/// (`session/org.sherlockos.Phone.service`): a session older than the update that brought it.
 pub async fn read(address: Option<String>) -> Option<Read> {
     let bus = bus(address.as_deref()).await.ok()?;
     let dbus = zbus::fdo::DBusProxy::new(&bus).await.ok()?;
     let name = zbus::names::BusName::try_from(NAME).ok()?;
+    if let Ok(known) = zbus::names::WellKnownName::try_from(NAME) {
+        let _ = dbus.start_service_by_name(known, 0).await;
+    }
     if !dbus.name_has_owner(name).await.ok()? {
         return None;
     }
@@ -548,7 +601,16 @@ mod tests {
             ..Read::default()
         };
         assert_eq!(Part::Contacts.said(&on), texts::contacts_on(312));
-        for key in ["off", "waiting", "pairing", "on", "unavailable", "refused"] {
+        for key in [
+            "off",
+            "waiting",
+            "pairing",
+            "on",
+            "unavailable",
+            "refused",
+            "classic",
+            "allow",
+        ] {
             let state = State::from_key(key);
             assert!(key == "waiting" || state != State::Waiting, "{key}");
         }
