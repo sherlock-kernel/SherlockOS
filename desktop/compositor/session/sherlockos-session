@@ -376,11 +376,39 @@ if [ -n "$systemd" ]; then
 	systemctl --user start xdg-document-portal.service 2>/dev/null ||
 		echo "session: xdg-document-portal not started" >&2
 fi
+# owned NAME: a program holds NAME on the session bus.
+owned() {
+	dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus \
+		org.freedesktop.DBus.NameHasOwner "string:$1" 2>/dev/null | grep -q "boolean true"
+}
+# keep [--bus NAME] PROGRAM [ARGUMENTS]: with --bus, PROGRAM is a session service that the bus
+# also starts on a first call (its .service in dbus-1/services, lot #1427), and the name on the
+# bus is the one instance. Like gnome-session and systemd (a D-Bus service whose unit both the
+# session and the bus start: one instance, started again on failure), one instance runs: while
+# another holds NAME (the bus started it before this loop, or it won the race), this loop waits
+# for it to end, then starts its own; a PROGRAM that ends at once with status 0 because NAME is
+# held (a second one finds the first and stops) is not a stop, and never given up.
 keep() {
+	name=""
+	if [ "$1" = --bus ]; then
+		name=$2
+		shift 2
+	fi
 	stops=""
 	delay=1
+	deferred=""
 	while kill -0 "$compositor" 2>/dev/null; do
+		if [ -n "$name" ] && owned "$name"; then
+			if [ -z "$deferred" ]; then
+				echo "session: $1 already runs on the bus ($name), kept by the bus until it ends" >&2
+				deferred=1
+			fi
+			sleep 5
+			continue
+		fi
+		deferred=""
 		"$@" && status=0 || status=$?
+		[ -n "$name" ] && [ "$status" -eq 0 ] && owned "$name" && continue
 		now=$(date +%s)
 		recent=""
 		for t in $stops $now; do
@@ -435,17 +463,17 @@ keep "$0/sherlockos-apps" --resident &
 [ -x "$0/sherlock-conversations" ] && keep "$0/sherlock-conversations" --serve &
 # Wireless earbuds (ADR 0073): the battery, the listening mode and wear of AirPods, published on
 # the session bus for the bar and Control Room. A second one finds the first and stops.
-[ -x "$0/sherlockos-earbuds" ] && keep "$0/sherlockos-earbuds" &
+[ -x "$0/sherlockos-earbuds" ] && keep --bus org.sherlockos.Earbuds "$0/sherlockos-earbuds" &
 # Phone Link (ADR 0078): the iPhone paired over Bluetooth, its notifications on the desktop, its
 # messages and calls for the Telephone application. A second one finds the first and stops.
-[ -x "$0/sherlockos-phone" ] && keep "$0/sherlockos-phone" &
+[ -x "$0/sherlockos-phone" ] && keep --bus org.sherlockos.Phone "$0/sherlockos-phone" &
 # iCloud (ADR 0077): the Apple account signed in from Control Room, its session kept in the
 # keyring and renewed, on the session bus for Control Room and Evidence. Signed out, it asks
 # nothing of Apple. A second one finds the first and stops.
-[ -x "$0/sherlockos-icloud" ] && keep "$0/sherlockos-icloud" &
+[ -x "$0/sherlockos-icloud" ] && keep --bus org.sherlockos.ICloud1 "$0/sherlockos-icloud" &
 # Android phones through KDE Connect (ADR 0079): pairing, the keys in the keyring, visible on
 # private networks only. A second one finds the first and stops.
-[ -x "$0/sherlockos-android" ] && keep "$0/sherlockos-android" &
+[ -x "$0/sherlockos-android" ] && keep --bus org.sherlockos.Android1 "$0/sherlockos-android" &
 fi
 # The polkit agent, started again like the shell programs, and kwalletd6 without
 # gnome-keyring-daemon (lot D-35b). In the game mode, the Games interface is the agent: its
