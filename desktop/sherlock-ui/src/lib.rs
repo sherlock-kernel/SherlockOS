@@ -50,6 +50,7 @@ pub mod launcher;
 pub mod light;
 pub mod lock;
 pub mod logo;
+pub mod memory;
 pub mod metrics;
 pub mod mission_control;
 pub mod mode_switch;

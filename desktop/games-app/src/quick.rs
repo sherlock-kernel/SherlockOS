@@ -976,6 +976,34 @@ pub fn restart_due(
     true
 }
 
+/// The OOM score adjustment of an application (`mime_apps::launch::OOM_SCORE_ADJUST`), written
+/// as the kernel reads it.
+const OOM_SCORE_ADJUST: &[u8] = b"300";
+
+/// Gives the program `command` starts the OOM score of an application (lot Q-330,
+/// `docs/memory.md`): the session runs at -900, and a game or its launcher started from here is,
+/// like an application of the desktop, what the kernel stops first when memory runs out, never
+/// the compositor, the bus or the sound. Raising it needs no privilege; a failure leaves the
+/// session's score.
+pub fn as_application(command: &mut std::process::Command) -> &mut std::process::Command {
+    use std::os::unix::process::CommandExt as _;
+    // SAFETY: between fork and exec, only open(2), write(2) and close(2) on static data: no
+    // allocation, no lock.
+    unsafe {
+        command.pre_exec(|| {
+            let fd = libc::open(
+                c"/proc/self/oom_score_adj".as_ptr(),
+                libc::O_WRONLY | libc::O_CLOEXEC,
+            );
+            if fd >= 0 {
+                libc::write(fd, OOM_SCORE_ADJUST.as_ptr().cast(), OOM_SCORE_ADJUST.len());
+                libc::close(fd);
+            }
+            Ok(())
+        })
+    }
+}
+
 /// Starts a program apart from the interface, as its launchers are.
 pub fn spawn(program: &Path, args: &[String]) -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
@@ -986,6 +1014,7 @@ pub fn spawn(program: &Path, args: &[String]) -> std::io::Result<()> {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
     sherlock_ui::gpu::for_child(&mut command);
+    as_application(&mut command);
     let mut child = command.process_group(0).spawn()?;
     std::thread::spawn(move || child.wait());
     Ok(())
@@ -2229,5 +2258,18 @@ exit 2
             Some(vec!["kill".to_owned(), DISCORD_FLATPAK.to_owned()])
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Lot Q-330: a game started from here gets an application's score, not the session's.
+    #[test]
+    fn a_game_gets_the_score_of_an_application() {
+        assert_eq!(
+            OOM_SCORE_ADJUST,
+            mime_apps::launch::OOM_SCORE_ADJUST.to_string().as_bytes()
+        );
+        let mut command = std::process::Command::new("cat");
+        command.arg("/proc/self/oom_score_adj");
+        let output = as_application(&mut command).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "300");
     }
 }

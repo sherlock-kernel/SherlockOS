@@ -78,8 +78,15 @@ _programs=(
   notifications lock autostart dynamic-lock
   evidence control-room portal sherlockd toolkit-theme greeter install-engine installer
   sherlock-app sherlock-conversations games-app gpu-run terminal lab store sandbox-engine
-  earbuds icloud-agent android-link phone phone-app
+  earbuds icloud-agent android-link phone phone-app memory-watch
 )
+
+# The user services the session cannot live without (lot Q-330, docs/memory.md): the session bus
+# (dbus-broker's or dbus-daemon's), the sound, the keyring, the portals, the accessibility bus.
+_memory_vital="dbus-broker.service dbus-daemon.service pipewire.service pipewire-pulse.service
+  wireplumber.service gnome-keyring-daemon.service xdg-desktop-portal.service
+  xdg-desktop-portal-gtk.service xdg-document-portal.service xdg-permission-store.service
+  at-spi-dbus-bus.service"
 
 prepare() {
   cd "sherlockos-$pkgver"
@@ -178,7 +185,8 @@ package_sherlockos-shell() {
   cd "sherlockos-$pkgver"
   _install_programs bar dock desktop-icons launcher sherlockos-apps sherlockos-gpu-run sherlockos-clipboard sherlockos-companion \
     sherlockos-share sherlockos-dynamic-lock notifications sherlockos-autostart sherlock-app \
-    sherlock-conversations sherlockos-games sherlockos-earbuds sherlockos-phone sherlockos-phone-app sherlockos-icloud sherlockos-android
+    sherlock-conversations sherlockos-games sherlockos-earbuds sherlockos-phone sherlockos-phone-app sherlockos-icloud sherlockos-android \
+    sherlockos-memory-watch
   _install_private_programs sherlockos-auth sherlockos-lock
   # The sharing agent (ADR 0072), started by the session bus when the bar first asks it; it
   # offers nothing unless Owly (sherlockos-hardware) says the card can.
@@ -591,6 +599,26 @@ package_sherlockos-base() {
     "$pkgdir/usr/lib/systemd/system/sherlockos-swapfile.service"
   install -D -m 644 distro/packages/sherlockos/swap/swap-swapfile.swap.d/50-sherlockos-swapfile.conf \
     "$pkgdir/usr/lib/systemd/system/swap-swapfile.swap.d/50-sherlockos-swapfile.conf"
+  # Memory full (lot Q-330, docs/memory.md): systemd-oomd on, as Fedora and Ubuntu have it, stops
+  # the application that fills memory before the kernel's OOM killer has to choose; the session's
+  # vital services at -900 come after every application. Enabled from /usr/lib, which a mask of
+  # the administrator's in /etc still wins over; the migration 0020-memory starts it at once.
+  local memory=distro/packages/sherlockos/memory
+  install -D -m 644 "$memory/oomd.conf" "$pkgdir/usr/lib/systemd/oomd.conf.d/50-sherlockos.conf"
+  install -D -m 644 "$memory/root-slice.conf" "$pkgdir/usr/lib/systemd/system/-.slice.d/50-sherlockos-memory.conf"
+  install -D -m 644 "$memory/user-service.conf" \
+    "$pkgdir/usr/lib/systemd/system/user@.service.d/50-sherlockos-memory.conf"
+  install -D -m 644 "$memory/session-scope.conf" \
+    "$pkgdir/usr/lib/systemd/system/session-.scope.d/50-sherlockos-memory.conf"
+  install -D -m 644 "$memory/user-manager.conf" "$pkgdir/usr/lib/systemd/user.conf.d/50-sherlockos-memory.conf"
+  install -D -m 644 "$memory/app-slice.conf" "$pkgdir/usr/lib/systemd/user/app.slice.d/50-sherlockos-memory.conf"
+  local unit
+  for unit in $_memory_vital; do
+    install -D -m 644 "$memory/vital.conf" "$pkgdir/usr/lib/systemd/user/$unit.d/50-sherlockos-memory.conf"
+  done
+  install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants" "$pkgdir/usr/lib/systemd/system/sockets.target.wants"
+  ln -s ../systemd-oomd.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/systemd-oomd.service"
+  ln -s ../systemd-oomd.socket "$pkgdir/usr/lib/systemd/system/sockets.target.wants/systemd-oomd.socket"
 }
 
 package_sherlockos-module-office() {
@@ -742,6 +770,11 @@ package_sherlockos-greeter() {
     "$pkgdir/etc/greetd/sherlockos.toml"
   install -Dm644 distro/packages/sherlockos/greeter/greetd-sherlockos.conf \
     "$pkgdir/usr/lib/systemd/system/greetd.service.d/sherlockos.conf"
+  # The session at -900, the applications above it (lot Q-330, docs/memory.md), on both consoles.
+  install -Dm644 distro/packages/sherlockos/memory/greetd.conf \
+    "$pkgdir/usr/lib/systemd/system/greetd.service.d/50-sherlockos-memory.conf"
+  install -Dm644 distro/packages/sherlockos/memory/greetd.conf \
+    "$pkgdir/usr/lib/systemd/system/sherlockos-greetd@.service.d/50-sherlockos-memory.conf"
   install -Dm644 distro/packages/sherlockos/greeter/sherlockos-greeter.tmpfiles \
     "$pkgdir/usr/lib/tmpfiles.d/sherlockos-greeter.conf"
   # Switching user (ADR 0056): the login screen of a second console, started on

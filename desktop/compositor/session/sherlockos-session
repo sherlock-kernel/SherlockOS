@@ -447,6 +447,9 @@ keep "$0/sherlockos-apps" --resident &
 # private networks only. A second one finds the first and stops.
 [ -x "$0/sherlockos-android" ] && keep "$0/sherlockos-android" &
 fi
+# Memory full (lot Q-330, docs/memory.md): a notification names the application systemd-oomd or
+# the kernel stopped to keep the system responsive. In both modes: a game is what fills it most.
+[ -x "$0/sherlockos-memory-watch" ] && keep "$0/sherlockos-memory-watch" &
 # The polkit agent, started again like the shell programs, and kwalletd6 without
 # gnome-keyring-daemon (lot D-35b). In the game mode, the Games interface is the agent: its
 # question is answered with a controller and its on-screen keyboard (lot J-60).

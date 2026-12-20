@@ -3437,6 +3437,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "memory-watch"
+version = "2027.0.0"
+dependencies = [
+ "mime-apps",
+ "serde_json",
+ "sherlock-ui",
+ "tracing",
+ "tracing-subscriber",
+ "zbus",
+]
+
+[[package]]
 name = "mime-apps"
 version = "2027.0.0"
 

@@ -50,7 +50,7 @@ What it builds depends on what the session has, checked at each launch:
 
 | The session has | The command |
 | --- | --- |
-| The user's systemd manager (`$XDG_RUNTIME_DIR/systemd/private`), `systemd-run`, `systemd-cat` | `systemd-run --user --scope --unit=app-sherlockos-<id>-<random>`, then `systemd-cat --identifier=<id>`, then the application |
+| The user's systemd manager (`$XDG_RUNTIME_DIR/systemd/private`), `systemd-run`, `systemd-cat` | `systemd-run --user --scope --unit=app-sherlockos-<id>-<random>`, then `choom -n 300` (when util-linux has it, lot Q-330, `docs/memory.md`), then `systemd-cat --identifier=<id>`, then the application |
 | journald only (`/run/systemd/journal/stdout`) | The application, its standard output and error connected to journald's stream socket under `<id>` (`sd_journal_stream_fd(3)`) |
 | Neither (tests, a session without systemd) | The application with no output, as before |
 

@@ -1,0 +1,30 @@
+[package]
+name = "memory-watch"
+description = "The notification of an application stopped because memory was full (lot Q-330): systemd-oomd's and the kernel's kills, read from the user's journal"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "sherlockos-memory-watch"
+path = "src/main.rs"
+
+[dependencies]
+# The application's name from its desktop entry, its scope read back (workspace crate).
+mime-apps = { path = "../mime-apps" }
+# The notification's texts (workspace crate).
+sherlock-ui = { path = "../sherlock-ui", default-features = false }
+# journalctl's lines, one JSON object each: the version the workspace pins.
+serde_json = "=1.0.154"
+# The notification, on the session bus: the version and features the other session services pin.
+zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
+tracing = "=0.1.44"
+tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
+    "env-filter",
+    "fmt",
+] }
+
+[lints]
+workspace = true

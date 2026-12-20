@@ -398,6 +398,7 @@ test-update:
     distro/update/tests/test-migration-kitty.sh
     distro/update/tests/test-migration-polkit-agent.sh
     distro/update/tests/test-migration-ptrace-scope.sh
+    distro/update/tests/test-migration-memory.sh
     distro/tests/upgrade/test-previous.sh
     distro/tests/journey/guest-journey.sh --self-test
 

@@ -40,6 +40,7 @@ members = [
     "desktop/lab",
     "desktop/launcher",
     "desktop/lock",
+    "desktop/memory-watch",
     "desktop/mime-apps",
     "desktop/notifications",
     "desktop/notifications-config",
