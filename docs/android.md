@@ -747,6 +747,8 @@ which switches a phone plugged in to adb over TCP and connects to its address, a
 cable can be unplugged. Once and for all, the user turns on USB debugging in the developer
 options (the page says how: seven taps on « Numéro de build », on a Galaxy under « Informations
 sur le logiciel ») and allows the computer's key on the phone. Without scrcpy the page says so.
+scrcpy's own menu entries are hidden (`NoDisplay` in `/usr/share/sherlockos/applications`):
+alone, without a phone, scrcpy opens no window, and the page gives it the phone's name.
 This is a choice the user makes on the phone: nothing is turned on from the computer.
 
 **One UI.** A Galaxy puts KDE Connect to sleep and the link drops after some minutes in the
