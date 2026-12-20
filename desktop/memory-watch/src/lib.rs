@@ -270,7 +270,7 @@ mod tests {
             warning("Zen Browser", 12_400_000_000),
             (
                 "Mémoire presque saturée".to_owned(),
-                "Zen Browser utilise 12,4 Go. Fermez-la pour libérer de la mémoire : sinon le \
+                "Zen Browser utilise 12,4 Go. Fermez-la pour libérer de la mémoire\u{a0}: sinon le \
                  système arrêtera l'application la plus lourde."
                     .to_owned(),
                 "Fermer Zen Browser".to_owned()
