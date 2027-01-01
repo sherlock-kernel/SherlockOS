@@ -14,6 +14,7 @@ pub mod card;
 pub mod clicks;
 pub mod consent;
 mod consent_draw;
+pub mod controllers;
 // The clipboard history of Super + V (lot D-42).
 pub mod clipboard_history;
 pub mod cursor;

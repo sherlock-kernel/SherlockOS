@@ -10,6 +10,7 @@
 //! - **Screens**: every connector with a screen, each driven by a `DrmCompositor` at its
 //!   preferred mode, drawn by the same GLES scene as the windowed backend (`render::Scene`).
 //! - **Input**: libinput (keyboard, mouse, touchpad with its setting and gestures, lot D-31).
+//!   The game controllers, which it leaves out, only count as an input (`controllers`).
 //! - **Frames** (lot P-01): a screen draws only when something changed (`pacing`), at the pace
 //!   of its vertical blank, and redraws only what changed (`damage`).
 //!
@@ -67,6 +68,7 @@ use crate::{
     Error, HIDDEN_FRAME_INTERVAL, State,
     anim::PreviewMotion,
     card,
+    controllers::Controllers,
     cursor::{Cursors, Next as CursorNext},
     damage::Ids,
     dmabuf,
@@ -253,6 +255,8 @@ struct Backend {
     device: DrmDevice,
     gbm: GbmDevice<DrmDeviceFd>,
     libinput: Libinput,
+    /// The game controllers, which start the inactivity again (lot Q-340).
+    controllers: Option<Controllers>,
     session: LibSeatSession,
     /// Device number of the card, as udev names it.
     device_id: Dev,
@@ -536,6 +540,7 @@ pub fn init(
         device,
         gbm,
         libinput: libinput.clone(),
+        controllers: None,
         session,
         device_id,
         known,
@@ -690,6 +695,15 @@ pub fn init(
         .map_err(|e| e.error)?;
     sources.push(token);
     sources.push(watch_input(&handle, &backend, read)?);
+    // Without them, the session still opens: a game controller just does not keep it awake.
+    let seat = backend.borrow().session.seat();
+    match Controllers::listen(&handle, seat) {
+        Ok((controllers, token)) => {
+            backend.borrow_mut().controllers = Some(controllers);
+            sources.push(token);
+        }
+        Err(err) => tracing::warn!("{err}"),
+    }
     // Every change that may show wakes the screens up (`State::queue_redraw`).
     let (ping, wake) = make_ping().map_err(|e| fail("frame scheduling", &e))?;
     let b = backend.clone();
@@ -1549,6 +1563,9 @@ impl Backend {
     fn pause(&mut self, state: &mut State) {
         tracing::info!("session paused: libinput suspended");
         self.libinput.suspend();
+        if let Some(controllers) = &self.controllers {
+            controllers.set_active(false);
+        }
         if let Some(keyboard) = state.seat.get_keyboard() {
             let time = state.start_time.elapsed().as_millis() as u32;
             for key in keyboard.pressed_keys() {
@@ -1570,6 +1587,9 @@ impl Backend {
         state.set_lock_console_away(false);
         if self.libinput.resume().is_err() {
             tracing::warn!("libinput did not resume");
+        }
+        if let Some(controllers) = &self.controllers {
+            controllers.set_active(true);
         }
         // The keyboards it kept take the lock keys' LEDs again; those it gives back take them as
         // they come (lot D-80a).
