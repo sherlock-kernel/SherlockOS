@@ -3880,7 +3880,7 @@ Applications see `text-input-v3`. X11 windows do not use it: Fcitx 5 serves them
 
 smithay 0.7 unwraps two values a text field sends: a wrong one is dropped before it gets there.
 
-**Limits.** SherlockOS ships no input method and Réglages has no page for it: the user installs
+**Limits.** SherlockOS ships no input method and Control Room has no page for it: the user installs
 Fcitx 5 and starts it. One running as another file than Arch's is refused.
 
 **Tests** (`tests/input_method.rs`): an application does not see the globals; the keys go to the
