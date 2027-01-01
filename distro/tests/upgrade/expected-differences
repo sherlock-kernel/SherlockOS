@@ -16,3 +16,6 @@
 # Left by the first preview, a dependency no package needs any more: pacman -Syu removes no
 # orphan, and the update does not either.
 ^package abseil-cpp [^ ]+$
+# The same, left by beta 5: Arch moved fwupd's modem plugin to fwupd-modemmanager (2026-12), and
+# nothing installed needs its libraries any more.
+^package (libmbim|libqmi|libqrtr-glib) [^ ]+$
