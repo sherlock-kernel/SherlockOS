@@ -40,6 +40,7 @@ Without it, the compositor still starts, and only Wayland applications show up.
 | `src/layer.rs` | Anchored surfaces (`zwlr_layer_shell_v1`): placement by each screen's layer map, exclusive zone and work area, keyboard, menus, hit testing |
 | `src/output.rs` | Screens: place in the space and in the host frame, scale, `wp_fractional_scale_v1`, `wp_viewporter`. `View` turns space coordinates into frame pixels |
 | `src/displays.rs`, `src/output_management.rs`, `src/edid.rs` | Changing the screens (ADR 0025): checked then applied configurations, `wlr-output-management`, the EDID names, `displays.conf` |
+| `src/controllers.rs` | The game controllers count as an input for the inactivity (lot Q-340) |
 | `src/inhibit.rs`, `src/screensaver.rs` | What keeps the session awake: idle inhibitors, `org.freedesktop.ScreenSaver`, logind (lot D-43) |
 | `src/keep_awake.rs` | logind's `idle` inhibitor during a fullscreen video or game, or a presentation (lot D-47) |
 | `src/xwayland.rs` | XWayland: startup and shutdown, X11 window manager (`X11Wm`), surface association, clipboard as seen from X11 |
@@ -4493,7 +4494,7 @@ own), applied strictly: the security model is ADR 0023. Code: `src/lock.rs`; col
   `WAYLAND_SOCKET`) and accepts a lock only from that connection, the program alive: no other
   client may lock, the session locked or not (`swaylock` started by hand is refused).
 - **Triggers (lot D-25a3, `src/triggers.rs`).** The session also locks:
-  - after a delay without input (keyboard, pointer, touchpad), set in
+  - after a delay without input (keyboard, pointer, touchpad, game controller), set in
     `~/.config/sherlockos/lock.conf` (`idle-minutes = 5` by default, `0` for never, read again
     within a second when it changes; `desktop_config::lock`, which Control Room writes); a wrong
     line is logged and left out, the others still count, so « Jamais » stays never (Q-40);
@@ -4508,6 +4509,30 @@ own), applied strictly: the security model is ADR 0023. Code: `src/lock.rs`; col
   logind's `Unlock` signal is ignored: only the lock screen ends the lock. logind is read on
   a thread of its own, in the real session only; without it, the log says so and the other
   triggers remain.
+- **Game controllers (lot Q-340, `src/controllers.rs`).** libinput leaves joysticks and
+  gamepads out, so a game played with one locked the session. The compositor reads their event
+  devices itself, only to know that somebody uses them: each use starts the inactivity again,
+  lifts the veil and brings dark screens back, as a key does (`State::controller_input`). Locked,
+  the session stays locked.
+  - Read only and never grabbed: the game and Steam get every event as before. Which ones: what
+    udev marks `ID_INPUT_JOYSTICK` on the seat, plugged in before or during the session, over USB
+    or Bluetooth, with at least one button of a controller. Motion sensors and touchpads, devices
+    of their own on a DualSense or a Switch controller, are left out. Steam Input's virtual
+    controller is read as any other, for when Steam keeps the real one to itself.
+  - Opened as the games open them, by the access logind gives the active session (`uaccess`):
+    closed when the console is left, opened again when it comes back. One that does not open is
+    tried again every second, 5 times.
+  - A button counts pressed and let go. A stick, a trigger or a cross counts once it has moved by
+    an eighth of its run from where it last counted (a quarter of the way from a stick's middle to
+    its edge), or by the noise its driver declares when that is more: a worn stick that trembles
+    or rests off its middle does not keep the session awake. A stick held still counts no more
+    than a key held does.
+  - On a thread of its own: a controller may speak 1000 times a second, the loop hears of it 4
+    times a second at most. Without the thread, the log says so and the session goes on.
+
+  Tests: `src/controllers.rs`, `tests/session_lock.rs`. By hand, with a controller:
+  `cargo test -p compositor --lib uses_of_the_controllers -- --ignored --nocapture` prints each
+  use for 20 s.
 - **Keeping awake (lot D-43, `src/inhibit.rs`, `src/screensaver.rs`).** The inactivity does
   not lock while one of these holds, and its delay starts again when the last one goes:
   - a **visible** surface with an idle inhibitor (`zwp_idle_inhibit_manager_v1`, version 1:
@@ -4699,9 +4724,10 @@ rectangle (`Item::Squashed`); the line and the dot are shapes.
   again (Mesa's Vulkan and EGL do) would otherwise stay blocked, the lock program first. While
   the screens are off or coming back, the lock program is not pinged, and the time of a ping
   pending starts again (lot D-25f).
-- **Back.** A key, the pointer, a click, a gesture, the lid opened or the wake-up
-  (`PrepareForSleep(false)`) bring the screens back; the key or the click that wakes them goes
-  nowhere else (the pointer still moves). Locked, the key goes on to the lock screen: the first
+- **Back.** A key, the pointer, a click, a gesture, a game controller, the lid opened or the
+  wake-up (`PrepareForSleep(false)`) bring the screens back; the key or the click that wakes them
+  goes nowhere else (the pointer still moves; the game reads its controller itself, so that
+  button reaches it). Locked, the key goes on to the lock screen: the first
   key brings its form, as on macOS.
 - **Back, locked (lot I-05c).** The laptop's log: locked by the inactivity, the screens off 13
   minutes, then a key; the lock program (Mesa's Vulkan) waited for the frame callback of its last
@@ -4737,7 +4763,8 @@ rectangle (`Item::Squashed`); the line and the dot are shapes.
   `warn-seconds` of `lock.conf` (15 s by default, at most the delay itself; 0: none, the
   session locks at once), the veil rises slowly to 60 % (`LOCK_DIM`) and a pill in the middle of
   each screen counts down, « Verrouillage dans 15 s » (`locking_in`). A timer locks right at the
-  end, not at the next check. The slightest input (a key, the pointer, a click, a gesture)
+  end, not at the next check. The slightest input (a key, the pointer, a click, a gesture, a
+  game controller)
   lifts the veil in 300 ms (`LIFT`) and the inactivity counts again. A visible video or another
   inhibitor (lot D-43) holds everything off; Super + L, logind and the lid lock at once. At the
   lock the veil fades out as the curtain comes down, and nothing veils the lock screen. With
