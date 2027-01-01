@@ -683,6 +683,8 @@ impl State {
             self.pointer_motion(pointer.current_location(), time);
         }
         self.set_keyboard_focus(None);
+        // An input method reads no password (lot Q-333).
+        self.release_input_method();
         // No shape asked for by a window stays: the lock surface names its own.
         self.cursor_status = CursorImageStatus::default_named();
         let watch = self

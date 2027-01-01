@@ -3862,6 +3862,31 @@ Discord and other chats show « Absent » and stop marking messages as read (`id
 **Tests** (`tests/idle_inhibit.rs`): away, back and away again; nobody away in front of a video,
 except for who asked for the inputs alone.
 
+## Input methods and on-screen keyboards (lot Q-333)
+
+Chinese, Japanese and Korean are typed through a program that reads the keys, shows its candidates
+next to the text cursor and gives the text to the application (`input_method.rs`:
+`text-input-v3`, `input-method-v2`, `virtual-keyboard-v1`).
+
+Such a program reads everything typed, and types in any window:
+
+- Its globals are shown to Fcitx 5 and Squeekboard alone (`PROGRAMS`), known by the file they run
+  (`/proc/<pid>/exe`, same device and inode). An application, sandboxed or not, does not see them.
+- None at the login screen.
+- While the session is locked, it gets no key and types nothing, even if it asks again.
+
+The candidates go under the text cursor, above it when there is no room, inside the screen.
+Applications see `text-input-v3`. X11 windows do not use it: Fcitx 5 serves them through XIM.
+
+smithay 0.7 unwraps two values a text field sends: a wrong one is dropped before it gets there.
+
+**Limits.** SherlockOS ships no input method and Réglages has no page for it: the user installs
+Fcitx 5 and starts it. One running as another file than Arch's is refused.
+
+**Tests** (`tests/input_method.rs`): an application does not see the globals; the keys go to the
+input method and its text to the application; nothing is read nor typed while locked; the
+candidates follow the cursor; a wrong value does not end the session.
+
 ## Keyboard
 
 Lot D-26c: the layout and the repeat of held keys, set in Control Room's Keyboard page.
