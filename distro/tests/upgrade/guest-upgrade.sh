@@ -18,6 +18,19 @@ if ! pacman-key --add "$drive/test.asc" >/dev/null 2>&1 ||
 fi
 printf 'index_url=file://%s/repo-current/sherlockos-index.asc\nreleases_url=file://%s\n' "$drive" "$drive" \
     >/run/sherlockos-upgrade.conf
+# A preview whose sherlockos-update does not refresh Arch's signing keys before it downloads
+# (beta 5 and before) waits for archlinux-keyring-wkd-sync.timer, weekly and online, once one of
+# them has expired. The bench stands in for it, with the keys of this run's archlinux-keyring.
+if ! grep -q '^refresh_keys()' /usr/lib/sherlockos/sherlockos-update; then
+    keys="$(mktemp -d)"
+    if bsdtar -xf "$drive"/arch/*/core/os/x86_64/archlinux-keyring-[0-9]*.pkg.tar.zst -C "$keys" usr/share/pacman/keyrings &&
+        pacman-key --populate-from "$keys/usr/share/pacman/keyrings" --populate archlinux >/dev/null 2>&1; then
+        say "Arch's signing keys refreshed, as the weekly timer does"
+    else
+        say "Arch's signing keys could not be refreshed"
+    fi
+    rm -rf "$keys"
+fi
 say "before: $(grep -m 1 '^VERSION=' /etc/os-release) $(grep '^BUILD_ID=' /etc/os-release)"
 code=0
 SHERLOCKOS_UPDATE_CONF=/run/sherlockos-upgrade.conf SHERLOCKOS_UPDATE_KEYRING="$drive/test.gpg" \

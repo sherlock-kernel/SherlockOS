@@ -282,4 +282,50 @@ date +%s >/var/lib/sherlockos-update/last-run
 settings mode=auto time=00:00
 status run --scheduled >/dev/null
 check "not yet the time of the system: nor of Flatpak" test ! -s /tmp/flatpak-calls
+
+# A keyring package of the plan: its keys are pacman's before the rest is downloaded, and the
+# package itself is not installed yet (mode notify).
+keyring_build() {
+    local build
+    build="$(mktemp -d)"
+    cp "$root/bench.gpg" "$build/"
+    cat >"$build/PKGBUILD" <<RECIPE
+pkgname=bench-keyring
+pkgver=$1
+pkgrel=1
+arch=(any)
+pkgdesc="Test keyring"
+source=(bench.gpg)
+sha256sums=(SKIP)
+package() {
+  install -D -m 644 "\$srcdir/bench.gpg" "\$pkgdir/usr/share/pacman/keyrings/bench.gpg"
+}
+RECIPE
+    chown -R builder:builder "$build"
+    (cd "$build" && runuser -u builder -- makepkg --nodeps --noconfirm >/dev/null 2>&1)
+    cp "$build"/*.pkg.tar.zst "$pool/"
+    rm -rf "$build"
+}
+bench_home="$root/bench-gnupg"
+install -d -m 700 "$bench_home"
+gpg --homedir "$bench_home" --batch --quiet --pinentry-mode loopback --passphrase '' \
+    --quick-generate-key "A packager of the test" ed25519 sign never
+bench_key="$(gpg --homedir "$bench_home" --with-colons --list-keys | awk -F: '$1 == "fpr" { print $10; exit }')"
+gpg --homedir "$bench_home" --batch --export "$bench_key" >"$root/bench.gpg"
+gpgconf --homedir "$bench_home" --kill all
+keyring_build 1.0
+keyring_build 1.1
+pacman -U --noconfirm "$pool"/bench-keyring-1.0-*.pkg.tar.zst >/dev/null
+pacman-key --delete "$bench_key" >/dev/null 2>&1 || true
+check "the packager's key is not known yet" not pacman-key --list-keys "$bench_key"
+# The kernel and its module as installed: without them, Arch's own would be in the plan, and held.
+release repo-2026.02.01-1 sherlockos-hello-1.3 linux-1.1 nvidia-open-1.1 bench-keyring-1.1
+index repo-2026.02.01-1
+settings mode=notify time=00:00
+rm -f /var/lib/sherlockos-update/last-run
+status run --scheduled >/dev/null
+check "the keys of a keyring of the plan are refreshed before the download" \
+    grep -q 'signing keys of bench-keyring refreshed' "$root/out"
+check "pacman knows the new key" pacman-key --list-keys "$bench_key"
+check "and the package is not installed yet" test "$(version bench-keyring)" == 1.0-1
 checks_end

@@ -8,7 +8,7 @@
 # a kernel whose TSI does not answer. Arch then split the old ABI out as libkrunfw5. Here, from
 # libkrunfw's own sources at a pinned version and checksum, as Arch builds libkrunfw5; it takes
 # the place of Arch's libkrunfw on installed systems (replaces), and only the libkrun of
-# distro/packages/libkrun, which asks for this exact version, uses it.
+# distro/packages/libkrun1, which asks for this exact version, uses it.
 #
 # The recipe is Arch's (0BSD), with replaces and the license files as they are.
 

@@ -259,6 +259,11 @@ notification or Control Room, whatever the mode and the time.
 2. **The check** above. Up to date, or held back: the run ends there.
 3. **Download** of the plan into pacman's cache (`pacman -Swu` on the databases of the plan).
    Scheduled in mode `notify`: it ends there, `result=ready`, and the user is told.
+   Before the packages, the signing keys (lot Q-334): each keyring package of the plan is downloaded
+   alone and its keys read into pacman's keyring, without installing it. pacman checks the
+   signatures as it downloads, and an Arch packager's key that expired on 2026-12-31 stopped
+   everything there. Beta 5 and before do not do this: they wait for
+   `archlinux-keyring-wkd-sync.timer`, weekly and online.
 4. **Wait** without installing, and try again at the next tick of the timer, when:
    - on battery (no mains online) under `min_battery` percent;
    - a game runs: `gamescope`, or `reaper`, Steam's launcher of games;
@@ -450,7 +455,9 @@ anything is published:
    lays it out on a drive of its own, `previous-drive.img`, with Arch's packages of the disk's
    list (read from that release's installer) at that date, downloaded from the archive into a
    cache thrown away afterwards; the preview's key installs from it, as a user's key did from
-   GitHub on the day of the preview, its installer brought up to date first (lot S-24c). Beta 1's
+   GitHub on the day of the preview, its installer brought up to date first (lot S-24c). The
+   machine's clock is at that day too (`BOOT_RTC`, lot Q-334), and the throwaway key made then: a
+   signing key of Arch may have expired since. The update of step 3 runs at today's date. Beta 1's
    key carries its system and needs none.
 3. **The update**: `distro/tests/upgrade/prepare.sh` (Arch container) puts this run's repository
    on a drive, signed again by a throwaway key and laid out as GitHub serves a release, behind an

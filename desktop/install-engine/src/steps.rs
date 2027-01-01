@@ -991,6 +991,17 @@ pub fn carried_connection(keyfile: &str) -> bool {
     wifi
 }
 
+/// Whether `path` is the package `archlinux-keyring`, and not its signature beside it.
+pub fn is_arch_keyring(path: &std::path::Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            name.starts_with("archlinux-keyring-")
+                && name.contains(".pkg.tar.")
+                && !name.ends_with(".sig")
+        })
+}
+
 #[cfg(test)]
 mod tests {
     /// grub-btrfs's submenu in the system's language: « Snapshots », « Instantanés ».
@@ -1285,6 +1296,14 @@ mod tests {
 
     /// From the network: the index before anything is written, btrfs made then the packages
     /// installed in it, no image to give a new UUID to (ADR 0055).
+    #[test]
+    fn the_keyring_package_is_told_from_its_signature() {
+        let keyring = |name: &str| is_arch_keyring(&std::path::Path::new("/run/keys").join(name));
+        assert!(keyring("archlinux-keyring-20261204-1-any.pkg.tar.zst"));
+        assert!(!keyring("archlinux-keyring-20261204-1-any.pkg.tar.zst.sig"));
+        assert!(!keyring("db"));
+    }
+
     #[test]
     fn from_the_network_the_index_comes_first() {
         let plan = Plan::parse(EXAMPLE).unwrap();

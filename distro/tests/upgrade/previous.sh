@@ -54,7 +54,12 @@ grep -q " \*\?$(basename "${keys[0]}")\$" "$folder/SHA256SUMS" ||
 packages="$(gh release view "$tag" --json body --jq .body 2>/dev/null |
     sed -n 's/.*<!-- sherlockos-packages: tag=\(repo-[0-9.]*-[0-9]*\) arch_snapshot=\([0-9/]*\) -->.*/tag=\1\narch_snapshot=\2/p' | head -n 2 || true)"
 if [[ -n "$packages" ]]; then
-    printf '%s\n' "$packages" >"$folder/packages"
+    # When it was published: the day its key is installed at, in the test (a signing key of Arch
+    # known to the key may have expired since).
+    published="$(gh release view "$tag" --json publishedAt --jq .publishedAt)"
+    [[ "$published" =~ ^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] ||
+        { printf 'previous: %s has no date of publication: %s\n' "$tag" "$published" >&2; exit 1; }
+    printf '%s\npublished=%s\n' "$packages" "$published" >"$folder/packages"
     printf 'previous: %s installs %s\n' "$tag" "$(head -n 1 "$folder/packages")" >&2
 fi
 printf 'previous: %s, its SHA256SUMS signed by the project key\n' "$tag" >&2

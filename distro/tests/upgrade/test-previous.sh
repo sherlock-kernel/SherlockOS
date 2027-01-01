@@ -25,7 +25,13 @@ cat >"$root/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$1 $2" in
     "release list") ls -1t "$FAKE_RELEASES" ;;
-    "release view") cat "$FAKE_RELEASES/$3.body" 2>/dev/null ;;
+    "release view")
+        if [[ " $* " == *" publishedAt "* ]]; then
+            cat "$FAKE_RELEASES/$3.published" 2>/dev/null
+        else
+            cat "$FAKE_RELEASES/$3.body" 2>/dev/null
+        fi
+        ;;
     "release download")
         tag="$3"; shift 3
         while [[ $# -gt 0 ]]; do
@@ -92,11 +98,14 @@ check "a key without the packages it installs: none said" test ! -e "$root/out/p
 release v2027.0.0-beta.11 whole
 printf 'Notes\n<!-- sherlockos-packages: tag=repo-2026.12.02-1 arch_snapshot=2026/11/27 -->\n' \
     >"$root/releases/v2027.0.0-beta.11.body"
+check "a network key without a date of publication: refused" not "$previous" "$root/out"
+echo 2026-12-02T10:20:30Z >"$root/releases/v2027.0.0-beta.11.published"
 check "a network key: its key" test "$("$previous" "$root/out" 2>/dev/null)" == \
     "$root/out/sherlockos-2027.0.0-beta.11-x86_64.iso"
-check "  and the release of the packages it installs" test "$(cat "$root/out/packages")" == \
-    "$(printf 'tag=repo-2026.12.02-1\narch_snapshot=2026/11/27')"
-rm -rf "$root/releases/v2027.0.0-beta.11" "$root/releases/v2027.0.0-beta.11.body"
+check "  with the release of the packages it installs, and its day" test "$(cat "$root/out/packages")" == \
+    "$(printf 'tag=repo-2026.12.02-1\narch_snapshot=2026/11/27\npublished=2026-12-02T10:20:30Z')"
+rm -rf "$root/releases/v2027.0.0-beta.11" "$root/releases/v2027.0.0-beta.11.body" \
+    "$root/releases/v2027.0.0-beta.11.published"
 check "SHA256SUMS changed after its signature: refused" not "$previous" "$root/out"
 gpg --batch --yes --detach-sign --output "$root/releases/v2027.0.0-beta.10/SHA256SUMS.sig" \
     "$root/releases/v2027.0.0-beta.10/SHA256SUMS"

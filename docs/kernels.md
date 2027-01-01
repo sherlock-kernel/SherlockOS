@@ -16,11 +16,12 @@ with them (lot J-10). No machine ever builds a module: there is no DKMS on Sherl
 | `broadcom_wl=` | Our `broadcom-wl` and `broadcom-wl-lts`, Broadcom's Wi-Fi driver `wl` built for the two kernels above from Arch's `broadcom-wl-dkms` at that version (lot S-32, `docs/hardware.md`) |
 
 The set also carries the sandboxes' guest kernel (lot L-40, `docs/sandboxes.md`): `libkrunfw5`,
-the Linux kernel libkrun boots each microVM with, as a library, and the `libkrun` that loads it,
+the Linux kernel libkrun boots each microVM with, as a library, and the `libkrun1` that loads it,
 both built from their authors' sources at the versions and checksums of their recipes
-(`distro/packages/libkrunfw5`, `distro/packages/libkrun`), not of `set`. `libkrun` depends on the
+(`distro/packages/libkrunfw5`, `distro/packages/libkrun1`), not of `set`. `libkrun1` depends on the
 exact `libkrunfw5` (`libkrunfw5=5.6.4`) and its `check()` refuses a build that loads another
-libkrunfw ABI; `libkrunfw5` replaces Arch's `libkrunfw` on installed systems. Both keep Arch's
+libkrunfw ABI; `libkrunfw5` replaces Arch's `libkrunfw` on installed systems, and `libkrun1` our former
+`libkrun` (lot L-44). Both keep Arch's
 names, so Arch's `krun` takes ours by the order of the repositories, as `linux` does. They move
 together, in a pull request of their own, which the CI's `sandbox-vm` boots (`docs/ci.md`).
 `build.sh --microvm` builds this pair alone, for that job.

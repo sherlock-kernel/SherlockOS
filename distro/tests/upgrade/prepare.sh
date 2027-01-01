@@ -42,6 +42,27 @@ work="$(mktemp -d)"
 trap 'give_back; rm -rf "$work"' EXIT
 arch_setup git gnupg e2fsprogs flatpak >/dev/null
 
+# The last preview is installed on the day it was published (upgrade.sh): the throwaway key and
+# what it signs for that installation are of that day, or gpg would refuse them as made in the
+# future. This run's drive is signed now.
+previous="${1:-}"
+read_previous() {
+    sed -n "s/^$1=//p" "$repo/${previous%/*}/packages" | head -n 1
+}
+published=""
+if [[ -n "$previous" && -f "$repo/${previous%/*}/packages" ]]; then
+    published="$(read_previous published | tr -d ':Z-')"
+    [[ "$published" =~ ^20[0-9]{6}T[0-9]{6}$ ]] ||
+        { printf 'upgrade: %s/packages names no date of publication\n' "${previous%/*}" >&2; exit 1; }
+fi
+sign_then() {
+    install -d -m 700 "$work/gnupg"
+    printf 'faked-system-time %s!\n' "$published" >"$work/gnupg/gpg.conf"
+}
+sign_now() {
+    rm -f "$work/gnupg/gpg.conf"
+}
+[[ -z "$published" ]] || sign_then
 make_key "$work"
 install -d "$output"
 # For pacman-key (armored, and the primary key to sign locally) and for gpgv (a keyring): the same
@@ -51,6 +72,7 @@ install -d "$public"
 cp "$KEY_PUBLIC" "$public/test.asc"
 printf '%s\n' "$KEY_PRIMARY" >"$public/test.fpr"
 gpg --batch --export "$KEY_PRIMARY" >"$public/test.gpg"
+sign_now
 
 # make_drive PACKAGES DATE GENERATION IMAGE [CACHE]: the drive IMAGE, with the repository of the
 # folder PACKAGES, Arch's packages of the disk's list at DATE, and an index that asks for keys of
@@ -157,11 +179,7 @@ make_drive "$packages" "$snapshot" "$(grep -v '^#' "$repo/distro/image/installer
 # installed system downloads it, signed again by the throwaway key; Arch's packages of its date in
 # a cache of their own, thrown away. Generation 1: the key's own release runs on it.
 rm -f "$output/previous-drive.img"
-previous="${1:-}"
-[[ -n "$previous" && -f "$repo/${previous%/*}/packages" ]] || exit 0
-read_previous() {
-    sed -n "s/^$1=//p" "$repo/${previous%/*}/packages" | head -n 1
-}
+[[ -n "$published" ]] || exit 0
 previous_tag="$(read_previous tag)"
 previous_date="$(read_previous arch_snapshot)"
 [[ "$previous_tag" =~ ^repo-[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9]+$ && "$previous_date" =~ ^20[0-9]{2}/[01][0-9]/[0-3][0-9]$ ]] ||
@@ -179,4 +197,5 @@ for file in "${files[@]}"; do
 done
 rm "$download/sherlockos.db"
 printf 'upgrade: %s packages of %s, the last preview'"'"'s, Arch of %s\n' "${#files[@]}" "$previous_tag" "$previous_date"
+sign_then
 make_drive "$download" "$previous_date" 1 "$output/previous-drive.img" "$work/cache"

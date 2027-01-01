@@ -11,11 +11,11 @@ desktop (L-19) and Sherlock (L-19) all go through the same engine.
 | `sandbox-engine` | `desktop/sandbox-engine` | The library: a sandbox's spec, Podman's commands, snapshots, the guest's client. Its binary is `sherlockos-sandbox` |
 | `sandbox-guest` | `desktop/sandbox-guest` | The program inside: the guest agent that runs the host's commands, and the allow-list proxy. Linked statically, so it runs in any image |
 | Podman, `krun` | Arch's `extra` | `krun` is crun built with libkrun: each container becomes a KVM microVM, with libkrunfw's kernel |
-| `libkrun`, `libkrunfw5` | `[sherlockos]`, the kernel set | The microVM pair, pinned together (lot L-40): libkrun 1.19.8, which loads `libkrunfw.so.5`, and libkrunfw 5.6.4, Linux 6.12.115 as a library |
+| `libkrun1`, `libkrunfw5` | `[sherlockos]`, the kernel set | The microVM pair, pinned together (lot L-40): libkrun 1.19.8, which loads `libkrunfw.so.5`, and libkrunfw 5.6.4, Linux 6.12.115 as a library |
 
 The packages: `sherlockos-lab` ships `/usr/bin/sherlockos-sandbox` and
 `/usr/lib/sherlockos/sherlockos-sandbox-guest`; the module Development (`docs/modules.md`)
-brings `podman`, `krun`, `passt`, `netavark` and `aardvark-dns`, and through `krun` our `libkrun`
+brings `podman`, `krun`, `passt`, `netavark` and `aardvark-dns`, and through `krun` our `libkrun1`
 and `libkrunfw5`.
 
 ### The microVM pair (lot L-40)
@@ -32,8 +32,8 @@ The CI's `sandbox-vm` did not see it: it booted its VMs on Arch of the day (`arc
 The weekly pull request that moves the date (`arch-snapshot.yml`) had never been opened either:
 GitHub refuses that the workflow's token opens pull requests in this repository.
 
-Now `libkrun` and `libkrunfw5` are ours, in the kernel set (`docs/kernels.md`): the versions
-upstream pairs (libkrunfw 5.6.4's release fixes TSI for libkrun 1.19), from their sources, `libkrun`
+Now `libkrun1` and `libkrunfw5` are ours, in the kernel set (`docs/kernels.md`): the versions
+upstream pairs (libkrunfw 5.6.4's release fixes TSI for libkrun 1.19), from their sources, `libkrun1`
 depending on `libkrunfw5=5.6.4` and refusing to build when it loads another ABI. They keep Arch's
 names: `[sherlockos]` comes first, so neither Arch's libkrun nor its libkrunfw 6 can come back
 with an update, and on a system that has them `pacman -Su` replaces them (`replaces`). The pair
@@ -43,6 +43,11 @@ it also runs when the date or the pair's recipes change. GitHub makes a tag's ar
 and answers 429 to the CI's machines for the kernel's (about 230 MB): libkrunfw5's download agent
 (`github-archive.sh`) then makes the same archive from a shallow clone of the tag, `git archive`
 through `gzip -n`, byte for byte GitHub's, still checked against the recipe's sum.
+
+Until lot L-44 our package was named `libkrun`, as Arch's. Arch then gave that name to libkrun 2.0
+and moved 1.x to `libkrun1`, which its `krun` depends on and which conflicts with `libkrun`: at
+the date of 2026/12/27 `krun` could no longer be installed beside ours. Ours took the new name and
+`replaces` the old one, in the same pull request as the date, since each needs the other.
 
 ## From a terminal
 

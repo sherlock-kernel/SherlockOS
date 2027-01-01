@@ -5,14 +5,18 @@
 # Why ours: Arch's libkrun 1.19.8-2 at the date of distro/arch/snapshot depended on libkrunfw
 # without a version, and Arch's libkrunfw had moved to 6.0.0, the ABI of libkrun 2.x: no sandbox
 # started on SherlockOS. This one depends on the exact libkrunfw5 it loads, and check() refuses a
-# libkrun that asks for another libkrunfw ABI. It keeps Arch's name: [sherlockos] comes first in
-# pacman.conf, so krun's dependency on libkrun is this one whatever Arch has (docs/kernels.md).
+# libkrun that asks for another libkrunfw ABI.
+#
+# Its name is Arch's for libkrun 1.x since libkrun 2.0 took `libkrun` (lot L-44): krun depends on
+# libkrun1, and [sherlockos] comes first in pacman.conf, so that is this one whatever Arch has
+# (docs/kernels.md). It takes the place of our former `libkrun` on installed systems (replaces).
 #
 # The recipe is Arch's (0BSD): the same sources and checksum, the same features.
 
-pkgname=libkrun
+pkgname=libkrun1
+_pkgname=libkrun
 pkgver=1.19.8
-pkgrel=4
+pkgrel=5
 _krunfw=5.6.4
 pkgdesc="A dynamic library providing Virtualization-based process isolation capabilities"
 url='https://github.com/libkrun/libkrun'
@@ -20,27 +24,30 @@ arch=('x86_64')
 license=('Apache-2.0')
 makedepends=('cargo' 'patchelf' 'clang')
 depends=('glibc' 'libgcc' 'zstd' 'bzip2' "libkrunfw5=$_krunfw" 'libpipewire' 'virglrenderer')
+provides=("libkrun=$pkgver")
+conflicts=('libkrun')
+replaces=('libkrun')
 options=(!debug)
 # GitHub's archives answer 429 to the CI's machines at busy times: curl tries again, longer than
 # makepkg's three times three seconds.
 DLAGENTS=('https::/usr/bin/curl -qgb "" -fLC - --retry 12 --retry-delay 30 --retry-all-errors --retry-max-time 1200 -o %o %u')
-source=("$pkgname-$pkgver.tar.gz::https://github.com/libkrun/libkrun/archive/refs/tags/v$pkgver.tar.gz")
+source=("$_pkgname-$pkgver.tar.gz::https://github.com/libkrun/libkrun/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('8896c71117462f868f41d26efd157c3270091814eaab3af27ca70c6857a85eb2')
 
 prepare() {
-  cd "$pkgname-$pkgver"
+  cd "$_pkgname-$pkgver"
   grep -qx "FULL_VERSION=$pkgver" Makefile || { echo "not libkrun $pkgver" >&2; return 1; }
   cargo fetch --locked --target "$(rustc --print host-tuple)"
 }
 
 build() {
-  cd "$pkgname-$pkgver"
+  cd "$_pkgname-$pkgver"
   export ZSTD_SYS_USE_PKG_CONFIG=1
   make BLK=1 NET=1 EFI=0 GPU=1 SND=1 INPUT=1 VERBOSE=1
 }
 
 check() {
-  cd "$pkgname-$pkgver"
+  cd "$_pkgname-$pkgver"
   # The libkrunfw it loads at run time (dlopen, so no NEEDED to read): the one this recipe
   # depends on. A libkrun that wants libkrunfw.so.6 is libkrun 2.x, a new pair.
   local library="target/release/libkrun.so.$pkgver"
@@ -52,7 +59,7 @@ check() {
 }
 
 package() {
-  cd "$pkgname-$pkgver"
+  cd "$_pkgname-$pkgver"
   make DESTDIR="$pkgdir" PREFIX=/usr LIBDIR_Linux=lib install
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
