@@ -1344,7 +1344,64 @@ impl Runner<'_> {
         fs::write(&conf, source::pacman_conf(&source, &read, &gpgdir))
             .map_err(io_error(conf.display()))?;
         state.index = Some(read);
+        if let Err(err) = self.refresh_arch_keys(&conf, &gpg) {
+            self.note(&format!("!! Arch's signing keys are the key's own: {err}"));
+        }
         Ok(())
+    }
+
+    /// Arch's signing keys as of the index's date: the `archlinux-keyring` of that date,
+    /// downloaded and checked by the keys of the USB key, then read into the installation's
+    /// keyring. A key written once is used for months, and a packager's signing key that expired
+    /// meanwhile (on 2026-12-31) stopped `pacstrap`. A failure is said in the journal: `pacstrap`
+    /// tells whether it matters.
+    fn refresh_arch_keys(&mut self, conf: &Path, gpg: &str) -> Result<(), RunError> {
+        let conf = conf.display().to_string();
+        let folder = self.work("keys");
+        let database = folder.join("db");
+        let files = folder.join("files");
+        for made in [&database, &files] {
+            fs::create_dir_all(made).map_err(io_error(made.display()))?;
+        }
+        let database = database.display().to_string();
+        let shown = folder.display().to_string();
+        self.command(
+            "pacman",
+            &[
+                "--config",
+                &conf,
+                "--dbpath",
+                &database,
+                "--cachedir",
+                &shown,
+                "-Sywdd",
+                "--noconfirm",
+                "archlinux-keyring",
+            ],
+        )?;
+        let package = fs::read_dir(&folder)
+            .map_err(io_error(&shown))?
+            .flatten()
+            .map(|entry| entry.path())
+            .find(|path| steps::is_arch_keyring(path))
+            .ok_or_else(|| RunError::Refused("archlinux-keyring was not downloaded".to_owned()))?;
+        let package = package.display().to_string();
+        let out = files.display().to_string();
+        let inside = "usr/share/pacman/keyrings";
+        self.command("bsdtar", &["-xf", &package, "-C", &out, inside])?;
+        let keyrings = files.join(inside).display().to_string();
+        self.command(
+            "pacman-key",
+            &[
+                "--gpgdir",
+                gpg,
+                "--populate-from",
+                &keyrings,
+                "--populate",
+                "archlinux",
+            ],
+        )
+        .map(drop)
     }
 
     /// gpg's agents of the installation's keyring would outlive it.

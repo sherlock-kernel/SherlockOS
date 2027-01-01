@@ -50,6 +50,8 @@
 #                  TPM test, docs/secure-boot.md); none by default
 #   BOOT_PERSIST   1: the system's writes go to the image (the upgrade test); by default they go
 #                  to a throwaway layer
+#   BOOT_RTC       the date the machine's clock starts at, as 2026-12-20T01:33:29 (UTC); now by
+#                  default
 #   BOOT_OUTPUT    folder of the serial log and of the screenshot,
 #                  distro/tests/output/boot-<image name> by default
 #   BOOT_CAPTURES  seconds between two screenshots taken during the boot, capture-<second>.png in
@@ -202,6 +204,12 @@ else
 fi
 
 # shellcheck source=distro/tests/qemu-cpu.sh
+rtc=()
+if [[ -n "${BOOT_RTC:-}" ]]; then
+    [[ "$BOOT_RTC" =~ ^20[0-9]{2}-[01][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9]$ ]] ||
+        usage "BOOT_RTC must be a date, as 2026-12-20T01:33:29: $BOOT_RTC"
+    rtc=(-rtc "base=$BOOT_RTC")
+fi
 . "$here/qemu-cpu.sh"
 if [[ -r /dev/kvm && -w /dev/kvm ]]; then
     cpu="$(qemu_cpu)"
@@ -215,7 +223,7 @@ fi
 # snapshot=on: the writes of the booted system do not touch the tested image (unless BOOT_PERSIST).
 # -no-reboot: a reboot or a crash stops QEMU instead of looping until the timeout.
 qemu-system-x86_64 \
-    -nodefaults -machine "$machine" "${secure[@]}" "${acceleration[@]}" -smp 2 -m "$memory" \
+    -nodefaults -machine "$machine" "${secure[@]}" "${acceleration[@]}" "${rtc[@]}" -smp 2 -m "$memory" \
     -drive "if=pflash,format=raw,unit=0,readonly=on,file=$ovmf_code" \
     -drive "if=pflash,format=raw,unit=1,file=$vars" \
     "${xhci[@]}" "${image_drive[@]}" "${drive[@]}" \

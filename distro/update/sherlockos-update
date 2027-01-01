@@ -658,6 +658,33 @@ install_plan() {
     fi
 }
 
+# The signing keys of the plan's keyring packages, given to pacman before anything else is
+# downloaded: pacman checks the signatures as it downloads, and a key that expired since the last
+# update (an Arch packager's, on 2026-12-31) would stop it there, the newer keyring never
+# installed. Each package is checked by the keys already known; its files only are read, as
+# archlinux-keyring-wkd-sync refreshes the same keys online: no package is installed here. A
+# failure is said, and the download tells whether it matters.
+refresh_keys() {
+    local package name work file
+    while read -r package; do
+        name="${package%-keyring}"
+        work="$(mktemp -d)"
+        # pacman downloads as a user of its own (DownloadUser), who must get in.
+        chmod 755 "$work"
+        file=""
+        if pacman -Sw --dbpath "$state/db" --cachedir "$work" --noconfirm "$package" >/dev/null; then
+            file="$(find "$work" -maxdepth 1 -name "$package-*.pkg.tar.*" ! -name '*.sig' | head -n 1)"
+        fi
+        if [[ -n "$file" ]] && bsdtar -xf "$file" -C "$work" usr/share/pacman/keyrings &&
+            pacman-key --populate-from "$work/usr/share/pacman/keyrings" --populate "$name" >/dev/null 2>&1; then
+            log "signing keys of $package refreshed"
+        else
+            log "the signing keys of $package could not be refreshed"
+        fi
+        rm -rf "$work"
+    done < <(awk '$1 ~ /-keyring$/ { print $1 }' "$state/plan")
+}
+
 # run: check, then, as the settings and the conditions allow, download and install.
 run() {
     local when="$1" status=0 reason
@@ -683,6 +710,7 @@ run() {
         return 0
     fi
     step download
+    refresh_keys
     pacman -Swu --dbpath "$state/db" --noconfirm >/dev/null || fail "the packages cannot be downloaded"
     if [[ "$when" == --scheduled && "${setting[mode]}" == notify ]]; then
         log "downloaded, waiting for the user"

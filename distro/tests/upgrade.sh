@@ -54,7 +54,12 @@ if [[ -n "$previous" ]]; then
         [[ -f "$previous_drive" ]] ||
             { printf 'upgrade: FAILED, no %s for the network key of the last preview\n' "$previous_drive"; exit 1; }
         printf 'upgrade: it installs %s\n' "$(sed -n 's/^tag=//p' "$(dirname "$previous")/packages")"
-        INSTALL_MIRROR="$previous_drive" INSTALL_OUTPUT="$output/previous" INSTALL_WIFI_CHECK=0 \
+        # On the day it was published, an hour later: a signing key of Arch the preview knows may
+        # have expired since (Caleb Maclennan's, on 2026-12-31). The update below runs today.
+        published="$(sed -n 's/^published=\(.*\)Z$/\1/p' "$(dirname "$previous")/packages")"
+        clock="$(date -u -d "${published}Z + 1 hour" +%Y-%m-%dT%H:%M:%S)"
+        printf 'upgrade: on %s\n' "$clock"
+        BOOT_RTC="$clock" INSTALL_MIRROR="$previous_drive" INSTALL_OUTPUT="$output/previous" INSTALL_WIFI_CHECK=0 \
             INSTALL_SWAP_CHECK=0 "$here/install.sh" "$previous"
     else
         INSTALL_OUTPUT="$output/previous" INSTALL_WIFI_CHECK=0 INSTALL_SWAP_CHECK=0 \
