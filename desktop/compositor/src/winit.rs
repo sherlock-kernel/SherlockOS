@@ -227,6 +227,7 @@ fn send_frames(state: &State) {
         }
         state.send_lock_frames(output, time);
         state.send_drag_frames(output, time);
+        state.present_now(output);
     }
 }
 

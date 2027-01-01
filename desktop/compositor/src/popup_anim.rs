@@ -150,7 +150,7 @@ impl State {
 
 /// Where the popup `surface` sits from the surface its chain of menus starts from: the sum of
 /// the places each menu was given in its parent, as smithay draws them.
-fn offset_in_root(surface: &WlSurface) -> Option<Point<i32, Logical>> {
+pub(crate) fn offset_in_root(surface: &WlSurface) -> Option<Point<i32, Logical>> {
     use smithay::wayland::{
         compositor::get_role,
         shell::xdg::{XDG_POPUP_ROLE, XdgPopupSurfaceData},

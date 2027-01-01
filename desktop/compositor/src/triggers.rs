@@ -1,9 +1,9 @@
 //! What locks the session besides Super + L (lot D-25a3, ADR 0023):
 //!
-//! - **Inactivity:** no input for the delay of `lock.conf` (`desktop_config::lock`, 5 minutes by
-//!   default, 0 for never), read again when it changes. Its `warn-seconds` before (15 by
-//!   default), a veil rises over the screens with a countdown, and any input lifts it (lot
-//!   D-25o); Super + L, logind and the lid lock at once.
+//! - **Inactivity:** no input (a game controller's counts too, `controllers`) for the delay of
+//!   `lock.conf` (`desktop_config::lock`, 5 minutes by default, 0 for never), read again when it
+//!   changes. Its `warn-seconds` before (15 by default), a veil rises over the screens with a
+//!   countdown, and any input lifts it (lot D-25o); Super + L, logind and the lid lock at once.
 //! - **logind** (system bus): the `Lock` signal of our session (`loginctl lock-session`, which
 //!   the bar and the launcher send), and the sleep: a `delay` inhibitor is held, and on
 //!   `PrepareForSleep(true)` the session locks, then the inhibitor is released once every screen
@@ -184,12 +184,31 @@ impl State {
 
     /// An input happened: the inactivity starts again.
     pub(crate) fn note_input(&mut self) {
+        self.notify_idle_activity();
+        self.restart_idle();
+    }
+
+    /// The inactivity starts again, without an input: something keeps the session awake.
+    fn restart_idle(&mut self) {
         self.triggers.last_input = Some(Instant::now());
         // The veil lifts, gently, and the lock waits again.
         if let Some(veil) = self.triggers.dimmed.take() {
             tracing::debug!("input: the veil lifts");
             self.triggers.lifting = Some((Instant::now(), veil.opacity().0));
             self.queue_redraw();
+        }
+    }
+
+    /// A game controller is used (`controllers`, lot Q-340). As a key or the pointer, it starts
+    /// the inactivity again and brings the screens back. It does nothing else: locked, the
+    /// session stays so. Away from the console, it is another session's.
+    pub fn controller_input(&mut self) {
+        if self.lock_console_away() {
+            return;
+        }
+        self.note_input();
+        if self.input_wakes() {
+            self.screens_on();
         }
     }
 
@@ -269,7 +288,7 @@ impl State {
         // A visible video, a cookie on the bus, logind: the inactivity waits, and starts again
         // when the last one goes (lot D-43).
         if self.idle_inhibited() {
-            self.note_input();
+            self.restart_idle();
             return;
         }
         let Some(last) = self.triggers.last_input else {

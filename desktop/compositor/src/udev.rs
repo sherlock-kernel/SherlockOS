@@ -10,6 +10,7 @@
 //! - **Screens**: every connector with a screen, each driven by a `DrmCompositor` at its
 //!   preferred mode, drawn by the same GLES scene as the windowed backend (`render::Scene`).
 //! - **Input**: libinput (keyboard, mouse, touchpad with its setting and gestures, lot D-31).
+//!   The game controllers, which it leaves out, only count as an input (`controllers`).
 //! - **Frames** (lot P-01): a screen draws only when something changed (`pacing`), at the pace
 //!   of its vertical blank, and redraws only what changed (`damage`).
 //!
@@ -48,6 +49,7 @@ use smithay::{
         session::{Event as SessionEvent, Session, libseat::LibSeatSession},
         udev::{UdevBackend, UdevEvent},
     },
+    desktop::utils::OutputPresentationFeedback,
     output::{Mode, Output, OutputModeSource, PhysicalProperties, Subpixel},
     reexports::{
         calloop::{
@@ -66,6 +68,7 @@ use crate::{
     Error, HIDDEN_FRAME_INTERVAL, State,
     anim::PreviewMotion,
     card,
+    controllers::Controllers,
     cursor::{Cursors, Next as CursorNext},
     damage::Ids,
     dmabuf,
@@ -73,6 +76,7 @@ use crate::{
     output::{Details, View},
     pacing::{Pacing, Phase},
     perf,
+    presentation::{self, Blank},
     render::{Scene, SceneElement},
     scanout::{self, Scanout, Why},
     trace::{Input, TRACE_EVERY},
@@ -165,6 +169,10 @@ struct Head {
     ids: Ids,
     /// Time between two vertical blanks.
     period: Duration,
+    /// The same to the nanosecond, as the clients are told (`presentation.rs`).
+    refresh: Option<Duration>,
+    /// Who asked when the frame waiting for its vertical blank is shown.
+    feedback: Option<OutputPresentationFeedback>,
     /// The frame waiting for the vertical blank was built while the session was locked: once
     /// shown, the lock can be confirmed (lot D-25a).
     lock_queued: bool,
@@ -247,6 +255,8 @@ struct Backend {
     device: DrmDevice,
     gbm: GbmDevice<DrmDeviceFd>,
     libinput: Libinput,
+    /// The game controllers, which start the inactivity again (lot Q-340).
+    controllers: Option<Controllers>,
     session: LibSeatSession,
     /// Device number of the card, as udev names it.
     device_id: Dev,
@@ -530,6 +540,7 @@ pub fn init(
         device,
         gbm,
         libinput: libinput.clone(),
+        controllers: None,
         session,
         device_id,
         known,
@@ -684,6 +695,15 @@ pub fn init(
         .map_err(|e| e.error)?;
     sources.push(token);
     sources.push(watch_input(&handle, &backend, read)?);
+    // Without them, the session still opens: a game controller just does not keep it awake.
+    let seat = backend.borrow().session.seat();
+    match Controllers::listen(&handle, seat) {
+        Ok((controllers, token)) => {
+            backend.borrow_mut().controllers = Some(controllers);
+            sources.push(token);
+        }
+        Err(err) => tracing::warn!("{err}"),
+    }
     // Every change that may show wakes the screens up (`State::queue_redraw`).
     let (ping, wake) = make_ping().map_err(|e| fail("frame scheduling", &e))?;
     let b = backend.clone();
@@ -860,10 +880,14 @@ fn vblanks(
     events: DrmDeviceNotifier,
 ) -> Result<RegistrationToken, Error> {
     handle
-        .insert_source(events, move |event, _, state| match event {
+        .insert_source(events, move |event, metadata, state| match event {
             DrmEvent::VBlank(crtc) => {
                 if let Some(backend) = backend.upgrade() {
-                    backend.borrow_mut().frame_done(state, (card, crtc));
+                    backend.borrow_mut().frame_done(
+                        state,
+                        (card, crtc),
+                        Blank::of(metadata.as_ref()),
+                    );
                 }
             }
             DrmEvent::Error(err) => tracing::warn!("DRM: {err}"),
@@ -1354,6 +1378,8 @@ impl Backend {
             pacing: Pacing::default(),
             ids: Ids::default(),
             period: period(mode),
+            refresh: presentation::refresh(mode),
+            feedback: None,
             lock_queued: false,
             modes,
             off: false,
@@ -1516,6 +1542,7 @@ impl Backend {
             });
         head.compositor.reset_buffers();
         head.period = period(drm_mode);
+        head.refresh = presentation::refresh(drm_mode);
         head.pacing.reset();
         head.off = false;
         Ok(())
@@ -1536,6 +1563,9 @@ impl Backend {
     fn pause(&mut self, state: &mut State) {
         tracing::info!("session paused: libinput suspended");
         self.libinput.suspend();
+        if let Some(controllers) = &self.controllers {
+            controllers.set_active(false);
+        }
         if let Some(keyboard) = state.seat.get_keyboard() {
             let time = state.start_time.elapsed().as_millis() as u32;
             for key in keyboard.pressed_keys() {
@@ -1558,6 +1588,9 @@ impl Backend {
         if self.libinput.resume().is_err() {
             tracing::warn!("libinput did not resume");
         }
+        if let Some(controllers) = &self.controllers {
+            controllers.set_active(true);
+        }
         // The keyboards it kept take the lock keys' LEDs again; those it gives back take them as
         // they come (lot D-80a).
         state.relight_keyboards();
@@ -1575,6 +1608,7 @@ impl Backend {
             }
             head.compositor.reset_buffers();
             head.pacing.reset();
+            head.feedback = None;
             // A screen switched off (or dark) stays off.
             if (head.off || head.dark)
                 && let Err(err) = head.compositor.clear()
@@ -1590,12 +1624,15 @@ impl Backend {
         }
     }
 
-    fn frame_done(&mut self, state: &mut State, crtc: Key) {
+    fn frame_done(&mut self, state: &mut State, crtc: Key, blank: Blank) {
         if let Some(head) = self.heads.get_mut(&crtc) {
             if let Err(err) = head.compositor.frame_submitted() {
                 tracing::warn!("DRM: {err}");
             }
             head.pacing.presented();
+            if let Some(mut feedback) = head.feedback.take() {
+                presentation::presented(&mut feedback, blank, head.refresh);
+            }
             if !std::mem::replace(&mut head.presented, true) {
                 tracing::info!(
                     screen = head.output.name(),
@@ -1741,6 +1778,7 @@ impl Backend {
         }
         if std::mem::take(&mut head.dark) {
             head.pacing.reset();
+            head.feedback = None;
         }
         // A frame that waits too long for its vertical blank holds the screen and the frame
         // callbacks of what it shows (lot Q-68): said once.
@@ -1864,6 +1902,7 @@ impl Backend {
             Ok(frame) if !frame.is_empty => match head.compositor.queue_frame(()) {
                 Ok(()) => {
                     head.pacing.drawn(epoch, true, animating);
+                    head.feedback = Some(state.take_presentation(&output, Some(&frame.states)));
                     head.tally.queued += 1;
                     head.tally.elements = elements.len();
                     head.tally.waiting = Some(Instant::now());
@@ -1884,8 +1923,11 @@ impl Backend {
                 }
                 Err(err) => Some(format!("DRM: {err}")),
             },
-            Ok(_) => {
+            Ok(frame) => {
                 head.pacing.drawn(epoch, false, animating);
+                // The same picture again: it is on the screen already.
+                let mut feedback = state.take_presentation(&output, Some(&frame.states));
+                presentation::presented(&mut feedback, Blank::estimated(), head.refresh);
                 head.tally.empty += 1;
                 head.tally.elements = elements.len();
                 None

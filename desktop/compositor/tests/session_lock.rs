@@ -1891,6 +1891,61 @@ mod tests {
         assert_eq!(h.state.locking_in(), None);
     }
 
+    /// Lot Q-340: a game controller counts as an input. It lifts the veil and holds off the lock
+    /// and the screens off; once nobody uses it, both come.
+    #[test]
+    fn a_game_controller_lifts_the_veil_and_holds_off_the_lock_and_the_screens_off() {
+        let mut h = Harness::start(&["sleep", "5"], &["false"]);
+        let app = h.connect();
+        h.show_window(app);
+        let handle = h.event_loop.handle();
+        h.state.watch_idle(&handle, None).unwrap();
+        h.state.set_idle_lock(Some(Duration::from_millis(3500)));
+        h.state.set_lock_warning(Duration::from_secs(3));
+        h.state
+            .set_screen_off_delay(Some(Duration::from_millis(3500)));
+        h.run_until("the warning", |h| h.state.locking_in().is_some());
+        h.state.controller_input();
+        assert_eq!(h.state.locking_in(), None, "the countdown goes");
+        h.run_until("the veil lifted", |h| h.state.dim().0 == 0.0);
+        // Played longer than both delays.
+        for _ in 0..25 {
+            h.state.controller_input();
+            wait(&mut h, Duration::from_millis(200));
+        }
+        assert!(!h.state.is_locked());
+        assert_eq!(h.state.power_phase(), Phase::On);
+        // Put down.
+        h.run_until("the lock and the screens off", |h| {
+            h.state.is_locked() && h.state.power_phase() != Phase::On
+        });
+    }
+
+    /// Lot Q-340: locked, a game controller brings the screens back, as a key does, and leaves
+    /// the session locked; away from the console, it does nothing.
+    #[test]
+    fn locked_a_game_controller_wakes_the_screens_and_never_unlocks() {
+        let mut h = Harness::start(&["sleep", "5"], &["false"]);
+        let locker = h.connect_program();
+        let _locking = h.lock(locker).unwrap();
+        h.show_locked_frame();
+        h.run_until("locked", |h| h.peers[locker].seen.locked);
+        h.state.screens_off(Then::Stay);
+        after_the_animation(&mut h);
+        h.settle();
+        h.state.set_lock_console_away(true);
+        h.state.controller_input();
+        assert!(h.state.screens_dark(), "another session's controller");
+        h.state.set_lock_console_away(false);
+        h.state.controller_input();
+        assert!(matches!(h.state.power_phase(), Phase::Coming { .. }));
+        after_the_animation(&mut h);
+        h.state.controller_input();
+        h.settle();
+        assert_eq!(h.state.power_phase(), Phase::On);
+        assert!(h.state.is_locked());
+    }
+
     /// Lot D-25o: without a warning (`warn-seconds = 0`), the inactivity locks at once.
     #[test]
     fn without_a_warning_the_idle_lock_comes_without_a_veil() {

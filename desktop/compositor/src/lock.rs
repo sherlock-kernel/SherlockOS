@@ -636,6 +636,18 @@ impl State {
         })
     }
 
+    /// The lock surfaces of `output`.
+    pub(crate) fn lock_surfaces_of<'a>(
+        &'a self,
+        output: &'a Output,
+    ) -> impl Iterator<Item = &'a WlSurface> {
+        self.lock
+            .surfaces
+            .iter()
+            .filter(move |s| s.output == *output)
+            .map(|s| s.surface.wl_surface())
+    }
+
     /// Frame callbacks of the lock surface of `output`.
     pub fn send_lock_frames(&self, output: &Output, time: Duration) {
         for s in self.lock.surfaces.iter().filter(|s| &s.output == output) {
@@ -671,6 +683,8 @@ impl State {
             self.pointer_motion(pointer.current_location(), time);
         }
         self.set_keyboard_focus(None);
+        // An input method reads no password (lot Q-333).
+        self.release_input_method();
         // No shape asked for by a window stays: the lock surface names its own.
         self.cursor_status = CursorImageStatus::default_named();
         let watch = self

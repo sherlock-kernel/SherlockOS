@@ -14,9 +14,9 @@ mod tests {
     const SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/session/sherlockos-session");
 
     /// The system tools the script uses, linked into the test's `PATH`.
-    const TOOLS: [&str; 13] = [
+    const TOOLS: [&str; 14] = [
         "sh", "dirname", "readlink", "mkdir", "mv", "awk", "date", "wc", "cat", "sleep", "env",
-        "kill", "rm",
+        "kill", "rm", "grep",
     ];
 
     struct Session {
@@ -528,6 +528,117 @@ mod tests {
         );
         let log = s.run(&[]);
         assert_eq!(s.out("icloud").trim(), "started", "{log}");
+    }
+
+    /// A fake `dbus-send` that answers `NameHasOwner` for `name`: not held for the first `free`
+    /// questions, held after, as when the bus starts its own instance of a service.
+    fn bus_holds_after(s: &Session, name: &str, free: u32) {
+        let o = s.dir.join("out");
+        let o = o.display();
+        s.fake(
+            "dbus-send",
+            &format!(
+                "#!/bin/sh
+case \"$*\" in *\"string:{name}\"*) ;; *) echo '   boolean false'; exit 0 ;; esac
+                 n=$(cat '{o}/asked' 2>/dev/null || echo 0)
+n=$((n + 1))
+echo $n > '{o}/asked'
+                 if [ $n -le {free} ]; then echo '   boolean false'; else echo '   boolean true'; fi
+"
+            ),
+        );
+    }
+
+    /// The iCloud service writes a line in `out/icloud` each time it starts, and ends at once
+    /// with status 0, as a second one that finds the first on the bus does.
+    fn icloud_that_finds_the_first(s: &Session) {
+        let o = s.dir.join("out");
+        write(
+            &s.dir.join("bin/sherlockos-icloud"),
+            &format!(
+                "#!/bin/sh
+echo started >> '{}/icloud'
+",
+                o.display()
+            ),
+        );
+    }
+
+    /// The services the bus also starts (#1427): one the bus started before the session's loop
+    /// is left to run, the session starts none of its own and logs no stop (run 50563343427:
+    /// `icloud: already running` 5 times, then given up, and the journey failed).
+    #[test]
+    fn a_bus_service_the_bus_started_first_is_left_to_the_bus() {
+        let s = Session::new("bus-first");
+        bus_holds_after(&s, "org.sherlockos.ICloud1", 0);
+        icloud_that_finds_the_first(&s);
+        let log = s.run(&[]);
+        assert_eq!(s.out("icloud"), "", "{log}");
+        assert!(
+            log.contains("sherlockos-icloud already runs on the bus (org.sherlockos.ICloud1)"),
+            "{log}"
+        );
+        assert!(!log.contains("sherlockos-icloud stopped"), "{log}");
+        assert!(!log.contains("sherlockos-icloud stopped 5 times"), "{log}");
+    }
+
+    /// The race: the session's instance starts, the bus' one won the name, the session's ends at
+    /// once with status 0. Not a stop: never started again while the bus' instance runs.
+    #[test]
+    fn a_second_instance_that_finds_the_first_is_not_a_stop() {
+        let s = Session::new("bus-race");
+        bus_holds_after(&s, "org.sherlockos.ICloud1", 1);
+        icloud_that_finds_the_first(&s);
+        let log = s.run(&[]);
+        assert_eq!(s.out("icloud"), "started\n", "{log}");
+        assert!(!log.contains("sherlockos-icloud stopped"), "{log}");
+        assert!(log.contains("already runs on the bus"), "{log}");
+    }
+
+    /// Without the name held, a service that ends is a stop as before: started again, and the
+    /// four services the bus also starts are all kept with their name.
+    #[test]
+    fn a_bus_service_that_stops_alone_is_started_again() {
+        let s = Session::new("bus-alone");
+        bus_holds_after(&s, "org.sherlockos.ICloud1", u32::MAX);
+        icloud_that_finds_the_first(&s);
+        let log = s.run(&[]);
+        assert!(s.out("icloud").lines().count() >= 2, "{log}");
+        assert!(
+            log.contains("sherlockos-icloud stopped (status 0)"),
+            "{log}"
+        );
+        let script = std::fs::read_to_string(SCRIPT).unwrap();
+        for (name, program, folder) in [
+            ("org.sherlockos.Earbuds", "sherlockos-earbuds", "earbuds"),
+            ("org.sherlockos.Phone", "sherlockos-phone", "phone"),
+            (
+                "org.sherlockos.ICloud1",
+                "sherlockos-icloud",
+                "icloud-agent",
+            ),
+            (
+                "org.sherlockos.Android1",
+                "sherlockos-android",
+                "android-link",
+            ),
+        ] {
+            assert!(
+                script.contains(&format!("keep --bus {name} \"$0/{program}\"")),
+                "{program} is kept with its name on the bus"
+            );
+            // The same name and program as the bus' .service file.
+            let service = format!(
+                "{}/../{folder}/session/{name}.service",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            let service = std::fs::read_to_string(&service).unwrap();
+            assert!(service.contains(&format!("Name={name}\n")), "{service}");
+            assert!(
+                service.contains(&format!("Exec=/usr/lib/sherlockos/{program}\n")),
+                "{service}"
+            );
+        }
     }
 
     /// Lot UX-01: the password is asked by SherlockOS's own sheet. `sherlockos-auth`, next to
