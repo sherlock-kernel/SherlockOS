@@ -318,7 +318,8 @@ keyring_build 1.1
 pacman -U --noconfirm "$pool"/bench-keyring-1.0-*.pkg.tar.zst >/dev/null
 pacman-key --delete "$bench_key" >/dev/null 2>&1 || true
 check "the packager's key is not known yet" not pacman-key --list-keys "$bench_key"
-release repo-2026.02.01-1 sherlockos-hello-1.3 bench-keyring-1.1
+# The kernel and its module as installed: without them, Arch's own would be in the plan, and held.
+release repo-2026.02.01-1 sherlockos-hello-1.3 linux-1.1 nvidia-open-1.1 bench-keyring-1.1
 index repo-2026.02.01-1
 settings mode=notify time=00:00
 rm -f /var/lib/sherlockos-update/last-run
