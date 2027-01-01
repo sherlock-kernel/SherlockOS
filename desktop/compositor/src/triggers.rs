@@ -184,6 +184,12 @@ impl State {
 
     /// An input happened: the inactivity starts again.
     pub(crate) fn note_input(&mut self) {
+        self.notify_idle_activity();
+        self.restart_idle();
+    }
+
+    /// The inactivity starts again, without an input: something keeps the session awake.
+    fn restart_idle(&mut self) {
         self.triggers.last_input = Some(Instant::now());
         // The veil lifts, gently, and the lock waits again.
         if let Some(veil) = self.triggers.dimmed.take() {
@@ -269,7 +275,7 @@ impl State {
         // A visible video, a cookie on the bus, logind: the inactivity waits, and starts again
         // when the last one goes (lot D-43).
         if self.idle_inhibited() {
-            self.note_input();
+            self.restart_idle();
             return;
         }
         let Some(last) = self.triggers.last_input else {

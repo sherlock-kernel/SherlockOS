@@ -39,6 +39,7 @@ mod handlers;
 // The hook of the selections, for the clipboard history (lot D-42).
 pub use handlers::{SECRET_HINT, SelectionOrigin, is_secret};
 pub mod headless;
+mod idle_notify;
 pub mod inhibit;
 mod input;
 pub mod keep_awake;
@@ -407,6 +408,8 @@ pub struct State {
     foreign: smithay::wayland::xdg_foreign::XdgForeignState,
     /// What keeps the session awake: a visible video, the bus, logind (lot D-43).
     inhibitors: inhibit::Inhibitors,
+    /// Applications told when the user is away (lot Q-332).
+    idle_notify: idle_notify::IdleNotify,
     /// logind's inhibitor held during a fullscreen video or game, or a presentation (D-47).
     keep_awake: keep_awake::KeepAwake,
     /// The screens off, like an old television (lot D-38).
@@ -642,6 +645,7 @@ impl State {
             ),
             foreign: smithay::wayland::xdg_foreign::XdgForeignState::new::<Self>(&dh),
             inhibitors: inhibit::Inhibitors::new(&dh),
+            idle_notify: idle_notify::IdleNotify::new(&dh, &event_loop.handle()),
             keep_awake: keep_awake::KeepAwake::new(&dh),
             power: power::Power::new(),
             _presentation: presentation::create_global(&dh),

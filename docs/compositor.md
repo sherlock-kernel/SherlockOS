@@ -3848,6 +3848,20 @@ before, and variable refresh rates, which the compositor does not drive.
 `tests/presentation.rs`: a client learns when its picture is shown, and that a replaced one was
 not. The vertical blanks of a real screen are checked by hand.
 
+### Applications told when the user is away (`ext-idle-notify-v1`, lot Q-332)
+
+Discord and other chats show « Absent » and stop marking messages as read (`idle_notify.rs`).
+
+- They hear the same inputs as the lock (`State::note_input`), at most ten times a second.
+- What keeps the session awake (`State::idle_inhibited`: a visible video, a game, a cookie on the
+  bus, logind) keeps the user present. It is looked at every second.
+- A client may ask for the inputs alone (`get_input_idle_notification`): a video then does not
+  count.
+- The protocol tells a client how long nobody touched the machine, never which input came.
+
+**Tests** (`tests/idle_inhibit.rs`): away, back and away again; nobody away in front of a video,
+except for who asked for the inputs alone.
+
 ## Keyboard
 
 Lot D-26c: the layout and the repeat of held keys, set in Control Room's Keyboard page.

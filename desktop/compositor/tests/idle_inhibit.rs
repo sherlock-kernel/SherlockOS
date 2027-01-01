@@ -27,11 +27,15 @@ mod tests {
     use wayland_client::{
         Connection, Dispatch, EventQueue, Proxy, QueueHandle, delegate_noop,
         protocol::{
-            wl_buffer::WlBuffer, wl_compositor::WlCompositor, wl_registry, wl_shm::Format,
-            wl_shm::WlShm, wl_shm_pool::WlShmPool, wl_surface::WlSurface,
+            wl_buffer::WlBuffer, wl_compositor::WlCompositor, wl_registry, wl_seat::WlSeat,
+            wl_shm::Format, wl_shm::WlShm, wl_shm_pool::WlShmPool, wl_surface::WlSurface,
         },
     };
     use wayland_protocols::{
+        ext::idle_notify::v1::client::{
+            ext_idle_notification_v1::{self, ExtIdleNotificationV1},
+            ext_idle_notifier_v1::ExtIdleNotifierV1,
+        },
         wp::idle_inhibit::zv1::client::{
             zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1,
             zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1,
@@ -56,6 +60,8 @@ mod tests {
     struct Seen {
         globals: Vec<(u32, String, u32)>,
         configured: bool,
+        /// What the idle notifications said, by number: away or back.
+        away: Vec<(u32, bool)>,
     }
 
     impl Dispatch<wl_registry::WlRegistry, ()> for Seen {
@@ -109,6 +115,25 @@ mod tests {
         }
     }
 
+    impl Dispatch<ExtIdleNotificationV1, u32> for Seen {
+        fn event(
+            seen: &mut Self,
+            _: &ExtIdleNotificationV1,
+            event: ext_idle_notification_v1::Event,
+            number: &u32,
+            _: &Connection,
+            _: &QueueHandle<Self>,
+        ) {
+            match event {
+                ext_idle_notification_v1::Event::Idled => seen.away.push((*number, true)),
+                ext_idle_notification_v1::Event::Resumed => seen.away.push((*number, false)),
+                _ => {}
+            }
+        }
+    }
+
+    delegate_noop!(Seen: ExtIdleNotifierV1);
+    delegate_noop!(Seen: ignore WlSeat);
     delegate_noop!(Seen: WlCompositor);
     delegate_noop!(Seen: ignore WlSurface);
     delegate_noop!(Seen: ignore WlShm);
@@ -254,6 +279,39 @@ mod tests {
                 self.state.keyboard_key(Keycode::new(code), state, 1);
             }
         }
+    }
+
+    #[test]
+    fn a_client_learns_the_user_is_away_then_back() {
+        let mut h = Harness::start();
+        h.state.set_idle_lock(None);
+        h.show_video_as("chat", false);
+        let qh = h.client.as_ref().unwrap().1.handle();
+        let (notifier, seat) = (h.bind::<ExtIdleNotifierV1>(), h.bind::<WlSeat>());
+        notifier.get_idle_notification(200, &seat, &qh, 1);
+        h.wait("the absence", |h| h.seen.away == [(1, true)]);
+        h.state
+            .keyboard_key(Keycode::new(KEY_L), KeyState::Pressed, 1);
+        h.state
+            .keyboard_key(Keycode::new(KEY_L), KeyState::Released, 2);
+        h.wait("the return", |h| h.seen.away.get(1) == Some(&(1, false)));
+        h.wait("the absence again", |h| h.seen.away.len() == 3);
+        assert_eq!(h.seen.away, [(1, true), (1, false), (1, true)]);
+    }
+
+    #[test]
+    fn nobody_is_away_in_front_of_a_video() {
+        let mut h = Harness::start();
+        h.show_video();
+        // What keeps the session awake is looked at every second.
+        h.stays_awake("a visible video");
+        let qh = h.client.as_ref().unwrap().1.handle();
+        let (notifier, seat) = (h.bind::<ExtIdleNotifierV1>(), h.bind::<WlSeat>());
+        notifier.get_idle_notification(200, &seat, &qh, 1);
+        // This one asked for the inputs alone: the video does not count as one.
+        notifier.get_input_idle_notification(200, &seat, &qh, 2);
+        h.stays_awake("a visible video");
+        assert_eq!(h.seen.away, [(2, true)]);
     }
 
     fn shm_file(size: u64) -> File {
