@@ -3823,6 +3823,31 @@ times a second on the reference laptop's screen. Now:
   then, once released from a source of its own, a frame and its callback with no other change
   (failing before the fix); a client asking for a frame without drawing gets it.
 
+### When a picture is shown (`wp_presentation`, lot Q-331)
+
+Players and games ask when their picture really came to the screen, to pace the next ones and
+their sound (`presentation.rs`).
+
+- **The time** is the kernel's timestamp of the vertical blank, on the monotonic clock. A driver
+  that gives none gets the time the event was read, and the client is not told it comes from the
+  hardware.
+- **The refresh** is computed from the mode's timings, to the nanosecond: 59.94 Hz is not 60.
+- **Zero copy** is told when the client's buffer itself was on the screen (direct scan-out).
+- A picture that changes nothing on the screen is answered at once, without the vertical blank's
+  flags: it is there already.
+- A picture replaced before it was shown, or whose frame was dropped (console switch, screen
+  off), is « discarded ». A covered, minimized or other-workspace window keeps its question until
+  then.
+- In nested mode and with `--headless`, no vertical blank is known: the time is the moment of the
+  frame.
+
+Not covered yet: the drag icon and the video wallpaper, which get their frame callbacks as
+before, and variable refresh rates, which the compositor does not drive.
+
+**Tests.** `presentation.rs` (refresh of interlaced and doubled modes, missing timestamps) and
+`tests/presentation.rs`: a client learns when its picture is shown, and that a replaced one was
+not. The vertical blanks of a real screen are checked by hand.
+
 ## Keyboard
 
 Lot D-26c: the layout and the repeat of held keys, set in Control Room's Keyboard page.

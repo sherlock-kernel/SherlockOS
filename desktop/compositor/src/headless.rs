@@ -48,6 +48,7 @@ pub fn init(
                         Some(output.clone())
                     });
                 }
+                state.present_now(output);
             }
             TimeoutAction::ToDuration(FRAME)
         })

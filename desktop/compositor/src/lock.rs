@@ -636,6 +636,18 @@ impl State {
         })
     }
 
+    /// The lock surfaces of `output`.
+    pub(crate) fn lock_surfaces_of<'a>(
+        &'a self,
+        output: &'a Output,
+    ) -> impl Iterator<Item = &'a WlSurface> {
+        self.lock
+            .surfaces
+            .iter()
+            .filter(move |s| s.output == *output)
+            .map(|s| s.surface.wl_surface())
+    }
+
     /// Frame callbacks of the lock surface of `output`.
     pub fn send_lock_frames(&self, output: &Output, time: Duration) {
         for s in self.lock.surfaces.iter().filter(|s| &s.output == output) {
