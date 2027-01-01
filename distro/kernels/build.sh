@@ -7,7 +7,7 @@
 #
 # The set also carries the sandboxes' microVM pair (lot L-40, docs/sandboxes.md): libkrunfw5, the
 # guest's kernel as a library, and the libkrun that loads exactly it, built from their authors'
-# sources by distro/packages/libkrunfw5 and distro/packages/libkrun.
+# sources by distro/packages/libkrunfw5 and distro/packages/libkrun1.
 #
 #   build.sh            the whole set
 #   build.sh --microvm  only the microVM pair, for the CI's sandbox-vm job (ci-sandbox.yml)
@@ -57,10 +57,10 @@ done
 printf 'kernels: linux %s, linux-lts %s, nvidia %s, broadcom-wl %s\n' "${set[linux]}" \
     "${set[linux_lts]}" "${set[nvidia]}" "${set[broadcom_wl]}"
 
-# builds_microvm EPOCH: libkrunfw5 then libkrun, each with its build dependencies, into $output.
+# builds_microvm EPOCH: libkrunfw5 then libkrun1, each with its build dependencies, into $output.
 builds_microvm() {
     local recipe needed
-    for recipe in libkrunfw5 libkrun; do
+    for recipe in libkrunfw5 libkrun1; do
         rm -rf "${work:?}/$recipe"
         install -d -o builder -g builder "$work" "$work/$recipe"
         # The PKGBUILD and what it runs beside it (libkrunfw5's github-archive.sh).

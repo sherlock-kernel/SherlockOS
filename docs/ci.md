@@ -130,7 +130,7 @@ minutes instead of one and a half to three hours, and six jobs instead of fourte
 | --- | --- |
 | `ci-distro.yml`: `scripts`, `packages`, `kernels`, `repository`, `image`, `install`, `upgrade` | `distro/`, `desktop/installer/`, `desktop/install-engine/`, `assets/`, `third_party/`, `TRADEMARKS.md`, `rust-toolchain.toml`, `.cargo/`, `VERSION`, `justfile`, `ci-distro.yml`, `.github/scripts/` |
 | `ci-boot.yml`: the bench steps of `test-boot` | `distro/builder/`, `distro/tests/`, `justfile`, `ci-boot.yml`, `.github/scripts/` |
-| `ci-sandbox.yml`: `sandbox-vm` (by its own `paths`, not `changes.sh`) | `desktop/sandbox-engine/`, `desktop/sandbox-guest/`, `sherlock/sherlockd/src/sandboxes_*.rs`, `distro/arch/`, `distro/kernels/build.sh`, `distro/packages/libkrun/`, `distro/packages/libkrunfw5/`, `ci-sandbox.yml`, `.github/scripts/sandbox-vm.sh` |
+| `ci-sandbox.yml`: `sandbox-vm` (by its own `paths`, not `changes.sh`) | `desktop/sandbox-engine/`, `desktop/sandbox-guest/`, `sherlock/sherlockd/src/sandboxes_*.rs`, `distro/arch/`, `distro/kernels/build.sh`, `distro/packages/libkrun1/`, `distro/packages/libkrunfw5/`, `ci-sandbox.yml`, `.github/scripts/sandbox-vm.sh` |
 | `ci-owly.yml`: `owly-hwsim` (by its own `paths`, not `changes.sh`) | `distro/packages/owly/`, `ci-owly.yml`, `.github/scripts/owly-hwsim.sh` |
 
 `owly-hwsim` runs Owly's radio modes on `mac80211_hwsim` (ADR 0081): the `owly` package's

@@ -18,7 +18,7 @@ on:
       - distro/arch/**
       - distro/kernels/build.sh
       - distro/packages/libkrunfw5/**
-      - distro/packages/libkrun/**
+      - distro/packages/libkrun1/**
       - desktop/sandbox-engine/**
       - desktop/sandbox-guest/**
       - sherlock/sherlockd/src/sandboxes_*.rs
@@ -31,7 +31,7 @@ on:
       - distro/arch/**
       - distro/kernels/build.sh
       - distro/packages/libkrunfw5/**
-      - distro/packages/libkrun/**
+      - distro/packages/libkrun1/**
       - desktop/sandbox-engine/**
       - desktop/sandbox-guest/**
       - sherlock/sherlockd/src/sandboxes_*.rs
@@ -92,7 +92,7 @@ jobs:
       # or built here from the recipes of this commit.
       - name: Cache key of the kernel set
         id: kernels-key
-        run: echo "key=kernels-${{ hashFiles('distro/kernels/**', 'distro/packages/nvidia-open/**', 'distro/packages/broadcom-wl/**', 'distro/packages/libkrunfw5/**', 'distro/packages/libkrun/**', 'distro/arch/**') }}" >>"$GITHUB_OUTPUT"
+        run: echo "key=kernels-${{ hashFiles('distro/kernels/**', 'distro/packages/nvidia-open/**', 'distro/packages/broadcom-wl/**', 'distro/packages/libkrunfw5/**', 'distro/packages/libkrun1/**', 'distro/arch/**') }}" >>"$GITHUB_OUTPUT"
 
       - name: Restore main's kernel set
         id: kernels-cache
@@ -108,7 +108,7 @@ jobs:
       - name: The pair to install
         run: |
           mkdir -p out/pair
-          cp distro/output/kernels/libkrunfw5-[0-9]*.pkg.tar.zst distro/output/kernels/libkrun-[0-9]*.pkg.tar.zst out/pair/
+          cp distro/output/kernels/libkrunfw5-[0-9]*.pkg.tar.zst distro/output/kernels/libkrun1-[0-9]*.pkg.tar.zst out/pair/
           ls -l out/pair
 
       # /dev/kvm exists on GitHub machines, but only the kvm group opens it.
