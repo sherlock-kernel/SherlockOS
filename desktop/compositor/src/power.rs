@@ -10,10 +10,10 @@
 //! - after `screen-off-minutes` of `power.conf` without input (10 by default, 0 never);
 //! - with Super + Shift + Escape, which locks the session too.
 //!
-//! A key, the pointer, a gesture, the lid opened or the wake-up bring them back; the key or the
-//! click that wakes them goes nowhere else. While something keeps the session awake (a visible
-//! video, a cookie on the bus, logind: `inhibit.rs`, lot D-43), neither the inactivity lock nor
-//! the screens off for inactivity happen.
+//! A key, the pointer, a gesture, a game controller, the lid opened or the wake-up bring them
+//! back; the key or the click that wakes them goes nowhere else. While something keeps the
+//! session awake (a visible video, a cookie on the bus, logind: `inhibit.rs`, lot D-43),
+//! neither the inactivity lock nor the screens off for inactivity happen.
 
 use std::{
     path::{Path, PathBuf},

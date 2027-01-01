@@ -59,6 +59,7 @@ impl KeyboardTarget<State> for KeyboardFocus {
             Self::Wayland(surface) => KeyboardTarget::enter(surface, seat, data, keys, serial),
             Self::X11(surface) => KeyboardTarget::enter(surface, seat, data, keys, serial),
         }
+        data.leave_text_input_if_locked();
     }
 
     /// smithay sets the X focus to `None` when an X11 window loses the keyboard. From one X11

@@ -14,6 +14,7 @@ pub mod card;
 pub mod clicks;
 pub mod consent;
 mod consent_draw;
+pub mod controllers;
 // The clipboard history of Super + V (lot D-42).
 pub mod clipboard_history;
 pub mod cursor;
@@ -39,8 +40,10 @@ mod handlers;
 // The hook of the selections, for the clipboard history (lot D-42).
 pub use handlers::{SECRET_HINT, SelectionOrigin, is_secret};
 pub mod headless;
+mod idle_notify;
 pub mod inhibit;
 mod input;
+mod input_method;
 pub mod keep_awake;
 pub mod keyboard;
 pub mod launcher;
@@ -407,6 +410,10 @@ pub struct State {
     foreign: smithay::wayland::xdg_foreign::XdgForeignState,
     /// What keeps the session awake: a visible video, the bus, logind (lot D-43).
     inhibitors: inhibit::Inhibitors,
+    /// Applications told when the user is away (lot Q-332).
+    idle_notify: idle_notify::IdleNotify,
+    /// Input methods and on-screen keyboards (lot Q-333).
+    _input_methods: input_method::InputMethods,
     /// logind's inhibitor held during a fullscreen video or game, or a presentation (D-47).
     keep_awake: keep_awake::KeepAwake,
     /// The screens off, like an old television (lot D-38).
@@ -642,6 +649,8 @@ impl State {
             ),
             foreign: smithay::wayland::xdg_foreign::XdgForeignState::new::<Self>(&dh),
             inhibitors: inhibit::Inhibitors::new(&dh),
+            idle_notify: idle_notify::IdleNotify::new(&dh, &event_loop.handle()),
+            _input_methods: input_method::InputMethods::new(&dh),
             keep_awake: keep_awake::KeepAwake::new(&dh),
             power: power::Power::new(),
             _presentation: presentation::create_global(&dh),
@@ -744,7 +753,11 @@ impl State {
 
     /// Plugs in an already connected client.
     pub fn insert_client(&mut self, stream: UnixStream) {
-        let data = Arc::new(ClientState::default());
+        // None at the login screen: what is typed there is a password (lot Q-333).
+        let data = Arc::new(ClientState {
+            input_method: !self.greeter && input_method::is_input_method(&stream),
+            ..ClientState::default()
+        });
         if let Err(err) = self.display_handle.insert_client(stream, data) {
             tracing::warn!("client refused: {err}");
         }
@@ -1073,6 +1086,8 @@ pub struct ClientState {
     shell: bool,
     /// Sees the capture globals: the portal backend, on the shell socket (ADR 0028).
     capture: bool,
+    /// Sees the globals of an input method: reads the keys, types (lot Q-333).
+    input_method: bool,
 }
 
 impl ClientData for ClientState {

@@ -117,6 +117,9 @@ impl CompositorHandler for State {
         {
             tracing::warn!("popup configure: {err}");
         }
+        if let Some(PopupKind::InputMethod(popup)) = self.popups.find_popup(surface) {
+            self.place_candidates(&popup);
+        }
         // A commit may be applied after its request was read: one that waited for its GPU work
         // (explicit synchronization, `syncobj.rs`) is applied when that work is done, from
         // another source of the loop. Its buffer and its frame callbacks are current only now:

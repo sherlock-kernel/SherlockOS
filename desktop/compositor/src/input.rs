@@ -973,6 +973,9 @@ impl State {
         self.queue_redraw();
         self.note_input();
         self.end_arrival();
+        if self.is_locked() {
+            self.release_input_method();
+        }
         // Locked: the lock program must answer, and show what is typed (lots D-25f, D-25g).
         if key_state == KeyState::Pressed {
             self.lock_input(self.key_types(key));
