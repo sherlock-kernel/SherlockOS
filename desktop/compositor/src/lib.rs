@@ -66,6 +66,7 @@ pub mod picture;
 pub mod pointer_lock;
 pub mod popup_anim;
 pub mod power;
+mod presentation;
 pub mod projection;
 mod projection_draw;
 pub mod render;
@@ -410,6 +411,7 @@ pub struct State {
     keep_awake: keep_awake::KeepAwake,
     /// The screens off, like an old television (lot D-38).
     power: power::Power,
+    _presentation: smithay::wayland::presentation::PresentationState,
     /// What was copied, for Super + V (lot D-42).
     clipboard: clipboard_history::ClipboardHistory,
     /// Discord's window in the game mode, shown over the screen or hidden (lot Q-220).
@@ -642,6 +644,7 @@ impl State {
             inhibitors: inhibit::Inhibitors::new(&dh),
             keep_awake: keep_awake::KeepAwake::new(&dh),
             power: power::Power::new(),
+            _presentation: presentation::create_global(&dh),
             clipboard: clipboard_history::ClipboardHistory::default(),
             game_panel: game_panel::Panel::default(),
             game_windows: None,
